@@ -204,7 +204,7 @@ function FriendCode({ code }: { code: string }) {
   const toast = useToast();
   const copy = () =>
     void navigator.clipboard?.writeText(code).then(
-      () => toast("Friend code copied."),
+      () => toast("Signet copied."),
       () => toast("Couldn't copy it. Press and hold the code to copy it instead."),
     );
   return (
@@ -213,10 +213,10 @@ function FriendCode({ code }: { code: string }) {
         <span className="profile-field-icon" aria-hidden>
           <Icon name="connections" size={18} />
         </span>
-        Friend code
+        Signet
       </span>
       <div className="profile-code">
-        <output className="profile-code-text" aria-label="Your friend code">
+        <output className="profile-code-text" aria-label="Your Signet">
           {code}
         </output>
         <button type="button" className="btn btn-quiet" onClick={copy}>
@@ -283,7 +283,7 @@ function Oathkin() {
             <span className="profile-field-icon" aria-hidden>
               <Icon name="connections" size={18} />
             </span>
-            Friend code
+            Signet
           </span>
           <input
             className="oathkin-code-input"

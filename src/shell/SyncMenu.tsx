@@ -43,7 +43,6 @@ export function SyncMenu({
   onImportFolder,
   onOpenSyncSettings,
   onOpenActivity,
-  onOpenPlaces,
   onOpenProfile,
   onOpenPlan,
   onOpenPreferences,
@@ -55,8 +54,6 @@ export function SyncMenu({
   onOpenSyncSettings: () => void;
   /** The Sync activity page; left out where there's none (the phone version). */
   onOpenActivity?: () => void;
-  /** The Where your books are page; desktop only too. */
-  onOpenPlaces?: () => void;
   /** Attune › Profile: picture, name and device name. */
   onOpenProfile: () => void;
   /** Attune › Your plan; left out where nothing can be bought (the web version). */
@@ -140,6 +137,15 @@ export function SyncMenu({
           ) : (
             <Icon name={icon} size={18} />
           )}
+          {state === "syncing" && (
+            // The ring round the circle fills as the sync goes (embre, 28 November);
+            // a short arc turns while there's nothing to count yet.
+            <span className={`sync-ring${progress?.fraction == null ? " is-waiting" : ""}`} aria-hidden>
+              <svg viewBox="0 0 36 36">
+                <circle cx="18" cy="18" r="17" pathLength={100} strokeDasharray={progress?.fraction == null ? "22 78" : `${Math.max(2, progress.fraction * 100)} 100`} />
+              </svg>
+            </span>
+          )}
           <span className="sync-chevron" aria-hidden>
             ▾
           </span>
@@ -153,6 +159,7 @@ export function SyncMenu({
           hint: profile?.deviceName ? `On ${profile.deviceName}` : "Picture and names",
           onSelect: onOpenProfile,
         },
+        ...(onOpenPlan ? [{ label: "Your plan…", icon: "tag" as const, onSelect: onOpenPlan }] : []),
         "divider",
         {
           heading: (
@@ -167,17 +174,14 @@ export function SyncMenu({
           ? [{ label: "Connect a cloud service", icon: "cloud" as const, hint: "Or join a library", onSelect: onOpenSyncSettings }]
           : [
               { label: state === "syncing" ? "Syncing…" : "Sync now", icon: "sync" as const, disabled: state === "syncing", onSelect: () => void api.syncNow() },
-              ...(onOpenActivity ? [{ label: "Sync activity", icon: "list" as const, hint: "File by file", onSelect: onOpenActivity }] : []),
-              { label: "Sync & Accounts", icon: "settings" as const, onSelect: onOpenSyncSettings },
+              ...(onOpenActivity ? [{ label: "Sync activity", icon: "list" as const, onSelect: onOpenActivity }] : []),
             ]),
-        ...(onOpenPlaces ? [{ label: "Where your books are", icon: "cloud" as const, hint: "Computer and cloud", onSelect: onOpenPlaces }] : []),
         "divider",
         { label: "Import books…", icon: "importFile", hint: keyHint(keys, "Ctrl+O"), onSelect: onImportBooks },
         { label: "Import a folder…", icon: "folder", onSelect: onImportFolder },
         ...(canReceiveFromFriend() ? [{ label: "Open a friend's link…", icon: "person" as const, onSelect: askFriendLink }] : []),
         "divider",
         coverItem,
-        ...(onOpenPlan ? [{ label: "Your plan…", icon: "tag" as const, hint: "Plans and purchases", onSelect: onOpenPlan }] : []),
       ]}
     />
   );

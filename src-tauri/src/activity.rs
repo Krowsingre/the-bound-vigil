@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -82,13 +83,52 @@ pub fn current() -> SyncActivity {
     ACTIVITY.lock().ok().and_then(|a| a.clone()).unwrap_or_default()
 }
 
+/// The window hears of activity at most this often: a sync can report
+/// hundreds of things a second, and sending the whole page each time kept
+/// the phone busy (the splash stuttered, and it costs battery).
+const TELL_EVERY: Duration = Duration::from_millis(250);
+
+/// When the window was last told, and whether a later telling is already due.
+static TOLD: Mutex<(Option<Instant>, bool)> = Mutex::new((None, false));
+
 fn change(work: impl FnOnce(&mut SyncActivity)) {
-    let snapshot = {
+    {
         let Ok(mut guard) = ACTIVITY.lock() else { return };
-        let activity = guard.get_or_insert_with(SyncActivity::default);
-        work(activity);
-        activity.clone()
+        work(guard.get_or_insert_with(SyncActivity::default));
+    }
+    let wait = {
+        let Ok(mut told) = TOLD.lock() else { return };
+        if told.1 {
+            return; // A telling is due already, and will carry this too.
+        }
+        match told.0.map(|at| at.elapsed()) {
+            Some(since) if since < TELL_EVERY => {
+                told.1 = true;
+                Some(TELL_EVERY - since)
+            }
+            _ => {
+                told.0 = Some(Instant::now());
+                None
+            }
+        }
     };
+    match wait {
+        None => tell(),
+        Some(wait) => {
+            std::thread::spawn(move || {
+                std::thread::sleep(wait);
+                if let Ok(mut told) = TOLD.lock() {
+                    *told = (Some(Instant::now()), false);
+                }
+                tell();
+            });
+        }
+    }
+}
+
+/// Sends the window the activity as it is now.
+fn tell() {
+    let snapshot = current();
     if let Some(app) = APP.get() {
         let _ = app.emit("sync-activity", snapshot);
     }
@@ -171,6 +211,7 @@ pub fn hear(event: SyncEvent) {
             SyncEvent::Step { lane, .. }
             | SyncEvent::Records { lane, .. }
             | SyncEvent::ChangesPlanned { lane, .. }
+            | SyncEvent::ChangeFiles { lane, .. }
             | SyncEvent::FilesPlanned { lane, .. }
             | SyncEvent::File { lane, .. }
             | SyncEvent::Change { lane, .. }
@@ -192,6 +233,11 @@ pub fn hear(event: SyncEvent) {
                 }
                 SyncEvent::ChangesPlanned { count, .. } => {
                     place.to_send = count;
+                }
+                // While getting changes, files counts the change files read.
+                SyncEvent::ChangeFiles { done, total, .. } => {
+                    place.files_done = done;
+                    place.files_total = total;
                 }
                 SyncEvent::FilesPlanned { count, bytes, .. } => {
                     place.files_total += count;

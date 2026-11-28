@@ -111,6 +111,17 @@ export async function disintegrate(splash: HTMLElement, { pace = 1, hold = 0, si
   }
   const w = page.w * dpr;
   const h = page.h * dpr;
+  // The pages still in place, kept on a canvas of their own: each is cleared
+  // from it once as it starts to fall, and the whole of it is drawn in one go
+  // each frame. Drawing every page that hasn't moved, one by one, each frame
+  // was too slow for a phone, which dropped frames and stuttered (embre, 28 November).
+  const rest = document.createElement("canvas");
+  rest.width = picture.width;
+  rest.height = picture.height;
+  const still = rest.getContext("2d");
+  if (!still) throw new Error("no canvas");
+  still.drawImage(picture, 0, 0);
+  const started = new Set<(typeof specks)[number]>();
   if (hold > 0) await new Promise((wait) => setTimeout(wait, hold));
   await new Promise<void>((done) => {
     // The animation's own clock: it moves on by the time since the last frame,
@@ -127,17 +138,19 @@ export async function disintegrate(splash: HTMLElement, { pace = 1, hold = 0, si
       out.beginPath();
       out.roundRect(ox, oy, box.width * dpr, box.height * dpr, round * dpr);
       out.clip();
-      let left = 0;
+      for (const p of specks) {
+        if (!started.has(p) && t > p.start) {
+          started.add(p);
+          still.clearRect(p.x * dpr, p.y * dpr, w, h);
+        }
+      }
+      out.globalAlpha = 1;
+      out.drawImage(rest, ox, oy);
+      let left = specks.length - started.size;
       for (const p of specks) {
         const age = (t - p.start) / LIFE;
-        if (p.gone) continue;
+        if (p.gone || age <= 0) continue;
         left++;
-        if (age <= 0) {
-          out.globalAlpha = 1;
-          out.setTransform(1, 0, 0, 1, 0, 0);
-          out.drawImage(picture, p.x * dpr, p.y * dpr, w, h, ox + p.x * dpr, oy + p.y * dpr, w, h);
-          continue;
-        }
         const seconds = (age * LIFE) / 1000;
         const { dx: fallX, dy } = fall(p.vx, p.vy, seconds);
         const dx = fallX + Math.sin(seconds * p.swing * Math.PI * 2) * p.sway * Math.min(1, age * 3);

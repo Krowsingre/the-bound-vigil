@@ -1038,6 +1038,12 @@ pub trait Remote: Send {
     fn push(&mut self, records: &[Record]) -> Result<()>;
     /// Records changed since the cursor `after`, oldest first.
     fn pull(&mut self, after: &str, limit: usize) -> Result<Page>;
+    /// As `pull`, telling `reading(n, of)` before it reads each of the files
+    /// the changes come in, where a place keeps them as files (a folder).
+    fn pull_reading(&mut self, after: &str, limit: usize, reading: &mut dyn FnMut(u32, u32)) -> Result<Page> {
+        let _ = reading;
+        self.pull(after, limit)
+    }
     /// Puts a file at `path` (like `books/<hash>.epub`), replacing any there.
     fn upload(&mut self, path: &str, file: &Path) -> Result<()>;
     /// Fetches the file at `path`. False if the cloud doesn't have it.
@@ -1837,7 +1843,7 @@ impl Library {
                 format!("{what}{}: {book}", if gone { " removed" } else { "" })
             }
             "profile" => "Profile".into(),
-            "friend_code" => "Friend code".into(),
+            "friend_code" => "Signet".into(),
             "friend" => named("Oathkin", text("name")),
             "personal_note" => named("Note", text("title")),
             "writing_project" => named("Writing", text("title")),
@@ -2122,8 +2128,8 @@ impl Library {
             "annotation" => format!("A note or highlight{}", book(data.and_then(|d| d.get("book_id")))?),
             "book_tag" => format!("The tag {}{}", key.get(1).and_then(Value::as_str).unwrap_or_default(), book(key.first())?),
             "profile" => "Your name and profile picture".into(),
-            "friend_code" => "Your friend code".into(),
-            "friend" => format!("The friend code {}", key.first().and_then(Value::as_str).unwrap_or_default()),
+            "friend_code" => "Your Signet".into(),
+            "friend" => format!("The Signet {}", key.first().and_then(Value::as_str).unwrap_or_default()),
             "bookmark" => format!("The bookmark {}", field("title").unwrap_or_default()),
             "bookmark_folder" => format!("The bookmark folder {}", field("name").unwrap_or_default()),
             "quick_link" => format!("The Quick Link {}", field("title").unwrap_or_default()),
@@ -2780,6 +2786,8 @@ pub enum SyncEvent {
     Records { lane: Lane, received: u32, sent: u32 },
     /// How many of this device's changes a place is about to be sent.
     ChangesPlanned { lane: Lane, count: u32 },
+    /// Getting changes from a folder: the change file being read now, of all waiting.
+    ChangeFiles { lane: Lane, done: u32, total: u32 },
     /// The files a place is about to send or fetch.
     FilesPlanned { lane: Lane, direction: Direction, count: u32, bytes: u64 },
     /// One file starting, or finished (`done`), or not sent (`problem`).
@@ -3106,8 +3114,15 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
 fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
     tell(SyncEvent::Step { lane, step: SyncStep::Receiving });
     let mut cursor = lock()?.cursor(options, lane)?;
+    // Change files read in earlier pages, so the count runs on across them.
+    let mut files_read = 0u32;
     loop {
-        let Page { records, cursor: next } = remote.pull(&cursor, PAGE)?;
+        let mut read_now = 0u32;
+        let Page { records, cursor: next } = remote.pull_reading(&cursor, PAGE, &mut |n, of| {
+            read_now = n;
+            tell(SyncEvent::ChangeFiles { lane, done: files_read + n, total: files_read + of });
+        })?;
+        files_read += read_now;
         if records.is_empty() {
             break;
         }

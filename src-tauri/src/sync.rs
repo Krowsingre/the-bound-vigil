@@ -196,9 +196,13 @@ fn keep(library: &Arc<Mutex<Library>>, mut cloud: Option<Cloud>) -> tbv_core::Re
     Ok(cloud)
 }
 
+/// Whether a sync run is going now, for every place that tells the window
+/// sync's state: one that left it out turned the circle green mid-sync.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
 pub fn status(library: &Library, busy: bool) -> SyncStatus {
     let mut status = library.sync_status().unwrap_or(SyncStatus { state: SyncState::Error, last_success_at: None, behind: Vec::new() });
-    if busy && status.state != SyncState::Disabled {
+    if (busy || RUNNING.load(Ordering::Relaxed)) && status.state != SyncState::Disabled {
         status.state = SyncState::Syncing;
     }
     status
@@ -217,6 +221,7 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
         return;
     }
     busy.store(true, Ordering::Relaxed);
+    RUNNING.store(true, Ordering::Relaxed);
     emit_status(app, library, true);
     // A folder is opened (and a WebDAV server reached) outside the lock.
     // The epoch is read with the choice, so a switch while connecting stops this run.
@@ -270,6 +275,7 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
     if client.is_none() && second.is_none() {
         activity::end();
         busy.store(false, Ordering::Relaxed);
+        RUNNING.store(false, Ordering::Relaxed);
         emit_status(app, library, false);
         return;
     }
@@ -289,6 +295,7 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
     let keys = client.iter_mut().chain(second.iter_mut()).filter_map(|cloud| core_sync::Remote::wake_key(cloud).ok().flatten()).collect();
     crate::push::after_sync(keys, outcome.as_ref().is_ok_and(|r| r.sent > 0 || r.files_sent > 0));
     busy.store(false, Ordering::Relaxed);
+    RUNNING.store(false, Ordering::Relaxed);
     emit_status(app, library, false);
     if let Ok(report) = &outcome {
         if report.received > 0 || report.files_received > 0 {

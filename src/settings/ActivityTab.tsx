@@ -143,7 +143,7 @@ export function LiningUpPane() {
               type="button"
               className={`btn btn-quiet${after ? " is-active" : ""}`}
               aria-pressed={after}
-              title={after ? "Carry on with the next pair after all" : "Finish this pair, then pause"}
+              title={after ? "Resume with the next pair" : "Finish this pair, then pause"}
               onClick={() => pauseAfterThis(!after)}
             >
               <Icon name="pause" size={16} /> {after ? "Pausing after this" : "Pause after this"}

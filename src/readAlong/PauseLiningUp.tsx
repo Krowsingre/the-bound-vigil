@@ -8,7 +8,7 @@ import { liningUpPaused, liningUpPausedUntil, onPauseChange, pauseLiningUp, resu
 
 /** "until 6:30 pm", or with the day when it's not today. */
 export function pausedUntilText(until: number | null): string {
-  if (!until) return "until you carry on";
+  if (!until) return "until you resume";
   const end = new Date(until);
   const time = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const sameDay = end.toDateString() === new Date().toDateString();
@@ -22,8 +22,8 @@ export function usePause(): { paused: boolean; until: number | null } {
   return state;
 }
 
-/** Pause, with how long, or Carry on when paused. */
-export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = "Pause", resumeLabel = "Carry on" }: { className?: string; pauseLabel?: string; resumeLabel?: string }) {
+/** Pause, with how long, or Resume when paused. */
+export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = "Pause", resumeLabel = "Resume" }: { className?: string; pauseLabel?: string; resumeLabel?: string }) {
   const { paused } = usePause();
   const [asking, setAsking] = useState(false);
   const [hours, setHours] = useState("2");
@@ -46,13 +46,13 @@ export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = 
           </>
         }
         items={[
-          { label: "Until I carry on", onSelect: () => pauseLiningUp(null) },
+          { label: "Until I resume", onSelect: () => pauseLiningUp(null) },
           "divider",
           { label: "For 1 hour", onSelect: () => pauseLiningUp(1) },
           { label: "For 5 hours", onSelect: () => pauseLiningUp(5) },
           { label: "For 10 hours", onSelect: () => pauseLiningUp(10) },
           { label: "For 24 hours", onSelect: () => pauseLiningUp(24) },
-          { label: "For a time of my own…", onSelect: () => setAsking(true) },
+          { label: "Custom…", onSelect: () => setAsking(true) },
         ]}
       />
       {asking && (

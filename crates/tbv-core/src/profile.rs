@@ -148,9 +148,9 @@ impl Library {
     /// Saves a friend's code in Oathkin, with what to call them. Saving a
     /// code that's there already changes only the name.
     pub fn save_friend(&self, code: &str, name: &str) -> Result<Vec<Friend>> {
-        let code = tidy_friend_code(code).ok_or_else(|| Error::Unsuitable("that isn't a friend code. They look like TBV-7K3Q-9F2M".into()))?;
+        let code = tidy_friend_code(code).ok_or_else(|| Error::Unsuitable("that isn't a Signet. They look like TBV-7K3Q-9F2M".into()))?;
         if code == self.friend_code()? {
-            return Err(Error::Unsuitable("that's your own friend code".into()));
+            return Err(Error::Unsuitable("that's your own Signet".into()));
         }
         self.conn.execute(
             "INSERT INTO friends (code, name, added_at) VALUES (?1, ?2, ?3)

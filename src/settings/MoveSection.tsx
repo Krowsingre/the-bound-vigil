@@ -335,8 +335,8 @@ function MoveResult({ status, onDone, onAgain }: { status: MoveStatus; onDone: (
     again = "Try again";
   } else if (report.cancelled) {
     title = "Stopped";
-    words = `What was copied stays in ${to}. Start again to carry on from where it got to.${migrate ? ` Your library still syncs through ${from}.` : ""}`;
-    again = "Carry on";
+    words = `What was copied stays in ${to}. Resume to pick up from where it got to.${migrate ? ` Your library still syncs through ${from}.` : ""}`;
+    again = "Resume";
   } else if (passed) {
     title = migrate ? "Your library has moved" : "Your copy is complete";
     words = migrate

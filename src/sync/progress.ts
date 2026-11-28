@@ -15,7 +15,11 @@ const n = (value: number) => value.toLocaleString();
 /** One place's progress in the step it's on, or null when it isn't running. */
 export function placeProgress(place: PlaceActivity): SyncProgress | null {
   if (place.finished) return null;
-  if (place.step === "receiving") return { fraction: null, text: place.received ? `Getting changes: ${n(place.received)} received` : "Getting changes…" };
+  if (place.step === "receiving") {
+    // From a folder, the change files are counted (embre, 28 November).
+    if (place.filesTotal) return { fraction: Math.max(0, place.filesDone - 1) / place.filesTotal, text: `Syncing: file ${n(place.filesDone)} of ${n(place.filesTotal)}` };
+    return { fraction: null, text: place.received ? `Getting changes: ${n(place.received)} received` : "Getting changes…" };
+  }
   if (place.step === "sending") {
     const total = Math.max(place.toSend, place.sent);
     if (!total) return { fraction: null, text: "Sending changes…" };
