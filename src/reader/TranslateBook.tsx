@@ -61,17 +61,21 @@ export interface BookTranslation {
 
 export function useBookTranslation({
   bookId,
+  fileId,
   bookLang,
   engineRef,
   ready,
 }: {
   bookId: string;
+  /** The file open now (copies kept together each have their own); translations are kept per file. */
+  fileId: string | null;
   bookLang: string | null;
   engineRef: RefObject<ReaderEngine | null>;
   /** The book is open and laid out. */
   ready: boolean;
 }): BookTranslation {
   const toast = useToast();
+  const keptAs = fileId ?? bookId;
   const [apple, setApple] = useState<boolean | null>(null);
   const [ai, setAi] = useState<AiShown | null | undefined>(undefined);
   const [show, setShow] = useState<TranslateSide>(() => {
@@ -84,8 +88,8 @@ export function useBookTranslation({
   const jobRef = useRef(job);
   jobRef.current = job;
   const cache = useRef(new Map<number, string[]>());
-  const shownRef = useRef<{ show: TranslateSide; into: string }>({ show, into });
-  shownRef.current = { show, into };
+  const shownRef = useRef<{ show: TranslateSide; into: string; file: string }>({ show, into, file: keptAs });
+  shownRef.current = { show, into, file: keptAs };
   // The running job's stop switch; a new job replaces it.
   const stopRef = useRef<{ stop: boolean } | null>(null);
 
@@ -108,7 +112,7 @@ export function useBookTranslation({
       setJob({ engine, into: lang, done: 0, total, running: true });
       void translateBook({
         sections: view.book.sections,
-        bookId,
+        bookId: keptAs,
         engine,
         from: bookLang ?? "",
         into: lang,
@@ -117,7 +121,7 @@ export function useBookTranslation({
         onSection: (index, blocks, done) => {
           setJob((j) => (j && j.engine === engine && j.into === lang ? { ...j, done } : j));
           const now = shownRef.current;
-          if (now.show === engine && now.into === lang) {
+          if (now.show === engine && now.into === lang && now.file === keptAs) {
             cache.current.set(index, blocks);
             engineRef.current?.retranslate();
           }
@@ -132,7 +136,7 @@ export function useBookTranslation({
           toast(String(e).replace(/^Error: /, ""));
         });
     },
-    [ai, bookId, bookLang, engineRef, toast],
+    [ai, keptAs, bookLang, engineRef, toast],
   );
 
   // A side remembered here that's no longer offered (an AI forgotten): the book's own text.
@@ -140,12 +144,22 @@ export function useBookTranslation({
     if ((show === "ai" && ai === null) || (show === "apple" && apple === false)) setShow("book");
   }, [show, ai, apple]);
 
+  // Another copy opened: what was translating belongs to the other file.
+  const lastFile = useRef(keptAs);
+  useEffect(() => {
+    if (lastFile.current === keptAs) return;
+    lastFile.current = keptAs;
+    if (stopRef.current) stopRef.current.stop = true;
+    jobRef.current = null;
+    setJob(null);
+  }, [keptAs]);
+
   // What's shown: its kept sections first, then whatever is left gets translated.
   const loaded = useRef("");
   useEffect(() => {
     // Waits to know what this device offers.
     if (!ready || (show === "ai" && !ai) || (show === "apple" && !apple)) return;
-    const key = `${show}|${into}`;
+    const key = `${keptAs}|${show}|${into}`;
     if (loaded.current === key) return;
     loaded.current = key;
     cache.current = new Map();
@@ -156,9 +170,9 @@ export function useBookTranslation({
     if (!api.translatedSections || !api.translationSection) return;
     let gone = false;
     void (async () => {
-      const done = await api.translatedSections!(bookId, show, into);
+      const done = await api.translatedSections!(keptAs, show, into);
       for (const index of done) {
-        const blocks = await api.translationSection!(bookId, show, into, index);
+        const blocks = await api.translationSection!(keptAs, show, into, index);
         if (gone) return;
         if (blocks) cache.current.set(index, blocks);
       }
@@ -171,7 +185,7 @@ export function useBookTranslation({
     return () => {
       gone = true;
     };
-  }, [ready, show, into, bookId, engineRef, start, toast, ai, apple]);
+  }, [ready, show, into, keptAs, engineRef, start, toast, ai, apple]);
 
   // Leaving the book stops translating; what's done is kept.
   useEffect(() => () => {

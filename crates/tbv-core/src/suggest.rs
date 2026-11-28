@@ -38,7 +38,7 @@ pub struct Suggestion {
 /// A change before it's kept: the details to set, and how to say it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Found {
-    reason: &'static str,
+    reason: String,
     was: String,
     now: String,
     changes: Vec<(String, String)>,
@@ -70,7 +70,8 @@ pub fn name_in_order(name: &str) -> Option<String> {
 
 /// A box set label at the front: "BOX - Dungeon Diving" → "Dungeon Diving".
 pub fn without_box_label(title: &str) -> Option<String> {
-    let lower = title.to_lowercase();
+    // ASCII lowercasing keeps every byte where it was, so offsets carry over.
+    let lower = title.to_ascii_lowercase();
     for label in ["box set", "boxset", "box"] {
         if let Some(rest) = lower.strip_prefix(label) {
             let rest_at = title.len() - rest.len();
@@ -122,7 +123,7 @@ pub fn series_in_title(title: &str) -> Option<(String, String, f64)> {
     let at = body.rfind(open)?;
     let inner = body[at + 1..].trim();
     let kept = body[..at].trim().trim_end_matches([':', '-', '–', ',']).trim();
-    let lower = inner.to_lowercase();
+    let lower = inner.to_ascii_lowercase();
     let (name, number) = if let Some(i) = lower.rfind(" book ") {
         (&inner[..i], &inner[i + 6..])
     } else if let Some(i) = inner.rfind('#') {
@@ -149,30 +150,38 @@ fn rules_for(book: &BookPreview) -> Vec<Found> {
     let fixed: Vec<String> = book.authors.iter().map(|a| name_in_order(a).unwrap_or_else(|| a.clone())).collect();
     if fixed != book.authors {
         found.push(Found {
-            reason: "Name order",
+            reason: "Name order".into(),
             was: book.authors.join(", "),
             now: fixed.join(", "),
             changes: vec![("authors".into(), serde_json::to_string(&fixed).unwrap_or_default())],
         });
     }
+    // Title fixes build on each other, so they're one suggestion: approving or
+    // denying one alone would undo or keep half of another.
     let mut title = book.title.clone();
+    let mut reasons: Vec<&str> = Vec::new();
+    let mut changes: Vec<(String, String)> = Vec::new();
+    let mut shown_series = String::new();
     if let Some(clean) = without_box_label(&title) {
-        found.push(Found { reason: "Box label", was: title.clone(), now: clean.clone(), changes: vec![("title".into(), clean.clone())] });
+        reasons.push("Box label");
         title = clean;
     }
     if book.series.as_deref().is_none_or(|s| s.trim().is_empty()) {
         if let Some((clean, series, number)) = series_in_title(&title) {
-            found.push(Found {
-                reason: "Series in title",
-                was: title.clone(),
-                now: format!("{clean} · {series} {}", number_text(number)),
-                changes: vec![("title".into(), clean.clone()), ("series".into(), series), ("series_index".into(), number_text(number))],
-            });
+            reasons.push("Series in title");
+            shown_series = format!(" · {series} {}", number_text(number));
+            changes.push(("series".into(), series));
+            changes.push(("series_index".into(), number_text(number)));
             title = clean;
         }
     }
     if let Some(clean) = without_tag_line(&title) {
-        found.push(Found { reason: "Tag line", was: title.clone(), now: clean.clone(), changes: vec![("title".into(), clean)] });
+        reasons.push("Tag line");
+        title = clean;
+    }
+    if !reasons.is_empty() {
+        changes.insert(0, ("title".into(), title.clone()));
+        found.push(Found { reason: reasons.join(" · "), was: book.title.clone(), now: format!("{title}{shown_series}"), changes });
     }
     found
 }
@@ -244,7 +253,7 @@ impl Library {
             let key = title_key(&book.title);
             let Some(number) = entries.iter().find(|e| title_key(&e.title) == key).and_then(|e| e.position) else { continue };
             let found = Found {
-                reason: "Series list",
+                reason: "Series list".into(),
                 was: format!("{series}, no number"),
                 now: format!("{series} {}", number_text(number)),
                 changes: vec![("series_index".into(), number_text(number))],
@@ -358,6 +367,21 @@ mod tests {
         assert_eq!(series_in_title("Brew Master (Brewing Up Trouble Book 2)"), Some(("Brew Master".into(), "Brewing Up Trouble".into(), 2.0)));
         assert_eq!(series_in_title("Dawn [Cradle #4]"), Some(("Dawn".into(), "Cradle".into(), 4.0)));
         assert_eq!(series_in_title("Dawn (Revised)"), None);
+        // Letters that grow when lowercased mustn't shift where the series is cut.
+        assert_eq!(series_in_title("Title (İki İyi Book 2)"), Some(("Title".into(), "İki İyi".into(), 2.0)));
+        assert_eq!(without_box_label("BOX - İstanbul").as_deref(), Some("İstanbul"));
+    }
+
+    #[test]
+    fn title_fixes_that_build_on_each_other_are_one_suggestion() {
+        let (dir, mut library) = open_temp_library();
+        let path = dir.path().join("b.epub");
+        crate::epub::tests::write_test_epub(&path, "BOX - Brew Master: A LitRPG Adventure", "Bruce Sentar", false);
+        library.import_files(&[path]);
+        assert_eq!(library.find_suggestions().unwrap(), 1);
+        let list = library.suggestions().unwrap();
+        assert_eq!(list[0].reason, "Box label · Tag line");
+        assert_eq!(list[0].now, "Brew Master");
     }
 
     #[test]

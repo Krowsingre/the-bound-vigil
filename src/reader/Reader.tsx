@@ -420,7 +420,7 @@ export function Reader({
   const bookLang = info?.language ?? null;
   const engineRef = useRef(engine);
   engineRef.current = engine;
-  const translation = useBookTranslation({ bookId, bookLang, engineRef, ready: engine.ready && !engine.fixed });
+  const translation = useBookTranslation({ bookId, fileId: openedFile?.id ?? null, bookLang, engineRef, ready: engine.ready && !engine.fixed });
   translatedRef.current = translation.translated;
   useEffect(() => setTranslationShown(translation.showing), [translation.showing]);
   const [translateOpen, setTranslateOpen] = useState(false);

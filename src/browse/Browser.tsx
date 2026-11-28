@@ -295,12 +295,17 @@ if (api.kind === "app" && readBrowserPrefs().quietTab) void api.browserTabKeys(t
 if (isWindows && readBrowserPrefs().formMemory) void api.browserFormMemory(true).catch(() => undefined);
 
 /** The tabs Discover opens with, as chosen in Attune › Discover. */
+// Whether Discover last opened on fresh tabs, leaving the open session behind.
+let startedFresh = false;
+
 function startingTabs(): TabsState {
   const prefs = readBrowserPrefs();
   const home = homeOf(prefs);
   const first = !openedThisRun;
   openedThisRun = true;
+  startedFresh = false;
   if (!(prefs.comeBack === "leave" || (prefs.comeBack === "close" && first))) return readTabs(home);
+  startedFresh = true;
   // Pages kept from before (when the choice was still to keep them) would
   // otherwise go on without a tab to close them by.
   if (!first)
@@ -365,7 +370,12 @@ export function Browser({
   const keys = useShortcuts();
   const [tabs, setTabs] = useState<TabsState>(startingTabs);
   // The session open now, if one is: it changes as tabs open, close and move (embre, 28 November).
-  const [live, setLiveState] = useState<LiveSession | null>(readLiveSession);
+  const [live, setLiveState] = useState<LiveSession | null>(() => {
+    // Fresh tabs aren't the session's, so they mustn't be saved over it.
+    if (!startedFresh) return readLiveSession();
+    writeLiveSession(null);
+    return null;
+  });
   const setLive = (next: LiveSession | null) => {
     setLiveState(next);
     writeLiveSession(next);
