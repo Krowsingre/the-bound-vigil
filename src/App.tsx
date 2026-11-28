@@ -1,3 +1,4 @@
+import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSeriesSchedule } from "./library/seriesCheck";
 import { useWatchAlerts } from "./library/watchList";
@@ -598,6 +599,18 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => window.removeEventListener(PIP_RETURN, back);
   }, [reading, closeBook, navigate]);
 
+  // The reader's Translate, with no AI set up: Attunement at Reading.
+  useEffect(() => {
+    const open = (event: Event) => {
+      setReading(null);
+      // After navigate, which opens Attunement at its first page.
+      navigate("settings");
+      setSettingsTab((event as CustomEvent<SettingsTab>).detail ?? "reading");
+    };
+    window.addEventListener(OPEN_ATTUNEMENT, open);
+    return () => window.removeEventListener(OPEN_ATTUNEMENT, open);
+  }, [navigate]);
+
   const shell = {
     sync,
     profile,
@@ -1005,8 +1018,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <DetailsHost onChanged={refresh} />
       <SendToEreaderHost
         onSetUp={() => {
-          setSettingsTab("ereaders");
           navigate("settings");
+          setSettingsTab("ereaders");
         }}
       />
       <SendWithLocalSendHost />

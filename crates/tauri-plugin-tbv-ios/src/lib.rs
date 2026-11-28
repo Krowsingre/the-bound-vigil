@@ -523,6 +523,45 @@ pub fn translate(text: &str, x: f64, y: f64, width: f64, height: f64) -> Result<
     }
 }
 
+/// Whether Apple Translate can translate whole books here (iOS 18 and
+/// newer, BookTranslate.swift). Must not be called on the main thread.
+pub fn book_translate_ready() -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        let Some(swift) = SWIFT.get() else { return false };
+        let answer: Result<serde_json::Value, _> = swift.run_mobile_plugin("bookTranslateReady", ());
+        answer.ok().and_then(|a| a.get("ready").and_then(|r| r.as_bool())).unwrap_or(false)
+    }
+    #[cfg(not(target_os = "ios"))]
+    false
+}
+
+#[cfg(target_os = "ios")]
+#[derive(serde::Serialize)]
+struct BookTranslateArgs<'a> {
+    texts: &'a [String],
+    from: &'a str,
+    into: &'a str,
+}
+
+/// Translates a batch of a book's texts with Apple Translate, keeping their
+/// order. `from` empty: Apple works the language out. Must not be called on
+/// the main thread.
+pub fn book_translate(texts: &[String], from: &str, into: &str) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        let swift = SWIFT.get().ok_or("Translation isn't ready.")?;
+        let answer: serde_json::Value =
+            swift.run_mobile_plugin("bookTranslate", BookTranslateArgs { texts, from, into }).map_err(|e| e.to_string())?;
+        serde_json::from_value(answer.get("texts").cloned().unwrap_or_default()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (texts, from, into);
+        Err("Apple Translate isn't on this device.".into())
+    }
+}
+
 /// Face ID, Touch ID or Optic ID ("faceId", "touchId", "opticId") when the
 /// device has one set up (DeviceUnlock.swift). Must not be called on the main thread.
 pub fn device_unlock_kind() -> Option<String> {

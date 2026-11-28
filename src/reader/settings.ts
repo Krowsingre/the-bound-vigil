@@ -49,6 +49,8 @@ export interface ReaderSettings {
   edgeFade: boolean;
   /** iPhones and iPads: reading on (scrolling or turning pages) goes into focus mode; a tap leaves it. */
   scrollFocus: boolean;
+  /** The reader's Translate button, for reading a whole book in another language. */
+  wholeBookTranslate: boolean;
   /** How much of the page height each fade covers, in percent. */
   fadeStrength: number;
   /** Read aloud: the voice chosen for each language ("en" → voiceURI). */
@@ -79,6 +81,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   justify: false,
   edgeFade: true,
   scrollFocus: true,
+  wholeBookTranslate: true,
   fadeStrength: 16,
   followVoice: false,
   voices: {},
@@ -166,6 +169,7 @@ export function parseSettings(json: string | null): ReaderSettings {
     justify: typeof raw.justify === "boolean" ? raw.justify : d.justify,
     edgeFade: typeof raw.edgeFade === "boolean" ? raw.edgeFade : d.edgeFade,
     scrollFocus: typeof raw.scrollFocus === "boolean" ? raw.scrollFocus : d.scrollFocus,
+    wholeBookTranslate: typeof raw.wholeBookTranslate === "boolean" ? raw.wholeBookTranslate : d.wholeBookTranslate,
     // The fade's old on/off switch is the slider's bottom now: switched off reads as 0.
     fadeStrength: raw.edgeFade === false ? 0 : typeof raw.fadeStrength === "number" && Number.isFinite(raw.fadeStrength)
       ? clamp(Math.round(raw.fadeStrength), FADE_RANGE.min, FADE_RANGE.max) : d.fadeStrength,

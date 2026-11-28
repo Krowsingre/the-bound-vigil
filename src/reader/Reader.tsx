@@ -34,6 +34,10 @@ import { StructuredViewer } from "./StructuredViewer";
 import { PictureViewer } from "./PictureViewer";
 import type { StructuredContent } from "./structuredContent";
 import { useReaderEngine, type ReadingDirection, type TextSelection } from "./useReaderEngine";
+import { TranslateChoices, TranslateSheet, useBookTranslation } from "./TranslateBook";
+
+/** No highlights drawn: while a translation is shown, they'd mark the wrong words. */
+const NO_ANNOTATIONS: Annotation[] = [];
 import { keyHint, useShortcuts } from "../lib/shortcuts";
 
 export interface ReaderShellProps {
@@ -345,14 +349,19 @@ export function Reader({
   // This book's reading direction, when chosen; otherwise the book's own.
   const [direction, setDirectionChoice] = useState<ReadingDirection | null>(() => savedDirection(bookId));
   const [picture, setPicture] = useState<{ src: string; alt: string } | null>(null);
+  // Whole-book Translate: highlights step aside while a translation is shown.
+  const [translationShown, setTranslationShown] = useState(false);
+  const translatedRef = useRef<(index: number) => string[] | null>(() => null);
+  const translated = useCallback((index: number) => translatedRef.current(index), []);
   const engine = useReaderEngine({
     direction,
+    translated,
     host,
     file,
     startCfi: usable(info?.book.resumeLocator) ? info!.book.resumeLocator!.cfi! : null,
     settings: viewSettings,
     colors,
-    annotations: drawn,
+    annotations: translationShown ? NO_ANNOTATIONS : drawn,
     events: {
       // With a keyboard (a computer, or an iPad with one), Ctrl+Space starts and stops
       // auto-scroll and three taps do nothing (embre, 28 November); phones keep the taps.
@@ -409,6 +418,13 @@ export function Reader({
   });
 
   const bookLang = info?.language ?? null;
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const translation = useBookTranslation({ bookId, bookLang, engineRef, ready: engine.ready && !engine.fixed });
+  translatedRef.current = translation.translated;
+  useEffect(() => setTranslationShown(translation.showing), [translation.showing]);
+  const [translateOpen, setTranslateOpen] = useState(false);
+  const canTranslate = settings.wholeBookTranslate && !engine.fixed && !!api.translatedSections && translation.sides.length > 1;
   const readAloud = useReadAloud({
     getView: engine.getView,
     ready: engine.ready,
@@ -987,7 +1003,7 @@ export function Reader({
   }, [focus]);
   const noteCount = annotations.filter((a) => !isBookmark(a)).length;
   now.current = {
-    busy: !!(selection || active || noteEdit || lookOpen || listenOpen || expandedContent || phoneSearch),
+    busy: !!(selection || active || noteEdit || lookOpen || translateOpen || listenOpen || expandedContent || phoneSearch),
     overlay,
     focus,
     panels: showLeft || showRight,
@@ -1054,6 +1070,18 @@ export function Reader({
             // Computers keep the small drop-down from before the phone redesign.
             <Popover label="Text settings" trigger={<span className="aa">Aa</span>} className="text-settings-popover">
               <TextSettings settings={settings} onChange={changeSettings} direction={directionControl} />
+            </Popover>
+          )
+        }
+        translate={
+          !canTranslate ? null : overlay ? (
+            <button type="button" className={`icon-btn${translateOpen || translation.showing ? " is-on" : ""}`} aria-label="Translate" title="Translate" aria-haspopup="dialog" aria-expanded={translateOpen} onClick={() => setTranslateOpen((o) => !o)}>
+              <Icon name="translate" size={20} />
+            </button>
+          ) : (
+            <Popover label="Translate" trigger={<Icon name="translate" size={20} />} className="translate-popover" on={translation.showing}>
+              <h3 className="translate-title">Translate</h3>
+              <TranslateChoices t={translation} />
             </Popover>
           )
         }
@@ -1244,6 +1272,7 @@ export function Reader({
         />
       )}
 {listenOpen && overlay && listening(false)}
+      {translateOpen && overlay && canTranslate && <TranslateSheet t={translation} onClose={() => setTranslateOpen(false)} />}
       {lookOpen && !engine.fixed && <ReadingAppearance settings={settings} onChange={changeSettings} onClose={() => setLookOpen(false)} direction={directionControl} />}
       {picture && <PictureViewer picture={picture} onClose={() => setPicture(null)} />}
       {noteEdit && (

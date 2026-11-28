@@ -19,6 +19,7 @@ import { previewWriting } from "../preview/writing";
 import { previewKindle } from "../preview/kindle";
 import { browseStub } from "../preview/browse";
 import type {
+  AiShown,
   AlikeIgnored,
   ItemKind,
   DeviceUnlockKind,
@@ -416,6 +417,10 @@ const unlockSample = params.get("unlock") as DeviceUnlockKind | null;
 /** Find alike: the groups each book is kept out of. */
 const alikeOut = new Map<string, Set<string>>();
 let alikeIgnored: (AlikeIgnored & { kind: ItemKind })[] = [];
+// Whole-book Translate in the preview: "translations" that only mark the text.
+let aiShown: AiShown | null = null;
+const translated = new Map<string, { blocks: string[]; sections: number; name: string }>();
+const translationKey = (bookId: string, engine: string, lang: string, section: number) => `${bookId}|${engine}|${lang}|${section}`;
 const ignoredNow = (kind: ItemKind) => alikeIgnored.filter((g) => g.kind === kind && (!g.until || g.until > new Date().toISOString()));
 const library = () => (empty ? [] : books.filter((b) => !hiddenIds.has(b.id)));
 const collections = previewCollections(library, empty);
@@ -1317,6 +1322,43 @@ export function previewApi(): Api {
     },
     alikeIgnored: async (kind) => ignoredNow(kind).map(({ kind: _, ...g }) => g),
     unignoreAlike: async (id) => void (alikeIgnored = alikeIgnored.filter((g) => g.id !== id)),
+    appleTranslateReady: async () => /Macintosh|iPhone|iPad/.test(navigator.userAgent) && !localStorage.getItem("tbv.preview.windows"),
+    appleTranslate: async (texts, _from, into) => {
+      await new Promise((r) => setTimeout(r, 400));
+      return texts.map((t) => `[${into}] ${t}`);
+    },
+    aiProviders: async () => [
+      { id: "claude", name: "Claude", base: "https://api.anthropic.com/v1", model: "claude-opus-5-5", key: true },
+      { id: "openai", name: "ChatGPT", base: "https://api.openai.com/v1", model: "", key: true },
+      { id: "gemini", name: "Gemini", base: "", model: "", key: true },
+      { id: "custom", name: "Your own", base: "", model: "", key: false },
+    ],
+    aiSetup: async () => aiShown,
+    saveAiSetup: async (setup) => (aiShown = { provider: setup.provider, name: setup.name || (setup.provider === "claude" ? "Claude" : setup.provider), base: setup.base, model: setup.model || "claude-opus-5-5", hasKey: !!setup.key || !!aiShown?.hasKey }),
+    forgetAiSetup: async () => void (aiShown = null),
+    aiModels: async (setup) => {
+      if (setup.provider !== "custom" && !setup.key && !aiShown?.hasKey) throw new Error("Add your key.");
+      return setup.provider === "claude" ? ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] : ["model-a", "model-b"];
+    },
+    aiTranslate: async (texts, _from, into) => {
+      await new Promise((r) => setTimeout(r, 600));
+      return texts.map((t) => `(${into}) ${t}`);
+    },
+    saveTranslation: async (bookId, engine, lang, section, blocks, sections, name) => void translated.set(translationKey(bookId, engine, lang, section), { blocks, sections, name }),
+    translationSection: async (bookId, engine, lang, section) => translated.get(translationKey(bookId, engine, lang, section))?.blocks ?? null,
+    translatedSections: async (bookId, engine, lang) =>
+      [...translated.keys()].filter((k) => k.startsWith(`${bookId}|${engine}|${lang}|`)).map((k) => Number(k.split("|")[3])).sort((a, b) => a - b),
+    bookTranslations: async (bookId) => {
+      const groups = new Map<string, { engine: "apple" | "ai"; lang: string; name: string; done: number; sections: number }>();
+      for (const [k, v] of translated) {
+        const [b, engine, lang] = k.split("|");
+        if (b !== bookId) continue;
+        const g = groups.get(`${engine}|${lang}`) ?? { engine: engine as "apple" | "ai", lang, name: v.name, done: 0, sections: v.sections };
+        g.done += 1;
+        groups.set(`${engine}|${lang}`, g);
+      }
+      return [...groups.values()];
+    },
     seriesListOnline: async (name) => {
       if (name !== "Sherlock Holmes") throw new Error(`No list of the books in ${name} was found online.`);
       const titles = ["A Study in Scarlet", "The Sign of the Four", "The Adventures of Sherlock Holmes", "The Memoirs of Sherlock Holmes", "The Hound of the Baskervilles",

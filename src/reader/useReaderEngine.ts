@@ -12,6 +12,7 @@ import { describeStructuredContent, type StructuredContent, type StructuredTarge
 import type { ReaderSource } from "./formats";
 import { noteKey } from "../lib/shortcuts";
 import { DEFAULT_SETTINGS, highlightHex, readerCss, type PageColors, type ReaderSettings } from "./settings";
+import { swapText } from "./translation";
 
 /** Phones and tablets, which select a word by pressing and holding it. */
 /** How long a finger may stay down for it to count as a tap. */
@@ -104,6 +105,8 @@ export interface ReaderEngine {
   /** Fixed pages: scrolls a little up or down (arrow keys). */
   scrollStep: (direction: 1 | -1) => void;
   scrollByPixels: (distance: number) => void;
+  /** Whole-book Translate: puts the shown translation (or the book's own text) on the pages laid out now. */
+  retranslate: () => void;
 }
 
 const drawable = (a: Annotation) => a.kind !== "bookmark" && !!a.locator.cfi;
@@ -237,7 +240,10 @@ export function useReaderEngine({
   annotations,
   events,
   direction = null,
+  translated,
 }: {
+  /** Whole-book Translate: a section's translated blocks while a translation is shown, else null. */
+  translated?: (index: number) => string[] | null;
   /** The reader's own choice of direction for this book; null keeps the book's. */
   direction?: ReadingDirection | null;
   host: RefObject<HTMLDivElement | null>;
@@ -270,6 +276,8 @@ export function useReaderEngine({
   startRef.current = startCfi;
   const styleRef = useRef({ settings, colors });
   styleRef.current = { settings, colors };
+  const translatedRef = useRef(translated);
+  translatedRef.current = translated;
 
   useEffect(() => {
     const container = host.current;
@@ -350,7 +358,11 @@ export function useReaderEngine({
 
         v.addEventListener("load", (e) => {
           const { doc, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail;
-          if (!v.isFixedLayout) applyReaderOverrides(doc);
+          if (!v.isFixedLayout) {
+            applyReaderOverrides(doc);
+            const blocks = translatedRef.current?.(index);
+            if (blocks) swapText(doc, blocks);
+          }
           if (supportsStructuredContent) doc.addEventListener("load", inspect, true);
           inspect();
           // After the book's own styles have applied, so their colours are what's read.
@@ -574,6 +586,16 @@ export function useReaderEngine({
     fixed,
     scale,
     scrollByPixels: useCallback((distance: number) => viewRef.current?.renderer.scrollByPixels?.(distance), []),
+    retranslate: useCallback(() => {
+      const view = viewRef.current;
+      if (!view || view.isFixedLayout) return;
+      let changed = false;
+      for (const { doc, index } of view.renderer.getContents?.() ?? []) {
+        if (swapText(doc, translatedRef.current?.(index) ?? null)) changed = true;
+      }
+      // Laid out again for the new text's length.
+      if (changed) view.renderer.setStyles?.(readerCss(styleRef.current.settings, styleRef.current.colors));
+    }, []),
     scrollStep: useCallback((direction: 1 | -1) => {
       viewRef.current?.renderer.scrollStep?.(direction);
     }, []),

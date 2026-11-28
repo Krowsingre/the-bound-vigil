@@ -25,6 +25,7 @@ mod lining;
 mod alike;
 mod hidden;
 mod look_up;
+mod translate;
 #[cfg(desktop)]
 mod menu_popup;
 mod localsend;
@@ -2422,6 +2423,18 @@ pub fn run() {
             widgets::widget_refresh,
             look_up::look_up_word,
             look_up::translate_text,
+            look_up::apple_translate_ready,
+            look_up::apple_translate,
+            translate::ai_providers,
+            translate::ai_setup,
+            translate::save_ai_setup,
+            translate::forget_ai_setup,
+            translate::ai_models,
+            translate::ai_translate,
+            translate::save_translation,
+            translate::translation_section,
+            translate::translated_sections,
+            translate::book_translations,
             ios_pick_folder,
             folder_access::keep_folder_access,
             ios_pick_files,

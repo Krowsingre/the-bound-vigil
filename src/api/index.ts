@@ -5,6 +5,11 @@
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
 import type { Found } from "../lib/onlineDetails";
 import type {
+  AiProvider,
+  AiSetup,
+  AiShown,
+  TranslateEngine,
+  TranslationState,
   WatchedBook,
   PageVideo,
   HistoryEntry,
@@ -157,6 +162,20 @@ export interface Api {
   alikeIgnored?(kind: ItemKind): Promise<AlikeIgnored[]>;
   /** Brings an ignored group back. */
   unignoreAlike?(id: string): Promise<void>;
+  /** Whole-book Translate (reader): Apple Translate here (iOS 18, macOS 15 and newer). */
+  appleTranslateReady?(): Promise<boolean>;
+  appleTranslate?(texts: string[], from: string, into: string): Promise<string[]>;
+  aiProviders?(): Promise<AiProvider[]>;
+  aiSetup?(): Promise<AiShown | null>;
+  saveAiSetup?(setup: AiSetup): Promise<AiShown>;
+  forgetAiSetup?(): Promise<void>;
+  /** The models a service offers; also tests the key. */
+  aiModels?(setup: AiSetup): Promise<string[]>;
+  aiTranslate?(texts: string[], from: string, into: string): Promise<string[]>;
+  saveTranslation?(bookId: string, engine: TranslateEngine, lang: string, section: number, blocks: string[], sections: number, name: string): Promise<void>;
+  translationSection?(bookId: string, engine: TranslateEngine, lang: string, section: number): Promise<string[] | null>;
+  translatedSections?(bookId: string, engine: TranslateEngine, lang: string): Promise<number[]>;
+  bookTranslations?(bookId: string): Promise<TranslationState[]>;
   /** A series' books as listed online, for suggestions only (nothing is kept). */
   seriesListOnline?(name: string, author: string): Promise<SeriesEntry[]>;
   /** "Add anyway" for a book the import skipped as deleted before: the same file, queued again. */
@@ -986,6 +1005,19 @@ function appApi(): Api {
     ignoreAlike: async (kind, name, author, keys, hours) => (await core).invoke<AlikeIgnored>("ignore_alike", { kind, name, author, keys, hours }),
     alikeIgnored: async (kind) => (await core).invoke<AlikeIgnored[]>("alike_ignored", { kind }),
     unignoreAlike: async (id) => (await core).invoke("unignore_alike", { id }),
+    appleTranslateReady: async () => (await core).invoke<boolean>("apple_translate_ready"),
+    appleTranslate: async (texts, from, into) => (await core).invoke<string[]>("apple_translate", { texts, from, into }),
+    aiProviders: async () => (await core).invoke<AiProvider[]>("ai_providers"),
+    aiSetup: async () => (await core).invoke<AiShown | null>("ai_setup"),
+    saveAiSetup: async (setup) => (await core).invoke<AiShown>("save_ai_setup", { setup }),
+    forgetAiSetup: async () => (await core).invoke("forget_ai_setup"),
+    aiModels: async (setup) => (await core).invoke<string[]>("ai_models", { setup }),
+    aiTranslate: async (texts, from, into) => (await core).invoke<string[]>("ai_translate", { texts, from, into }),
+    saveTranslation: async (bookId, engine, lang, section, blocks, sections, name) =>
+      (await core).invoke("save_translation", { bookId, engine, lang, section, blocks, sections, name }),
+    translationSection: async (bookId, engine, lang, section) => (await core).invoke<string[] | null>("translation_section", { bookId, engine, lang, section }),
+    translatedSections: async (bookId, engine, lang) => (await core).invoke<number[]>("translated_sections", { bookId, engine, lang }),
+    bookTranslations: async (bookId) => (await core).invoke<TranslationState[]>("book_translations", { bookId }),
     seriesListOnline: async (name, author) => (await core).invoke<SeriesEntry[]>("series_list_online", { name, author }),
     importAgain: async (id) => (await core).invoke<boolean>("import_again", { id }),
     importQueue: async () => (await core).invoke<ImportsView>("import_queue"),

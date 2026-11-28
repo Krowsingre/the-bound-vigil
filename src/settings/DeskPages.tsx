@@ -2,6 +2,7 @@
 // Library and Management, built from the framework in attune.tsx to the approved pictures
 // in tbv-next/0.168 (mock3, library5). Phones keep their own pages for now.
 
+import { TranslateSection } from "./AiSection";
 import { useState } from "react";
 import { api, isApp } from "../api";
 import { useToast } from "../components/Toast";
@@ -321,6 +322,7 @@ export function DeskReading() {
           </AtRow>
         </AtRows>
       </AtSection>
+      <TranslateSection on={reader.wholeBookTranslate} onChange={(wholeBookTranslate) => change({ wholeBookTranslate })} />
     </AtPage>
   );
 }

@@ -2349,3 +2349,78 @@
   align-items: center;
   gap: 2px;
 }
+
+/* Whole-book Translate (0.174): a drop-down after Aa on computers, a sheet on phones. */
+.reader-top .translate-popover {
+  width: 320px;
+  max-height: calc(100vh - var(--header-h) - 24px);
+  overflow-y: auto;
+}
+
+.translate-title {
+  margin: 0 0 12px;
+  font: 400 20px var(--font-serif);
+}
+
+.translate-choices {
+  display: grid;
+  gap: 14px;
+}
+
+.translate-into {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunk, var(--surface));
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.translate-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.translate-count {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.translate-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-sunk, var(--border));
+  overflow: hidden;
+}
+
+.translate-bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}
+
+.translate-sheet .translate-choices {
+  gap: 18px;
+  padding-bottom: 8px;
+}
+
+.translate-sheet .choice-row button {
+  height: 42px;
+  font-size: 15px;
+}
+
+.translate-sheet .translate-into {
+  height: 44px;
+  font-size: 15px;
+}

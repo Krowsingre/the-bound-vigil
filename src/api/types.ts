@@ -703,6 +703,44 @@ export interface AlikeIgnored {
   until: string | null;
 }
 
+/** A service the reader's own AI can be (Attunement). */
+export interface AiProvider {
+  id: string;
+  name: string;
+  base: string;
+  model: string;
+  key: boolean;
+}
+
+/** The AI set up on this device; the key stays hidden. */
+export interface AiShown {
+  provider: string;
+  name: string;
+  base: string;
+  model: string;
+  hasKey: boolean;
+}
+
+/** What Attunement saves; an empty key keeps the one already kept. */
+export interface AiSetup {
+  provider: string;
+  name: string;
+  base: string;
+  model: string;
+  key: string;
+}
+
+export type TranslateEngine = "apple" | "ai";
+
+/** How far one whole-book translation has got. */
+export interface TranslationState {
+  engine: TranslateEngine;
+  lang: string;
+  name: string;
+  done: number;
+  sections: number;
+}
+
 /** Find alike: books by one author with alike titles, and the series they're in. */
 export interface AlikeGroup {
   /** Every key the group was found by; keeping a book out stores them. */
