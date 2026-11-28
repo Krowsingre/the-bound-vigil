@@ -25,6 +25,8 @@ mod lining;
 mod alike;
 mod hidden;
 mod look_up;
+mod translate;
+mod suggest;
 #[cfg(desktop)]
 mod menu_popup;
 mod localsend;
@@ -2355,6 +2357,9 @@ pub fn run() {
                 }
                 let _ = telling.emit("library-changed", ());
             });
+            // Sorting suggestions (no AI): the rules over the library, then a
+            // few series' lists online for missing numbers, in the background.
+            suggest::start(library.clone(), app.handle().clone());
             // A phone keeps room: books fetched just to open go after a
             // while unopened, and covers share a set amount of room.
             #[cfg(mobile)]
@@ -2422,6 +2427,22 @@ pub fn run() {
             widgets::widget_refresh,
             look_up::look_up_word,
             look_up::translate_text,
+            look_up::apple_translate_ready,
+            look_up::apple_translate,
+            translate::ai_providers,
+            translate::ai_setup,
+            translate::save_ai_setup,
+            translate::forget_ai_setup,
+            translate::ai_models,
+            translate::ai_translate,
+            translate::save_translation,
+            translate::translation_section,
+            translate::translated_sections,
+            translate::book_translations,
+            suggest::suggestions,
+            suggest::suggestion_count,
+            suggest::answer_suggestions,
+            suggest::look_for_suggestions,
             ios_pick_folder,
             folder_access::keep_folder_access,
             ios_pick_files,
@@ -2465,6 +2486,7 @@ pub fn run() {
             browser::browser_other_tabs,
             browser::browser_sessions,
             browser::put_browser_session,
+            browser::update_live_session,
             browser::remove_browser_session,
             browser::browser_add_download,
             browser::browser_keep_download,
@@ -2571,6 +2593,9 @@ pub fn run() {
             alike::kept_out_of_alike,
             alike::include_in_alike,
             alike::kept_out_books,
+            alike::ignore_alike,
+            alike::alike_ignored,
+            alike::unignore_alike,
             alike::series_list_online,
             save_copies,
             merge_reading,

@@ -239,7 +239,7 @@ function watchAuthorItem(author: string): MenuEntry {
 
 function downloadItem(book: BookPreview, actions: BookActions): MenuEntry {
   if (actions.stopDownload && isDownloading(book.id))
-    return { label: "Stop download", icon: "close", hint: "Coming down now", onSelect: () => actions.stopDownload?.(book) };
+    return { label: "Stop download", icon: "close", hint: "Downloading now", onSelect: () => actions.stopDownload?.(book) };
   if (book.fileUnavailable) return { label: "Download", icon: "download", hint: "File not in the cloud", disabled: true };
   if (book.availability === "cloud")
     return { label: "Download", icon: "download", disabled: !actions.download, onSelect: () => actions.download?.(book) };

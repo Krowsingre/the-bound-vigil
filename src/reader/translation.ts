@@ -1,0 +1,150 @@
+// Whole-book Translate (embre, 28 November): a book read in another language
+// inside the same book, swapped at will. The book file is never touched: each
+// section's text blocks are translated in reading order and kept in the
+// library, and the reader puts them in place of the original's while that
+// translation is shown, then puts the original back.
+
+import { api } from "../api";
+import type { TranslateEngine } from "../api/types";
+
+/** The blocks of text a section is made of, translated one for one. */
+const BLOCK = "p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, figcaption, td, th, caption, pre";
+
+/** The innermost blocks of a page that hold text, in reading order. */
+export function textBlocks(doc: Document): Element[] {
+  const body = doc.body ?? doc.documentElement;
+  if (!body) return [];
+  return [...body.querySelectorAll(BLOCK)].filter((el) => !el.querySelector(BLOCK) && !!el.textContent?.trim());
+}
+
+export const blockText = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
+
+/** The blocks of each page as the book has them, found before any is swapped. */
+const pageBlocks = new WeakMap<Document, Element[]>();
+/** What a block held before its translation went in. */
+const originals = new WeakMap<Element, Node[]>();
+
+/** Puts a translation's blocks in place on a page, or the book's own text back (null). */
+export function swapText(doc: Document, blocks: string[] | null | undefined): boolean {
+  let list = pageBlocks.get(doc);
+  if (!list) {
+    list = textBlocks(doc);
+    pageBlocks.set(doc, list);
+  }
+  let changed = false;
+  list.forEach((el, i) => {
+    const text = blocks?.[i];
+    if (text != null && text !== "") {
+      if (!originals.has(el)) originals.set(el, [...el.childNodes]);
+      if (el.textContent !== text) {
+        el.textContent = text;
+        changed = true;
+      }
+    } else {
+      const own = originals.get(el);
+      if (own) {
+        el.replaceChildren(...own);
+        originals.delete(el);
+        changed = true;
+      }
+    }
+  });
+  return changed;
+}
+
+/** Languages a book can be translated into, by code. */
+export const INTO_LANGUAGES = [
+  "en", "es", "fr", "de", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "uk", "ru", "tr", "el", "ar", "he", "hi", "id", "vi", "th", "ja", "ko", "zh-Hans", "zh-Hant",
+];
+
+/** A language's own name in English ("German"), or null when the code isn't one. */
+export function languageName(code: string | null | undefined): string | null {
+  if (!code) return null;
+  try {
+    const name = new Intl.DisplayNames(["en"], { type: "language" }).of(code);
+    return name && name.toLowerCase() !== code.toLowerCase() ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Just the language of a code ("de-AT" → "de"). */
+export const baseLanguage = (code: string | null | undefined) => (code ?? "").split(/[-_]/)[0].toLowerCase();
+
+/** The language picked first for Into: this device's own, unless the book is in it. */
+export function firstInto(bookLang: string | null): string {
+  const own = typeof navigator === "undefined" ? "en" : baseLanguage(navigator.language) || "en";
+  const pick = INTO_LANGUAGES.includes(own) ? own : "en";
+  if (pick !== baseLanguage(bookLang)) return pick;
+  return pick === "en" ? "es" : "en";
+}
+
+/** Splits texts into batches the translator takes at once. */
+export function batches(texts: string[], engine: TranslateEngine): string[][] {
+  const most = engine === "ai" ? 6000 : 20000;
+  const count = engine === "ai" ? 80 : 50;
+  const out: string[][] = [];
+  let now: string[] = [];
+  let size = 0;
+  for (const text of texts) {
+    if (now.length && (size + text.length > most || now.length >= count)) {
+      out.push(now);
+      now = [];
+      size = 0;
+    }
+    now.push(text);
+    size += text.length;
+  }
+  if (now.length) out.push(now);
+  return out;
+}
+
+interface Section {
+  createDocument?: () => Promise<Document> | Document;
+}
+
+/**
+ * Translates a book a section at a time, keeping each as it's done, so a
+ * paused translation carries on where it stopped. Sections already done are
+ * skipped.
+ */
+export async function translateBook({
+  sections,
+  bookId,
+  engine,
+  from,
+  into,
+  name,
+  stopped,
+  onSection,
+}: {
+  sections: Section[];
+  bookId: string;
+  engine: TranslateEngine;
+  /** Codes ("de"); empty when the book doesn't say. */
+  from: string;
+  into: string;
+  name: string;
+  stopped: () => boolean;
+  onSection: (index: number, blocks: string[], done: number) => void;
+}): Promise<void> {
+  const done = new Set(await api.translatedSections!(bookId, engine, into));
+  const total = sections.length;
+  const fromName = languageName(from) ?? "the book's language";
+  const intoName = languageName(into) ?? into;
+  for (let index = 0; index < total; index++) {
+    if (stopped()) return;
+    if (done.has(index)) continue;
+    const doc = await sections[index].createDocument?.();
+    const texts = doc ? textBlocks(doc).map(blockText) : [];
+    const out: string[] = [];
+    // A section once begun is finished and kept, so nothing paid for is lost on Pause.
+    for (const batch of batches(texts, engine)) {
+      const translated = engine === "apple" ? await api.appleTranslate!(batch, baseLanguage(from), into) : await api.aiTranslate!(batch, fromName, intoName);
+      out.push(...batch.map((t, i) => translated[i] ?? t));
+    }
+    await api.saveTranslation!(bookId, engine, into, index, out, total, name);
+    done.add(index);
+    onSection(index, out, done.size);
+  }
+}

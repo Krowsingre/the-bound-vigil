@@ -100,6 +100,7 @@ type Calls = Pick<
   | "browserClearForms"
   | "browserSessions"
   | "putBrowserSession"
+  | "updateLiveSession"
   | "removeBrowserSession"
 >;
 
@@ -416,6 +417,12 @@ export function browseStub(): Calls {
       const kept = { ...session, deviceId: previewSessions[at]?.deviceId ?? "here", device: previewSessions[at]?.device };
       if (at >= 0) previewSessions[at] = kept;
       else previewSessions.push(kept);
+    },
+    updateLiveSession: async (session) => {
+      const at = previewSessions.findIndex((s) => s.id === session.id);
+      if (at < 0) return false;
+      previewSessions[at] = { ...previewSessions[at], tabs: session.tabs, active: session.active };
+      return true;
     },
     removeBrowserSession: async (id) => {
       previewSessions = previewSessions.filter((s) => s.id !== id);

@@ -306,7 +306,7 @@ export function listenForDownloads(toast: (message: string) => void) {
 export function downloadState(d: Fetched): string {
   switch (d.state) {
     case "coming":
-      return "Coming down…";
+      return "Downloading…";
     case "checking":
       return "Checking file…";
     case "failed":

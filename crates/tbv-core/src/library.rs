@@ -815,6 +815,55 @@ const MIGRATIONS: &[&str] = &[
     // `binned_at` is when, synced with the book; restoring clears it, and
     // once the days have passed the book is deleted for good.
     "ALTER TABLE books ADD COLUMN binned_at TEXT;",
+    // v52: Find alike groups ignored (embre, 28 November), for some hours or
+    // for good (`until` empty), by the keys the group was found by. Synced.
+    r#"
+    CREATE TABLE alike_ignored (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        keys TEXT NOT NULL,
+        until TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+    );
+    "#,
+    // v53: whole-book translations (embre, 28 November), one row per
+    // section, made by Apple Translate or the reader's own AI. `blocks` is
+    // the section's translated text blocks in reading order. Synced, so a
+    // book translated once reads translated on every device.
+    r#"
+    CREATE TABLE book_translations (
+        book_id TEXT NOT NULL,
+        engine TEXT NOT NULL,
+        lang TEXT NOT NULL,
+        section INTEGER NOT NULL,
+        blocks TEXT NOT NULL,
+        sections INTEGER NOT NULL,
+        name TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (book_id, engine, lang, section)
+    );
+    "#,
+    // v54: sorting suggestions found without AI (embre, 28 November), each
+    // waiting for Approve or Deny. Synced, so a denied one stays denied on
+    // every device; `before` holds the edits an approval replaced, for Undo.
+    r#"
+    CREATE TABLE suggestions (
+        id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        was TEXT NOT NULL,
+        now TEXT NOT NULL,
+        changes TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open',
+        before TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

@@ -84,6 +84,9 @@ mod mac {
     extern "C" {
         fn tbv_mac_look_up(text: *const c_char, x: f64, y: f64, width: f64, height: f64);
         fn tbv_mac_translate(text: *const c_char, x: f64, y: f64, width: f64, height: f64) -> bool;
+        fn tbv_mac_book_translate_ready() -> bool;
+        fn tbv_mac_book_translate(texts: *const c_char, from: *const c_char, into: *const c_char) -> *mut c_char;
+        fn free(pointer: *mut std::ffi::c_void);
     }
 
     pub fn look_up(text: &str, spot: Spot) {
@@ -94,5 +97,63 @@ mod mac {
     pub fn translate(text: &str, spot: Spot) -> bool {
         let Ok(text) = CString::new(text) else { return false };
         unsafe { tbv_mac_translate(text.as_ptr(), spot.x, spot.y, spot.width, spot.height) }
+    }
+
+    pub fn book_translate_ready() -> bool {
+        unsafe { tbv_mac_book_translate_ready() }
+    }
+
+    /// Apple Translate on the Mac (BookTranslate.swift), waiting for it.
+    pub fn book_translate(texts: &[String], from: &str, into: &str) -> Result<Vec<String>, String> {
+        let list = CString::new(serde_json::to_string(texts).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let from = CString::new(from).map_err(|e| e.to_string())?;
+        let into = CString::new(into).map_err(|e| e.to_string())?;
+        let answer = unsafe { tbv_mac_book_translate(list.as_ptr(), from.as_ptr(), into.as_ptr()) };
+        if answer.is_null() {
+            return Err("Apple Translate didn't answer.".into());
+        }
+        // SAFETY: a NUL-terminated string from strdup, freed here once read.
+        let text = unsafe { std::ffi::CStr::from_ptr(answer) }.to_string_lossy().into_owned();
+        unsafe { free(answer.cast()) };
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if let Some(error) = value.get("error").and_then(|e| e.as_str()) {
+            return Err(error.to_string());
+        }
+        serde_json::from_value(value.get("texts").cloned().unwrap_or_default()).map_err(|e| e.to_string())
+    }
+}
+
+/// Whether Apple Translate can translate whole books here (iOS 18 and macOS 15 and newer).
+#[tauri::command]
+pub async fn apple_translate_ready() -> Result<bool, String> {
+    #[cfg(target_os = "ios")]
+    {
+        return tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::book_translate_ready).await.map_err(|e| e.to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return Ok(mac::book_translate_ready());
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    Ok(false)
+}
+
+/// Translates a batch of a book's text blocks with Apple Translate, keeping their order.
+#[tauri::command]
+pub async fn apple_translate(texts: Vec<String>, from: String, into: String) -> Result<Vec<String>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::book_translate(&texts, &from, &into))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || mac::book_translate(&texts, &from, &into)).await.map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    {
+        let _ = (texts, from, into);
+        Err("Apple Translate isn't on this device.".into())
     }
 }

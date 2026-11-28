@@ -9,6 +9,29 @@ import { Panel } from "./StartPanels";
 type SessionTab = Pick<BrowserTab, "url" | "title" | "pinned">;
 export type SavedSession = BrowserSession;
 
+/** The session open now: its tabs are kept as they change, with no saving over. */
+export interface LiveSession {
+  id: string;
+  name: string;
+}
+const LIVE_KEY = "tbv.browser.liveSession";
+export function readLiveSession(): LiveSession | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LIVE_KEY) ?? "null") as LiveSession | null;
+    return saved && typeof saved.id === "string" && typeof saved.name === "string" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+export function writeLiveSession(live: LiveSession | null) {
+  try {
+    if (live) localStorage.setItem(LIVE_KEY, JSON.stringify(live));
+    else localStorage.removeItem(LIVE_KEY);
+  } catch {
+    // Only remembered for next time.
+  }
+}
+
 /** Where sessions were kept before the library kept (and synced) them. */
 const key = "tbv.browser.sessions";
 function validUrl(url: unknown): url is string {
@@ -83,8 +106,12 @@ type Pending =
   | { action: "same-name"; session: SavedSession; saving: SavedSession }
   | { action: "new" };
 
-export function SessionsPanel({ current, onLoad, onNew, onClose, bare = false }: {
+export function SessionsPanel({ current, live, onLive, onLoad, onNew, onClose, bare = false }: {
   current: TabsState;
+  /** The session open now, which keeps itself. */
+  live: string | null;
+  /** A session saved from the open tabs becomes the open one; deleting it, none. */
+  onLive: (live: LiveSession | null) => void;
   /** Inside the tabs workspace, with no window of its own. */
   bare?: boolean;
   onLoad: (session: SavedSession) => void;
@@ -141,16 +168,18 @@ export function SessionsPanel({ current, onLoad, onNew, onClose, bare = false }:
       case "load":
         return { text: `Open “${p.session.name}”? Your open tabs will close.`, buttons: [{ label: "Open", primary: true, act: () => onLoad(p.session) }] };
       case "delete":
-        return { text: `Delete “${p.session.name}”?`, buttons: [{ label: "Delete", primary: true, act: () => void store(() => api.removeBrowserSession(p.session.id)) }] };
+        return { text: `Delete “${p.session.name}”?`, buttons: [{ label: "Delete", primary: true, act: () => void store(() => api.removeBrowserSession(p.session.id), () => p.session.id === live && onLive(null)) }] };
       case "overwrite":
         return {
           text: `Replace “${p.session.name}” with your ${tabCount(snapshot.tabs.length)} open now?`,
-          buttons: [{ label: "Replace", primary: true, act: () => void store(() => api.putBrowserSession({ ...p.session, ...snapshot }), () => toast(`Saved over “${p.session.name}”.`)) }],
+          buttons: [{ label: "Replace", primary: true, act: () => void store(() => api.putBrowserSession({ ...p.session, ...snapshot }), () => (onLive({ id: p.session.id, name: p.session.name }), toast(`Saved over “${p.session.name}”.`))) }],
         };
       case "same-name":
         return {
           text: `“${p.session.name}” already exists. Replace it?`,
-          buttons: [{ label: "Replace", primary: true, act: () => void store(() => api.putBrowserSession({ ...p.saving, id: p.session.id }), thenNew ? onNew : undefined) }],
+          buttons: [{ label: "Replace", primary: true, act: () => void store(() => api.putBrowserSession({ ...p.saving, id: p.session.id }), thenNew ? onNew : () => {
+            if (isOpenTabs(p.saving)) onLive({ id: p.session.id, name: p.saving.name });
+          }) }],
         };
       case "new":
         return snapshot.tabs.length
@@ -165,6 +194,9 @@ export function SessionsPanel({ current, onLoad, onNew, onClose, bare = false }:
     }
   };
 
+  /** Whether a draft is the tabs open now, saved as a session. */
+  const isOpenTabs = (saving: SavedSession) =>
+    saving.tabs.length === snapshot.tabs.length && saving.tabs.every((tab, i) => tab.url === snapshot.tabs[i].url);
   const Frame = bare ? BareFrame : Panel;
   return (
     <Frame title="Sessions" onClose={onClose}>
@@ -192,7 +224,9 @@ export function SessionsPanel({ current, onLoad, onNew, onClose, bare = false }:
           // Saving under a name that's taken saves over that session, once agreed.
           const same = sessions.find((session) => session.id !== draft.id && session.name.trim().toLocaleLowerCase() === updated.name.toLocaleLowerCase());
           if (same) setPending({ action: "same-name", session: same, saving: updated });
-          else void store(() => api.putBrowserSession(updated), thenNew ? onNew : undefined);
+          else void store(() => api.putBrowserSession(updated), thenNew ? onNew : () => {
+            if (updated.id === live || isOpenTabs(updated)) onLive({ id: updated.id, name: updated.name });
+          });
         }}>
           <label>Session name <input autoFocus required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
           <ol className="browser-session-tabs">
@@ -232,7 +266,11 @@ export function SessionsPanel({ current, onLoad, onNew, onClose, bare = false }:
                       <button type="button" className="browser-history-open" onClick={() => setPending({ session, action: "load" })}>
                         <span className="browser-download-name"><b>{session.name}</b><span className="muted">{tabCount(session.tabs.length)}</span></span>
                       </button>
-                      <button type="button" className="btn btn-quiet btn-small" disabled={!snapshot.tabs.length} title="Replace this session with the tabs open now" onClick={() => setPending({ session, action: "overwrite" })}>Save over</button>
+                      {session.id === live ? (
+                        <span className="session-open">Open</span>
+                      ) : (
+                        <button type="button" className="btn btn-quiet btn-small" disabled={!snapshot.tabs.length} title="Replace this session with the tabs open now" onClick={() => setPending({ session, action: "overwrite" })}>Save over</button>
+                      )}
                       <button type="button" className="icon-btn" aria-label={`Edit ${session.name}`} onClick={() => (setThenNew(false), setDraft(session))}><Icon name="edit" size={15} /></button>
                       <button type="button" className="icon-btn" aria-label={`Delete ${session.name}`} onClick={() => setPending({ session, action: "delete" })}><Icon name="close" size={15} /></button>
                     </li>

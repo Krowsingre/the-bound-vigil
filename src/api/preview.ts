@@ -19,6 +19,10 @@ import { previewWriting } from "../preview/writing";
 import { previewKindle } from "../preview/kindle";
 import { browseStub } from "../preview/browse";
 import type {
+  Suggestion,
+  AiShown,
+  AlikeIgnored,
+  ItemKind,
   DeviceUnlockKind,
   HiddenLock,
   BookLocation,
@@ -413,6 +417,19 @@ let hiddenLockSample: HiddenLock | null = null;
 const unlockSample = params.get("unlock") as DeviceUnlockKind | null;
 /** Find alike: the groups each book is kept out of. */
 const alikeOut = new Map<string, Set<string>>();
+let alikeIgnored: (AlikeIgnored & { kind: ItemKind })[] = [];
+let previewSuggestions: Suggestion[] = [
+  { id: "sg1", bookId: "b1", title: "Brew Master: A LitRPG Adventure", reason: "Name order", was: "Sentar, Bruce", now: "Bruce Sentar", state: "open" },
+  { id: "sg2", bookId: "b1", title: "Brew Master: A LitRPG Adventure", reason: "Tag line", was: "Brew Master: A LitRPG Adventure", now: "Brew Master", state: "open" },
+  { id: "sg3", bookId: "b2", title: "BOX - Dungeon Diving", reason: "Box label", was: "BOX - Dungeon Diving", now: "Dungeon Diving", state: "open" },
+  { id: "sg4", bookId: "b3", title: "Dawn (Cradle Book 4)", reason: "Series in title", was: "Dawn (Cradle Book 4)", now: "Dawn · Cradle 4", state: "open" },
+  { id: "sg5", bookId: "b4", title: "Reaper", reason: "Series list", was: "Cradle, no number", now: "Cradle 10", state: "open" },
+];
+// Whole-book Translate in the preview: "translations" that only mark the text.
+let aiShown: AiShown | null = null;
+const translated = new Map<string, { blocks: string[]; sections: number; name: string }>();
+const translationKey = (bookId: string, engine: string, lang: string, section: number) => `${bookId}|${engine}|${lang}|${section}`;
+const ignoredNow = (kind: ItemKind) => alikeIgnored.filter((g) => g.kind === kind && (!g.until || g.until > new Date().toISOString()));
 const library = () => (empty ? [] : books.filter((b) => !hiddenIds.has(b.id)));
 const collections = previewCollections(library, empty);
 let annotations: Annotation[] = empty ? [] : sampleAnnotations(books);
@@ -1147,7 +1164,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.173.0", version: "0.173.0", notes: "The Bound Vigil 0.173.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.174.0", version: "0.174.0", notes: "The Bound Vigil 0.174.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1279,6 +1296,7 @@ export function previewApi(): Api {
         const keys = [`${author.toLowerCase()}|alike`];
         const shown = list.filter((b) => !keys.some((k) => alikeOut.get(b.id)?.has(k)));
         if (shown.length < 2 || !shown.some((b) => !b.series) || !shown.some((b) => b.series)) return [];
+        if (ignoredNow(kind).some((g) => g.keys.some((k) => keys.includes(k)))) return [];
         const seen = new Map<string, string>();
         return [{
           keys,
@@ -1304,6 +1322,57 @@ export function previewApi(): Api {
     keptOutOfAlike: async (bookId) => alikeOut.has(bookId),
     keptOutBooks: async () => library().filter((b) => alikeOut.has(b.id)),
     includeInAlike: async (bookId) => void alikeOut.delete(bookId),
+    ignoreAlike: async (kind, name, author, keys, hours) => {
+      const until = hours == null ? null : new Date(Date.now() + hours * 3_600_000).toISOString();
+      const ignored = { id: `ignored-${Date.now()}`, name, author, keys, until };
+      alikeIgnored = [...alikeIgnored, { ...ignored, kind }];
+      return ignored;
+    },
+    alikeIgnored: async (kind) => ignoredNow(kind).map(({ kind: _, ...g }) => g),
+    unignoreAlike: async (id) => void (alikeIgnored = alikeIgnored.filter((g) => g.id !== id)),
+    suggestions: async () => previewSuggestions.filter((s) => s.state === "open"),
+    suggestionCount: async () => previewSuggestions.filter((s) => s.state === "open").length,
+    answerSuggestions: async (ids, answer) => {
+      previewSuggestions = previewSuggestions.map((s) => (ids.includes(s.id) ? { ...s, state: answer } : s));
+    },
+    lookForSuggestions: async () => undefined,
+    appleTranslateReady: async () => /Macintosh|iPhone|iPad/.test(navigator.userAgent) && !localStorage.getItem("tbv.preview.windows"),
+    appleTranslate: async (texts, _from, into) => {
+      await new Promise((r) => setTimeout(r, 400));
+      return texts.map((t) => `[${into}] ${t}`);
+    },
+    aiProviders: async () => [
+      { id: "claude", name: "Claude", base: "https://api.anthropic.com/v1", model: "claude-opus-5-5", key: true },
+      { id: "openai", name: "ChatGPT", base: "https://api.openai.com/v1", model: "", key: true },
+      { id: "gemini", name: "Gemini", base: "", model: "", key: true },
+      { id: "custom", name: "Your own", base: "", model: "", key: false },
+    ],
+    aiSetup: async () => aiShown,
+    saveAiSetup: async (setup) => (aiShown = { provider: setup.provider, name: setup.name || (setup.provider === "claude" ? "Claude" : setup.provider), base: setup.base, model: setup.model || "claude-opus-5-5", hasKey: !!setup.key || !!aiShown?.hasKey }),
+    forgetAiSetup: async () => void (aiShown = null),
+    aiModels: async (setup) => {
+      if (setup.provider !== "custom" && !setup.key && !aiShown?.hasKey) throw new Error("Add your key.");
+      return setup.provider === "claude" ? ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"] : ["model-a", "model-b"];
+    },
+    aiTranslate: async (texts, _from, into) => {
+      await new Promise((r) => setTimeout(r, 600));
+      return texts.map((t) => `(${into}) ${t}`);
+    },
+    saveTranslation: async (bookId, engine, lang, section, blocks, sections, name) => void translated.set(translationKey(bookId, engine, lang, section), { blocks, sections, name }),
+    translationSection: async (bookId, engine, lang, section) => translated.get(translationKey(bookId, engine, lang, section))?.blocks ?? null,
+    translatedSections: async (bookId, engine, lang) =>
+      [...translated.keys()].filter((k) => k.startsWith(`${bookId}|${engine}|${lang}|`)).map((k) => Number(k.split("|")[3])).sort((a, b) => a - b),
+    bookTranslations: async (bookId) => {
+      const groups = new Map<string, { engine: "apple" | "ai"; lang: string; name: string; done: number; sections: number }>();
+      for (const [k, v] of translated) {
+        const [b, engine, lang] = k.split("|");
+        if (b !== bookId) continue;
+        const g = groups.get(`${engine}|${lang}`) ?? { engine: engine as "apple" | "ai", lang, name: v.name, done: 0, sections: v.sections };
+        g.done += 1;
+        groups.set(`${engine}|${lang}`, g);
+      }
+      return [...groups.values()];
+    },
     seriesListOnline: async (name) => {
       if (name !== "Sherlock Holmes") throw new Error(`No list of the books in ${name} was found online.`);
       const titles = ["A Study in Scarlet", "The Sign of the Four", "The Adventures of Sherlock Holmes", "The Memoirs of Sherlock Holmes", "The Hound of the Baskervilles",

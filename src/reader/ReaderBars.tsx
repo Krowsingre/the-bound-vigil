@@ -24,6 +24,7 @@ export function ReaderTopBar({
   bookInfoOpen,
   onToggleBookInfo,
   textSettings,
+  translate,
   readAloud,
   bookmarked,
   onToggleBookmark,
@@ -44,6 +45,8 @@ export function ReaderTopBar({
   bookInfoOpen: boolean;
   onToggleBookInfo: () => void;
   textSettings: ReactNode;
+  /** Whole-book Translate, right after Aa; none when it's turned off. */
+  translate?: ReactNode;
   readAloud: ReactNode;
   bookmarked: boolean;
   onToggleBookmark: () => void;
@@ -131,6 +134,7 @@ export function ReaderTopBar({
             <div className="reader-top-tools" ref={tools}>
               {contents}
               {textSettings}
+              {translate}
               {readAloud}
               {bookmark}
               {notes}
@@ -165,6 +169,7 @@ export function ReaderTopBar({
         </button>
         <span className="reader-top-spacer" data-tauri-drag-region />
         {textSettings}
+        {translate}
         {readAloud}
         {bookmark}
         {more}
