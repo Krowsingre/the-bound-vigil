@@ -1,25 +1,40 @@
 import CloudKit
 import UIKit
 
-/// Send to a TBV friend (embre, 19 November): books go to another TBV user
-/// anywhere, through Apple's CloudKit, with no server of TBV's own.
+/// Send to Oathkin (embre, 28 November): books go only to someone saved in
+/// Oathkin, through Apple's CloudKit, with no server of TBV's own.
 ///
-/// Sending puts the books in a zone of the sender's own iCloud (one zone per
-/// send, records of type "SentBook" holding each file) and shares the zone
-/// read-only with anyone who has its link. The link goes out through the
-/// Share sheet. Sends older than 30 days are deleted, so the sender's iCloud
-/// doesn't fill up.
+/// Three kinds of record take part (set up in the CloudKit Console):
 ///
-/// Receiving: tapping the link opens TBV (iOS hands the app delegate the
-/// share), or the link is pasted into TBV. Either way the share is accepted,
-/// each book is brought down into the shared inbox the share-sheet add-on
-/// uses, and TBV adds them as it does shared books.
+/// - "SentBook", in the sender's own iCloud: one per book, holding its file.
+///   Each send gets a zone of its own ("Sent-<seconds>-<id>"), shared
+///   read-only with the one person it was sent to and nobody else.
+/// - "Signet", in the public database: how a Signet is found. Its record is
+///   named "Signet-<code>"; fields `code` (the Signet, e.g. TBV-7K3Q-9F2M) and
+///   `owner` (the iCloud account's id in TBV's container, which is neither a
+///   name nor an email). The first account to publish a Signet keeps it, as
+///   only a record's creator can change it.
+/// - "Delivery", in the public database: tells the person a send is waiting.
+///   Named "Delivery-<zone name>"; fields `to` (their `owner` id), `from` (the
+///   sender's Signet) and `link` (the share's link, which only they can open).
+///
+/// Receiving: TBV looks for Deliveries addressed to this iCloud account and
+/// opens only those whose `from` is in Oathkin. Each send's books are brought
+/// down into the shared inbox the share-sheet add-on uses, and TBV adds them
+/// as it does shared books. Sends older than 30 days are deleted, with their
+/// Deliveries, so the sender's iCloud doesn't fill up.
 @available(iOS 15.0, *)
 final class TbvFriendShare: NSObject {
   static let shared = TbvFriendShare()
   static let arrived = Notification.Name("TBVFriendBooksArrived")
   private let container = CKContainer(identifier: "iCloud.com.krowsingre.theboundvigil")
   private let recordType = "SentBook"
+  private let signetType = "Signet"
+  private let deliveryType = "Delivery"
+  /// Deliveries already brought in (or gone), by record name, so each comes once.
+  private let takenKey = "TBVDeliveriesTaken"
+  private var checking = false
+  private let gate = NSLock()
   private let keepDays: Double = 30
   private var started = false
 
@@ -49,8 +64,101 @@ final class TbvFriendShare: NSObject {
 
   // MARK: Sending
 
-  /// Shares the files and answers the link.
-  func send(paths: [String], titles: [String], done: @escaping (Result<URL, Error>) -> Void) {
+  /// This iCloud account's id in TBV's container: a Signet's `owner`.
+  private func me(_ done: @escaping (Result<String, Error>) -> Void) {
+    container.fetchUserRecordID { id, error in
+      if let id = id { done(.success(id.recordName)) } else { done(.failure(error ?? Self.problem("iCloud didn't say who's signed in."))) }
+    }
+  }
+
+  private static func signetID(_ code: String) -> CKRecord.ID { CKRecord.ID(recordName: "Signet-\(code)") }
+
+  /// Whose iCloud a Signet belongs to.
+  private func owner(of code: String, done: @escaping (Result<String?, Error>) -> Void) {
+    container.publicCloudDatabase.fetch(withRecordID: Self.signetID(code)) { record, error in
+      if let record = record { done(.success(record["owner"] as? String)) }
+      else if let ck = error as? CKError, ck.code == .unknownItem { done(.success(nil)) }
+      else { done(.failure(error ?? Self.problem("iCloud couldn't be reached."))) }
+    }
+  }
+
+  /// Puts this library's Signet in the public database, so Oathkin can send to it.
+  func publish(code: String, done: @escaping (Result<String, Error>) -> Void) {
+    me { result in
+      guard case .success(let mine) = result else {
+        if case .failure(let error) = result { done(.failure(error)) }
+        return
+      }
+      self.owner(of: code) { found in
+        switch found {
+        case .failure(let error): done(.failure(error))
+        case .success(.some(let owner)):
+          if owner == mine { done(.success(mine)) }
+          else { done(.failure(Self.problem("Another iCloud account holds your Signet, so books sent to it can't reach this one."))) }
+        case .success(.none):
+          let record = CKRecord(recordType: self.signetType, recordID: Self.signetID(code))
+          record["code"] = code as CKRecordValue
+          record["owner"] = mine as CKRecordValue
+          self.container.publicCloudDatabase.save(record) { _, error in
+            if let error = error { done(.failure(error)) } else { done(.success(mine)) }
+          }
+        }
+      }
+    }
+  }
+
+  /// Shares the files with the one person whose Signet is `to`, and leaves
+  /// them a Delivery saying so. `from` is the sender's own Signet.
+  func send(paths: [String], titles: [String], to: String, from: String, done: @escaping (Result<Void, Error>) -> Void) {
+    publish(code: from) { mine in
+      guard case .success(let me) = mine else {
+        if case .failure(let error) = mine { done(.failure(error)) }
+        return
+      }
+      self.owner(of: to) { found in
+        switch found {
+        case .failure(let error): done(.failure(error))
+        case .success(.none):
+          done(.failure(Self.problem("They haven't opened TBV on an iPhone or iPad yet, so books can't reach them.")))
+        case .success(.some(let owner)):
+          if owner == me {
+            done(.failure(Self.problem("That Signet is on your own iCloud.")))
+            return
+          }
+          self.person(owner) { person in
+            switch person {
+            case .failure(let error): done(.failure(error))
+            case .success(let participant): self.share(paths: paths, titles: titles, with: participant, owner: owner, from: from, done: done)
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /// The person behind an `owner` id, ready to be added to a share.
+  private func person(_ owner: String, done: @escaping (Result<CKShare.Participant, Error>) -> Void) {
+    let lookup = CKUserIdentity.LookupInfo(userRecordID: CKRecord.ID(recordName: owner))
+    let fetch = CKFetchShareParticipantsOperation(userIdentityLookupInfos: [lookup])
+    fetch.qualityOfService = .userInitiated
+    var found: CKShare.Participant?
+    var trouble: Error?
+    fetch.perShareParticipantResultBlock = { _, result in
+      switch result {
+      case .success(let participant): found = participant
+      case .failure(let error): trouble = error
+      }
+    }
+    fetch.fetchShareParticipantsResultBlock = { result in
+      if let found = found { done(.success(found)); return }
+      if case .failure(let error) = result { done(.failure(trouble ?? error)); return }
+      done(.failure(trouble ?? Self.problem("iCloud couldn't find them.")))
+    }
+    container.add(fetch)
+  }
+
+  private func share(paths: [String], titles: [String], with participant: CKShare.Participant, owner: String, from: String,
+                     done: @escaping (Result<Void, Error>) -> Void) {
     let db = container.privateCloudDatabase
     let stamp = Int(Date().timeIntervalSince1970)
     let zone = CKRecordZone(zoneName: "Sent-\(stamp)-\(UUID().uuidString)")
@@ -64,7 +172,12 @@ final class TbvFriendShare: NSObject {
     }
     let share = CKShare(recordZoneID: zone.zoneID)
     share[CKShare.SystemFieldKey.title] = (titles.count == 1 ? titles[0] : "\(titles.count) books") as CKRecordValue
-    share.publicPermission = .readOnly
+    // Only the person it was sent to can open it.
+    share.publicPermission = .none
+    participant.permission = .readOnly
+    share.addParticipant(participant)
+    // Nothing half-sent is left behind.
+    let undo = { db.add(CKModifyRecordZonesOperation(recordZonesToSave: nil, recordZoneIDsToDelete: [zone.zoneID])) }
 
     let makeZone = CKModifyRecordZonesOperation(recordZonesToSave: [zone], recordZoneIDsToDelete: nil)
     makeZone.qualityOfService = .userInitiated
@@ -80,17 +193,27 @@ final class TbvFriendShare: NSObject {
         if case .success(let record) = result, let record = record as? CKShare { saved = record }
       }
       save.modifyRecordsResultBlock = { result in
-        switch result {
-        case .failure(let error):
-          // Nothing half-sent is left behind.
-          db.add(CKModifyRecordZonesOperation(recordZonesToSave: nil, recordZoneIDsToDelete: [zone.zoneID]))
+        if case .failure(let error) = result {
+          undo()
           done(.failure(error))
-        case .success:
-          if let url = saved?.url ?? share.url {
-            done(.success(url))
-            self.clearOld()
+          return
+        }
+        guard let url = saved?.url ?? share.url else {
+          undo()
+          done(.failure(Self.problem("iCloud didn't give a link for the books.")))
+          return
+        }
+        let delivery = CKRecord(recordType: self.deliveryType, recordID: Self.deliveryID(zone.zoneID.zoneName))
+        delivery["to"] = owner as CKRecordValue
+        delivery["from"] = from as CKRecordValue
+        delivery["link"] = url.absoluteString as CKRecordValue
+        self.container.publicCloudDatabase.save(delivery) { _, error in
+          if let error = error {
+            undo()
+            done(.failure(error))
           } else {
-            done(.failure(NSError(domain: "TBV", code: 1, userInfo: [NSLocalizedDescriptionKey: "iCloud didn't give a link for the books."])))
+            done(.success(()))
+            self.clearOld()
           }
         }
       }
@@ -98,6 +221,8 @@ final class TbvFriendShare: NSObject {
     }
     db.add(makeZone)
   }
+
+  private static func deliveryID(_ zoneName: String) -> CKRecord.ID { CKRecord.ID(recordName: "Delivery-\(zoneName)") }
 
   /// Deletes sends older than 30 days: their links stop working.
   private func clearOld() {
@@ -110,6 +235,9 @@ final class TbvFriendShare: NSObject {
       }
       guard !old.isEmpty else { return }
       db.add(CKModifyRecordZonesOperation(recordZonesToSave: nil, recordZoneIDsToDelete: old))
+      // Their Deliveries go too.
+      self.container.publicCloudDatabase.add(
+        CKModifyRecordsOperation(recordsToSave: nil, recordIDsToDelete: old.map { Self.deliveryID($0.zoneName) }))
     }
   }
 
@@ -122,8 +250,76 @@ final class TbvFriendShare: NSObject {
 
   // MARK: Receiving
 
-  /// A pasted link: answers how many books came.
-  func receive(link: URL, done: @escaping (Result<Int, Error>) -> Void) {
+  /// Publishes this library's Signet (`code`), then brings in every send
+  /// waiting for this iCloud account from someone in Oathkin. Answers how
+  /// many books came.
+  func inbox(code: String, oathkin: [String], done: @escaping (Result<Int, Error>) -> Void) {
+    gate.lock()
+    let already = checking
+    checking = true
+    gate.unlock()
+    guard !already else { done(.success(0)); return }
+    let finish: (Result<Int, Error>) -> Void = { result in
+      self.gate.lock()
+      self.checking = false
+      self.gate.unlock()
+      done(result)
+    }
+    publish(code: code) { mine in
+      switch mine {
+      case .failure(let error): finish(.failure(error))
+      case .success(let me):
+        let query = CKQuery(recordType: self.deliveryType, predicate: NSPredicate(format: "%K == %@", "to", me))
+        self.container.publicCloudDatabase.fetch(withQuery: query, inZoneWith: nil, desiredKeys: nil, resultsLimit: CKQueryOperation.maximumResults) { result in
+          switch result {
+          case .failure(let error): finish(.failure(error))
+          case .success(let page):
+            let taken = Set(UserDefaults.standard.stringArray(forKey: self.takenKey) ?? [])
+            let oldest = Date().timeIntervalSince1970 - self.keepDays * 24 * 3600
+            let waiting: [(String, URL)] = page.matchResults.compactMap { _, result in
+              guard case .success(let record) = result, !taken.contains(record.recordID.recordName),
+                    let from = record["from"] as? String, oathkin.contains(from),
+                    let link = (record["link"] as? String).flatMap(URL.init(string:)) else { return nil }
+              let zoneName = String(record.recordID.recordName.dropFirst("Delivery-".count))
+              if let at = Self.sentAt(zoneName), at < oldest { return nil }
+              return (record.recordID.recordName, link)
+            }
+            self.bringIn(waiting, count: 0, done: finish)
+          }
+        }
+      }
+    }
+  }
+
+  /// One send after another; each is marked taken once its books are in, or
+  /// once it's gone for good.
+  private func bringIn(_ waiting: [(String, URL)], count: Int, done: @escaping (Result<Int, Error>) -> Void) {
+    guard let next = waiting.first else {
+      done(.success(count))
+      return
+    }
+    let (name, link) = next
+    receive(link: link) { result in
+      var came = count
+      switch result {
+      case .success(let books):
+        came += books
+        self.markTaken(name)
+      case .failure(let error):
+        if let ck = error as? CKError, [.unknownItem, .zoneNotFound, .userDeletedZone].contains(ck.code) { self.markTaken(name) }
+      }
+      self.bringIn(Array(waiting.dropFirst()), count: came, done: done)
+    }
+  }
+
+  private func markTaken(_ name: String) {
+    var taken = UserDefaults.standard.stringArray(forKey: takenKey) ?? []
+    taken.append(name)
+    UserDefaults.standard.set(Array(taken.suffix(500)), forKey: takenKey)
+  }
+
+  /// A send's link: answers how many books came.
+  private func receive(link: URL, done: @escaping (Result<Int, Error>) -> Void) {
     let fetch = CKFetchShareMetadataOperation(shareURLs: [link])
     fetch.qualityOfService = .userInitiated
     var found: CKShare.Metadata?
@@ -140,7 +336,7 @@ final class TbvFriendShare: NSObject {
         return
       }
       guard let metadata = found else {
-        done(.failure(trouble ?? Self.problem("That link isn't one TBV can open.")))
+        done(.failure(trouble ?? Self.problem("Those books couldn't be found.")))
         return
       }
       self.accept(metadata, done: done)
@@ -150,14 +346,14 @@ final class TbvFriendShare: NSObject {
 
   func accept(_ metadata: CKShare.Metadata, done: @escaping (Result<Int, Error>) -> Void) {
     if metadata.participantRole == .owner {
-      done(.failure(Self.problem("That's a link you sent. Your friend opens it on their iPhone or iPad.")))
+      done(.failure(Self.problem("Those are books you sent.")))
       return
     }
     let zone = metadata.share.recordID.zoneID
     // Past 30 days the link has ended, even if the sender's device hasn't
     // cleared it away yet.
     if let at = Self.sentAt(zone.zoneName), at < Date().timeIntervalSince1970 - keepDays * 24 * 3600 {
-      done(.failure(Self.problem("That link doesn't work any more. Links last 30 days; ask your friend to send the book again.")))
+      done(.failure(Self.problem("Those books aren't there any more. Sends last 30 days; ask them to send the book again.")))
       return
     }
     // Opened before: the books are just brought down again.
@@ -222,12 +418,12 @@ final class TbvFriendShare: NSObject {
       }
       if let error = staging {
         try? FileManager.default.removeItem(at: batch)
-        done(.failure(Self.problem("Not every book could be saved on this device (\(error.localizedDescription)). Free up some space and open the link again.")))
+        done(.failure(Self.problem("Not every book could be saved on this device (\(error.localizedDescription)). Free up some space; TBV tries again next time it opens.")))
         return
       }
       guard count > 0 else {
         try? FileManager.default.removeItem(at: batch)
-        done(.failure(Self.problem("There were no books behind that link. The sender may have taken them back.")))
+        done(.failure(Self.problem("There were no books in that send. The sender may have taken them back.")))
         return
       }
       do {
@@ -256,13 +452,13 @@ final class TbvFriendShare: NSObject {
     guard let ck = error as? CKError else { return error.localizedDescription }
     switch ck.code {
     case .notAuthenticated:
-      return "Sign in to iCloud in the Settings app first. TBV uses it to pass books between friends."
+      return "Sign in to iCloud in the Settings app first. TBV uses it to pass books between Oathkin."
     case .quotaExceeded:
       return "Your iCloud storage is full, so the books couldn't be sent."
     case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy:
       return "iCloud couldn't be reached. Check the connection and try again."
     case .unknownItem, .zoneNotFound, .userDeletedZone:
-      return "That link doesn't work any more. Links last 30 days; ask your friend to send the book again."
+      return "Those books aren't there any more. Sends last 30 days; ask them to send the book again."
     case .limitExceeded:
       return "That's too much to send at once. Try fewer books."
     case .partialFailure:
@@ -278,5 +474,10 @@ class FriendShareArgs: Decodable {
   let action: String
   let paths: [String]?
   let titles: [String]?
-  let link: String?
+  /// Send: their Signet. Inbox: unused.
+  let to: String?
+  /// This library's own Signet.
+  let from: String?
+  /// Inbox: the Signets saved in Oathkin.
+  let oathkin: [String]?
 }

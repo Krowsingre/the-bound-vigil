@@ -931,7 +931,7 @@ export function Library({
     { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books) },
     ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", run: (books) => askSendToEreader(books) } as GroupAction] : []),
     ...(canSendWithLocalSend ? [{ label: "Send with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books) } as GroupAction] : []),
-    ...(actions.sendToFriend ? [{ label: "Send to a TBV friend", icon: "person", run: (books) => actions.sendToFriend?.(books) } as GroupAction] : []),
+    ...(actions.sendToFriend ? [{ label: "Send to Oathkin", icon: "person", run: (books) => actions.sendToFriend?.(books) } as GroupAction] : []),
     ...(actions.shareFiles ? [{ label: "Share the files", icon: "share", run: (books) => actions.shareFiles?.(books) } as GroupAction] : []),
     ...(!isWeb && phoneChoiceShown()
       ? [

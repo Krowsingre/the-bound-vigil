@@ -366,28 +366,33 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     invoke.resolve()
   }
 
-  /// Send to a TBV friend (FriendShare.swift): "send" shares files and
-  /// answers the link; "receive" opens a link and answers how many books came.
+  /// Send to Oathkin (FriendShare.swift): "send" shares files with the one
+  /// person whose Signet is `to`; "inbox" brings in what Oathkin sent and
+  /// answers how many books came.
   @objc public func friendShare(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(FriendShareArgs.self)
     guard #available(iOS 15.0, *) else {
-      invoke.reject("Sending to a friend needs iOS 15 or later.")
+      invoke.reject("Sending to Oathkin needs iOS 15 or later.")
+      return
+    }
+    guard let from = args.from else {
+      invoke.reject("Your Signet is missing.")
       return
     }
     switch args.action {
     case "send":
-      TbvFriendShare.shared.send(paths: args.paths ?? [], titles: args.titles ?? []) { result in
+      guard let to = args.to else {
+        invoke.reject("Choose who to send to.")
+        return
+      }
+      TbvFriendShare.shared.send(paths: args.paths ?? [], titles: args.titles ?? [], to: to, from: from) { result in
         switch result {
-        case .success(let url): invoke.resolve(["link": url.absoluteString])
+        case .success: invoke.resolve()
         case .failure(let error): invoke.reject(TbvFriendShare.words(error))
         }
       }
-    case "receive":
-      guard let link = args.link.flatMap({ URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }) else {
-        invoke.reject("That isn't a link.")
-        return
-      }
-      TbvFriendShare.shared.receive(link: link) { result in
+    case "inbox":
+      TbvFriendShare.shared.inbox(code: from, oathkin: args.oathkin ?? []) { result in
         switch result {
         case .success(let count): invoke.resolve(["count": count])
         case .failure(let error): invoke.reject(TbvFriendShare.words(error))

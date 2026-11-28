@@ -120,9 +120,11 @@ pub fn browser_active_downloads() -> Option<Vec<String>> {
     serde_json::from_value(answer.get("active")?.clone()).ok()
 }
 
-/// Send to a TBV friend through iCloud (FriendShare.swift): `{"action":
-/// "send", "paths", "titles"}` answers `{"link"}`; `{"action": "receive",
-/// "link"}` answers `{"count"}`. Waits for iCloud, so not on the main thread.
+/// Send to Oathkin through iCloud (FriendShare.swift): `{"action": "send",
+/// "paths", "titles", "to", "from"}` shares the books with the one person
+/// whose Signet is `to`; `{"action": "inbox", "from", "oathkin"}` brings in
+/// what Oathkin sent and answers `{"count"}`. `from` is this library's
+/// Signet. Waits for iCloud, so not on the main thread.
 pub fn friend_share(args: serde_json::Value) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "ios")]
     {
@@ -132,7 +134,7 @@ pub fn friend_share(args: serde_json::Value) -> Result<serde_json::Value, String
     #[cfg(not(target_os = "ios"))]
     {
         let _ = args;
-        Err("Sending to a friend is on the iPhone and iPad.".into())
+        Err("Sending to Oathkin is on the iPhone and iPad.".into())
     }
 }
 

@@ -2479,7 +2479,7 @@ pub fn run() {
             browser::share_text,
             browser::share_book_files,
             browser::send_to_friend,
-            browser::receive_from_friend,
+            browser::check_deliveries,
             browser::browser_open_app,
             browser::browser_travelled,
             browser::browser_report,
