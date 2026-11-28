@@ -2478,6 +2478,7 @@ pub fn run() {
             browser::browser_other_tabs,
             browser::browser_sessions,
             browser::put_browser_session,
+            browser::update_live_session,
             browser::remove_browser_session,
             browser::browser_add_download,
             browser::browser_keep_download,

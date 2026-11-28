@@ -2733,6 +2733,12 @@ pub async fn put_browser_session(state: State<'_, AppLibrary>, session: tbv_core
     with_library(state, move |library| library.put_browser_session(&session)).await
 }
 
+/// Keeps an open session's tabs as they change; false once it's gone.
+#[tauri::command]
+pub async fn update_live_session(state: State<'_, AppLibrary>, session: tbv_core::browser_sessions::BrowserSession) -> CommandResult<bool> {
+    with_library(state, move |library| library.update_live_session(&session)).await
+}
+
 #[tauri::command]
 pub async fn remove_browser_session(state: State<'_, AppLibrary>, id: String) -> CommandResult<()> {
     with_library(state, move |library| library.remove_browser_session(&id)).await

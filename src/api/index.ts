@@ -771,6 +771,8 @@ export interface Api {
   browserOtherTabs(): Promise<DeviceTabs[]>;
   browserSessions(): Promise<BrowserSession[]>;
   putBrowserSession(session: BrowserSession): Promise<void>;
+  /** Keeps an open session's tabs as they change; false once it's been deleted. */
+  updateLiveSession?(session: BrowserSession): Promise<boolean>;
   removeBrowserSession(id: string): Promise<void>;
   /** Moves a download to the Downloads folder; resolves to where it went. */
   browserKeepDownload(path: string, folder: string | null): Promise<string>;
@@ -1571,6 +1573,7 @@ function appApi(): Api {
     browserOtherTabs: async () => (await core).invoke<DeviceTabs[]>("browser_other_tabs"),
     browserSessions: async () => (await core).invoke<BrowserSession[]>("browser_sessions"),
     putBrowserSession: async (session) => (await core).invoke("put_browser_session", { session }),
+    updateLiveSession: async (session) => (await core).invoke<boolean>("update_live_session", { session }),
     removeBrowserSession: async (id) => (await core).invoke("remove_browser_session", { id }),
     browserKeepDownload: async (path, folder) => (await core).invoke<string>("browser_keep_download", { path, folder }),
     browserDownloadKind: async (path) => (await core).invoke("browser_download_kind", { path }),

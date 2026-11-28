@@ -120,6 +120,28 @@ impl Library {
         Ok(())
     }
 
+    /// Keeps an open session's tabs as they change (embre, 28 November: a
+    /// session is worked in, not saved over). False when the session is gone,
+    /// deleted here or on another device, so it isn't brought back.
+    pub fn update_live_session(&self, session: &BrowserSession) -> Result<bool> {
+        let (_, tabs) = checked(session)?;
+        let active = session.active.clamp(0, tabs.len() as i64 - 1);
+        let tabs = serde_json::to_string(&tabs)?;
+        let changed = self.conn.execute(
+            "UPDATE browser_sessions SET tabs = ?2, active = ?3, updated_at = ?4
+             WHERE id = ?1 AND deleted_at IS NULL AND (tabs IS NOT ?2 OR active IS NOT ?3)",
+            params![session.id, tabs, active, now_utc()],
+        )?;
+        if changed > 0 {
+            return Ok(true);
+        }
+        Ok(self
+            .conn
+            .query_row("SELECT 1 FROM browser_sessions WHERE id = ?1 AND deleted_at IS NULL", params![session.id], |_| Ok(()))
+            .optional()?
+            .is_some())
+    }
+
     pub fn remove_browser_session(&self, id: &str) -> Result<()> {
         let now = now_utc();
         self.conn.execute(
@@ -170,5 +192,17 @@ mod tests {
         // Only web pages and the start page.
         assert!(library.put_browser_session(&session("b", "Bad", &["javascript:alert(1)"])).is_err());
         assert!(library.put_browser_session(&session("c", "", &["https://example.org/"])).is_err());
+    }
+
+    #[test]
+    fn an_open_session_keeps_its_tabs_but_never_comes_back_once_deleted() {
+        let (_dir, library) = open_temp_library();
+        library.put_browser_session(&session("s1", "Work", &["https://a.example/"])).unwrap();
+        assert!(library.update_live_session(&session("s1", "ignored", &["https://a.example/", "https://b.example/"])).unwrap());
+        let kept = library.browser_sessions().unwrap();
+        assert_eq!((kept[0].name.as_str(), kept[0].tabs.len()), ("Work", 2));
+        library.remove_browser_session("s1").unwrap();
+        assert!(!library.update_live_session(&session("s1", "Work", &["https://c.example/"])).unwrap());
+        assert!(library.browser_sessions().unwrap().is_empty());
     }
 }

@@ -78,7 +78,7 @@ import { onBrowserAsk, type BrowserAsk } from "./browserAsk";
 import { addToReadingList, bookIdOf } from "./readingList";
 import { ClosedList } from "./ClosedList";
 import { SiteInfo } from "./SiteInfo";
-import { SessionsPanel, restoreSession, snapshotSession } from "./SessionsPanel";
+import { SessionsPanel, readLiveSession, restoreSession, snapshotSession, writeLiveSession, type LiveSession } from "./SessionsPanel";
 import { BookmarksPanel, ReadingListPanel } from "./StartPanels";
 import { StartPage, type StartPanel } from "./StartPage";
 import { useTabDrag } from "./useTabDrag";
@@ -364,6 +364,26 @@ export function Browser({
   }, [phoneBar]);
   const keys = useShortcuts();
   const [tabs, setTabs] = useState<TabsState>(startingTabs);
+  // The session open now, if one is: it changes as tabs open, close and move (embre, 28 November).
+  const [live, setLiveState] = useState<LiveSession | null>(readLiveSession);
+  const setLive = (next: LiveSession | null) => {
+    setLiveState(next);
+    writeLiveSession(next);
+  };
+  useEffect(() => {
+    if (!live || !api.updateLiveSession) return;
+    const snap = snapshotSession(tabs);
+    if (!snap.tabs.length) return;
+    const wait = setTimeout(() => {
+      void api.updateLiveSession!({ id: live.id, name: live.name, ...snap }).then(
+        (kept) => {
+          if (!kept) setLive(null);
+        },
+        () => undefined,
+      );
+    }, 800);
+    return () => clearTimeout(wait);
+  }, [tabs, live]); // eslint-disable-line react-hooks/exhaustive-deps
   const [pair, setPair] = useState<{ other: string; activeLeft: boolean } | null>(null);
   const [ratio, setRatio] = useState(50);
   const companionRef = useRef(companion);
@@ -1478,6 +1498,7 @@ export function Browser({
       const session = { id: newTabId(), name: device.name, tabs: tabsThere.map(({ url, title }) => ({ url, title })), active: 0 };
       await api.putBrowserSession(session);
       replaceAllTabs(restoreSession(session));
+      setLive({ id: session.id, name: session.name });
       toast(here.tabs.length ? `Your tabs were saved as “Tabs, ${when}”.` : `Opened ${device.name}'s tabs.`);
     } catch (e) {
       toast(String(e).replace(/^Error: /, ""));
@@ -1723,8 +1744,8 @@ export function Browser({
                 Done
               </button>
             </div>
-            {tabsView === "sessions" && <SessionsPanel bare current={tabs} onClose={() => setPanel(null)} onLoad={(session) => replaceAllTabs(restoreSession(session))}
-              onNew={() => replaceAllTabs(freshTabs(homeOf()))} />}
+            {tabsView === "sessions" && <SessionsPanel bare current={tabs} onClose={() => setPanel(null)} live={live?.id ?? null} onLive={setLive} onLoad={(session) => (replaceAllTabs(restoreSession(session)), setLive({ id: session.id, name: session.name }))}
+              onNew={() => (replaceAllTabs(freshTabs(homeOf())), setLive(null))} />}
             {tabsView === "open" && <>
             <input className="browser-tab-search" type="search" aria-label="Search open tabs" placeholder="Search open tabs"
               value={tabSearch} onChange={(event) => setTabSearch(event.target.value)} onKeyDown={(event) => {
@@ -1804,8 +1825,8 @@ export function Browser({
         </section>
       </>}
       </div>
-      {panel === "sessions" && <SessionsPanel current={tabs} onClose={() => setPanel(null)} onLoad={(session) => replaceAllTabs(restoreSession(session))}
-        onNew={() => replaceAllTabs(freshTabs(homeOf()))} />}
+      {panel === "sessions" && <SessionsPanel current={tabs} onClose={() => setPanel(null)} live={live?.id ?? null} onLive={setLive} onLoad={(session) => (replaceAllTabs(restoreSession(session)), setLive({ id: session.id, name: session.name }))}
+        onNew={() => (replaceAllTabs(freshTabs(homeOf())), setLive(null))} />}
       {(panel === "bookmarks" || panel === "bookmark-page") && (
         <BookmarksPanel
           key={panel}
