@@ -19,8 +19,6 @@ import { makeBookActions, phoneChoiceShown } from "../home/bookActions";
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
 import { pageScroller } from "../lib/pageScroller";
-import { Spent, Stat } from "../home/ReadingActivity";
-import { useTimeSpent } from "../home/useTimeSpent";
 import { TagsDialog, deleteWarning, removeWarning } from "./BookDialogs";
 import { BookGrid, BookList, BookTable, PhoneList, type LeadCard, type PinnedCard, type Selection } from "./BookViews";
 import { CollectionsTab } from "./CollectionsTab";
@@ -119,7 +117,6 @@ export function Library({
 }) {
   const [load, setLoad] = useState<Load<LibraryPage>>({ state: "loading" });
   const loadedView = useRef("");
-  const spent = useTimeSpent(refreshKey);
   const [collections, setCollections] = useState<CollectionPreview[] | null>(null);
   const [reload, setReload] = useState(0);
   // Choosing books to change many at once.
@@ -291,7 +288,7 @@ export function Library({
   const loadingMore = useRef(false);
   const end = useRef<HTMLDivElement>(null);
   // Find alike (embre, 21 November): books and audiobooks, not documents or music.
-  const canFindAlike = !!api.findAlike && kind !== "documents" && !(kind === "audiobooks" && view.audioType === "music");
+  const canFindAlike = !!api.findAlike && !(kind === "audiobooks" && view.audioType === "music");
   const actions = useMemo(
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
@@ -731,8 +728,10 @@ export function Library({
   }
   /** Every book of these series (as the filters show them), chosen or let go together. */
   async function booksOfSeries(name: string): Promise<BookPreview[]> {
-    const known = stackBooks.get(name);
-    if (known) return known;
+    return stackBooks.get(name) ?? seriesShown(name);
+  }
+  /** A series' books as the filters show them, asked for afresh. */
+  async function seriesShown(name: string): Promise<BookPreview[]> {
     const found: BookPreview[] = [];
     for (let p = 0; ; p++) {
       const got = await api.getLibrary({ ...query, series: [name], pinned: undefined, groupSeries: false, page: p, pageSize: 200 });
@@ -792,6 +791,25 @@ export function Library({
   };
   /** A book shown as its series' stack, or null for a book shown on its own. */
   const stackOf = (b: BookPreview) => (groupSeries && page?.seriesCounts?.[b.id] && b.series?.trim() ? b.series.trim() : null);
+  // While choosing, a stack whose books are all chosen shows as chosen, such as a
+  // series just made from the chosen books (embre, 28 November). Stacks are
+  // looked at afresh after every change, since an edit can move books between them.
+  useEffect(() => {
+    if (!selected?.size || !page) return;
+    const size = selected.size;
+    const names = [...new Set(page.books.flatMap((b) => {
+      const name = stackOf(b);
+      return name && (page.seriesCounts?.[b.id] ?? 0) <= size ? [name] : [];
+    }))];
+    let current = true;
+    void Promise.all(names.map(async (n) => [n, await seriesShown(n)] as const)).then(
+      (lists) => current && setStackBooks(new Map(lists)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = selected ? [...selected.values()] : [];
 
   /** Chooses every book the current filters and search show, on every page. */
@@ -952,7 +970,7 @@ export function Library({
     })),
     { label: "Clear choice", icon: "close", disabled: none || busy !== null, onSelect: () => setSelected(new Map()) },
     // Find alike (embre, 21 November): a toolbar button on the computer; phones and iPads keep it here.
-    ...(api.findAlike && kind !== "documents" && narrow
+    ...(api.findAlike && narrow
       ? ["divider" as const, { label: "Find alike…", icon: "search" as const, onSelect: () => setFindingAlike(chosen) }]
       : []),
   ];
@@ -1208,21 +1226,7 @@ export function Library({
             {onShowAllSeries && <button type="button" className="view-all" onClick={onShowAllSeries}>{albums ? "Show all songs in this album" : "Show all books in this series"}</button>}
           </div>
         )}
-        {/* Inside a series (or Pinned) the page is about those books: no counts (embre, 20 November). */}
-        {counts && !inSeries && !showPinned && (
-          <div className="stats stats-5 library-stats">
-            <Stat icon="circleProgress" value={counts.inProgress} label="In progress" />
-            <Stat icon="checkCircle" value={counts.read} label="Read" />
-            <Stat icon="circle" value={counts.unread} label="Unread" />
-            <Stat icon={kind === "audiobooks" ? "headphones" : "bookOpen"} value={counts.all} label={words.total} />
-            {spent &&
-              (kind === "audiobooks" ? (
-                <Stat icon="clock" value={<Spent seconds={spent.listen} />} label="Listened" />
-              ) : (
-                <Stat icon="clock" value={<Spent seconds={spent.read} />} label="Time read" />
-              ))}
-          </div>
-        )}
+        {/* The counts live in Attunement › Account (embre, 28 November), leaving room for another row of books. */}
       </header>
 
       {isWeb && (

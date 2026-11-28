@@ -2336,3 +2336,16 @@ button.tag-chip-add:hover {
 @media (prefers-reduced-motion: reduce) {
   .series-fan { animation: none; }
 }
+
+/* Find alike: a document in a group with books (0.174). */
+.alike-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 600 10px var(--font-sans);
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+  vertical-align: 2px;
+}

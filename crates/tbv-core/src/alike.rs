@@ -11,6 +11,18 @@ use rusqlite::params;
 use serde::{Deserialize, Serialize};
 
 use crate::browse::kind_condition;
+
+/// Books and documents are looked at together (embre, 28 November): a
+/// document can join a book's group. Audio stays on its own.
+fn alike_condition(kind: ItemKind) -> String {
+    match kind {
+        ItemKind::Audiobooks => kind_condition(kind),
+        _ => {
+            let audio = crate::audio::AUDIO_FORMATS.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>().join(", ");
+            format!("b.format NOT IN ({audio})")
+        }
+    }
+}
 use crate::error::Result;
 use crate::home::{book_from_row, BOOK_COLUMNS, BOOK_FROM};
 use crate::library::Library;
@@ -280,7 +292,7 @@ impl Library {
                     COALESCE((SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'published'),
                              (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'published')) AS alike_published
              {BOOK_FROM} AND {} ORDER BY b.added_at",
-            kind_condition(kind)
+            alike_condition(kind)
         );
         let mut statement = self.conn.prepare(&sql)?;
         let all = statement
@@ -430,7 +442,7 @@ impl Library {
         let sql = format!(
             "{BOOK_COLUMNS} {BOOK_FROM} AND {} AND EXISTS (SELECT 1 FROM metadata_overrides WHERE book_id = b.id AND field = '{KEPT_OUT}')
              ORDER BY lower({})",
-            kind_condition(kind),
+            alike_condition(kind),
             crate::browse::TITLE,
         );
         let mut statement = self.conn.prepare(&sql)?;
@@ -505,8 +517,8 @@ impl Library {
 
 fn kind_name(kind: ItemKind) -> &'static str {
     match kind {
-        ItemKind::Books => "books",
-        ItemKind::Documents => "documents",
+        // One list of ignored groups for books and documents, found together.
+        ItemKind::Books | ItemKind::Documents => "books",
         ItemKind::Audiobooks => "audiobooks",
     }
 }

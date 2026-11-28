@@ -5,6 +5,7 @@
 // book out of the group until Find alike runs again, or keep it out of that
 // group until Book details lets it back in.
 
+import { isDocument } from "../lib/queryBooks";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { AlikeBook, AlikeField, AlikeGroup, AlikeIgnored, AlikeOptions, BookPreview, DetailChange, ItemKind, SeriesEntry } from "../api/types";
@@ -657,9 +658,12 @@ function BookRow({ item, titleOf, chosen, onChoose, number, onNumber, online, on
       )}
       <BookCover book={book} size="s" />
       <span className="duplicate-text">
-        <strong>{book.title}</strong>
+        <strong>
+          {book.title}
+          {isDocument(book.format) && <span className="alike-badge">{book.format.toUpperCase()}</span>}
+        </strong>
         <span className="muted">
-          {book.format.toUpperCase()}
+          {isDocument(book.format) ? "Document" : book.format.toUpperCase()}
           {item.sameAs ? ` · Same book as “${titleOf(item.sameAs)}”` : ""}
           {online != null && String(online) !== number ? ` · Online: ${online}` : ""}
         </span>
