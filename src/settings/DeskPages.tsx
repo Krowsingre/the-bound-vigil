@@ -3,6 +3,7 @@
 // in tbv-next/0.168 (mock3, library5). Phones keep their own pages for now.
 
 import { TranslateSection } from "./AiSection";
+import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
 import { api, isApp } from "../api";
 import { useToast } from "../components/Toast";
@@ -745,6 +746,7 @@ export function DeskManagement() {
           <TagChips />
         </AtSection>
         <Duplicates />
+        <SuggestionsSection />
         <ScribeExport />
         {deleted}
         <ReadingHistorySection />
@@ -777,8 +779,9 @@ export function DeskManagement() {
       </AtSection>
       <AtPair>
         <Duplicates />
-        <ScribeExport />
+        <SuggestionsSection />
       </AtPair>
+      <ScribeExport />
       {deleted}
       <ReadingHistorySection />
     </AtPage>

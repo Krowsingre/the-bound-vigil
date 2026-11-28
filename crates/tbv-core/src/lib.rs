@@ -54,6 +54,7 @@ pub mod series;
 pub mod series_sources;
 pub mod servers;
 pub mod stop;
+pub mod suggest;
 pub mod sync;
 pub mod time;
 pub mod watch;

@@ -19,6 +19,7 @@ import { previewWriting } from "../preview/writing";
 import { previewKindle } from "../preview/kindle";
 import { browseStub } from "../preview/browse";
 import type {
+  Suggestion,
   AiShown,
   AlikeIgnored,
   ItemKind,
@@ -417,6 +418,13 @@ const unlockSample = params.get("unlock") as DeviceUnlockKind | null;
 /** Find alike: the groups each book is kept out of. */
 const alikeOut = new Map<string, Set<string>>();
 let alikeIgnored: (AlikeIgnored & { kind: ItemKind })[] = [];
+let previewSuggestions: Suggestion[] = [
+  { id: "sg1", bookId: "b1", title: "Brew Master: A LitRPG Adventure", reason: "Name order", was: "Sentar, Bruce", now: "Bruce Sentar", state: "open" },
+  { id: "sg2", bookId: "b1", title: "Brew Master: A LitRPG Adventure", reason: "Tag line", was: "Brew Master: A LitRPG Adventure", now: "Brew Master", state: "open" },
+  { id: "sg3", bookId: "b2", title: "BOX - Dungeon Diving", reason: "Box label", was: "BOX - Dungeon Diving", now: "Dungeon Diving", state: "open" },
+  { id: "sg4", bookId: "b3", title: "Dawn (Cradle Book 4)", reason: "Series in title", was: "Dawn (Cradle Book 4)", now: "Dawn · Cradle 4", state: "open" },
+  { id: "sg5", bookId: "b4", title: "Reaper", reason: "Series list", was: "Cradle, no number", now: "Cradle 10", state: "open" },
+];
 // Whole-book Translate in the preview: "translations" that only mark the text.
 let aiShown: AiShown | null = null;
 const translated = new Map<string, { blocks: string[]; sections: number; name: string }>();
@@ -1322,6 +1330,12 @@ export function previewApi(): Api {
     },
     alikeIgnored: async (kind) => ignoredNow(kind).map(({ kind: _, ...g }) => g),
     unignoreAlike: async (id) => void (alikeIgnored = alikeIgnored.filter((g) => g.id !== id)),
+    suggestions: async () => previewSuggestions.filter((s) => s.state === "open"),
+    suggestionCount: async () => previewSuggestions.filter((s) => s.state === "open").length,
+    answerSuggestions: async (ids, answer) => {
+      previewSuggestions = previewSuggestions.map((s) => (ids.includes(s.id) ? { ...s, state: answer } : s));
+    },
+    lookForSuggestions: async () => undefined,
     appleTranslateReady: async () => /Macintosh|iPhone|iPad/.test(navigator.userAgent) && !localStorage.getItem("tbv.preview.windows"),
     appleTranslate: async (texts, _from, into) => {
       await new Promise((r) => setTimeout(r, 400));

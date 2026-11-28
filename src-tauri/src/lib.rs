@@ -26,6 +26,7 @@ mod alike;
 mod hidden;
 mod look_up;
 mod translate;
+mod suggest;
 #[cfg(desktop)]
 mod menu_popup;
 mod localsend;
@@ -2356,6 +2357,9 @@ pub fn run() {
                 }
                 let _ = telling.emit("library-changed", ());
             });
+            // Sorting suggestions (no AI): the rules over the library, then a
+            // few series' lists online for missing numbers, in the background.
+            suggest::start(library.clone(), app.handle().clone());
             // A phone keeps room: books fetched just to open go after a
             // while unopened, and covers share a set amount of room.
             #[cfg(mobile)]
@@ -2435,6 +2439,10 @@ pub fn run() {
             translate::translation_section,
             translate::translated_sections,
             translate::book_translations,
+            suggest::suggestions,
+            suggest::suggestion_count,
+            suggest::answer_suggestions,
+            suggest::look_for_suggestions,
             ios_pick_folder,
             folder_access::keep_folder_access,
             ios_pick_files,

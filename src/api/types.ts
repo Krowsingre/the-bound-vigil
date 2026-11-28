@@ -703,6 +703,17 @@ export interface AlikeIgnored {
   until: string | null;
 }
 
+/** A sorting suggestion found without AI, waiting for Approve or Deny. */
+export interface Suggestion {
+  id: string;
+  bookId: string;
+  title: string;
+  reason: string;
+  was: string;
+  now: string;
+  state: "open" | "approved" | "denied";
+}
+
 /** A service the reader's own AI can be (Attunement). */
 export interface AiProvider {
   id: string;

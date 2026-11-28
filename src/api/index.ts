@@ -5,6 +5,7 @@
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
 import type { Found } from "../lib/onlineDetails";
 import type {
+  Suggestion,
   AiProvider,
   AiSetup,
   AiShown,
@@ -162,6 +163,11 @@ export interface Api {
   alikeIgnored?(kind: ItemKind): Promise<AlikeIgnored[]>;
   /** Brings an ignored group back. */
   unignoreAlike?(id: string): Promise<void>;
+  /** Sorting suggestions (no AI): waiting ones, how many, answering (Undo = "open"), and looking again now. */
+  suggestions?(): Promise<Suggestion[]>;
+  suggestionCount?(): Promise<number>;
+  answerSuggestions?(ids: string[], answer: "approved" | "denied" | "open"): Promise<void>;
+  lookForSuggestions?(): Promise<void>;
   /** Whole-book Translate (reader): Apple Translate here (iOS 18, macOS 15 and newer). */
   appleTranslateReady?(): Promise<boolean>;
   appleTranslate?(texts: string[], from: string, into: string): Promise<string[]>;
@@ -1007,6 +1013,10 @@ function appApi(): Api {
     ignoreAlike: async (kind, name, author, keys, hours) => (await core).invoke<AlikeIgnored>("ignore_alike", { kind, name, author, keys, hours }),
     alikeIgnored: async (kind) => (await core).invoke<AlikeIgnored[]>("alike_ignored", { kind }),
     unignoreAlike: async (id) => (await core).invoke("unignore_alike", { id }),
+    suggestions: async () => (await core).invoke<Suggestion[]>("suggestions"),
+    suggestionCount: async () => (await core).invoke<number>("suggestion_count"),
+    answerSuggestions: async (ids, answer) => (await core).invoke("answer_suggestions", { ids, answer }),
+    lookForSuggestions: async () => (await core).invoke("look_for_suggestions"),
     appleTranslateReady: async () => (await core).invoke<boolean>("apple_translate_ready"),
     appleTranslate: async (texts, from, into) => (await core).invoke<string[]>("apple_translate", { texts, from, into }),
     aiProviders: async () => (await core).invoke<AiProvider[]>("ai_providers"),

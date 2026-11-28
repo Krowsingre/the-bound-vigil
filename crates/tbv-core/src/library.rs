@@ -847,6 +847,23 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (book_id, engine, lang, section)
     );
     "#,
+    // v54: sorting suggestions found without AI (embre, 28 November), each
+    // waiting for Approve or Deny. Synced, so a denied one stays denied on
+    // every device; `before` holds the edits an approval replaced, for Undo.
+    r#"
+    CREATE TABLE suggestions (
+        id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        was TEXT NOT NULL,
+        now TEXT NOT NULL,
+        changes TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open',
+        before TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
