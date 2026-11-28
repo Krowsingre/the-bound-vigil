@@ -146,7 +146,7 @@ function ReadAlongSection() {
       </Row>
       {isIOS && (
         <Toggle
-          label="Carry on in the background while charging"
+          label="Resume in the background while charging"
           hint="iPhone lets this run only when the phone is plugged in and not in use."
           checked={set.background}
           onChange={(background) => change({ background })}
@@ -1606,7 +1606,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.174.0");
+  const [version, setVersion] = useState("0.175.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

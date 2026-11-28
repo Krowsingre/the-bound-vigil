@@ -3286,38 +3286,38 @@ kbd {
   min-width: 120px;
 }
 /* Activity: the page fills the window and never scrolls; each card shares the height, and
-   what's inside it scrolls in its own frame under its buttons. */
-.content:has(.at-activity) {
+   what's inside it scrolls in its own frame under its buttons. Phones scroll the page. */
+.content:has(.at-activity:not(.is-ios)) {
   overflow: hidden;
 }
-.settings-page:has(.at-activity) {
+.settings-page:has(.at-activity:not(.is-ios)) {
   height: 100%;
 }
-.settings-body:has(.at-activity) {
+.settings-body:has(.at-activity:not(.is-ios)) {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
 }
-.at-activity {
+.at-activity:not(.is-ios) {
   flex: 1;
   min-height: 0;
 }
-.at-activity > .at-section:not(.is-folded) {
+.at-activity:not(.is-ios) > .at-section:not(.is-folded) {
   flex: 0 1 auto;
   min-height: 0;
 }
-.at-activity > .at-section:last-child:not(.is-folded) {
+.at-activity:not(.is-ios) > .at-section:last-child:not(.is-folded) {
   flex-grow: 1;
 }
 .at-activity .lining-lede {
   display: none;
 }
-.at-activity .at-activity-frame {
+.at-activity:not(.is-ios) .at-activity-frame {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
-.at-activity .activity-head {
+.at-activity:not(.is-ios) .activity-head {
   position: sticky;
   top: 0;
   z-index: 1;

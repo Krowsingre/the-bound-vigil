@@ -366,7 +366,7 @@ function PhoneAccount() {
               }}
             >
               <label className="at-ios-field">
-                <span>Friend code</span>
+                <span>Signet</span>
                 <input
                   className="attune-input"
                   value={code}

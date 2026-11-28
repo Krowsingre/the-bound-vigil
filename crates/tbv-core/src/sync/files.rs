@@ -383,17 +383,28 @@ impl<S: Store + Send> Remote for FileRemote<S> {
     /// that's missing or can't be read yet (its cloud app is still bringing
     /// it down) stops that device there until next time.
     fn pull(&mut self, after: &str, limit: usize) -> Result<Page> {
+        self.pull_reading(after, limit, &mut |_, _| {})
+    }
+
+    fn pull_reading(&mut self, after: &str, limit: usize, reading: &mut dyn FnMut(u32, u32)) -> Result<Page> {
         let mut read: BTreeMap<String, u64> = if after.is_empty() { BTreeMap::new() } else { serde_json::from_str(after).unwrap_or_default() };
         let mut records = Vec::new();
         let mut devices: Vec<String> = self.store.list(CHANGES)?.into_iter().map(|d| d.trim_end_matches('/').to_string()).collect();
         devices.retain(|d| *d != self.device && is_device(d));
         devices.sort();
-        'devices: for device in devices {
+        // Every device's waiting batches first, so the count is known before reading.
+        let mut waiting: Vec<(String, Vec<u64>)> = Vec::new();
+        for device in devices {
             let done = read.get(&device).copied().unwrap_or(0);
-            let mut waiting: Vec<u64> =
+            let mut numbers: Vec<u64> =
                 self.store.list(&format!("{CHANGES}{device}/"))?.iter().filter_map(|name| batch_number(name)).filter(|&n| n > done).collect();
-            waiting.sort_unstable();
-            for n in waiting {
+            numbers.sort_unstable();
+            waiting.push((device, numbers));
+        }
+        let total = waiting.iter().map(|(_, n)| n.len()).sum::<usize>() as u32;
+        let mut opened = 0u32;
+        'devices: for (device, numbers) in waiting {
+            for n in numbers {
                 if records.len() >= limit {
                     break 'devices;
                 }
@@ -402,6 +413,8 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 if n != read.get(&device).copied().unwrap_or(0) + 1 {
                     break;
                 }
+                opened += 1;
+                reading(opened, total);
                 let Some(bytes) = self.store.read(&format!("{CHANGES}{device}/{}", batch_name(n)))? else { break };
                 let Ok(batch) = serde_json::from_slice::<Batch>(&bytes) else { break };
                 records.extend(batch.records);
@@ -923,8 +936,10 @@ pub(crate) mod tests {
         a.push(&[record(3)]).unwrap();
         b.push(&[record(4)]).unwrap();
 
-        let page = b.pull("", 500).unwrap();
+        let mut heard = Vec::new();
+        let page = b.pull_reading("", 500, &mut |n, of| heard.push((n, of))).unwrap();
         assert_eq!(page.records, [record(1), record(2), record(3)], "b reads a's changes, not its own");
+        assert_eq!(heard, [(1, 2), (2, 2)], "each change file counted before it's read");
         assert!(b.pull(&page.cursor, 500).unwrap().records.is_empty());
         let page = a.pull("", 500).unwrap();
         assert_eq!(page.records, [record(4)]);

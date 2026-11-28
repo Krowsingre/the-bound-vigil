@@ -61,7 +61,6 @@ function Place({ place }: { place: PlaceActivity }) {
       <div className="imports-summary-text">
         <p className="eyebrow">{place.lane === "main" ? "Main sync" : "Second sync"}</p>
         <h2>{placeName(place)}</h2>
-        {place.provider.location && <p className="settings-row-hint mono">{place.provider.location}</p>}
         <p className="settings-row-hint">
           {progress ? (progress.fraction === null ? progress.text : `${progress.text} (${percentOf(progress.fraction)})`) : stepText(place)}
           {place.finished && (place.received > 0 || place.sent > 0) &&
@@ -133,7 +132,7 @@ export function SyncActivity({
                 ? `Last sync finished ${relativeTime(activity.finishedAt)}`
                 : sync?.lastSuccessAt
                   ? `Last synced ${relativeTime(sync.lastSuccessAt)}`
-                  : "What sync is doing, file by file"}
+                  : null}
           </p>
         </div>
         <div className="imports-actions">

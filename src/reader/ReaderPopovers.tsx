@@ -743,7 +743,7 @@ export function LiningUpStatus({ readAlong, ebookId }: { readAlong: ReadAlong; e
               : "TBV lines up every word in the app on your computer or phone."}{" "}
         Until it's done you can read the book or listen to the audiobook, but not both together.
       </p>
-      {isApp && <PauseLiningUpButton pauseLabel="Pause Confluence" resumeLabel="Carry on with Confluence" />}
+      {isApp && <PauseLiningUpButton pauseLabel="Pause Confluence" resumeLabel="Resume Confluence" />}
     </div>
   );
 }

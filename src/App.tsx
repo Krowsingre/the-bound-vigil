@@ -813,7 +813,6 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           onImportFolder={importFolder}
           onOpenSyncSettings={() => navigate("sync")}
           onOpenActivity={shell.onOpenActivity}
-          onOpenPlaces={shell.onOpenPlaces}
           onOpenPreferences={shell.onOpenPreferences}
         />
         <div className="workspace-content">

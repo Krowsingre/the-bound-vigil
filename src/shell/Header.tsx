@@ -19,7 +19,6 @@ export const Header = forwardRef<
     onImportFolder: () => void;
     onOpenSyncSettings: () => void;
     onOpenActivity?: () => void;
-    onOpenPlaces?: () => void;
     onOpenProfile: () => void;
     onOpenPlan?: () => void;
     onOpenPreferences?: () => void;

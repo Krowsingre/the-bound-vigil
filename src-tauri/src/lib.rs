@@ -88,7 +88,13 @@ where
 
 #[tauri::command]
 async fn get_home(state: State<'_, AppLibrary>) -> CommandResult<HomeViewModel> {
-    with_library(state, |library| library.home()).await
+    with_library(state, |library| {
+        let mut home = library.home()?;
+        // With a sync going, so the circle doesn't turn green mid-sync.
+        home.sync = sync::status(library, false);
+        Ok(home)
+    })
+    .await
 }
 
 /// Which of these titles are already in the library, for Suggested reading.
