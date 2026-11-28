@@ -127,10 +127,9 @@ pub fn series_in_title(title: &str) -> Option<(String, String, f64)> {
         (&inner[..i], &inner[i + 6..])
     } else if let Some(i) = inner.rfind('#') {
         (&inner[..i], &inner[i + 1..])
-    } else if let Some(i) = lower.rfind(" volume ") {
-        (&inner[..i], &inner[i + 8..])
     } else {
-        return None;
+        let i = lower.rfind(" volume ")?;
+        (&inner[..i], &inner[i + 8..])
     };
     let name = name.trim().trim_end_matches([',', ':', '-']).trim();
     let number: f64 = number.trim().parse().ok()?;
@@ -161,7 +160,7 @@ fn rules_for(book: &BookPreview) -> Vec<Found> {
         found.push(Found { reason: "Box label", was: title.clone(), now: clean.clone(), changes: vec![("title".into(), clean.clone())] });
         title = clean;
     }
-    if book.series.as_deref().map_or(true, |s| s.trim().is_empty()) {
+    if book.series.as_deref().is_none_or(|s| s.trim().is_empty()) {
         if let Some((clean, series, number)) = series_in_title(&title) {
             found.push(Found {
                 reason: "Series in title",
@@ -372,13 +371,13 @@ mod tests {
         let list = library.suggestions().unwrap();
         let name = list.iter().find(|s| s.reason == "Name order").unwrap().clone();
         let tag = list.iter().find(|s| s.reason == "Tag line").unwrap().clone();
-        library.answer_suggestions(&[name.id.clone()], "approved").unwrap();
+        library.answer_suggestions(std::slice::from_ref(&name.id), "approved").unwrap();
         let authors: String = library.conn.query_row("SELECT value FROM metadata_overrides WHERE field = 'authors'", [], |r| r.get(0)).unwrap();
         assert_eq!(authors, "[\"Bruce Sentar\"]");
-        library.answer_suggestions(&[name.id.clone()], "open").unwrap();
+        library.answer_suggestions(std::slice::from_ref(&name.id), "open").unwrap();
         let left: i64 = library.conn.query_row("SELECT COUNT(*) FROM metadata_overrides WHERE field = 'authors'", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 0);
-        library.answer_suggestions(&[tag.id.clone()], "denied").unwrap();
+        library.answer_suggestions(std::slice::from_ref(&tag.id), "denied").unwrap();
         library.find_suggestions().unwrap();
         assert!(library.suggestions().unwrap().iter().all(|s| s.id != tag.id));
         assert_eq!(library.suggestion_count().unwrap(), 1);

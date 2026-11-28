@@ -348,9 +348,11 @@ mod tests {
     use super::*;
     use crate::library::tests::open_temp_library;
 
+    type Sent = (String, Vec<(String, String)>, Value);
+
     struct Fake {
         replies: RefCell<Vec<(u16, Value)>>,
-        sent: RefCell<Vec<(String, Vec<(String, String)>, Value)>>,
+        sent: RefCell<Vec<Sent>>,
     }
 
     impl Fake {
