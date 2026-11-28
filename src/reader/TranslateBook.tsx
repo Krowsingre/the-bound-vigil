@@ -72,8 +72,8 @@ export function useBookTranslation({
   ready: boolean;
 }): BookTranslation {
   const toast = useToast();
-  const [apple, setApple] = useState(false);
-  const [ai, setAi] = useState<AiShown | null>(null);
+  const [apple, setApple] = useState<boolean | null>(null);
+  const [ai, setAi] = useState<AiShown | null | undefined>(undefined);
   const [show, setShow] = useState<TranslateSide>(() => {
     const saved = readLocal(showKey(bookId));
     return saved === "apple" || saved === "ai" ? saved : "book";
@@ -135,10 +135,16 @@ export function useBookTranslation({
     [ai, bookId, bookLang, engineRef, toast],
   );
 
+  // A side remembered here that's no longer offered (an AI forgotten): the book's own text.
+  useEffect(() => {
+    if ((show === "ai" && ai === null) || (show === "apple" && apple === false)) setShow("book");
+  }, [show, ai, apple]);
+
   // What's shown: its kept sections first, then whatever is left gets translated.
   const loaded = useRef("");
   useEffect(() => {
-    if (!ready) return;
+    // Waits to know what this device offers.
+    if (!ready || (show === "ai" && !ai) || (show === "apple" && !apple)) return;
     const key = `${show}|${into}`;
     if (loaded.current === key) return;
     loaded.current = key;
@@ -165,7 +171,7 @@ export function useBookTranslation({
     return () => {
       gone = true;
     };
-  }, [ready, show, into, bookId, engineRef, start, toast]);
+  }, [ready, show, into, bookId, engineRef, start, toast, ai, apple]);
 
   // Leaving the book stops translating; what's done is kept.
   useEffect(() => () => {
@@ -188,7 +194,7 @@ export function useBookTranslation({
   const sides: BookTranslation["sides"] = [{ side: "book", label: languageName(bookLang) ?? "Book" }];
   if (apple) sides.push({ side: "apple", label: "Apple" });
   if (ai) sides.push({ side: "ai", label: ai.name });
-  else if (!apple) sides.push({ side: "setup", label: "Set up" });
+  else if (apple === false && ai === null) sides.push({ side: "setup", label: "Set up" });
 
   return {
     showing: show !== "book",
