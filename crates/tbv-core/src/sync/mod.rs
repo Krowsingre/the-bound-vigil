@@ -868,6 +868,9 @@ impl Remote for Cloud {
     fn pull(&mut self, after: &str, limit: usize) -> Result<Page> {
         self.remote().pull(after, limit)
     }
+    fn pull_reading(&mut self, after: &str, limit: usize, reading: &mut dyn FnMut(u32, u32)) -> Result<Page> {
+        self.remote().pull_reading(after, limit, reading)
+    }
     fn upload(&mut self, path: &str, file: &Path) -> Result<()> {
         self.remote().upload(path, file)
     }

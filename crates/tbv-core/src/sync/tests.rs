@@ -2065,3 +2065,17 @@ fn choosing_the_same_folder_again_never_starts_sync_over() {
     assert_eq!(restarts[0].place, "main");
     assert_eq!(library.sync_overview().unwrap().restarts, restarts);
 }
+
+#[test]
+fn a_folder_place_counts_its_change_files_through_the_cloud_wrapper() {
+    let folder = tempfile::tempdir().unwrap();
+    let provider = Provider::Folder { service: "custom".into(), path: folder.path().display().to_string() };
+    let (mut writer, _) = open_files(&provider, "device-a".into()).unwrap();
+    writer.push(&[Record { kind: "book".into(), key: json!(["x"]).to_string(), data: json!({"n": 1}).as_object().cloned(), changed_at: now_utc() }]).unwrap();
+    writer.push(&[Record { kind: "book".into(), key: json!(["y"]).to_string(), data: json!({"n": 2}).as_object().cloned(), changed_at: now_utc() }]).unwrap();
+    let mut cloud = super::Cloud::Files(open_files(&provider, "device-b".into()).unwrap().0);
+    let mut heard = Vec::new();
+    let page = Remote::pull_reading(&mut cloud, "", 500, &mut |n, of| heard.push((n, of))).unwrap();
+    assert_eq!(page.records.len(), 2);
+    assert_eq!(heard, [(1, 2), (2, 2)], "the count reaches the sync through Cloud");
+}
