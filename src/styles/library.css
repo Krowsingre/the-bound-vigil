@@ -2221,10 +2221,34 @@ button.tag-chip-add:hover {
   flex-wrap: wrap;
 }
 
-/* Open a friend's link: the pasted link fills the dialog's width. */
-.input.friend-link {
-  width: 100%;
-  margin-top: 4px;
+/* Send to Oathkin: one row per Oathkin to choose from. */
+.oathkin-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.oathkin-choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.oathkin-choices label:hover {
+  background: var(--hover, rgba(127, 127, 127, 0.08));
+}
+
+.oathkin-choices .muted {
+  margin-left: auto;
+  font-size: 0.85em;
 }
 
 /* Select and Find alike at the left of the search bar, on a computer (embre, 21 November). */

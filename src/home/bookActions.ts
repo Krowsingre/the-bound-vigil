@@ -8,6 +8,7 @@ import type { MenuEntry } from "../components/Menu";
 import { StarRating } from "../components/StarRating";
 import { askAlbum, askEditDetails, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
+import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
 import { askDeleteBook, askEditTags, askRemoveBook } from "../library/BookDialogs";
 import { cueAudiobook, playAudiobook } from "../audio/player";
@@ -38,7 +39,7 @@ export interface BookActions {
   setPinned?: (book: BookPreview, pinned: boolean) => void;
   /** Fetches a cloud-only book onto this device. */
   download?: (book: BookPreview) => void;
-  /** Send to a TBV friend: iCloud carries the books, and the Share sheet sends the link. */
+  /** Send to Oathkin: iCloud carries the books to the one chosen. */
   sendToFriend?: (books: BookPreview[]) => void;
   /** Stops the book's download while it's coming down. */
   stopDownload?: (book: BookPreview) => void;
@@ -168,7 +169,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     { label: "Download & send", icon: "download", submenu: [
     ...(isAudio(book.format) ? [] : [{ label: "Send to e-reader…", icon: "ereader" as const, onSelect: () => askSendToEreader([book]) }]),
     ...(canSendWithLocalSend ? [{ label: "Send with Grimoire…", icon: "upload" as const, onSelect: () => askSendWithLocalSend([book]) }] : []),
-    ...(actions.sendToFriend ? [{ label: "Send to a TBV friend…", icon: "person" as const, onSelect: () => actions.sendToFriend?.([book]) }] : []),
+    ...(actions.sendToFriend ? [{ label: "Send to Oathkin…", icon: "person" as const, onSelect: () => actions.sendToFriend?.([book]) }] : []),
     ...(actions.shareFiles ? [{ label: "Share the file…", icon: "share" as const, onSelect: () => actions.shareFiles?.([book]) }] : []),
     ...(actions.saveCopy ? [{ label: "Save a copy…", icon: "copy" as const, onSelect: () => actions.saveCopy?.(book) }] : []),
     ...(!isWeb && actions.setPhoneWanted && phoneChoiceShown()
@@ -336,17 +337,7 @@ export function makeBookActions(
         (e: unknown) => toast(`Couldn't open the Share sheet: ${String(e)}`),
       );
     } : undefined,
-    sendToFriend: api.sendToFriend ? (books) => {
-      toast(books.length === 1 ? `Getting “${books[0].title}” ready to send…` : `Getting ${books.length} books ready to send…`);
-      void api.sendToFriend!(books.map((b) => b.id)).then(
-        ({ shared, skipped }) => {
-          const title = (id: string) => books.find((b) => b.id === id)?.title ?? "a book";
-          if (skipped.length) toast(skipped.length === 1 ? `Couldn't send “${title(skipped[0][0])}”: ${skipped[0][1]}` : `Couldn't send ${skipped.length} of the books.`);
-          else if (shared) toast("Send the link to your friend. It works for 30 days.");
-        },
-        (e: unknown) => toast(`Couldn't send to a friend: ${String(e)}`),
-      );
-    } : undefined,
+    sendToFriend: api.sendToFriend ? (books) => askOathkin(books) : undefined,
     setPhoneWanted: api.setPhoneWanted && ((books, wanted) => {
       const what = books.length === 1 ? `“${books[0].title}”` : `${books.length} books`;
       void api.setPhoneWanted!(books.map((b) => b.id), wanted).then(

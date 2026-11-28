@@ -9,7 +9,7 @@ import { AddToCollectionHost } from "./collections/AddToCollection";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { BookDialogsHost } from "./library/BookDialogs";
 import { HiddenDialogsHost } from "./library/hidden";
-import { FriendLinkHost } from "./library/FriendLink";
+import { SendToOathkinHost } from "./library/SendToOathkin";
 import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
@@ -1011,7 +1011,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <AddToCollectionHost onChanged={refresh} />
       <BookDialogsHost onChanged={refresh} />
       <HiddenDialogsHost />
-      <FriendLinkHost />
+      <SendToOathkinHost />
       <UpNextReplacementHost onChanged={refresh} />
       <TopFiveReplaceHost />
       <DetailsHost onChanged={refresh} />

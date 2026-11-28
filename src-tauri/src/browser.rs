@@ -2238,60 +2238,75 @@ pub(crate) async fn share_book_files(
     }
 }
 
-/// Send to a TBV friend: the books go into the person's own iCloud, shared
-/// with anyone who has the link, and the Share sheet sends the link
-/// (FriendShare.swift). Links last 30 days.
+/// Send to Oathkin: the books go into the person's own iCloud, shared with
+/// the one person whose Signet is `to`, who finds them waiting
+/// (FriendShare.swift). Sends last 30 days.
 #[tauri::command]
 pub(crate) async fn send_to_friend(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppLibrary>,
     book_ids: Vec<String>,
-    anchor: Option<Frame>,
+    to: String,
 ) -> CommandResult<SharedFiles> {
     #[cfg(target_os = "ios")]
     {
+        let from = signets(&state)?.0;
         let (copies, skipped) = copies_to_send(&app, &state, book_ids).await?;
         if copies.is_empty() {
             return Ok(SharedFiles { shared: 0, skipped });
         }
         let count = copies.len();
-        let title = if count == 1 { format!("“{}” from The Bound Vigil", copies[0].1) } else { format!("{count} books from The Bound Vigil") };
         let args = serde_json::json!({
             "action": "send",
             "paths": copies.iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect::<Vec<_>>(),
             "titles": copies.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>(),
+            "to": to,
+            "from": from,
         });
-        let answer = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())??;
-        let link = answer.get("link").and_then(|l| l.as_str()).ok_or("iCloud didn't give a link for the books.")?.to_string();
-        // iCloud has its own copy now.
+        let sent = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())?;
+        // iCloud has its own copy now (or nothing was sent).
         if let Some(folder) = copies[0].0.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
-        view::share(&app, &link, &title, anchor)?;
+        sent?;
         Ok(SharedFiles { shared: count, skipped })
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = (app, state, book_ids, anchor);
-        Err("Sending to a TBV friend is on the iPhone and iPad.".into())
+        let _ = (app, state, book_ids, to);
+        Err("Sending to Oathkin is on the iPhone and iPad.".into())
     }
 }
 
-/// A link a friend sent: its books are brought down and added like shared
-/// books. Answers how many came.
+/// This library's Signet and the Signets saved in Oathkin.
+#[cfg(target_os = "ios")]
+fn signets(state: &tauri::State<'_, crate::AppLibrary>) -> CommandResult<(String, Vec<String>)> {
+    let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+    let mine = library.friend_code().map_err(|e| e.to_string())?;
+    let oathkin = library.friends().map_err(|e| e.to_string())?.into_iter().map(|f| f.code).collect();
+    Ok((mine, oathkin))
+}
+
+/// Books Oathkin sent to this iCloud account are brought down and added like
+/// shared books; sends from anyone else are left alone. Also puts this
+/// library's Signet where Oathkin can find it. Answers how many books came.
 #[tauri::command]
-pub(crate) async fn receive_from_friend(app: tauri::AppHandle, link: String) -> CommandResult<usize> {
+pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<usize> {
     #[cfg(target_os = "ios")]
     {
-        let args = serde_json::json!({ "action": "receive", "link": link });
+        let (from, oathkin) = signets(&state)?;
+        let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin });
         let answer = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())??;
-        crate::shared::check(&app);
-        Ok(answer.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize)
+        let count = answer.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+        if count > 0 {
+            crate::shared::check(&app);
+        }
+        Ok(count)
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = (app, link);
-        Err("Opening a friend's link is on the iPhone and iPad.".into())
+        let _ = (app, state);
+        Ok(0)
     }
 }
 

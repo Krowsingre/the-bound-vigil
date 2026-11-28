@@ -1,4 +1,3 @@
-import { askFriendLink, canReceiveFromFriend } from "../library/FriendLink";
 import { api } from "../api";
 import { useEffect, useState } from "react";
 import type { Profile, SyncActivity, SyncBehind, SyncStatus } from "../api/types";
@@ -115,7 +114,6 @@ export function SyncMenu({
       submenu: [
         { label: "Books…", icon: "importFile", hint: keyHint(keys, "Ctrl+O"), onSelect: onImportBooks },
         { label: "A folder…", icon: "folder", onSelect: onImportFolder },
-        ...(canReceiveFromFriend() ? [{ label: "A friend's link…", icon: "person" as const, onSelect: askFriendLink }] : []),
       ],
     },
     coverItem,
@@ -179,7 +177,6 @@ export function SyncMenu({
         "divider",
         { label: "Import books…", icon: "importFile", hint: keyHint(keys, "Ctrl+O"), onSelect: onImportBooks },
         { label: "Import a folder…", icon: "folder", onSelect: onImportFolder },
-        ...(canReceiveFromFriend() ? [{ label: "Open a friend's link…", icon: "person" as const, onSelect: askFriendLink }] : []),
         "divider",
         coverItem,
       ]}
