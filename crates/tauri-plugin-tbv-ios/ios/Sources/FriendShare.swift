@@ -19,7 +19,9 @@ import UIKit
 ///   sender's Signet) and `link` (the share's link, which only they can open).
 ///
 /// Receiving: TBV looks for Deliveries addressed to this iCloud account and
-/// opens only those whose `from` is in Oathkin. Each send's books are brought
+/// opens only those whose `from` is in Oathkin, and only when the account
+/// that made the Delivery and the account that owns the books both hold that
+/// Signet (CloudKit records who made each record; nobody can fake it). Each send's books are brought
 /// down into the shared inbox the share-sheet add-on uses, and TBV adds them
 /// as it does shared books. Sends older than 30 days are deleted, with their
 /// Deliveries, so the sender's iCloud doesn't fill up.
@@ -38,28 +40,15 @@ final class TbvFriendShare: NSObject {
   private let keepDays: Double = 30
   private var started = false
 
-  /// iOS hands a tapped link only to the app's delegate, which Tauri owns,
-  /// so the answer is added to the delegate's class here (as in Push.swift).
+  /// Sends older than 30 days go even for someone who never sends again.
+  /// A tapped share link isn't answered: books come in only through
+  /// Deliveries from Oathkin.
   func start() {
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(launched), name: UIApplication.didFinishLaunchingNotification, object: nil)
-    DispatchQueue.main.async { self.launched() }
-  }
-
-  @objc private func launched() {
-    guard !started, let delegate = UIApplication.shared.delegate else { return }
-    started = true
-    let target: AnyClass = type(of: delegate)
-    let accepted: @convention(block) (AnyObject, UIApplication, CKShare.Metadata) -> Void = { _, _, metadata in
-      TbvFriendShare.shared.accept(metadata) { _ in }
+    DispatchQueue.main.async {
+      guard !self.started else { return }
+      self.started = true
+      self.clearOld()
     }
-    let name = NSSelectorFromString("application:userDidAcceptCloudKitShareWithMetadata:")
-    let imp = imp_implementationWithBlock(unsafeBitCast(accepted, to: AnyObject.self))
-    if !class_addMethod(target, name, imp, "v@:@@"), let method = class_getInstanceMethod(target, name) {
-      method_setImplementation(method, imp)
-    }
-    // Links end after 30 days even for someone who never sends again.
-    clearOld()
   }
 
   // MARK: Sending
@@ -270,19 +259,20 @@ final class TbvFriendShare: NSObject {
       case .failure(let error): finish(.failure(error))
       case .success(let me):
         let query = CKQuery(recordType: self.deliveryType, predicate: NSPredicate(format: "%K == %@", "to", me))
-        self.container.publicCloudDatabase.fetch(withQuery: query, inZoneWith: nil, desiredKeys: nil, resultsLimit: CKQueryOperation.maximumResults) { result in
+        self.deliveries(query: query, cursor: nil, found: []) { result in
           switch result {
           case .failure(let error): finish(.failure(error))
-          case .success(let page):
+          case .success(let records):
             let taken = Set(UserDefaults.standard.stringArray(forKey: self.takenKey) ?? [])
             let oldest = Date().timeIntervalSince1970 - self.keepDays * 24 * 3600
-            let waiting: [(String, URL)] = page.matchResults.compactMap { _, result in
-              guard case .success(let record) = result, !taken.contains(record.recordID.recordName),
+            let waiting: [Waiting] = records.compactMap { record in
+              guard !taken.contains(record.recordID.recordName),
                     let from = record["from"] as? String, oathkin.contains(from),
-                    let link = (record["link"] as? String).flatMap(URL.init(string:)) else { return nil }
+                    let link = (record["link"] as? String).flatMap(URL.init(string:)),
+                    let creator = record.creatorUserRecordID?.recordName else { return nil }
               let zoneName = String(record.recordID.recordName.dropFirst("Delivery-".count))
               if let at = Self.sentAt(zoneName), at < oldest { return nil }
-              return (record.recordID.recordName, link)
+              return Waiting(name: record.recordID.recordName, from: from, creator: creator, link: link)
             }
             self.bringIn(waiting, count: 0, done: finish)
           }
@@ -291,24 +281,72 @@ final class TbvFriendShare: NSObject {
     }
   }
 
+  /// A send waiting for this account.
+  private struct Waiting {
+    let name: String
+    /// The Signet it says it's from.
+    let from: String
+    /// The iCloud account that made the Delivery, as CloudKit records it.
+    let creator: String
+    let link: URL
+  }
+
+  /// Every Delivery the query finds, page after page.
+  private func deliveries(query: CKQuery?, cursor: CKQueryOperation.Cursor?, found: [CKRecord],
+                          done: @escaping (Result<[CKRecord], Error>) -> Void) {
+    let db = container.publicCloudDatabase
+    let handle: (Result<(matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: CKQueryOperation.Cursor?), Error>) -> Void = { result in
+      switch result {
+      case .failure(let error): done(.failure(error))
+      case .success(let page):
+        let more = found + page.matchResults.compactMap { _, result in try? result.get() }
+        if let next = page.queryCursor {
+          self.deliveries(query: nil, cursor: next, found: more, done: done)
+        } else {
+          done(.success(more))
+        }
+      }
+    }
+    if let cursor = cursor {
+      db.fetch(withCursor: cursor, desiredKeys: nil, resultsLimit: CKQueryOperation.maximumResults, completionHandler: handle)
+    } else if let query = query {
+      db.fetch(withQuery: query, inZoneWith: nil, desiredKeys: nil, resultsLimit: CKQueryOperation.maximumResults, completionHandler: handle)
+    }
+  }
+
   /// One send after another; each is marked taken once its books are in, or
-  /// once it's gone for good.
-  private func bringIn(_ waiting: [(String, URL)], count: Int, done: @escaping (Result<Int, Error>) -> Void) {
+  /// once it's gone for good. A send is brought in only when the account that
+  /// made it, and the account that owns its books, are both the one that
+  /// holds the Signet it says it's from; anything else is set aside.
+  private func bringIn(_ waiting: [Waiting], count: Int, done: @escaping (Result<Int, Error>) -> Void) {
     guard let next = waiting.first else {
       done(.success(count))
       return
     }
-    let (name, link) = next
-    receive(link: link) { result in
-      var came = count
-      switch result {
-      case .success(let books):
-        came += books
-        self.markTaken(name)
-      case .failure(let error):
-        if let ck = error as? CKError, [.unknownItem, .zoneNotFound, .userDeletedZone].contains(ck.code) { self.markTaken(name) }
+    let rest = Array(waiting.dropFirst())
+    owner(of: next.from) { found in
+      guard case .success(.some(let owner)) = found else {
+        // Unknown Signet, or iCloud couldn't say: try again next time.
+        self.bringIn(rest, count: count, done: done)
+        return
       }
-      self.bringIn(Array(waiting.dropFirst()), count: came, done: done)
+      guard owner == next.creator else {
+        self.markTaken(next.name)
+        self.bringIn(rest, count: count, done: done)
+        return
+      }
+      self.receive(link: next.link, from: owner) { result in
+        var came = count
+        switch result {
+        case .success(let books):
+          came += books
+          self.markTaken(next.name)
+        case .failure(let error):
+          if let ck = error as? CKError, [.unknownItem, .zoneNotFound, .userDeletedZone].contains(ck.code) { self.markTaken(next.name) }
+          if (error as NSError).code == Self.notTheirs { self.markTaken(next.name) }
+        }
+        self.bringIn(rest, count: came, done: done)
+      }
     }
   }
 
@@ -318,8 +356,12 @@ final class TbvFriendShare: NSObject {
     UserDefaults.standard.set(Array(taken.suffix(500)), forKey: takenKey)
   }
 
-  /// A send's link: answers how many books came.
-  private func receive(link: URL, done: @escaping (Result<Int, Error>) -> Void) {
+  /// Marks a send whose books aren't owned by the one it says it's from.
+  private static let notTheirs = 3
+
+  /// A send's link: answers how many books came. `from` is the iCloud
+  /// account the books must belong to.
+  private func receive(link: URL, from: String, done: @escaping (Result<Int, Error>) -> Void) {
     let fetch = CKFetchShareMetadataOperation(shareURLs: [link])
     fetch.qualityOfService = .userInitiated
     var found: CKShare.Metadata?
@@ -339,12 +381,16 @@ final class TbvFriendShare: NSObject {
         done(.failure(trouble ?? Self.problem("Those books couldn't be found.")))
         return
       }
+      guard metadata.ownerIdentity.userRecordID?.recordName == from else {
+        done(.failure(NSError(domain: "TBV", code: Self.notTheirs, userInfo: [NSLocalizedDescriptionKey: "Those books aren't from your Oathkin."])))
+        return
+      }
       self.accept(metadata, done: done)
     }
     container.add(fetch)
   }
 
-  func accept(_ metadata: CKShare.Metadata, done: @escaping (Result<Int, Error>) -> Void) {
+  private func accept(_ metadata: CKShare.Metadata, done: @escaping (Result<Int, Error>) -> Void) {
     if metadata.participantRole == .owner {
       done(.failure(Self.problem("Those are books you sent.")))
       return
