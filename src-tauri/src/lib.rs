@@ -633,7 +633,7 @@ async fn set_account_name(state: State<'_, AppLibrary>, name: String) -> Command
 /// Oathkin: the friends saved by their friend codes.
 #[tauri::command]
 async fn friends(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::model::Friend>> {
-    with_library(state, |library| library.friends()).await
+    with_library(state, |library| library.oathkin()).await
 }
 
 #[tauri::command]
@@ -2191,11 +2191,12 @@ async fn localsend_send(
         return Ok(SentWithLocalSend { sent: 0, skipped });
     }
     let (library, localsend) = (state.0.clone(), localsend.inner().clone());
-    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books))
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
-    Ok(SentWithLocalSend { sent, skipped })
+    let to = device.alias.clone();
+    let count = books.len();
+    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string());
+    let what = if count == 1 { format!("Sharing 1 book with {to} in Grimoire") } else { format!("Sharing {count} books with {to} in Grimoire") };
+    crate::activity::note(what, sent.as_ref().err().cloned());
+    Ok(SentWithLocalSend { sent: sent?, skipped })
 }
 
 #[tauri::command(async)]
@@ -2256,6 +2257,17 @@ async fn ios_pick_photo() -> CommandResult<Option<String>> {
     }
     #[cfg(not(target_os = "ios"))]
     Err("Choosing from Photos only works on iPhone and iPad.".into())
+}
+
+/// Scan QR code on iPhone and iPad: what the code says; None if cancelled.
+#[tauri::command]
+async fn ios_scan_code() -> CommandResult<Option<String>> {
+    #[cfg(target_os = "ios")]
+    {
+        tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::scan_code).await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "ios"))]
+    Err("Scanning a QR code only works on iPhone and iPad.".into())
 }
 
 /// A file chosen in the page's own picker (on Android), copied into TBV's
@@ -2453,6 +2465,7 @@ pub fn run() {
             folder_access::keep_folder_access,
             ios_pick_files,
             ios_pick_photo,
+            ios_scan_code,
             keep_picked_file,
             browser::browser_show,
             browser::browser_place,
@@ -2480,6 +2493,9 @@ pub fn run() {
             browser::share_book_files,
             browser::send_to_friend,
             browser::check_deliveries,
+            browser::swear_oath,
+            browser::check_oaths,
+            browser::answer_oath,
             browser::browser_open_app,
             browser::browser_travelled,
             browser::browser_report,

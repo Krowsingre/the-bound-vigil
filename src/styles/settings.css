@@ -4268,3 +4268,32 @@ kbd {
 .suggestion-now {
   color: var(--text);
 }
+
+/* Signet's QR code, opened in place under the Signet (Attunement › Account). */
+.account-qr {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  padding: 16px 16px 20px;
+}
+.account-qr::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  border-top: 0.5px solid var(--border);
+}
+.account-qr .qr {
+  width: min(70%, 240px);
+  height: auto;
+  border-radius: 14px;
+}
+.btn.btn-quiet.is-on {
+  background: var(--accent-soft, var(--surface-2));
+}
+.at-ios-form-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}

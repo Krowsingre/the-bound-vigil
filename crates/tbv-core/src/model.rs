@@ -479,6 +479,9 @@ pub struct Friend {
     /// What to call them; None until it's given.
     pub name: Option<String>,
     pub added_at: String,
+    /// Asked to bind oaths on this device, and not yet accepted.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 /// What happened to one file handed to import.

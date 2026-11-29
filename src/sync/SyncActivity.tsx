@@ -10,7 +10,7 @@ import { relativeTime } from "../lib/format";
 import { placeWords } from "../settings/SyncFolderPanel";
 import { percentOf, placeProgress } from "./progress";
 
-const NOTHING: Activity = { running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [] };
+const NOTHING: Activity = { running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [] };
 
 function size(bytes: number): string {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(1)} GB`;
@@ -235,6 +235,24 @@ export function SyncActivity({
                   </span>
                 </div>
                 <span className="import-detail sync-when">{relativeTime(r.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {(activity.sharing?.length ?? 0) > 0 && (
+        <section className="imports-group">
+          <h3 className="section-label">Sharing · {activity.sharing.length}</h3>
+          <ul className="imports-list">
+            {activity.sharing.map((n, i) => (
+              <li key={`${n.at}-${i}`} className={`import-row${n.problem ? " is-bad" : ""}`}>
+                <Icon name="share" size={18} />
+                <div className="import-text">
+                  <span className="import-name">{n.what}</span>
+                  {n.problem && <span className="import-detail">{n.problem}</span>}
+                </div>
+                <span className="import-detail sync-when">{relativeTime(n.at)}</span>
               </li>
             ))}
           </ul>

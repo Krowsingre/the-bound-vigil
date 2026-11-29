@@ -930,16 +930,14 @@ export function Library({
     { label: "Tags", icon: "tag", run: (books, stack) => { setSeriesRemoval(stack ? { name: stack, books } : null); setTagging(true); } },
     { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books) },
     ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", run: (books) => askSendToEreader(books) } as GroupAction] : []),
-    ...(canSendWithLocalSend ? [{ label: "Send with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books) } as GroupAction] : []),
-    ...(actions.sendToFriend ? [{ label: "Send to Oathkin", icon: "person", run: (books) => actions.sendToFriend?.(books) } as GroupAction] : []),
-    ...(actions.shareFiles ? [{ label: "Share the files", icon: "share", run: (books) => actions.shareFiles?.(books) } as GroupAction] : []),
+    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books) } as GroupAction] : []),
+    ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", run: (books) => actions.sendToFriend?.(books) } as GroupAction] : []),
     ...(!isWeb && phoneChoiceShown()
       ? [
-          { label: "Send to device", icon: "upload", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
-          { label: "Stop sending to device", icon: "cloudOff", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
+          { label: "Share to device", icon: "upload", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
+          { label: "Stop sharing to device", icon: "cloudOff", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
         ]
       : []),
-    { label: "Save copies", icon: "copy", run: (books) => void saveCopies(books) },
     { label: "Download", icon: "download", can: (books) => books.some(downloadable), run: (books) => void downloads.download(async () => books) },
     {
       label: "Remove download",
@@ -963,7 +961,7 @@ export function Library({
       ),
     } as MenuEntry]),
     ...withSubmenus(groupActions.map((a) => a === "divider" ? a : {
-      label: a.label === "Share the files" && chosen.length === 1 ? "Share the file" : a.label,
+      label: a.label,
       icon: a.icon, hint: a.hint, danger: a.danger, group: a.group,
       disabled: none || busy !== null || (a.can ? !a.can(chosen) : false),
       onSelect: () => a.run(chosen),
@@ -1008,18 +1006,6 @@ export function Library({
           ? `${what === "remove" ? "Removed" : "Deleted"} ${done} of ${list.length}. ${failed} couldn't be changed.`
           : `${what === "remove" ? "Removed" : "Deleted"} ${count(done)}.`,
     );
-  };
-
-  const saveCopies = async (books: BookPreview[]) => {
-    try {
-      setBusy("Saving copies…");
-      const done = await api.saveCopies(books.map((b) => b.id));
-      if (done) toast(`Saved ${done.saved === 1 ? "a copy" : `${done.saved} copies`} to ${done.folder}.`);
-    } catch (e) {
-      toast(`Couldn't save the copies: ${String(e)}`);
-    } finally {
-      setBusy(null);
-    }
   };
 
   // The last thing read (the Archive) or listened to (Resonance, which passes its own for the tab)

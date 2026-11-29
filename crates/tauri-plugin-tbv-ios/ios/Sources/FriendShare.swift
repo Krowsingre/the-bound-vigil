@@ -18,6 +18,12 @@ import UIKit
 ///   Named "Delivery-<zone name>"; fields `to` (their `owner` id), `from` (the
 ///   sender's Signet) and `link` (the share's link, which only they can open).
 ///
+/// - "Oath", in the public database: binding Oathkin (embre, 29 November).
+///   Named "Oath-<from>-<to>"; fields `to` (the asked one's `owner` id),
+///   `from` (the asker's Signet), `moniker` (what the asker is called) and
+///   `answer` (empty while asking, then "accepted" or "declined", in a record
+///   the asked one makes back). Both are bound when it's accepted.
+///
 /// Receiving: TBV looks for Deliveries addressed to this iCloud account and
 /// opens only those whose `from` is in Oathkin, and only when the account
 /// that made the Delivery and the account that owns the books both hold that
@@ -33,6 +39,9 @@ final class TbvFriendShare: NSObject {
   private let recordType = "SentBook"
   private let signetType = "Signet"
   private let deliveryType = "Delivery"
+  private let oathType = "Oath"
+  /// Oaths already taken care of, by record name and when it last changed.
+  private let oathsSeenKey = "TBVOathsSeen"
   /// Deliveries already brought in (or gone), by record name, so each comes once.
   private let takenKey = "TBVDeliveriesTaken"
   private var checking = false
@@ -242,13 +251,16 @@ final class TbvFriendShare: NSObject {
   /// Publishes this library's Signet (`code`), then brings in every send
   /// waiting for this iCloud account from someone in Oathkin. Answers how
   /// many books came.
-  func inbox(code: String, oathkin: [String], done: @escaping (Result<Int, Error>) -> Void) {
+  /// What a look for sends found: how many books came, and what went wrong, in words.
+  typealias Inbox = (count: Int, problems: [String])
+
+  func inbox(code: String, oathkin: [String], done: @escaping (Result<Inbox, Error>) -> Void) {
     gate.lock()
     let already = checking
     checking = true
     gate.unlock()
-    guard !already else { done(.success(0)); return }
-    let finish: (Result<Int, Error>) -> Void = { result in
+    guard !already else { done(.success((0, []))); return }
+    let finish: (Result<Inbox, Error>) -> Void = { result in
       self.gate.lock()
       self.checking = false
       self.gate.unlock()
@@ -259,13 +271,13 @@ final class TbvFriendShare: NSObject {
       case .failure(let error): finish(.failure(error))
       case .success(let me):
         let query = CKQuery(recordType: self.deliveryType, predicate: NSPredicate(format: "%K == %@", "to", me))
-        self.deliveries(query: query, cursor: nil, found: []) { result in
+        self.records(query: query, cursor: nil, found: []) { result in
           switch result {
           case .failure(let error): finish(.failure(error))
           case .success(let records):
             let taken = Set(UserDefaults.standard.stringArray(forKey: self.takenKey) ?? [])
             let oldest = Date().timeIntervalSince1970 - self.keepDays * 24 * 3600
-            let waiting: [Waiting] = records.compactMap { record in
+            let waiting: [Waiting] = records.compactMap { record -> Waiting? in
               guard !taken.contains(record.recordID.recordName),
                     let from = record["from"] as? String, oathkin.contains(from),
                     let link = (record["link"] as? String).flatMap(URL.init(string:)),
@@ -274,7 +286,7 @@ final class TbvFriendShare: NSObject {
               if let at = Self.sentAt(zoneName), at < oldest { return nil }
               return Waiting(name: record.recordID.recordName, from: from, creator: creator, link: link)
             }
-            self.bringIn(waiting, count: 0, done: finish)
+            self.bringIn(waiting, found: (0, []), done: finish)
           }
         }
       }
@@ -291,8 +303,8 @@ final class TbvFriendShare: NSObject {
     let link: URL
   }
 
-  /// Every Delivery the query finds, page after page.
-  private func deliveries(query: CKQuery?, cursor: CKQueryOperation.Cursor?, found: [CKRecord],
+  /// Every record the query finds in the public database, page after page.
+  private func records(query: CKQuery?, cursor: CKQueryOperation.Cursor?, found: [CKRecord],
                           done: @escaping (Result<[CKRecord], Error>) -> Void) {
     let db = container.publicCloudDatabase
     let handle: (Result<(matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: CKQueryOperation.Cursor?), Error>) -> Void = { result in
@@ -301,7 +313,7 @@ final class TbvFriendShare: NSObject {
       case .success(let page):
         let more = found + page.matchResults.compactMap { _, result in try? result.get() }
         if let next = page.queryCursor {
-          self.deliveries(query: nil, cursor: next, found: more, done: done)
+          self.records(query: nil, cursor: next, found: more, done: done)
         } else {
           done(.success(more))
         }
@@ -318,34 +330,40 @@ final class TbvFriendShare: NSObject {
   /// once it's gone for good. A send is brought in only when the account that
   /// made it, and the account that owns its books, are both the one that
   /// holds the Signet it says it's from; anything else is set aside.
-  private func bringIn(_ waiting: [Waiting], count: Int, done: @escaping (Result<Int, Error>) -> Void) {
+  private func bringIn(_ waiting: [Waiting], found: Inbox, done: @escaping (Result<Inbox, Error>) -> Void) {
     guard let next = waiting.first else {
-      done(.success(count))
+      done(.success(found))
       return
     }
     let rest = Array(waiting.dropFirst())
-    owner(of: next.from) { found in
-      guard case .success(.some(let owner)) = found else {
-        // Unknown Signet, or iCloud couldn't say: try again next time.
-        self.bringIn(rest, count: count, done: done)
+    owner(of: next.from) { owned in
+      guard case .success(.some(let owner)) = owned else {
+        // Unknown Signet, or iCloud couldn't say: tried again next time.
+        var more = found
+        if case .failure(let error) = owned { more.problems.append("A send from \(next.from): \(Self.words(error))") }
+        else { more.problems.append("A send from \(next.from): that Signet isn't in iCloud.") }
+        self.bringIn(rest, found: more, done: done)
         return
       }
       guard owner == next.creator else {
         self.markTaken(next.name)
-        self.bringIn(rest, count: count, done: done)
+        var more = found
+        more.problems.append("A send said it was from \(next.from), but another iCloud account made it. It was set aside.")
+        self.bringIn(rest, found: more, done: done)
         return
       }
       self.receive(link: next.link, from: owner) { result in
-        var came = count
+        var more = found
         switch result {
         case .success(let books):
-          came += books
+          more.count += books
           self.markTaken(next.name)
         case .failure(let error):
           if let ck = error as? CKError, [.unknownItem, .zoneNotFound, .userDeletedZone].contains(ck.code) { self.markTaken(next.name) }
           if (error as NSError).code == Self.notTheirs { self.markTaken(next.name) }
+          more.problems.append("A send from \(next.from): \(Self.words(error))")
         }
-        self.bringIn(rest, count: came, done: done)
+        self.bringIn(rest, found: more, done: done)
       }
     }
   }
@@ -354,6 +372,105 @@ final class TbvFriendShare: NSObject {
     var taken = UserDefaults.standard.stringArray(forKey: takenKey) ?? []
     taken.append(name)
     UserDefaults.standard.set(Array(taken.suffix(500)), forKey: takenKey)
+  }
+
+  // MARK: Oaths
+
+  /// Asks the holder of `to` to bind oaths (`answer` empty), or answers their
+  /// asking ("accepted" or "declined"). One record per pair, from `from` to
+  /// `to`, saved over the last; only its maker can change it.
+  func swear(from: String, to: String, moniker: String, answer: String, done: @escaping (Result<Void, Error>) -> Void) {
+    publish(code: from) { mine in
+      guard case .success(let me) = mine else {
+        if case .failure(let error) = mine { done(.failure(error)) }
+        return
+      }
+      self.owner(of: to) { found in
+        switch found {
+        case .failure(let error): done(.failure(error))
+        case .success(.none):
+          done(.failure(Self.problem("They haven't opened TBV on an iPhone or iPad yet, so the oath can't reach them.")))
+        case .success(.some(let owner)):
+          if owner == me {
+            done(.failure(Self.problem("That Signet is on your own iCloud.")))
+            return
+          }
+          let record = CKRecord(recordType: self.oathType, recordID: CKRecord.ID(recordName: "Oath-\(from)-\(to)"))
+          record["to"] = owner as CKRecordValue
+          record["from"] = from as CKRecordValue
+          record["moniker"] = moniker as CKRecordValue
+          record["answer"] = answer as CKRecordValue
+          let save = CKModifyRecordsOperation(recordsToSave: [record], recordIDsToDelete: nil)
+          save.savePolicy = .allKeys
+          save.qualityOfService = .userInitiated
+          save.modifyRecordsResultBlock = { result in
+            switch result {
+            case .success: done(.success(()))
+            case .failure(let error): done(.failure(error))
+            }
+          }
+          self.container.publicCloudDatabase.add(save)
+        }
+      }
+    }
+  }
+
+  /// Oaths addressed to this account not seen before, each only when the
+  /// account that made it holds the Signet it names.
+  func oaths(code: String, done: @escaping (Result<[[String: String]], Error>) -> Void) {
+    publish(code: code) { mine in
+      switch mine {
+      case .failure(let error): done(.failure(error))
+      case .success(let me):
+        let query = CKQuery(recordType: self.oathType, predicate: NSPredicate(format: "%K == %@", "to", me))
+        self.records(query: query, cursor: nil, found: []) { result in
+          switch result {
+          case .failure(let error): done(.failure(error))
+          case .success(let records):
+            let seen = Set(UserDefaults.standard.stringArray(forKey: self.oathsSeenKey) ?? [])
+            self.checkOaths(records.filter { !seen.contains(Self.seenKey($0)) }, found: [], done: done)
+          }
+        }
+      }
+    }
+  }
+
+  private static func seenKey(_ record: CKRecord) -> String {
+    "\(record.recordID.recordName)@\(Int(record.modificationDate?.timeIntervalSince1970 ?? 0))"
+  }
+
+  private func checkOaths(_ left: [CKRecord], found: [[String: String]], done: @escaping (Result<[[String: String]], Error>) -> Void) {
+    guard let next = left.first else {
+      done(.success(found))
+      return
+    }
+    let rest = Array(left.dropFirst())
+    guard let from = next["from"] as? String, let creator = next.creatorUserRecordID?.recordName else {
+      checkOaths(rest, found: found, done: done)
+      return
+    }
+    owner(of: from) { owned in
+      var more = found
+      if case .success(.some(let owner)) = owned, owner == creator {
+        more.append([
+          "key": Self.seenKey(next),
+          "from": from,
+          "moniker": next["moniker"] as? String ?? "",
+          "answer": next["answer"] as? String ?? "",
+        ])
+      } else if case .success = owned {
+        // Not made by the Signet's holder: never brought up.
+        self.seen(Self.seenKey(next))
+      }
+      self.checkOaths(rest, found: more, done: done)
+    }
+  }
+
+  /// An oath taken care of, so it isn't brought up again.
+  func seen(_ key: String) {
+    var all = UserDefaults.standard.stringArray(forKey: oathsSeenKey) ?? []
+    all.append(key)
+    UserDefaults.standard.set(Array(all.suffix(500)), forKey: oathsSeenKey)
   }
 
   /// Marks a send whose books aren't owned by the one it says it's from.
@@ -517,6 +634,10 @@ final class TbvFriendShare: NSObject {
 }
 
 class FriendShareArgs: Decodable {
+  /// Oaths: what to call the one asking, their answer, and an oath's key.
+  let moniker: String?
+  let answer: String?
+  let key: String?
   let action: String
   let paths: [String]?
   let titles: [String]?

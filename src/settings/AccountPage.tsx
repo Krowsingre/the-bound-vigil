@@ -11,6 +11,33 @@ import { useToast } from "../components/Toast";
 import { FriendRow, PROFILE_CHANGED } from "./ProfileSection";
 import { AtPage, AtRow, AtRows, AtSection, PhoneSubPage, usePhone } from "./attune";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { OATHKIN_CHANGED } from "../library/SendToOathkin";
+import { qrSvg } from "../writing/qr";
+
+/** What a Signet's QR code holds: TBV opens Bind Oathkin with it filled in. */
+export const signetLink = (code: string) => `theboundvigil://bind?signet=${encodeURIComponent(code)}`;
+
+/** A Signet from a scanned QR code (or the Signet itself, typed into another app's QR code). */
+export function signetFrom(scanned: string): string | null {
+  const text = scanned.trim();
+  if (/^theboundvigil:\/\/bind\b/i.test(text)) {
+    try {
+      return new URL(text).searchParams.get("signet");
+    } catch {
+      return null;
+    }
+  }
+  return /^TBV-[A-Z0-9]{4}-[A-Z0-9]{4}$/i.test(text) ? text : null;
+}
+
+/** Sent with a Signet when a theboundvigil://bind link opened TBV. */
+export const BIND_SIGNET = "tbv:bind-signet";
+let waitingSignet: string | null = null;
+/** Opens Bind Oathkin with this Signet (from a link), now or when Account opens. */
+export function bindSignet(code: string) {
+  waitingSignet = code;
+  window.dispatchEvent(new CustomEvent(BIND_SIGNET, { detail: code }));
+}
 
 /** Error text as a sentence. */
 const sentence = (e: unknown) => {
@@ -191,13 +218,33 @@ function PhoneAccount() {
   const [busy, setBusy] = useState(false);
   const [friend, setFriend] = useState<Friend | null>(null);
   const [severing, setSevering] = useState(false);
+  const [showQr, setShowQr] = useState(false);
   useEffect(() => {
     const load = () => {
       void api.getProfile().then(setProfile, () => undefined);
       void api.friends().then(setFriends, (e: unknown) => setError(sentence(e)));
     };
     load();
-    return api.onSync({ libraryChanged: load });
+    window.addEventListener(OATHKIN_CHANGED, load);
+    const off = api.onSync({ libraryChanged: load });
+    return () => {
+      window.removeEventListener(OATHKIN_CHANGED, load);
+      off();
+    };
+  }, []);
+  // A theboundvigil://bind link: Bind Oathkin, open, with the Signet filled in.
+  useEffect(() => {
+    const fill = (signet: string) => {
+      waitingSignet = null;
+      setFriend(null);
+      setCode(signet);
+      setError("");
+      setBinding(true);
+    };
+    if (waitingSignet) fill(waitingSignet);
+    const heard = (e: Event) => fill((e as CustomEvent<string>).detail);
+    window.addEventListener(BIND_SIGNET, heard);
+    return () => window.removeEventListener(BIND_SIGNET, heard);
   }, []);
   useEffect(() => {
     setSub(friend ? { title: friend.name || friend.code, back: "Account", onBack: () => setFriend(null) } : null);
@@ -230,20 +277,36 @@ function PhoneAccount() {
       toast(sentence(e));
     });
   };
-  const bind = async () => {
-    if (busy || !code.trim()) return;
+  const bind = async (signet = code) => {
+    if (busy || !signet.trim()) return;
     setBusy(true);
     setError("");
     try {
-      setFriends(await api.saveFriend(code, name));
+      setFriends(api.swearOath ? await api.swearOath(signet, name) : await api.saveFriend(signet, name));
       setCode("");
       setName("");
       setBinding(false);
-      toast("Oath sworn.");
+      toast(api.swearOath ? "Oath sent." : "Oath sworn.");
+      window.dispatchEvent(new CustomEvent(OATHKIN_CHANGED));
     } catch (e) {
       setError(sentence(e));
     } finally {
       setBusy(false);
+    }
+  };
+  const scan = async () => {
+    try {
+      const scanned = await api.scanCode!();
+      if (scanned === null) return;
+      const signet = signetFrom(scanned);
+      if (!signet) {
+        setError("That QR code isn't a Signet.");
+        return;
+      }
+      setCode(signet);
+      await bind(signet);
+    } catch (e) {
+      setError(sentence(e));
     }
   };
 
@@ -328,26 +391,44 @@ function PhoneAccount() {
               <button type="button" className="btn btn-quiet" onClick={() => share(profile.friendCode!)}>
                 Share
               </button>
+              <button type="button" className={`btn btn-quiet${showQr ? " is-on" : ""}`} aria-expanded={showQr} onClick={() => setShowQr(!showQr)}>
+                QR
+              </button>
             </AtRow>
+            {showQr && <div className="account-qr" dangerouslySetInnerHTML={{ __html: qrSvg(signetLink(profile.friendCode), `QR code for ${profile.friendCode}`) }} />}
           </AtRows>
         </AtSection>
       )}
       <AtSection id="account-friends" title="Oathkin" also={["oathkin"]}>
         <AtRows>
-          {friends?.map((f) => (
-            <AtRow
-              key={f.code}
-              label={
-                <button type="button" className="at-ios-friend" onClick={() => setFriend(f)}>
+          {friends?.map((f) =>
+            f.pending ? (
+              <AtRow
+                key={f.code}
+                label={
                   <span className="at-ios-friend-text">
                     <span>{f.name || "No name yet"}</span>
                     <span className="at-row-hint">{f.code}</span>
                   </span>
-                  <Icon name="chevronRight" size={16} />
-                </button>
-              }
-            />
-          ))}
+                }
+              >
+                <span className="at-row-hint">Pending</span>
+              </AtRow>
+            ) : (
+              <AtRow
+                key={f.code}
+                label={
+                  <button type="button" className="at-ios-friend" onClick={() => setFriend(f)}>
+                    <span className="at-ios-friend-text">
+                      <span>{f.name || "No name yet"}</span>
+                      <span className="at-row-hint">{f.code}</span>
+                    </span>
+                    <Icon name="chevronRight" size={16} />
+                  </button>
+                }
+              />
+            ),
+          )}
           {friends && friends.length === 0 && <AtRow label={<span className="at-row-hint">No oaths yet sworn.</span>} />}
           <AtRow
             label={
@@ -388,9 +469,16 @@ function PhoneAccount() {
                   {error}
                 </p>
               )}
-              <button type="submit" className="btn btn-primary at-ios-wide-btn" disabled={busy || !code.trim()}>
-                {busy ? "Binding…" : "Bind"}
-              </button>
+              <div className={api.scanCode ? "at-ios-form-actions" : undefined}>
+                {api.scanCode && (
+                  <button type="button" className="btn btn-quiet at-ios-wide-btn" disabled={busy} onClick={() => void scan()}>
+                    Scan QR code
+                  </button>
+                )}
+                <button type="submit" className="btn btn-primary at-ios-wide-btn" disabled={busy || !code.trim()}>
+                  {busy ? "Binding…" : "Bind"}
+                </button>
+              </div>
             </form>
           )}
         </AtRows>

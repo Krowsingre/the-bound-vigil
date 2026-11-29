@@ -63,6 +63,12 @@
   justify-content: flex-start;
 }
 
+/* More options opens a menu, so its button sits in the menu's own wrapper. */
+.details-side-actions .menu-root,
+.details-side-actions .menu-root > .btn {
+  width: 100%;
+}
+
 .details-head {
   display: flex;
   align-items: flex-start;

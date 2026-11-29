@@ -26,6 +26,16 @@ pub struct SyncActivity {
     pub recent: VecDeque<FileActivity>,
     /// Changes received and sent, in words, newest first.
     pub changes: VecDeque<ChangeActivity>,
+    /// Sharing with Oathkin and Grimoire: what happened, newest first.
+    pub sharing: VecDeque<NoteActivity>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteActivity {
+    pub what: String,
+    pub at: String,
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -270,6 +280,16 @@ pub fn hear(event: SyncEvent) {
         if let Some(item) = finished_file {
             remember(a, item);
         }
+    });
+}
+
+/// Something that happened sharing with Oathkin or Grimoire, so a failure
+/// shows its reason on the Sync activity page.
+pub fn note(what: impl Into<String>, problem: Option<String>) {
+    let what = what.into();
+    change(move |a| {
+        a.sharing.push_front(NoteActivity { what, at: now(), problem });
+        a.sharing.truncate(KEEP);
     });
 }
 

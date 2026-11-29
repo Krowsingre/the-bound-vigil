@@ -10,7 +10,7 @@ import { askAlbum, askEditDetails, askFetchDetails, showBookDetails, showInLibra
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
-import { askDeleteBook, askEditTags, askRemoveBook } from "../library/BookDialogs";
+import { askDeleteBook, askRemoveBook } from "../library/BookDialogs";
 import { cueAudiobook, playAudiobook } from "../audio/player";
 import { askPair } from "../audio/LinkEbook";
 import { isAudio, kindOf } from "../lib/queryBooks";
@@ -45,10 +45,6 @@ export interface BookActions {
   stopDownload?: (book: BookPreview) => void;
   /** Removes the copy here, keeping the one in the cloud. */
   removeDownload?: (book: BookPreview) => void;
-  /** Saves a copy named "Title - Author" somewhere of your choosing. */
-  saveCopy?: (book: BookPreview) => void;
-  /** iPhone and iPad: the Share sheet with the books' files (AirDrop, Messages, Mail…). */
-  shareFiles?: (books: BookPreview[]) => void;
   /** On a computer: chooses books for the phone. On the phone: asks the computer to send them. */
   setPhoneWanted?: (books: BookPreview[], wanted: boolean) => void;
   /** Set when the books are shown inside one of the user's collections. */
@@ -86,6 +82,8 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     { label: "Edit details…", icon: "edit", onSelect: () => askEditDetails([book]) },
     // Everything the selection's Actions menu offers is here too (embre, 20 November).
     { label: "Find details online…", icon: "search", onSelect: () => askFetchDetails(book) },
+    // Download sits under Find details online (embre, 29 November).
+    downloadItem(book, actions),
     ...(actions.findAlike ? [{ label: "Find alike…", icon: "search" as const, onSelect: () => actions.findAlike?.(book) }] : []),
     ...(book.audioType === "music" && book.series ? [{ label: "Take out of its album", icon: "close" as const, onSelect: () => askAlbum([book], true) }] : []),
     {
@@ -114,12 +112,11 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ...(actions.setPinned
       ? [
           book.pinnedAt
-            ? { label: `Unpin from ${isAudio(book.format) ? "Resonance" : "the Archive"}`, icon: "pin" as const, onSelect: () => actions.setPinned?.(book, false) }
-            : { label: `Pin to the top of ${isAudio(book.format) ? "Resonance" : "the Archive"}`, icon: "pin" as const, onSelect: () => actions.setPinned?.(book, true) },
+            ? { label: `Unpin from ${isAudio(book.format) ? "Resonance" : "Archive"}`, icon: "pin" as const, onSelect: () => actions.setPinned?.(book, false) }
+            : { label: `Pin to ${isAudio(book.format) ? "Resonance" : "Archive"}`, icon: "pin" as const, onSelect: () => actions.setPinned?.(book, true) },
         ]
       : []),
     { label: "Add to collection…", icon: "collections", onSelect: () => askAddToCollection(book) },
-    { label: book.tags.length ? "Edit tags…" : "Add tags…", icon: "tag", onSelect: () => askEditTags(book) },
     ...(actions.removeFromCollection
       ? [{ label: `Remove from ${actions.removeFromCollection.name}`, onSelect: () => actions.removeFromCollection?.remove(book) }]
       : []),
@@ -166,18 +163,15 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
         ]
       : []),
     ] },
-    { label: "Download & send", icon: "download", submenu: [
+    { label: "Share", icon: "share", submenu: [
     ...(isAudio(book.format) ? [] : [{ label: "Send to e-reader…", icon: "ereader" as const, onSelect: () => askSendToEreader([book]) }]),
-    ...(canSendWithLocalSend ? [{ label: "Send with Grimoire…", icon: "upload" as const, onSelect: () => askSendWithLocalSend([book]) }] : []),
-    ...(actions.sendToFriend ? [{ label: "Send to Oathkin…", icon: "person" as const, onSelect: () => actions.sendToFriend?.([book]) }] : []),
-    ...(actions.shareFiles ? [{ label: "Share the file…", icon: "share" as const, onSelect: () => actions.shareFiles?.([book]) }] : []),
-    ...(actions.saveCopy ? [{ label: "Save a copy…", icon: "copy" as const, onSelect: () => actions.saveCopy?.(book) }] : []),
+    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire…", icon: "upload" as const, onSelect: () => askSendWithLocalSend([book]) }] : []),
+    ...(actions.sendToFriend ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => actions.sendToFriend?.([book]) }] : []),
     ...(!isWeb && actions.setPhoneWanted && phoneChoiceShown()
       ? [book.phoneWanted
-          ? { label: "Stop sending to device", icon: "cloudOff" as const, onSelect: () => actions.setPhoneWanted?.([book], false) }
-          : { label: "Send to device", icon: "upload" as const, onSelect: () => actions.setPhoneWanted?.([book], true) }]
+          ? { label: "Stop sharing to device", icon: "cloudOff" as const, onSelect: () => actions.setPhoneWanted?.([book], false) }
+          : { label: "Share to device", icon: "upload" as const, onSelect: () => actions.setPhoneWanted?.([book], true) }]
       : []),
-    downloadItem(book, actions),
     ] },
     ...(actions.unhide
       ? [{ label: "Unhide", icon: "eye" as const, onSelect: () => actions.unhide?.(book) }]
@@ -185,7 +179,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
         ? [{ label: "Hide", icon: "eyeOff" as const, onSelect: () => actions.hide?.(book) }]
         : []),
     "divider",
-    { label: "Removal options", icon: "trash", submenu: [
+    { label: "Remove", icon: "trash", submenu: [
     { label: "Remove from library…", icon: "close", onSelect: () => askRemoveBook(book) },
     { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) },
     ] },
@@ -263,7 +257,7 @@ export function cannotOpen(book: BookPreview): string | null {
 /** The shared actions, refreshing the current view after each change. */
 export function makeBookActions(
   api: Pick<import("../api").Api, "setBookStatus" | "setFavorite" | "setWantToRead" | "setRating"> &
-    Partial<Pick<import("../api").Api, "downloadBook" | "stopDownload" | "removeDownload" | "saveCopies" | "shareBookFiles" | "sendToFriend" | "setPhoneWanted" | "setPinned" | "setAudioType">>,
+    Partial<Pick<import("../api").Api, "downloadBook" | "stopDownload" | "removeDownload" | "sendToFriend" | "setPhoneWanted" | "setPinned" | "setAudioType">>,
   toast: ShowToast,
   refresh: () => void,
   openBook: (bookId: string) => void,
@@ -327,16 +321,6 @@ export function makeBookActions(
     stopDownload: api.stopDownload && ((book) => void api.stopDownload!(bookDownload(book.id))),
     removeDownload: api.removeDownload && ((book) =>
       void run(book, api.removeDownload!(book.id).then(() => toast(`Removed the copy of “${book.title}” here. It's still in the cloud.`)))),
-    // Each book is fetched from the cloud first if it's only there.
-    shareFiles: api.shareBookFiles ? (books) => {
-      void api.shareBookFiles!(books.map((b) => b.id)).then(
-        ({ skipped }) => {
-          const title = (id: string) => books.find((b) => b.id === id)?.title ?? "a book";
-          if (skipped.length) toast(skipped.length === 1 ? `Couldn't share “${title(skipped[0][0])}”: ${skipped[0][1]}` : `Couldn't share ${skipped.length} of the books.`);
-        },
-        (e: unknown) => toast(`Couldn't open the Share sheet: ${String(e)}`),
-      );
-    } : undefined,
     sendToFriend: api.sendToFriend ? (books) => askOathkin(books) : undefined,
     setPhoneWanted: api.setPhoneWanted && ((books, wanted) => {
       const what = books.length === 1 ? `“${books[0].title}”` : `${books.length} books`;
@@ -352,10 +336,5 @@ export function makeBookActions(
         (e: unknown) => toast(`Couldn't change ${what}: ${String(e)}`),
       );
     }),
-    saveCopy: api.saveCopies && ((book) =>
-      void api.saveCopies!([book.id]).then(
-        (done) => done && toast(`Saved a copy of “${book.title}” to ${done.folder}.`),
-        (e: unknown) => toast(`Couldn't save a copy of “${book.title}”: ${String(e)}`),
-      )),
   };
 }

@@ -55,6 +55,14 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmation, setConfirmation] = useState<{ groups: EditGroup[]; fields: string[]; count: number } | null>(null);
+  // One book: its tags are edited here too (embre, 29 November); many books use Tags on the selection.
+  const [tags, setTags] = useState<string[]>(() => (many ? [] : books[0].tags));
+  const [allTags, setAllTags] = useState<string[]>([]);
+  useEffect(() => {
+    if (!many) void api.allTags().then((list) => setAllTags(list.map((t) => t.name)), () => undefined);
+  }, [many]);
+  const tagsChanged = !many && JSON.stringify(tags) !== JSON.stringify(books[0].tags);
+  const saveTags = () => (tagsChanged ? api.setBookTags(books[0].id, tags).then(() => undefined) : Promise.resolve());
   const close = useRef(onClose);
   close.current = onClose;
   // One book: its series as rows. Many: one series to put them all in.
@@ -165,7 +173,20 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     } catch (e) {
       return setError(e instanceof Error ? e.message : String(e));
     }
-    if (!groups.size) return onClose(false);
+    if (!groups.size) {
+      if (!tagsChanged) return onClose(false);
+      setSaving(true);
+      return saveTags().then(
+        () => {
+          toast(`Saved the details of “${books[0].title}”.`);
+          onClose(true);
+        },
+        (e: unknown) => {
+          setSaving(false);
+          setError(String(e));
+        },
+      );
+    }
     setSaving(true);
     try {
       const touched = new Set<DetailFieldName>();
@@ -199,6 +220,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     setConfirmation(null);
     setSaving(true);
     groups.reduce<Promise<void>>((done, g) => done.then(() => api.editDetails(g.ids, g.list)), Promise.resolve())
+      .then(saveTags)
       .then(
         () => {
           toast(many ? `Updated ${books.length} books.` : `Saved the details of “${books[0].title}”.`);
@@ -378,6 +400,14 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
                 </div>
               );
             })}
+            {!many && (
+              <div className="field details-field">
+                <span className="details-field-head">
+                  <label>Tags</label>
+                </span>
+                <ChipInput value={tags} onChange={setTags} suggestions={allTags} label="Tags" placeholder="Type a tag and press Enter" />
+              </div>
+            )}
           </div>
         )}
         {error && (

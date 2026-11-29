@@ -452,6 +452,20 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
         shown.present(sheet, animated: true)
         invoke.resolve(["ok": true])
         return
+      case "shareText":
+        // Plain words, such as a Signet: the iPhone's own Share sheet, full size.
+        guard let words = args.text, !words.isEmpty, let shown = self.shownController else {
+          invoke.reject("TBV couldn't open the Share sheet.")
+          return
+        }
+        let sheet = UIActivityViewController(activityItems: [words], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController, let tbv = self.tbv {
+          popover.sourceView = tbv
+          popover.sourceRect = CGRect(x: tbv.bounds.midX, y: tbv.bounds.midY, width: 1, height: 1)
+        }
+        shown.present(sheet, animated: true)
+        invoke.resolve(["ok": true])
+        return
       case "shareFiles":
         // Books' own files (AirDrop, Messages, Mail…): one path per line.
         let files = (args.text ?? "").split(separator: "\n").map { URL(fileURLWithPath: String($0)) }
