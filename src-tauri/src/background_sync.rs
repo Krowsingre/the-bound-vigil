@@ -36,6 +36,63 @@ pub extern "C" fn tbv_background_sync(done: extern "C" fn(bool)) {
             }
             std::thread::sleep(Duration::from_millis(100));
         };
-        done(worker.is_some_and(|w| w.sync_in_background(SYNC_AT_MOST)));
+        let finished = worker.is_some_and(|w| w.sync_in_background(SYNC_AT_MOST));
+        crate::activity::background(if finished { "Synced while TBV was away" } else { "Sync while TBV was away" }, (!finished).then(|| TIME_RAN_OUT.to_string()));
+        done(finished);
     });
 }
+
+const TIME_RAN_OUT: &str = "iOS's time ran out. The rest waits for the next sync.";
+
+/// A longer background sync, which iOS runs later (often while charging)
+/// when one was cut short. `done` is told whether it finished.
+#[no_mangle]
+pub extern "C" fn tbv_background_sync_long(done: extern "C" fn(bool)) {
+    std::thread::spawn(move || {
+        let began = Instant::now();
+        let worker = loop {
+            if let Some(worker) = WORKER.get() {
+                break Some(worker);
+            }
+            if began.elapsed() > OPENING_AT_MOST {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let finished = worker.is_some_and(|w| w.sync_in_background(LONG_SYNC_AT_MOST));
+        crate::activity::background(if finished { "Finished a longer sync while TBV was away" } else { "Longer sync while TBV was away" }, (!finished).then(|| TIME_RAN_OUT.to_string()));
+        done(finished);
+    });
+}
+
+/// iOS gives a longer background task a few minutes, and ends it sooner if the phone is needed.
+const LONG_SYNC_AT_MOST: Duration = Duration::from_secs(10 * 60);
+
+/// Called by the iOS plugin as TBV leaves the screen: waits for a sync
+/// under way to finish, up to `FINISH_AT_MOST` (iOS gives about 30
+/// seconds). `done` is told whether nothing is left running.
+#[no_mangle]
+pub extern "C" fn tbv_finish_sync(done: extern "C" fn(bool)) {
+    std::thread::spawn(move || {
+        let Some(worker) = WORKER.get() else {
+            done(true);
+            return;
+        };
+        // Leaving TBV sends what's waiting: that sync starts a moment later.
+        std::thread::sleep(STARTING);
+        if !worker.is_busy() {
+            done(true);
+            return;
+        }
+        let began = Instant::now();
+        while worker.is_busy() && began.elapsed() < FINISH_AT_MOST {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let finished = !worker.is_busy();
+        crate::activity::background(if finished { "Finished the sync after you left TBV" } else { "Sync after you left TBV" }, (!finished).then(|| "iOS's time ran out. TBV asked iOS for a longer sync later.".to_string()));
+        done(finished);
+    });
+}
+
+const FINISH_AT_MOST: Duration = Duration::from_secs(25);
+const STARTING: Duration = Duration::from_millis(1500);

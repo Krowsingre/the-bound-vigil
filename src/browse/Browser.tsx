@@ -69,7 +69,7 @@ import {
   clearClosedTabs,
   restoreClosedTabs,
 } from "./browserTabs";
-import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, rememberDownloadSource, removeDownloads, setDownloads, useDownloads, type Fetched } from "./browserDownloads";
+import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, progressShare, progressText, rememberDownloadSource, removeDownloads, setDownloads, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
 import { HAS_PIP, INSTALL_YOUTUBE_PIP, isYouTube, BRING_BACK, PAGE_REPORT, READ_SELECTION, REMOVE_FROM_PAGE } from "./pageTools";
 import { requestAppHistory } from "../shell/navigationKeys";
 import { addToHistory } from "./browserHistory";
@@ -1166,6 +1166,10 @@ export function Browser({
   const site = siteOf(url);
   const busy = !!loading[active.id];
   const coming = fetched.filter(isActiveDownload).length;
+  const progress = useDownloadProgress(fetched.filter((d) => d.state === "coming").map((d) => d.id));
+  // All downloads under way together, for the ring around the count.
+  const sized = Object.values(progress).filter((p) => p.total);
+  const overall = sized.length ? sized.reduce((n, p) => n + p.received, 0) / sized.reduce((n, p) => n + (p.total ?? 0), 0) : null;
   const asking = fetched.filter((d) => d.asking && d.media !== "other");
   const web = url.startsWith("http") && !failure;
   const splitRoutes = onSplitWith ? SPLIT_ROUTES : [];
@@ -1533,7 +1537,11 @@ export function Browser({
   const more = (
     <Menu label={badge ? `More, ${badge} download${badge === 1 ? "" : "s"}` : "More"} className="toolbar-button browser-more" trigger={<>
       <Icon name="more" size={17} />
-      {badge > 0 && <span className="browser-badge">{badge}</span>}
+      {badge > 0 && (
+        <span className={`browser-badge${coming && overall !== null ? " has-ring" : ""}`} style={coming && overall !== null ? ({ "--done": `${Math.round(Math.min(1, overall) * 360)}deg` } as React.CSSProperties) : undefined}>
+          {badge}
+        </span>
+      )}
     </>} items={moreItems} />
   );
   const eidolon = (
@@ -1878,8 +1886,14 @@ export function Browser({
                     <Icon name="file" size={18} />
                     <span className="browser-download-name">
                       <b title={d.name}>{d.name}</b>
+                      {d.state === "coming" && progress[d.id] && (
+                        <span className={`browser-download-bar${progressShare(progress[d.id]) === null ? " is-unsized" : ""}`} role="progressbar" aria-label={`${d.name} downloading`}
+                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressShare(progress[d.id]) === null ? undefined : Math.round(progressShare(progress[d.id])! * 100)}>
+                          <span style={{ width: `${(progressShare(progress[d.id]) ?? 1) * 100}%` }} />
+                        </span>
+                      )}
                       <span className="muted">
-                        {downloadState(d)}{d.error && ` · ${d.error}`}
+                        {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && ` · ${d.error}`}
                         {d.state === "failed" && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
                         {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`}
                       </span>

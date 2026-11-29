@@ -133,6 +133,25 @@ pub fn browser_active_downloads() -> Option<Vec<String>> {
     serde_json::from_value(answer.get("active")?.clone()).ok()
 }
 
+/// How far the browser's downloads have come: id, bytes so far, and the
+/// whole size when the site gave it.
+#[cfg(target_os = "ios")]
+pub fn browser_download_progress() -> Vec<(String, u64, Option<u64>)> {
+    let answer: Option<serde_json::Value> = SWIFT.get().and_then(|swift| swift.run_mobile_plugin("browserDownloads", ()).ok());
+    answer
+        .and_then(|a| a.get("progress")?.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| {
+            let row = row.as_array()?;
+            let id = row.first()?.as_str()?.to_string();
+            let got = row.get(1)?.as_i64()?.max(0) as u64;
+            let whole = row.get(2).and_then(|w| w.as_i64()).filter(|w| *w > 0).map(|w| w as u64);
+            Some((id, got, whole))
+        })
+        .collect()
+}
+
 /// Send to Oathkin through iCloud (FriendShare.swift): `{"action": "send",
 /// "paths", "titles", "to", "from"}` shares the books with the one person
 /// whose Signet is `to`; `{"action": "inbox", "from", "oathkin"}` brings in

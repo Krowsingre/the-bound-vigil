@@ -3300,6 +3300,26 @@ fn collect_from_phone(lock: Lock, tell: Tell, remote: &mut dyn Remote, _: &SyncO
     Ok(())
 }
 
+/// Book files another device already put in the cloud (the same book sent
+/// with Grimoire, say) aren't sent again: a book's place there comes from
+/// its contents, so the same name and size is the same file. They're
+/// counted as sent; the rest are left to send.
+fn already_there(lock: Lock, remote: &mut dyn Remote, lane: Lane, books: Vec<(String, PathBuf, String, u64)>) -> Result<Vec<(String, PathBuf, String, u64)>> {
+    if books.is_empty() {
+        return Ok(books);
+    }
+    let there: HashMap<String, Option<u64>> = remote.list_sizes("books/")?.into_iter().collect();
+    let mut left = Vec::new();
+    for book in books {
+        let name = book.0.trim_start_matches("books/");
+        match there.get(name) {
+            Some(size) if size.is_none_or(|size| size == book.3) => lock()?.lane_file_sent(&book.0, None, lane)?,
+            _ => left.push(book),
+        }
+    }
+    Ok(left)
+}
+
 fn files(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
     tell(SyncEvent::Step { lane, step: SyncStep::Files });
     let file = |direction: Direction, path: &str, what: &str, bytes: u64, done: bool, problem: Option<String>| {
@@ -3331,6 +3351,7 @@ fn files(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions,
     // books added on it first instead, and fetches covers as they're shown.
     let lazy = holdings::covers_on_view();
     let (books, small): (Vec<_>, Vec<_>) = to_send.into_iter().partition(|(path, ..)| path.starts_with("books/"));
+    let books = already_there(lock, remote, lane, books)?;
     let (send_first, send_last) = if lazy { (books, small) } else { (small, books) };
     send(lock, tell, remote, lane, report, send_first)?;
 

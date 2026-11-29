@@ -28,6 +28,8 @@ pub struct SyncActivity {
     pub changes: VecDeque<ChangeActivity>,
     /// Sharing with Oathkin and Grimoire: what happened, newest first.
     pub sharing: VecDeque<NoteActivity>,
+    /// Syncs on a phone while TBV was off the screen, newest first.
+    pub background: VecDeque<NoteActivity>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -290,6 +292,16 @@ pub fn note(what: impl Into<String>, problem: Option<String>) {
     change(move |a| {
         a.sharing.push_front(NoteActivity { what, at: now(), problem });
         a.sharing.truncate(KEEP);
+    });
+}
+
+/// A sync on a phone while TBV was off the screen, and whether it finished.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn background(what: impl Into<String>, problem: Option<String>) {
+    let what = what.into();
+    change(move |a| {
+        a.background.push_front(NoteActivity { what, at: now(), problem });
+        a.background.truncate(KEEP);
     });
 }
 

@@ -21,10 +21,17 @@
 	<array>
 		<string>com.krowsingre.theboundvigil.lineup</string>
 		<string>com.krowsingre.theboundvigil.sync</string>
+		<string>com.krowsingre.theboundvigil.longsync</string>
 	</array>
 	<!-- Sending books to LocalSend on devices on the same Wi-Fi. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>The Bound Vigil sends books to devices on your Wi-Fi that have LocalSend open.</string>
+	<!-- Nexus opens web pages that still use http://; the rest of TBV stays https only. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<true/>
+	</dict>
 	<!-- Scan QR code in Attunement › Account. -->
 	<key>NSCameraUsageDescription</key>
 	<string>The Bound Vigil uses the camera to scan a Signet's QR code.</string>

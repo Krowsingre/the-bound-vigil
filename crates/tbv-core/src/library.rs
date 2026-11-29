@@ -1117,6 +1117,12 @@ impl Library {
         self.plan_import(source, format, book_id, false)
     }
 
+    /// As `import_plan`. `take` keeps this file for a book only in the cloud
+    /// (one sent from another device, which sync had already listed).
+    pub fn import_plan_taking(&self, source: &Path, format: &str, book_id: BookId, take: bool) -> Result<ImportPlan> {
+        self.plan_import(source, format, book_id, take)
+    }
+
     /// As `import_plan`. `adopt` takes the file in for a book only in the
     /// cloud, as a download does; an import leaves that book where it is.
     fn plan_import(&self, source: &Path, format: &str, book_id: BookId, adopt: bool) -> Result<ImportPlan> {

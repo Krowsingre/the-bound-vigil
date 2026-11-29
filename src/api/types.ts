@@ -1531,6 +1531,8 @@ export interface SyncActivity {
   changes: ChangeActivity[];
   /** Sharing with Oathkin and Grimoire, newest first; a problem says why it failed. */
   sharing: NoteActivity[];
+  /** Syncs on a phone while TBV was off the screen, newest first. */
+  background: NoteActivity[];
 }
 
 export interface NoteActivity {

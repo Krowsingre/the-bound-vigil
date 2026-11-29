@@ -92,7 +92,7 @@ struct AppHost {
 impl AppHost {
     fn import(&self, sources: Vec<PathBuf>) {
         let sources = sources.into_iter().map(|f| (f.clone(), Some(Arc::new(Inbox(f)) as Hold))).collect();
-        self.imports.queue_sources(&self.app, &self.library, sources);
+        self.imports.queue_received(&self.app, &self.library, sources);
     }
 }
 

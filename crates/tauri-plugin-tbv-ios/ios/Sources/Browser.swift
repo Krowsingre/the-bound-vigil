@@ -80,6 +80,14 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
   private var queue = [[String: Any]]()
   /// Downloads under way: their id, where each is saved, its tab and address.
   var activeDownloads: [String] { saving.values.map { $0.id } }
+  /// How far each download has come: [id, bytes so far, whole size or -1].
+  var downloadProgress: [[Any]] {
+    guard #available(iOS 14.5, *) else { return [] }
+    return downloads.compactMap { id, download in
+      guard let progress = (download as? WKDownload)?.progress else { return nil }
+      return [id, progress.completedUnitCount, progress.totalUnitCount > 0 ? progress.totalUnitCount : -1]
+    }
+  }
   private var saving = [ObjectIdentifier: (id: String, target: URL, tab: String, url: String)]()
   private var closingAfterDownload = Set<String>()
   private var downloads = [String: AnyObject]()

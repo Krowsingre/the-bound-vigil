@@ -686,12 +686,12 @@ export async function webApi(): Promise<Api> {
     cancelImports: async () => phoneImports.cancel(),
     clearFinishedImports: async () => phoneImports.clearFinished(),
     onImports: (listener) => phoneImports.subscribe(listener),
-    syncActivity: async () => ({ running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [] }),
+    syncActivity: async () => ({ running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [], background: [] }),
     clearSyncChanges: async () => undefined,
     retrySyncFile: async () => undefined,
     onSyncActivity: (listener) => {
       let stopped = false;
-      void Promise.resolve().then(() => !stopped && listener({ running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [] }));
+      void Promise.resolve().then(() => !stopped && listener({ running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [], background: [] }));
       return () => {
         stopped = true;
       };
