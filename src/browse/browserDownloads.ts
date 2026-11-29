@@ -2,7 +2,7 @@
 // device (the last 50), so it's still there next time with Retry, Read now
 // and Send with Grimoire.
 
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import type { BrowserEvent } from "../api/types";
 import { workspaceFrame, workspaceHost } from "../shell/workspaceFrame";
@@ -322,4 +322,99 @@ export function downloadState(d: Fetched): string {
     default:
       return "Downloaded";
   }
+}
+
+/** How far a download has come, and how fast. */
+export interface Progress {
+  received: number;
+  /** The whole size, when the site gave it. */
+  total: number | null;
+  /** Bytes a second over the last few seconds; null until there's enough to tell. */
+  speed: number | null;
+}
+
+/** Sizes as other browsers show them: 820 KB, 3.2 MB, 1.4 GB. */
+export function bytesText(bytes: number): string {
+  if (bytes < 1000) return `${bytes} B`;
+  const units = ["KB", "MB", "GB"];
+  let n = bytes / 1000;
+  let unit = 0;
+  while (n >= 1000 && unit < units.length - 1) {
+    n /= 1000;
+    unit++;
+  }
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[unit]}`;
+}
+
+function timeLeft(seconds: number): string {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} sec left`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min left`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return minutes ? `${hours} hr ${minutes} min left` : `${hours} hr left`;
+}
+
+/** "3.2 of 15 MB · 2.1 MB/s · 6 sec left", leaving out what isn't known. */
+export function progressText(p: Progress): string {
+  const parts: string[] = [];
+  if (p.total) {
+    const [got, whole] = [bytesText(p.received), bytesText(p.total)];
+    const unit = whole.split(" ")[1];
+    parts.push(got.endsWith(` ${unit}`) ? `${got.split(" ")[0]} of ${whole}` : `${got} of ${whole}`);
+  } else {
+    parts.push(bytesText(p.received));
+  }
+  if (p.speed && p.speed > 0) {
+    parts.push(`${bytesText(p.speed)}/s`);
+    if (p.total && p.total > p.received) parts.push(timeLeft((p.total - p.received) / p.speed));
+  }
+  return parts.join(" · ");
+}
+
+/** How far along a download is, 0 to 1; null when its size isn't known. */
+export function progressShare(p: Progress | undefined): number | null {
+  return p?.total ? Math.min(1, p.received / p.total) : null;
+}
+
+/** How long the speed is averaged over. */
+const SPEED_WINDOW_MS = 3000;
+
+/** Asks how far these downloads have come, twice a second while any are under way. */
+export function useDownloadProgress(ids: string[]): Record<string, Progress> {
+  const [progress, setProgress] = useState<Record<string, Progress>>({});
+  const key = ids.join(",");
+  useEffect(() => {
+    const wanted = key ? key.split(",") : [];
+    if (!wanted.length || !api.browserDownloadProgress) {
+      setProgress({});
+      return;
+    }
+    const samples = new Map<string, { at: number; received: number }[]>();
+    let stopped = false;
+    const ask = () =>
+      void api.browserDownloadProgress!(wanted).then(
+        (rows) => {
+          if (stopped) return;
+          const now = Date.now();
+          const next: Record<string, Progress> = {};
+          for (const row of rows) {
+            const seen = (samples.get(row.id) ?? []).filter((s) => now - s.at <= SPEED_WINDOW_MS);
+            seen.push({ at: now, received: row.received });
+            samples.set(row.id, seen);
+            const first = seen[0];
+            const span = (now - first.at) / 1000;
+            next[row.id] = { received: row.received, total: row.total, speed: span >= 0.9 ? Math.max(0, (row.received - first.received) / span) : null };
+          }
+          setProgress(next);
+        },
+        () => undefined,
+      );
+    ask();
+    const timer = window.setInterval(ask, 500);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [key]);
+  return progress;
 }

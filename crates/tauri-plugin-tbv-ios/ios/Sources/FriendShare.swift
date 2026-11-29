@@ -196,28 +196,61 @@ final class TbvFriendShare: NSObject {
           done(.failure(error))
           return
         }
-        guard let url = saved?.url ?? share.url else {
-          undo()
-          done(.failure(Self.problem("iCloud didn't give a link for the books.")))
+        let deliver = { (url: URL) in
+          let delivery = CKRecord(recordType: self.deliveryType, recordID: Self.deliveryID(zone.zoneID.zoneName))
+          delivery["to"] = owner as CKRecordValue
+          delivery["from"] = from as CKRecordValue
+          delivery["link"] = url.absoluteString as CKRecordValue
+          self.container.publicCloudDatabase.save(delivery) { _, error in
+            if let error = error {
+              undo()
+              done(.failure(error))
+            } else {
+              done(.success(()))
+              self.clearOld()
+            }
+          }
+        }
+        if let url = saved?.url ?? share.url {
+          deliver(url)
           return
         }
-        let delivery = CKRecord(recordType: self.deliveryType, recordID: Self.deliveryID(zone.zoneID.zoneName))
-        delivery["to"] = owner as CKRecordValue
-        delivery["from"] = from as CKRecordValue
-        delivery["link"] = url.absoluteString as CKRecordValue
-        self.container.publicCloudDatabase.save(delivery) { _, error in
-          if let error = error {
-            undo()
-            done(.failure(error))
-          } else {
-            done(.success(()))
-            self.clearOld()
+        // The share that came back had no link: iCloud's own copy is asked
+        // for it. Still none, and what iCloud said about the share is told,
+        // so the Sync activity page shows why.
+        db.fetch(withRecordID: share.recordID) { record, error in
+          let stored = record as? CKShare
+          if let url = stored?.url {
+            deliver(url)
+            return
           }
+          undo()
+          done(.failure(Self.problem("iCloud didn't give a link for the books. " + Self.describe(stored ?? saved ?? share, error: error))))
         }
       }
       db.add(save)
     }
     db.add(makeZone)
+  }
+
+  /// What iCloud says about a share without a link, in words for the Sync activity page.
+  private static func describe(_ share: CKShare, error: Error?) -> String {
+    let people = share.participants.filter { $0.role != .owner }
+    let status: (CKShare.ParticipantAcceptanceStatus) -> String = {
+      switch $0 {
+      case .pending: return "pending"
+      case .accepted: return "accepted"
+      case .removed: return "removed"
+      default: return "unknown"
+      }
+    }
+    var text = "People on the share: \(people.count)"
+    if !people.isEmpty {
+      text += " (" + people.map { status($0.acceptanceStatus) + ($0.userIdentity.hasiCloudAccount ? ", has iCloud" : ", no iCloud account found") }.joined(separator: "; ") + ")"
+    }
+    text += share.publicPermission == .none ? ". Open to: only them." : ". Open to: anyone with the link."
+    if let error = error { text += " Asking iCloud again: \(Self.words(error))." }
+    return text
   }
 
   private static func deliveryID(_ zoneName: String) -> CKRecord.ID { CKRecord.ID(recordName: "Delivery-\(zoneName)") }

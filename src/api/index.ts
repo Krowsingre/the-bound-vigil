@@ -751,6 +751,8 @@ export interface Api {
   /** What TBV saw a tab's page do lately, for "Copy page report". */
   browserReport(tab: string): Promise<string[]>;
   browserCancelDownload(id: string): Promise<void>;
+  /** How far downloads under way have come: bytes so far, and the whole size when the site gave it. */
+  browserDownloadProgress?(ids: string[]): Promise<{ id: string; received: number; total: number | null }[]>;
   browserDownloadStatus?(ids: string[]): Promise<{ active: string[]; finished: Extract<BrowserEvent, { kind: "download" | "downloadImport" }>[] }>;
   /** A picture from the web, for an article saved to the library. */
   browserFetchPicture(url: string): Promise<Uint8Array>;
@@ -1575,6 +1577,7 @@ function appApi(): Api {
     browserVideo: async (tab) => (await core).invoke<PageVideo | null>("browser_video", { tab }),
     browserReport: async (tab) => (await core).invoke<string[]>("browser_report", { tab }),
     browserDownloadStatus: async (ids) => (await core).invoke("browser_download_status", { ids }),
+    browserDownloadProgress: async (ids) => (await core).invoke("browser_download_progress", { ids }),
     browserCancelDownload: async (id) => (await core).invoke("browser_cancel_download", { id }),
     browserFetchPicture: async (url) => new Uint8Array(await (await core).invoke<ArrayBuffer>("browser_fetch_picture", { url })),
     onBrowserEvent: (listener) => onEvent<BrowserEvent>("browser-event", listener),

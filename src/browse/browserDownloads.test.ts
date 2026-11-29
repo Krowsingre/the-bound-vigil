@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrowserEvent } from "../api/types";
 
 const native = vi.hoisted(() => ({
@@ -156,4 +156,15 @@ it("fetches a book again whose link doesn't end in a book name, when the file th
   await Promise.resolve();
   expect(native.downloadWebBook).toHaveBeenCalledTimes(1);
   expect(native.downloadWebBook).toHaveBeenCalledWith(book, "Star Druid.epub", undefined);
+});
+
+describe("download progress words", () => {
+  it("shows amount, speed and time left like other browsers", async () => {
+    const { progressText, bytesText } = await import("./browserDownloads");
+    expect(bytesText(820_000)).toBe("820 KB");
+    expect(bytesText(3_200_000)).toBe("3.2 MB");
+    expect(progressText({ received: 3_200_000, total: 15_000_000, speed: 2_100_000 })).toBe("3.2 of 15 MB · 2.1 MB/s · 6 sec left");
+    expect(progressText({ received: 900_000, total: 15_000_000, speed: null })).toBe("900 KB of 15 MB");
+    expect(progressText({ received: 3_200_000, total: null, speed: 1_000_000 })).toBe("3.2 MB · 1.0 MB/s");
+  });
 });

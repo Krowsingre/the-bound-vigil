@@ -117,8 +117,9 @@ let previewActivity: SyncActivity = new URLSearchParams(location.search).has("ac
         { what: "Looked for Grimoire from 192.168.1.23: 1 listening (192.168.1.40), 1 found", at: secondsAgo(30), problem: null },
         { what: "Bringing in books from Oathkin", at: secondsAgo(90), problem: "The shared book couldn't be opened." },
       ],
+      background: [{ what: "Synced while TBV was away", at: secondsAgo(1800), problem: null }],
     }
-  : { running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [] };
+  : { running: false, startedAt: null, finishedAt: null, places: [], recent: [], changes: [], sharing: [], background: [] };
 
 // `?imports` shows an import underway, for reviewing the Imports page.
 const MB = 1024 * 1024;
@@ -1168,7 +1169,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.177.0", version: "0.177.0", notes: "The Bound Vigil 0.177.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.178.0", version: "0.178.0", notes: "The Bound Vigil 0.178.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

@@ -2484,6 +2484,7 @@ pub fn run() {
             browser::browser_clear_forms,
             browser::browser_cancel_download,
             browser::browser_download_status,
+            browser::browser_download_progress,
             browser::browser_fetch_picture,
             browser::browser_zoom,
             browser::browser_desktop_sites,

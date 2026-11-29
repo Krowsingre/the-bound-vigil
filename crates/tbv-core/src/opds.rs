@@ -522,6 +522,8 @@ struct Fetched {
     mime: String,
     body: Box<dyn Read + Send + 'static>,
     filename: Option<String>,
+    /// The size the server gave, if it gave one.
+    length: Option<u64>,
 }
 
 pub(crate) const NEEDS_LOGIN: &str = "needs-login";
@@ -589,9 +591,10 @@ fn get(catalog: &Saved, url: &str) -> Result<Fetched> {
         .get("content-disposition")
         .and_then(|v| v.to_str().ok())
         .and_then(|d| d.split(';').find_map(|p| p.trim().strip_prefix("filename=").map(|f| f.trim_matches('"').to_string())));
+    let length = response.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok());
     let url = answered_from(&response).unwrap_or(target);
     let body = Box::new(response.into_body().into_reader());
-    Ok(Fetched { url, mime, body, filename })
+    Ok(Fetched { url, mime, body, filename, length })
 }
 
 fn read_text(fetched: Fetched) -> Result<String> {
@@ -819,12 +822,17 @@ impl CatalogAccess {
             .ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the catalog sent.".into()))?;
         let format = if format == "kepub" { "epub".to_string() } else { format };
         let path = folder.join(format!("{}.{format}", safe_name(title)));
+        let length = fetched.length;
         let written = (|| -> Result<u64> {
             let mut out = fs::File::create(&path)?;
-            let copied = std::io::copy(&mut fetched.body.take(MAX_BOOK_BYTES + 1), &mut crate::stop::watched(&mut out))?;
+            let mut counted = Counted { out: crate::stop::watched(&mut out), folder, so_far: 0, length };
+            let copied = std::io::copy(&mut fetched.body.take(MAX_BOOK_BYTES + 1), &mut counted)?;
             out.flush()?;
             Ok(copied)
         })();
+        if let Ok(mut all) = PROGRESS.lock() {
+            all.remove(folder);
+        }
         match written {
             Ok(n) if n > 0 && n <= MAX_BOOK_BYTES => Ok(path),
             Ok(n) => {
@@ -836,6 +844,38 @@ impl CatalogAccess {
                 Err(e)
             }
         }
+    }
+}
+
+/// How far each download under way has come, by the folder it goes into:
+/// bytes so far, and the size the server gave.
+static PROGRESS: std::sync::Mutex<std::collections::BTreeMap<PathBuf, (u64, Option<u64>)>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// How far the download into `folder` has come: bytes so far and the whole
+/// size, when the server said. None when nothing is coming down there.
+pub fn download_progress(folder: &Path) -> Option<(u64, Option<u64>)> {
+    PROGRESS.lock().ok()?.get(folder).copied()
+}
+
+/// A file being written, counting what has come for `download_progress`.
+struct Counted<'a, W: Write> {
+    out: W,
+    folder: &'a Path,
+    so_far: u64,
+    length: Option<u64>,
+}
+
+impl<W: Write> Write for Counted<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.out.write(buf)?;
+        self.so_far += n as u64;
+        if let Ok(mut all) = PROGRESS.lock() {
+            all.insert(self.folder.to_path_buf(), (self.so_far, self.length));
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
     }
 }
 

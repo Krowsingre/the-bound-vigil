@@ -5,6 +5,15 @@ import UIKit
 @_silgen_name("tbv_background_sync")
 func tbvBackgroundSync(_ done: @convention(c) (Bool) -> Void)
 
+/// TBV's own Rust: a longer sync, for a background processing task.
+@_silgen_name("tbv_background_sync_long")
+func tbvBackgroundSyncLong(_ done: @convention(c) (Bool) -> Void)
+
+/// TBV's own Rust: waits for a sync under way to finish, then `done` is told
+/// whether nothing is left running.
+@_silgen_name("tbv_finish_sync")
+func tbvFinishSync(_ done: @convention(c) (Bool) -> Void)
+
 /// Two kinds of background work.
 ///
 /// Syncing while TBV is closed: each time TBV leaves the screen it books a
@@ -23,10 +32,17 @@ final class TbvBackgroundWork: NSObject {
   /// Listed under BGTaskSchedulerPermittedIdentifiers in Info.ios.plist.
   static let lineUpTask = "com.krowsingre.theboundvigil.lineup"
   static let syncTask = "com.krowsingre.theboundvigil.sync"
+  /// A longer sync, booked when one was cut short as TBV left the screen.
+  static let longSyncTask = "com.krowsingre.theboundvigil.longsync"
   /// The soonest iOS may wake TBV to sync after it leaves the screen.
   static let syncAfter: TimeInterval = 15 * 60
 
   private var syncRegistered = false
+  private var longSyncRegistered = false
+  /// The time asked of iOS to finish a sync under way as TBV leaves the screen.
+  fileprivate var finishing: UIBackgroundTaskIdentifier = .invalid
+  /// The longer sync under way, if any.
+  fileprivate var longSync: BGProcessingTask?
   /// The background refresh under way, if any.
   fileprivate var refresh: BGAppRefreshTask?
 
@@ -45,6 +61,9 @@ final class TbvBackgroundWork: NSObject {
     syncRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.syncTask, using: DispatchQueue.main) { task in
       if let task = task as? BGAppRefreshTask { self.sync(task) } else { task.setTaskCompleted(success: false) }
     }
+    longSyncRegistered = BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.longSyncTask, using: DispatchQueue.main) { task in
+      if let task = task as? BGProcessingTask { self.syncLonger(task) } else { task.setTaskCompleted(success: false) }
+    }
     NotificationCenter.default.addObserver(
       self, selector: #selector(wentAway), name: UIApplication.didEnterBackgroundNotification, object: nil)
     NotificationCenter.default.addObserver(
@@ -62,6 +81,7 @@ final class TbvBackgroundWork: NSObject {
 
   @objc private func wentAway() {
     scheduleSync()
+    finishSync()
     guard busy else { return }
     // A little time to finish the piece under way, so it's kept.
     shortTask = UIApplication.shared.beginBackgroundTask(withName: "Lining up read-along") { [weak self] in
@@ -75,6 +95,53 @@ final class TbvBackgroundWork: NSObject {
     // On screen again, TBV carries on by itself.
     task?.setTaskCompleted(success: true)
     task = nil
+  }
+
+  /// A sync under way as TBV leaves the screen: iOS is asked for time to
+  /// finish it. Cut short, a longer sync is booked for later.
+  private func finishSync() {
+    guard finishing == .invalid else { return }
+    finishing = UIApplication.shared.beginBackgroundTask(withName: "Finishing sync") {
+      TbvBackgroundWork.shared.endFinishing(finished: false)
+    }
+    tbvFinishSync { finished in
+      DispatchQueue.main.async { TbvBackgroundWork.shared.endFinishing(finished: finished) }
+    }
+  }
+
+  fileprivate func endFinishing(finished: Bool) {
+    guard finishing != .invalid else { return }
+    if !finished { scheduleLongSync() }
+    UIApplication.shared.endBackgroundTask(finishing)
+    finishing = .invalid
+  }
+
+  private func scheduleLongSync() {
+    guard longSyncRegistered else { return }
+    let request = BGProcessingTaskRequest(identifier: Self.longSyncTask)
+    request.requiresNetworkConnectivity = true
+    request.requiresExternalPower = false
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  private func syncLonger(_ task: BGProcessingTask) {
+    longSync = task
+    task.expirationHandler = {
+      // Out of time: what was exchanged is kept; another longer sync is booked.
+      TbvBackgroundWork.shared.scheduleLongSync()
+      TbvBackgroundWork.shared.endLongSync(success: false)
+    }
+    tbvBackgroundSyncLong { finished in
+      DispatchQueue.main.async {
+        if !finished { TbvBackgroundWork.shared.scheduleLongSync() }
+        TbvBackgroundWork.shared.endLongSync(success: finished)
+      }
+    }
+  }
+
+  fileprivate func endLongSync(success: Bool) {
+    longSync?.setTaskCompleted(success: success)
+    longSync = nil
   }
 
   private func scheduleSync() {

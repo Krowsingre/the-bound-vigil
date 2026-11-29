@@ -9,6 +9,7 @@
 //! (where they are, what they bring down, a link that wants a new tab)
 //! reaches TBV's page as "browser-event".
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +47,71 @@ pub async fn browser_download_status(ids: Vec<String>) -> CommandResult<Download
         .cloned().collect();
     active.retain(|id| ids.contains(id));
     Ok(DownloadStatus { active, finished })
+}
+
+/// How far the web view's downloads have come, by tab and address (Windows).
+type WebProgress = HashMap<(String, String), (u64, Option<u64>)>;
+static WEB_PROGRESS: Mutex<Option<WebProgress>> = Mutex::new(None);
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn note_progress(key: (String, String), got: u64, whole: Option<u64>) {
+    if let Ok(mut all) = WEB_PROGRESS.lock() {
+        all.get_or_insert_with(HashMap::new).insert(key, (got, whole));
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn forget_progress(key: &(String, String)) {
+    if let Ok(mut all) = WEB_PROGRESS.lock() {
+        if let Some(all) = all.as_mut() {
+            all.remove(key);
+        }
+    }
+}
+
+/// How far one download has come: bytes so far, and the whole size when the site gave it.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadProgress {
+    id: String,
+    received: u64,
+    total: Option<u64>,
+}
+
+/// How far each of these downloads has come, for the bars in Downloads.
+/// Those with nothing to tell are left out.
+#[tauri::command]
+pub async fn browser_download_progress(app: tauri::AppHandle, ids: Vec<String>) -> CommandResult<Vec<DownloadProgress>> {
+    let folder = downloads_dir(&app)?;
+    #[cfg(target_os = "ios")]
+    let folder = tauri_plugin_tbv_ios::browser_downloads_dir().unwrap_or(folder);
+    #[cfg(target_os = "ios")]
+    let native: Vec<DownloadProgress> = tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::browser_download_progress)
+        .await
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .map(|(id, received, total)| DownloadProgress { id, received, total })
+        .collect();
+    let mut found = Vec::new();
+    for id in ids {
+        // Fetched by TBV itself (when the page's own download failed, or the Bible).
+        if let Some((received, total)) = tbv_core::opds::download_progress(&folder.join(&id)) {
+            found.push(DownloadProgress { id, received, total });
+            continue;
+        }
+        #[cfg(target_os = "ios")]
+        if let Some(p) = native.iter().find(|p| p.id == id) {
+            found.push(DownloadProgress { id, received: p.received, total: p.total });
+            continue;
+        }
+        #[cfg(desktop)]
+        if let Some(key) = view::download_key(&id) {
+            if let Some((received, total)) = WEB_PROGRESS.lock().ok().and_then(|all| all.as_ref()?.get(&key).copied()) {
+                found.push(DownloadProgress { id, received, total });
+            }
+        }
+    }
+    Ok(found)
 }
 
 pub(crate) struct DownloadHold(String);
@@ -409,6 +475,11 @@ mod view {
 
     pub(super) fn tabs(app: &tauri::AppHandle) -> Vec<tauri::Webview> {
         app.webviews().into_iter().filter(|(l, _)| l.starts_with(PREFIX) && !l.starts_with("browser-popup-")).map(|(_, v)| v).collect()
+    }
+
+    /// The tab and address of the download with this id, while it comes down.
+    pub fn download_key(id: &str) -> Option<(String, String)> {
+        SAVING.lock().ok()?.as_ref()?.iter().find(|(_, (saving, ..))| saving == id).map(|(key, _)| key.clone())
     }
 
     fn track_download(downloads: &tauri::AppHandle, download_tab: &str, saves: &std::path::Path, event: Download<'_>) -> bool {
@@ -909,7 +980,7 @@ mod windows {
 
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        take_pwstr, AcceleratorKeyPressedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
         NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
@@ -1216,6 +1287,21 @@ mod windows {
                         let mut uri = PWSTR::null();
                         if operation.Uri(&mut uri).is_ok() {
                             let uri = take_pwstr(uri);
+                            // How far it has come, for the progress bar in Downloads.
+                            let key = (download_tab.clone(), uri.clone());
+                            let mut progress_token = 0;
+                            let _ = operation.add_BytesReceivedChanged(
+                                &BytesReceivedChangedEventHandler::create(Box::new(move |sender, _| {
+                                    if let Some(operation) = sender {
+                                        let (mut got, mut whole) = (0i64, 0i64);
+                                        let _ = operation.BytesReceived(&mut got);
+                                        let _ = operation.TotalBytesToReceive(&mut whole);
+                                        super::note_progress(key.clone(), got.max(0) as u64, (whole > 0).then_some(whole as u64));
+                                    }
+                                    Ok(())
+                                })),
+                                &mut progress_token,
+                            );
                             OPERATIONS.with(|o| o.borrow_mut().insert((download_tab.clone(), uri), operation));
                         }
                     }
@@ -1662,6 +1748,7 @@ mod windows {
     }
 
     pub fn finish_download(tab: &str, url: &str, success: bool) -> (Option<String>, bool) {
+        super::forget_progress(&(tab.to_string(), url.to_string()));
         let operation = OPERATIONS.with(|items| items.borrow_mut().remove(&(tab.to_string(), url.to_string())));
         if success { return (None, false) }
         let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
