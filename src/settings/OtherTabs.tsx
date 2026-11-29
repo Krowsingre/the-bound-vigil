@@ -494,7 +494,6 @@ function TagsSection() {
 
 /** Every tag with how many books have it, each with a button to take it off every book. */
 export function TagChips({ after }: { /** Under the chips, e.g. where tags come from. */ after?: React.ReactNode } = {}) {
-  const keys = useShortcuts();
   const phone = usePhone();
   const toast = useToast();
   const [tags, setTags] = useState<TagCount[] | null>(null);
@@ -521,7 +520,7 @@ export function TagChips({ after }: { /** Under the chips, e.g. where tags come 
   // A phone: one row that opens to every tag and how many books have it (embre, 28 November).
   if (phone)
     return tags === null ? null : tags.length === 0 ? (
-      <p className="settings-row-hint">No tags yet. Hold a book, or open its … menu, and choose Add tags.</p>
+      <p className="settings-row-hint">No tags yet. Add them in a book's Edit details.</p>
     ) : (
       <AtMore id="tags" label="Tags" count={tags.length}>
         <ul className="at-ios-tags">
@@ -539,7 +538,7 @@ export function TagChips({ after }: { /** Under the chips, e.g. where tags come 
   return (
     <>
       {tags === null ? null : tags.length === 0 ? (
-        <p className="settings-row-hint">No tags yet. {keys ? "Right-click" : "Hold"} a book, or open its … menu, and choose Add tags.</p>
+        <p className="settings-row-hint">No tags yet. Add them in a book's Edit details.</p>
       ) : (
         <ul className="tag-manage">
           {tags.map((t) => (
@@ -1606,7 +1605,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.176.0");
+  const [version, setVersion] = useState("0.177.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

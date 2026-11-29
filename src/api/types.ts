@@ -880,6 +880,8 @@ export interface Friend {
   code: string;
   name: string | null;
   addedAt: string;
+  /** Asked to bind oaths on this device, not yet accepted. */
+  pending?: boolean;
 }
 
 export interface Profile {
@@ -1527,6 +1529,14 @@ export interface SyncActivity {
   recent: FileActivity[];
   /** Changes received and sent, in words ("Reading place: Dracula"), newest first. */
   changes: ChangeActivity[];
+  /** Sharing with Oathkin and Grimoire, newest first; a problem says why it failed. */
+  sharing: NoteActivity[];
+}
+
+export interface NoteActivity {
+  what: string;
+  at: IsoUtc;
+  problem: string | null;
 }
 
 export interface ChangeActivity {
@@ -1966,4 +1976,11 @@ export interface LookedUp {
   /** Apple's own dictionary was shown (iPhone, iPad and Mac); nothing more to show. */
   shown: boolean;
   definitions: WordDefinition[];
+}
+
+/** An oath someone asked of this library, waiting for Accept or Decline. */
+export interface OathAsked {
+  code: string;
+  moniker: string;
+  key: string;
 }

@@ -1,4 +1,5 @@
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
+import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSeriesSchedule } from "./library/seriesCheck";
 import { useWatchAlerts } from "./library/watchList";
@@ -535,7 +536,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       if (link.kind !== "book" && link.kind !== "audio") setReading(null);
       if (link.kind === "book") openBook(link.id);
       else if (link.kind === "home") navigate("home");
-      else if (link.kind === "page") navigate(link.route);
+      else if (link.kind === "bind") {
+        window.dispatchEvent(new CustomEvent(OPEN_ATTUNEMENT, { detail: "account" }));
+        bindSignet(link.signet);
+      } else if (link.kind === "page") navigate(link.route);
       else if (link.kind === "scribe") {
         navigate("writing");
         if (link.open === "book" && link.id) {

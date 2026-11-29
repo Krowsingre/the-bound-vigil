@@ -675,6 +675,24 @@ pub struct Nearby {
 
 /// Devices heard lately, newest last.
 static HEARD: Mutex<Vec<(Nearby, Instant)>> = Mutex::new(Vec::new());
+
+/// What the last look for devices nearby did, so the Sync activity page can
+/// show why someone wasn't found.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Search {
+    /// This device's address on the Wi-Fi; None when it has no private one.
+    pub address: Option<Ipv4Addr>,
+    /// Addresses (a.b.c.1 to 254) where something listens on LocalSend's port.
+    pub listening: Vec<Ipv4Addr>,
+    /// Devices that answered as LocalSend or TBV.
+    pub found: usize,
+}
+static LAST_SEARCH: Mutex<Search> = Mutex::new(Search { address: None, listening: Vec::new(), found: 0 });
+
+/// What the last look for devices nearby did.
+pub fn last_search() -> Search {
+    LAST_SEARCH.lock().map(|s| s.clone()).unwrap_or_default()
+}
 /// A device not heard from in this long is taken to have gone.
 const FORGOTTEN: Duration = Duration::from_secs(5 * 60);
 
@@ -724,6 +742,9 @@ pub fn find_nearby(me: &Identity, wait: Duration) -> Vec<Nearby> {
         // Others listen on LocalSend's usual port; a TBV on a backup port is
         // heard announcing itself instead.
         let done = done.clone();
+        if let Ok(mut last) = LAST_SEARCH.lock() {
+            *last = Search::default();
+        }
         thread::spawn(move || ask_every_address(PORT, &done))
     };
     let mut buffer = [0u8; 8192];
@@ -755,6 +776,9 @@ pub fn find_nearby(me: &Identity, wait: Duration) -> Vec<Nearby> {
         .map(|heard| heard.iter().filter(|(_, at)| at.elapsed() < FORGOTTEN).map(|(d, _)| d.clone()).collect())
         .unwrap_or_default();
     found.sort_by_key(|d| d.alias.to_lowercase());
+    if let Ok(mut last) = LAST_SEARCH.lock() {
+        last.found = found.len();
+    }
     found
 }
 
@@ -778,6 +802,9 @@ const KNOCK: Duration = Duration::from_millis(400);
 /// are, and answer, are remembered like ones heard announcing.
 fn ask_every_address(port: u16, done: &AtomicBool) {
     let Some(me) = local_address() else { return };
+    if let Ok(mut last) = LAST_SEARCH.lock() {
+        last.address = Some(me);
+    }
     let [a, b, c, own] = me.octets();
     let others: Vec<Ipv4Addr> = (1..=254u8).filter(|&d| d != own).map(|d| Ipv4Addr::new(a, b, c, d)).collect();
     for group in others.chunks(ASKED_AT_ONCE) {
@@ -791,6 +818,9 @@ fn ask_every_address(port: u16, done: &AtomicBool) {
                 .collect();
             knocks.into_iter().filter_map(|k| k.join().ok().flatten()).collect()
         });
+        if let Ok(mut last) = LAST_SEARCH.lock() {
+            last.listening.extend(&open);
+        }
         for ip in open {
             let _ = device_at(&format!("{ip}:{port}"));
         }

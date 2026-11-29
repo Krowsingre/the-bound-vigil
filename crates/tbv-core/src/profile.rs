@@ -19,6 +19,8 @@ const MAX_AVATAR_BYTES: u64 = 10 * 1024 * 1024;
 /// Where early versions kept this device's own picture.
 const AVATAR_KEY: &str = "avatar_path";
 const ME: &str = "me";
+/// Oaths this device asked for, waiting to be accepted (JSON list of Friend).
+const PENDING_KEY: &str = "oathkin.pending";
 
 pub const DEVICE_NAME_KEY: &str = "device.name";
 
@@ -141,7 +143,7 @@ impl Library {
             "SELECT code, name, added_at FROM friends WHERE removed_at IS NULL
              ORDER BY COALESCE(NULLIF(name, ''), code) COLLATE NOCASE, code",
         )?;
-        let rows = statement.query_map([], |r| Ok(Friend { code: r.get(0)?, name: r.get(1)?, added_at: r.get(2)? }))?;
+        let rows = statement.query_map([], |r| Ok(Friend { code: r.get(0)?, name: r.get(1)?, added_at: r.get(2)?, pending: false }))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -161,10 +163,56 @@ impl Library {
         self.friends()
     }
 
+    /// Oathkin and, after them, the oaths this device asked for that wait to be
+    /// accepted (embre, 29 November: binding is asked, and both are bound on
+    /// acceptance).
+    pub fn oathkin(&self) -> Result<Vec<Friend>> {
+        let mut all = self.friends()?;
+        let bound: std::collections::HashSet<String> = all.iter().map(|f| f.code.clone()).collect();
+        all.extend(self.pending_oaths()?.into_iter().filter(|p| !bound.contains(&p.code)));
+        Ok(all)
+    }
+
+    /// The oaths this device asked for and is waiting on. Kept on this device only.
+    pub fn pending_oaths(&self) -> Result<Vec<Friend>> {
+        let stored = self.setting(PENDING_KEY)?.unwrap_or_default();
+        Ok(serde_json::from_str::<Vec<Friend>>(&stored).unwrap_or_default().into_iter().map(|f| Friend { pending: true, ..f }).collect())
+    }
+
+    /// Notes an oath asked of `code`, checking it the way binding does.
+    /// Answers the tidied Signet.
+    pub fn ask_oath(&self, code: &str, name: &str) -> Result<String> {
+        let code = tidy_friend_code(code).ok_or_else(|| Error::Unsuitable("that isn't a Signet. They look like TBV-7K3Q-9F2M".into()))?;
+        if code == self.friend_code()? {
+            return Err(Error::Unsuitable("that's your own Signet".into()));
+        }
+        let mut pending: Vec<Friend> = self.pending_oaths()?.into_iter().filter(|p| p.code != code).collect();
+        pending.push(Friend { code: code.clone(), name: tidy_name(name), added_at: now_utc(), pending: true });
+        self.set_setting(PENDING_KEY, &serde_json::to_string(&pending)?)?;
+        Ok(code)
+    }
+
+    /// An oath asked of `code` is over: accepted (they're saved in Oathkin, with
+    /// the name given when asking, or `their_name`) or declined.
+    pub fn settle_oath(&self, code: &str, accepted: bool, their_name: &str) -> Result<Vec<Friend>> {
+        let all = self.pending_oaths()?;
+        let asked = all.iter().find(|p| p.code == code).cloned();
+        let rest: Vec<Friend> = all.into_iter().filter(|p| p.code != code).collect();
+        self.set_setting(PENDING_KEY, &serde_json::to_string(&rest)?)?;
+        if accepted {
+            let name = asked.and_then(|a| a.name).unwrap_or_else(|| their_name.to_string());
+            self.save_friend(code, &name)?;
+        }
+        self.oathkin()
+    }
+
     /// Takes a friend out of Oathkin, on every device.
     pub fn remove_friend(&self, code: &str) -> Result<Vec<Friend>> {
         self.conn.execute("UPDATE friends SET removed_at = ?2 WHERE code = ?1 AND removed_at IS NULL", params![code, now_utc()])?;
-        self.friends()
+        // An oath still waiting goes too.
+        let rest: Vec<Friend> = self.pending_oaths()?.into_iter().filter(|p| p.code != code).collect();
+        self.set_setting(PENDING_KEY, &serde_json::to_string(&rest)?)?;
+        self.oathkin()
     }
 
     fn account_name(&self) -> Result<Option<String>> {
@@ -293,6 +341,25 @@ mod tests {
         assert!(library.save_friend(&own, "me").is_err(), "not your own");
         assert!(library.remove_friend("TBV-7K3Q-9F2M").unwrap().is_empty());
         assert_eq!(library.save_friend("TBV-7K3Q-9F2M", "").unwrap()[0].name, None, "saved again after removing");
+    }
+
+    #[test]
+    fn an_oath_waits_until_it_is_accepted_or_declined() {
+        let (_dir, library) = open_temp_library();
+        assert_eq!(library.ask_oath("tbv 7k3q 9f2m", "Ash").unwrap(), "TBV-7K3Q-9F2M");
+        let waiting = library.oathkin().unwrap();
+        assert_eq!(waiting.len(), 1);
+        assert!(waiting[0].pending);
+        assert!(library.friends().unwrap().is_empty(), "not bound until accepted");
+        assert!(library.ask_oath(&library.friend_code().unwrap(), "").is_err(), "not your own");
+        let bound = library.settle_oath("TBV-7K3Q-9F2M", true, "Ash Pale").unwrap();
+        assert_eq!(bound.len(), 1);
+        assert!(!bound[0].pending);
+        assert_eq!(bound[0].name.as_deref(), Some("Ash"), "the name given when asking is kept");
+        library.ask_oath("TBV-2222-3333", "").unwrap();
+        assert_eq!(library.settle_oath("TBV-2222-3333", false, "Rook").unwrap().len(), 1, "declined: not saved");
+        library.ask_oath("TBV-4444-5555", "").unwrap();
+        assert_eq!(library.remove_friend("TBV-4444-5555").unwrap().len(), 1, "a waiting oath can be taken back");
     }
 
     #[test]

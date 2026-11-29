@@ -1840,6 +1840,11 @@ mod view {
         ask(serde_json::json!({ "action": "share", "url": url, "text": title, "frame": anchor.map(frame_of) })).map(|_| ())
     }
 
+    /// The Share sheet with plain words, such as a Signet.
+    pub fn share_text(text: &str) -> CommandResult<()> {
+        ask(serde_json::json!({ "action": "shareText", "text": text })).map(|_| ())
+    }
+
     /// The Share sheet with files on this phone, such as a book's own file.
     pub fn share_files(paths: &[std::path::PathBuf], anchor: Option<Frame>) -> CommandResult<()> {
         let text = paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>().join("\n");
@@ -2157,7 +2162,12 @@ pub async fn browser_share(app: tauri::AppHandle, url: String, title: String, an
 pub async fn share_text(app: tauri::AppHandle, text: String, title: String) -> CommandResult<()> {
     #[cfg(windows)]
     return windows::share_text(&app, text, title);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "ios")]
+    {
+        let _ = (app, title);
+        return view::share_text(&text);
+    }
+    #[cfg(not(any(windows, target_os = "ios")))]
     {
         let _ = (app, text, title);
         Err("Sharing isn't available on this computer. Copy it instead.".into())
@@ -2268,7 +2278,14 @@ pub(crate) async fn send_to_friend(
         if let Some(folder) = copies[0].0.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
-        sent?;
+        let titles = copies.iter().map(|(_, t)| format!("“{t}”")).collect::<Vec<_>>().join(", ");
+        match sent {
+            Ok(_) => crate::activity::note(format!("Shared {titles} to {to}"), None),
+            Err(e) => {
+                crate::activity::note(format!("Sharing {titles} to {to}"), Some(e.clone()));
+                return Err(e);
+            }
+        }
         Ok(SharedFiles { shared: count, skipped })
     }
     #[cfg(not(target_os = "ios"))]
@@ -2289,25 +2306,191 @@ fn signets(state: &tauri::State<'_, crate::AppLibrary>) -> CommandResult<(String
 
 /// Books Oathkin sent to this iCloud account are brought down and added like
 /// shared books; sends from anyone else are left alone. Also puts this
-/// library's Signet where Oathkin can find it. Answers how many books came.
+/// library's Signet where Oathkin can find it. Answers how many books came
+/// and what went wrong, each also on the Sync activity page.
 #[tauri::command]
-pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<usize> {
+pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<Deliveries> {
     #[cfg(target_os = "ios")]
     {
         let (from, oathkin) = signets(&state)?;
         let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin });
-        let answer = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())??;
+        let answer = match tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+            Ok(answer) => answer,
+            Err(e) => {
+                crate::activity::note("Looking for books from Oathkin", Some(e.clone()));
+                return Err(e);
+            }
+        };
         let count = answer.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+        let problems: Vec<String> = answer.get("problems").and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default();
+        for problem in &problems {
+            crate::activity::note("Bringing in books from Oathkin", Some(problem.clone()));
+        }
         if count > 0 {
+            crate::activity::note(if count == 1 { "1 book came from Oathkin".to_string() } else { format!("{count} books came from Oathkin") }, None);
             crate::shared::check(&app);
         }
-        Ok(count)
+        Ok(Deliveries { count, problems })
     }
     #[cfg(not(target_os = "ios"))]
     {
         let _ = (app, state);
-        Ok(0)
+        Ok(Deliveries { count: 0, problems: Vec::new() })
     }
+}
+
+/// What a look for books from Oathkin found.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deliveries {
+    pub count: usize,
+    pub problems: Vec<String>,
+}
+
+/// An oath someone asked of this library, waiting for Accept or Decline.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OathAsked {
+    /// Their Signet.
+    pub code: String,
+    /// What they're called.
+    pub moniker: String,
+    /// Passed back with the answer.
+    pub key: String,
+}
+
+/// Asks the holder of a Signet to bind oaths (embre, 29 November). They're
+/// shown as waiting in Oathkin until they accept; then both are bound.
+#[tauri::command]
+pub(crate) async fn swear_oath(state: tauri::State<'_, crate::AppLibrary>, code: String, name: String) -> CommandResult<Vec<tbv_core::model::Friend>> {
+    #[cfg(target_os = "ios")]
+    {
+        let (from, moniker, to) = {
+            let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+            let to = library.ask_oath(&code, &name).map_err(|e| e.to_string())?;
+            (library.friend_code().map_err(|e| e.to_string())?, library.profile().map_err(|e| e.to_string())?.name.unwrap_or_default(), to)
+        };
+        let args = serde_json::json!({ "action": "swear", "from": from, "to": to, "moniker": moniker, "answer": "" });
+        let sworn = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())?;
+        let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+        if let Err(e) = sworn {
+            crate::activity::note(format!("Asking {to} to bind oaths"), Some(e.clone()));
+            let _ = library.settle_oath(&to, false, "");
+            return Err(e);
+        }
+        crate::activity::note(format!("Asked {to} to bind oaths"), None);
+        library.oathkin().map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (state, code, name);
+        Err("Binding oaths is on the iPhone and iPad.".into())
+    }
+}
+
+/// Oaths answered or asked of this library. Answers are settled here: an
+/// accepted one binds both. An asking from someone already bound, or from
+/// someone this library asked too, is accepted at once; the rest wait for
+/// Accept or Decline and are answered.
+#[tauri::command]
+pub(crate) async fn check_oaths(state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<Vec<OathAsked>> {
+    #[cfg(target_os = "ios")]
+    {
+        let mine = state.0.lock().map_err(|_| "library is unavailable".to_string())?.friend_code().map_err(|e| e.to_string())?;
+        let args = serde_json::json!({ "action": "oaths", "from": mine });
+        let answer = match tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+            Ok(answer) => answer,
+            Err(e) => {
+                crate::activity::note("Looking for oaths", Some(e.clone()));
+                return Err(e);
+            }
+        };
+        let found: Vec<std::collections::HashMap<String, String>> = answer.get("oaths").and_then(|o| serde_json::from_value(o.clone()).ok()).unwrap_or_default();
+        let mut waiting = Vec::new();
+        for oath in found {
+            let field = |k: &str| oath.get(k).cloned().unwrap_or_default();
+            let (code, moniker, key, said) = (field("from"), field("moniker"), field("key"), field("answer"));
+            let (bound, asked) = {
+                let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+                (
+                    library.friends().map_err(|e| e.to_string())?.iter().any(|f| f.code == code),
+                    library.pending_oaths().map_err(|e| e.to_string())?.iter().any(|f| f.code == code),
+                )
+            };
+            let who = if moniker.is_empty() { code.clone() } else { moniker.clone() };
+            match said.as_str() {
+                "accepted" | "declined" => {
+                    if asked {
+                        let accepted = said == "accepted";
+                        state.0.lock().map_err(|_| "library is unavailable".to_string())?.settle_oath(&code, accepted, &moniker).map_err(|e| e.to_string())?;
+                        crate::activity::note(if accepted { format!("{who} accepted your oath") } else { format!("{who} declined your oath") }, None);
+                    }
+                    seen(&key).await;
+                }
+                _ if bound || asked => {
+                    answer_oath_inner(&state, &code, &moniker, &key, true).await?;
+                }
+                _ => waiting.push(OathAsked { code, moniker, key }),
+            }
+        }
+        Ok(waiting)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = state;
+        Ok(Vec::new())
+    }
+}
+
+/// Accept or Decline an oath asked of this library.
+#[tauri::command]
+pub(crate) async fn answer_oath(
+    state: tauri::State<'_, crate::AppLibrary>,
+    code: String,
+    moniker: String,
+    key: String,
+    accept: bool,
+) -> CommandResult<Vec<tbv_core::model::Friend>> {
+    #[cfg(target_os = "ios")]
+    {
+        answer_oath_inner(&state, &code, &moniker, &key, accept).await?;
+        state.0.lock().map_err(|_| "library is unavailable".to_string())?.oathkin().map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (state, code, moniker, key, accept);
+        Err("Binding oaths is on the iPhone and iPad.".into())
+    }
+}
+
+#[cfg(target_os = "ios")]
+async fn answer_oath_inner(state: &tauri::State<'_, crate::AppLibrary>, code: &str, moniker: &str, key: &str, accept: bool) -> CommandResult<()> {
+    let (from, mine_name) = {
+        let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+        (library.friend_code().map_err(|e| e.to_string())?, library.profile().map_err(|e| e.to_string())?.name.unwrap_or_default())
+    };
+    let args = serde_json::json!({ "action": "swear", "from": from, "to": code, "moniker": mine_name, "answer": if accept { "accepted" } else { "declined" } });
+    let who = if moniker.is_empty() { code.to_string() } else { moniker.to_string() };
+    if let Err(e) = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+        crate::activity::note(format!("Answering {who}'s oath"), Some(e.clone()));
+        return Err(e);
+    }
+    {
+        let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
+        if accept {
+            library.settle_oath(code, true, moniker).map_err(|e| e.to_string())?;
+        }
+    }
+    crate::activity::note(if accept { format!("Bound oaths with {who}") } else { format!("Declined {who}'s oath") }, None);
+    seen(key).await;
+    Ok(())
+}
+
+/// An oath taken care of, so it isn't brought up again.
+#[cfg(target_os = "ios")]
+async fn seen(key: &str) {
+    let args = serde_json::json!({ "action": "seen", "from": "", "key": key });
+    let _ = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await;
 }
 
 /// What sharing books' files did.

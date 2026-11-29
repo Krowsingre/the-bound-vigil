@@ -133,6 +133,7 @@ import type {
   NotesQuery,
   Profile,
   Friend,
+  OathAsked,
   ReadStatus,
   ReaderBook,
   ReaderLocator,
@@ -455,8 +456,15 @@ export interface Api {
   stopDownload?(name: string): Promise<boolean>;
   /** Send to Oathkin: the books go to the person's iCloud, shared with them alone. iPhone and iPad. */
   sendToFriend?(bookIds: string[], to: string): Promise<{ shared: number; skipped: [string, string][] }>;
-  /** Brings in books Oathkin sent; answers how many came. */
-  checkDeliveries?(): Promise<number>;
+  /** Brings in books Oathkin sent; answers how many came and what went wrong. */
+  checkDeliveries?(): Promise<{ count: number; problems: string[] }>;
+  /** Asks the holder of a Signet to bind oaths; they wait in Oathkin until accepted. iPhone and iPad. */
+  swearOath?(code: string, name: string): Promise<Friend[]>;
+  /** Settles answered oaths and answers the oaths still waiting for Accept or Decline. */
+  checkOaths?(): Promise<OathAsked[]>;
+  answerOath?(oath: OathAsked, accept: boolean): Promise<Friend[]>;
+  /** Scan QR code with the camera: what it says, or null when cancelled. iPhone and iPad. */
+  scanCode?(): Promise<string | null>;
   /** A watched author's books online, out or coming, less those in the library. Only in the app. */
   watchAuthorBooks?(author: string): Promise<WatchedBook[]>;
   /** A watched book online, with its release date. Only in the app. */
@@ -1435,7 +1443,11 @@ function appApi(): Api {
     },
     shareBookFiles: isIOS ? async (bookIds) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("share_book_files", { bookIds, anchor: null }) : undefined,
     sendToFriend: isIOS ? async (bookIds, to) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("send_to_friend", { bookIds, to }) : undefined,
-    checkDeliveries: isIOS ? async () => (await core).invoke<number>("check_deliveries") : undefined,
+    checkDeliveries: isIOS ? async () => (await core).invoke<{ count: number; problems: string[] }>("check_deliveries") : undefined,
+    swearOath: isIOS ? async (code, name) => (await core).invoke<Friend[]>("swear_oath", { code, name }) : undefined,
+    checkOaths: isIOS ? async () => (await core).invoke<OathAsked[]>("check_oaths") : undefined,
+    scanCode: isIOS ? async () => (await core).invoke<string | null>("ios_scan_code") : undefined,
+    answerOath: isIOS ? async (oath, accept) => (await core).invoke<Friend[]>("answer_oath", { code: oath.code, moniker: oath.moniker, key: oath.key, accept }) : undefined,
     removeDownload: async (bookId) => (await core).invoke("remove_download", { bookId }),
     findDuplicates: async () => (await core).invoke<DuplicateGroup[]>("find_duplicates"),
     dismissDuplicates: async (key) => (await core).invoke("dismiss_duplicates", { key }),
@@ -1571,7 +1583,7 @@ function appApi(): Api {
     browserDesktopSites: async (hosts) => (await core).invoke("browser_desktop_sites", { hosts }),
     browserClearSite: async (site) => (await core).invoke("browser_clear_site", { site }),
     browserShare: async (url, title, anchor) => (await core).invoke("browser_share", { url, title, anchor }),
-    shareText: isWindows ? async (text, title) => (await core).invoke("share_text", { text, title }) : undefined,
+    shareText: isWindows || isIOS ? async (text, title) => (await core).invoke("share_text", { text, title }) : undefined,
     browserOpenApp: async (url) => (await core).invoke("browser_open_app", { url }),
     browserTravelled: async (tab) => (await core).invoke("browser_travelled", { tab }),
     browserHistory: async () => (await core).invoke<HistoryEntry[]>("browser_history"),

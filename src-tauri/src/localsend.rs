@@ -101,10 +101,17 @@ impl Host for AppHost {
         if let Ok(mut answers) = self.answers.lock() {
             answers.insert(offer.session.clone(), answer);
         }
+        let count = offer.files.len();
+        crate::activity::note(if count == 1 { format!("{} wants to share 1 file in Grimoire", offer.from) } else { format!("{} wants to share {count} files in Grimoire", offer.from) }, None);
         let _ = self.app.emit("localsend-offer", offer);
     }
 
     fn file(&self, file: &SentFile) {
+        match file.state {
+            FileState::Arrived => crate::activity::note(format!("“{}” came from {} in Grimoire", file.name, file.from), None),
+            FileState::Failed | FileState::Skipped => crate::activity::note(format!("“{}” from {} in Grimoire", file.name, file.from), Some(file.reason.clone().unwrap_or_else(|| "It didn't come.".into()))),
+            FileState::Waiting | FileState::Arriving => {}
+        }
         if let Ok(mut rows) = self.rows.lock() {
             match rows.iter_mut().find(|r| r.session == file.session && r.id == file.id) {
                 Some(row) => *row = file.clone(),
@@ -207,10 +214,18 @@ impl LocalSend {
         let started = localsend::start(Identity { alias: alias(library), fingerprint, port: localsend::PORT, tls: Some(tls) }, &inbox, host, true);
         let problem = match started {
             Ok(r) => {
+                let port = r.port();
+                crate::activity::note(
+                    if port == localsend::PORT { format!("Grimoire is listening on port {port}") } else { format!("Grimoire is listening on port {port}, not LocalSend's usual {}", localsend::PORT) },
+                    (port != localsend::PORT).then(|| "Another app has LocalSend's usual port, so other devices may not find this one.".to_string()),
+                );
                 *receiver = Some(r);
                 None
             }
-            Err(e) => Some(e.to_string()),
+            Err(e) => {
+                crate::activity::note("Starting Grimoire", Some(e.to_string()));
+                Some(e.to_string())
+            }
         };
         if let Ok(mut p) = self.problem.lock() {
             *p = problem;
@@ -226,7 +241,21 @@ impl LocalSend {
 
     /// Devices nearby with LocalSend open.
     pub fn nearby(&self, library: &Mutex<Library>) -> tbv_core::Result<Vec<Nearby>> {
-        Ok(localsend::find_nearby(&self.identity(library)?, Duration::from_secs(3)))
+        let found = localsend::find_nearby(&self.identity(library)?, Duration::from_secs(3));
+        let search = localsend::last_search();
+        let listening = search.listening.iter().map(|ip| ip.to_string()).collect::<Vec<_>>().join(", ");
+        let what = match search.address {
+            Some(me) => format!(
+                "Looked for Grimoire from {me}: {} listening{}, {} found",
+                search.listening.len(),
+                if listening.is_empty() { String::new() } else { format!(" ({listening})") },
+                found.len()
+            ),
+            None => format!("Looked for Grimoire: {} found", found.len()),
+        };
+        let problem = search.address.is_none().then(|| "This device has no address on a Wi-Fi network.".to_string());
+        crate::activity::note(what, problem);
+        Ok(found)
     }
 
     /// The device at an address typed in.

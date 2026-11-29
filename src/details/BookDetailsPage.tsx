@@ -16,7 +16,6 @@ import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
 import { bookMenu, detailsLabel, makeBookActions } from "../home/bookActions";
-import { askEditTags } from "../library/BookDialogs";
 import { detailsKindOf, effective, groupPlaces, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
@@ -179,6 +178,11 @@ export function BookDetailsPage({
           ? "On this device and in the cloud"
           : "On this device";
 
+  const onPage = new Set(["Open", "Listen", detailsLabel(book), "Edit details…", "Find details online…"]);
+  const pageMenu: MenuEntry[] = [
+    ...bookMenu(book, actions).filter((e) => typeof e === "string" || ("label" in e ? !onPage.has(e.label) : !("heading" in e && typeof e.heading !== "string"))),
+    ...(findItems.length ? ["divider" as const, ...findItems] : []),
+  ].filter((e, n, all) => e !== "divider" || (n > 0 && all[n - 1] !== "divider"));
   return (
     <div className="book-details">
       {back}
@@ -218,6 +222,13 @@ export function BookDetailsPage({
             <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book)}>
               <Icon name="search" size={16} /> Find details online
             </button>
+            {/* The book's other options (embre, 29 November): what the page already shows is left out. */}
+            <Menu
+              label={`More options for ${book.title}`}
+              className="btn btn-quiet details-more"
+              trigger={<><Icon name="more" size={16} /> More options</>}
+              items={pageMenu}
+            />
             {changed && (
               <button type="button" className="btn btn-quiet" onClick={() => setResetting(true)}>
                 <Icon name="restore" size={16} /> Reset to the file's details
@@ -246,17 +257,6 @@ export function BookDetailsPage({
                 </p>
               ))}
             </div>
-            <Menu
-              label={`More for ${book.title}`}
-              className="icon-btn"
-              trigger={<Icon name="more" size={18} />}
-              items={[
-                ...bookMenu(book, actions).filter(
-                  (e) => typeof e === "string" || !("label" in e) || e.label !== detailsLabel(book),
-                ),
-                ...(findItems.length ? ["divider" as const, ...findItems] : []),
-              ]}
-            />
           </header>
 
           <div className="details-rating">
@@ -339,9 +339,6 @@ export function BookDetailsPage({
                   <Icon name="tag" size={12} /> {t}
                 </span>
               ))}
-              <button type="button" className="view-all" onClick={() => askEditTags(book)}>
-                {book.tags.length ? "Edit tags" : "Add tags"}
-              </button>
             </div>
             <div className="details-chips">
               {collections.map((c) => (

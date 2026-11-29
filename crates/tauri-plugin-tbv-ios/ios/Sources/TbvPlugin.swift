@@ -348,6 +348,25 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     }
   }
 
+  /// Scan QR code (ScanCode.swift): what the code says, or cancelled.
+  @objc public func scanCode(_ invoke: Invoke) throws {
+    DispatchQueue.main.async {
+      var shown = self.manager.viewController
+      while let next = shown?.presentedViewController { shown = next }
+      guard let shown = shown else {
+        invoke.reject("TBV couldn't show the camera.")
+        return
+      }
+      TbvScanCode.scan(from: shown) { result in
+        switch result {
+        case .success(let code?): invoke.resolve(["code": code])
+        case .success(nil): invoke.resolve(["cancelled": true])
+        case .failure(let error): invoke.reject(error.localizedDescription)
+        }
+      }
+    }
+  }
+
   /// Browse › Browser: shows, moves, hides or steers the web view.
   @objc public func browser(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(BrowserArgs.self)
@@ -394,10 +413,31 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     case "inbox":
       TbvFriendShare.shared.inbox(code: from, oathkin: args.oathkin ?? []) { result in
         switch result {
-        case .success(let count): invoke.resolve(["count": count])
+        case .success(let found): invoke.resolve(["count": found.count, "problems": found.problems])
         case .failure(let error): invoke.reject(TbvFriendShare.words(error))
         }
       }
+    case "swear":
+      guard let to = args.to else {
+        invoke.reject("Choose who to bind.")
+        return
+      }
+      TbvFriendShare.shared.swear(from: from, to: to, moniker: args.moniker ?? "", answer: args.answer ?? "") { result in
+        switch result {
+        case .success: invoke.resolve()
+        case .failure(let error): invoke.reject(TbvFriendShare.words(error))
+        }
+      }
+    case "oaths":
+      TbvFriendShare.shared.oaths(code: from) { result in
+        switch result {
+        case .success(let found): invoke.resolve(["oaths": found])
+        case .failure(let error): invoke.reject(TbvFriendShare.words(error))
+        }
+      }
+    case "seen":
+      if let key = args.key { TbvFriendShare.shared.seen(key) }
+      invoke.resolve()
     default:
       invoke.reject("Unknown action.")
     }

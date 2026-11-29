@@ -1,14 +1,19 @@
-// Send to Oathkin (embre, 28 November): books go only to someone saved in
-// Oathkin, chosen here. What Oathkin sent this library is brought in when TBV
-// opens and each time it comes back to the front (FriendShare.swift).
+// Share to Oathkin (embre, 28 November): books go only to someone saved in
+// Oathkin, chosen here. When TBV opens and each time it comes back to the
+// front, oaths asked of this library are shown for Accept or Decline, and
+// what Oathkin sent is brought in (FriendShare.swift). What goes wrong is
+// shown, and kept on the Sync activity page (embre, 29 November).
 
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { BookPreview, Friend } from "../api/types";
+import type { BookPreview, Friend, OathAsked } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 
 let listener: ((books: BookPreview[]) => void) | null = null;
+
+/** Sent when Oathkin changes here (an oath accepted), so lists of them reload. */
+export const OATHKIN_CHANGED = "tbv:oathkin-changed";
 
 /** Opens the Oathkin to choose from, for these books. */
 export function askOathkin(books: BookPreview[]) {
@@ -19,6 +24,8 @@ export function SendToOathkinHost() {
   const [books, setBooks] = useState<BookPreview[] | null>(null);
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [asked, setAsked] = useState<OathAsked[]>([]);
+  const [answering, setAnswering] = useState(false);
   const toast = useToast();
   useEffect(() => {
     listener = (next) => {
@@ -26,7 +33,9 @@ export function SendToOathkinHost() {
       setChosen(null);
       setFriends(null);
       void api.friends().then(
-        (list) => {
+        (all) => {
+          // Only those bound: an oath still waiting can't take books yet.
+          const list = all.filter((f) => !f.pending);
           setFriends(list);
           if (list.length === 1) setChosen(list[0].code);
         },
@@ -37,19 +46,66 @@ export function SendToOathkinHost() {
       listener = null;
     };
   }, [toast]);
-  // What Oathkin sent, when TBV opens and whenever it comes back to the front.
+  // Oaths, then what Oathkin sent, when TBV opens and whenever it comes back to the front.
   useEffect(() => {
     if (!api.checkDeliveries) return;
-    const check = () =>
-      void api.checkDeliveries!().then(
-        (count) => count > 0 && toast(count === 1 ? "The book is being added to your library." : `${count} books are being added to your library.`),
-        () => {},
-      );
-    const visible = () => document.visibilityState === "visible" && check();
-    check();
+    let busy = false;
+    const check = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        if (api.checkOaths) setAsked(await api.checkOaths());
+      } catch (e) {
+        toast(`Couldn't look for oaths: ${String(e)}`);
+      }
+      try {
+        const { count, problems } = await api.checkDeliveries!();
+        if (count > 0) toast(count === 1 ? "The book is being added to your library." : `${count} books are being added to your library.`);
+        if (problems.length) toast(problems[0]);
+      } catch (e) {
+        toast(`Couldn't bring in books from Oathkin: ${String(e)}`);
+      } finally {
+        busy = false;
+      }
+    };
+    const visible = () => document.visibilityState === "visible" && void check();
+    void check();
     document.addEventListener("visibilitychange", visible);
     return () => document.removeEventListener("visibilitychange", visible);
   }, [toast]);
+  const oath = asked[0];
+  if (oath && !books) {
+    const who = oath.moniker || oath.code;
+    const answer = (accept: boolean) => {
+      setAnswering(true);
+      void api.answerOath!(oath, accept).then(
+        () => {
+          toast(accept ? `Bound oaths with ${who}.` : `Declined ${who}'s oath.`);
+          window.dispatchEvent(new CustomEvent(OATHKIN_CHANGED));
+          setAsked((all) => all.slice(1));
+        },
+        (e: unknown) => toast(String(e)),
+      ).finally(() => setAnswering(false));
+    };
+    // Outside the box, or Escape: asked again next time.
+    const later = () => setAsked((all) => all.slice(1));
+    return (
+      <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && later()}>
+        <div className="dialog confirm-dialog" role="alertdialog" aria-label={`${who} wants to bind oaths`} onKeyDown={(e) => e.key === "Escape" && later()}>
+          <h2>{who} wants to bind oaths</h2>
+          <p className="muted">{oath.code}</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" disabled={answering} onClick={() => answer(false)}>
+              Decline
+            </button>
+            <button type="button" className="btn btn-primary" disabled={answering} onClick={() => answer(true)}>
+              Accept
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (!books) return null;
   const close = () => setBooks(null);
   const send = () => {
@@ -69,7 +125,7 @@ export function SendToOathkinHost() {
   };
   return (
     <ConfirmDialog
-      title="Send to Oathkin"
+      title="Share to Oathkin"
       body={
         friends === null ? null : friends.length === 0 ? (
           <p className="muted">No oaths yet sworn.</p>

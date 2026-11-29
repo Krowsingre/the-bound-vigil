@@ -23,7 +23,8 @@ export type WidgetLink =
   | { kind: "sigil"; id: string }
   | { kind: "page"; route: Route }
   | { kind: "scribe"; open: "new" | "note" | "book"; id: string | null }
-  | { kind: "home" };
+  | { kind: "home" }
+  | { kind: "bind"; signet: string };
 
 /** A widget asking Scribe for a new note (`n` counts asks), or to show one. */
 export interface ScribeAsk {
@@ -65,6 +66,9 @@ export function readWidgetLink(text: string): WidgetLink | null {
   if (kind === "scribe" && (rest.startsWith("note/") || rest.startsWith("book/")) && rest.length > 5)
     return { kind: "scribe", open: rest.startsWith("note/") ? "note" : "book", id: rest.slice(5) };
   if (kind === "home") return { kind: "home" };
+  // A Signet's QR code: Bind Oathkin with it filled in.
+  const signet = url.searchParams.get("signet");
+  if (kind === "bind" && signet) return { kind: "bind", signet };
   return null;
 }
 

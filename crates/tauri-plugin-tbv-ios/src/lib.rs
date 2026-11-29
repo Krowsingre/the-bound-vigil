@@ -81,6 +81,19 @@ pub fn pick_photo() -> Result<Option<String>, String> {
     Err("Choosing from Photos only works on iPhone and iPad.".into())
 }
 
+/// Scan QR code: the camera until it sees a QR code, then what it says;
+/// None when cancelled. Must not be called on the main thread.
+pub fn scan_code() -> Result<Option<String>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        let swift = SWIFT.get().ok_or("The camera isn't ready.")?;
+        let answer: serde_json::Value = swift.run_mobile_plugin("scanCode", ()).map_err(|e| e.to_string())?;
+        Ok(answer.get("code").and_then(|p| p.as_str()).map(str::to_string))
+    }
+    #[cfg(not(target_os = "ios"))]
+    Err("Scanning a QR code only works on iPhone and iPad.".into())
+}
+
 /// Discover's browser: `show`, `place`, `hide`, `go`, `back`, `forward`,
 /// `reload`, `stop`, `close`, `clear`, `find`, `protect`, `run` or `cancel`,
 /// with what each needs (the tab, an address, the space it takes…). Answers
