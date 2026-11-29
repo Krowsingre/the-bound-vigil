@@ -54,7 +54,11 @@ export function SendToOathkinHost() {
       if (busy) return;
       busy = true;
       try {
-        if (api.checkOaths) setAsked(await api.checkOaths());
+        if (api.checkOaths) {
+          setAsked(await api.checkOaths());
+          // Oaths answered elsewhere were settled: lists of Oathkin reload.
+          window.dispatchEvent(new CustomEvent(OATHKIN_CHANGED));
+        }
       } catch (e) {
         toast(`Couldn't look for oaths: ${String(e)}`);
       }
