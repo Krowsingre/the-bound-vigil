@@ -89,6 +89,8 @@ struct Queue {
     /// as each is done.
     holds: HashMap<u64, Hold>,
     browser_downloads: HashMap<u64, String>,
+    /// Books sent with Grimoire: one only in the cloud so far keeps this copy.
+    adopting: std::collections::HashSet<u64>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
 }
@@ -196,7 +198,17 @@ impl Imports {
         self.enqueue_sources(app, library, vec![(path, Some(Arc::new(hold)))], Some(download)) == 1
     }
 
+    /// Books sent with Grimoire. One sync already brought, but only as far
+    /// as the cloud, keeps the copy that came, so it isn't downloaded again.
+    pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>) -> usize {
+        self.enqueue(app, library, sources, None, true)
+    }
+
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {
+        self.enqueue(app, library, sources, download, false)
+    }
+
+    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
@@ -205,6 +217,9 @@ impl Imports {
                 let id = queue.next_id;
                 if let Some(download) = &download {
                     queue.browser_downloads.insert(id, download.clone());
+                }
+                if adopt {
+                    queue.adopting.insert(id);
                 }
                 if let Some(hold) = hold {
                     queue.holds.insert(id, hold);
@@ -243,6 +258,7 @@ impl Imports {
                 queue.cancels += 1;
                 queue.items.retain(|i| i.stage == Stage::Done || i.stage == Stage::Adding);
                 let left: Vec<u64> = queue.items.iter().map(|i| i.id).collect();
+                queue.adopting.retain(|id| left.contains(id));
                 queue.browser_downloads.retain(|id, download| {
                     if left.contains(id) { return true; }
                     downloads.push(download.clone());
@@ -307,6 +323,9 @@ impl Imports {
                 continue;
             }
             let added = matches!(result, ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. });
+            if let Ok(mut queue) = self.queue.lock() {
+                queue.adopting.remove(&id);
+            }
             let download = self.queue.lock().ok().and_then(|mut queue| queue.browser_downloads.remove(&id));
             if let Some(id) = download {
                 let (book_id, error) = match &result {
@@ -392,7 +411,8 @@ impl Imports {
         }
         self.update(id, |item| item.stage = Stage::Adding);
         self.tell(app, false);
-        let job = match lock()?.import_plan(&staged.file, &staged.format, book_id)? {
+        let adopt = self.queue.lock().is_ok_and(|queue| queue.adopting.contains(&id));
+        let job = match lock()?.import_plan_taking(&staged.file, &staged.format, book_id, adopt)? {
             ImportPlan::Finished(result) => return Ok(result),
             ImportPlan::Prepare(job) => job,
         };
