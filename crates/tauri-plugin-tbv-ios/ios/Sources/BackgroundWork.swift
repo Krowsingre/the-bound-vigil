@@ -104,10 +104,21 @@ final class TbvBackgroundWork: NSObject {
     finishing = UIApplication.shared.beginBackgroundTask(withName: "Finishing sync") {
       TbvBackgroundWork.shared.endFinishing(finished: false)
     }
+    // One wait in TBV's core at a time: a wait still going from an earlier
+    // leaving (its time already over) answers for this one too, since both
+    // wait for the same sync to end.
+    guard !waitingForSync else { return }
+    waitingForSync = true
     tbvFinishSync { finished in
-      DispatchQueue.main.async { TbvBackgroundWork.shared.endFinishing(finished: finished) }
+      DispatchQueue.main.async {
+        TbvBackgroundWork.shared.waitingForSync = false
+        TbvBackgroundWork.shared.endFinishing(finished: finished)
+      }
     }
   }
+
+  /// Whether TBV's core is still waiting for a sync to end.
+  fileprivate var waitingForSync = false
 
   fileprivate func endFinishing(finished: Bool) {
     guard finishing != .invalid else { return }
