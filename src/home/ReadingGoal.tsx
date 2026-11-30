@@ -38,13 +38,12 @@ export function goalProgress(
     now,
   )!;
   const done = finishedSince(finishedDates, start);
+  const expected = Math.floor(goal.books * periodPassed(goal.period, now));
   const pace: "met" | "on" | "behind" =
-    done >= goal.books
-      ? "met"
-      : done >= Math.floor(goal.books * periodPassed(goal.period, now))
-        ? "on"
-        : "behind";
-  return { done, pace };
+    done >= goal.books ? "met" : done >= expected ? "on" : "behind";
+  // How far behind: a little (yellow on a phone) or a lot (red), a tenth of the goal or more.
+  const far = expected - done >= Math.max(2, Math.ceil(goal.books / 10));
+  return { done, pace, far };
 }
 
 const PACE_WORDS = {
@@ -85,7 +84,7 @@ export function ReadingGoalControl({
   const unit = (n: number) => (n === 1 ? "book" : "books");
   return (
     <div
-      className={`reading-goal${compact ? " is-compact" : ""}${editing ? " is-editing" : ""}`}
+      className={`reading-goal${compact ? " is-compact" : ""}${editing ? " is-editing" : ""}${compact && progress ? ` pace-${progress.pace !== "behind" ? "ahead" : progress.far ? "far" : "behind"}` : ""}`}
     >
       <button
         type="button"
@@ -127,9 +126,6 @@ export function ReadingGoalControl({
                   {goal.books.toLocaleString()} {unit(goal.books)}
                 </span>
                 <span className="reading-goal-kind">{named!.goal}</span>
-              </span>
-              <span className={`reading-goal-pace is-${progress.pace}`}>
-                {PACE_WORDS[progress.pace]}
               </span>
             </>
           ) : (

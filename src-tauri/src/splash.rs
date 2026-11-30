@@ -40,8 +40,10 @@ struct Splash {
     progress: f64,
     label: Option<String>,
     done: bool,
-    /// Fade instead of breaking up (Reduce motion).
+    /// Fade instead of breaking up (Reduce motion, or Fade chosen).
     still: bool,
+    /// Pop like a bubble instead of breaking up (embre, 30 November).
+    pop: bool,
 }
 
 /// Makes the main window, hidden on a computer behind the splash card.
@@ -136,7 +138,7 @@ pub fn show_for_update(app: &AppHandle) -> bool {
 /// The update's progress on the card.
 #[cfg(desktop)]
 pub fn say(app: &AppHandle, progress: f64, label: &str) {
-    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress, label: Some(label.into()), done: false, still: false });
+    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress, label: Some(label.into()), done: false, still: false, pop: false });
 }
 
 /// The update didn't go ahead: the window comes back and the card goes.
@@ -154,7 +156,7 @@ pub fn end_update(app: &AppHandle) {
 /// How far opening has got, for the card's bar.
 #[tauri::command]
 pub fn startup_progress(app: AppHandle, progress: f64, label: Option<String>) {
-    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress, label, done: false, still: false });
+    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress, label, done: false, still: false, pop: false });
 }
 
 /// The first screen is ready: show it behind the card.
@@ -166,8 +168,8 @@ pub fn startup_done(app: AppHandle) {
 /// The main window has drawn itself on screen: let the card go, breaking
 /// up unless `still` (Reduce motion).
 #[tauri::command]
-pub fn startup_painted(app: AppHandle, still: Option<bool>) {
-    reveal(&app, still.unwrap_or(false));
+pub fn startup_painted(app: AppHandle, still: Option<bool>, pop: Option<bool>) {
+    reveal(&app, still.unwrap_or(false), pop.unwrap_or(false));
 }
 
 fn show_main(app: &AppHandle) {
@@ -194,12 +196,12 @@ fn show_main(app: &AppHandle) {
         let app = app.clone();
         std::thread::spawn(move || {
             std::thread::sleep(DRAWN_AT_MOST);
-            reveal(&app, true);
+            reveal(&app, true, false);
         });
     }
 }
 
-fn reveal(app: &AppHandle, still: bool) {
+fn reveal(app: &AppHandle, still: bool, pop: bool) {
     if !SHOWN.load(Ordering::SeqCst) || REVEALED.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -215,7 +217,7 @@ fn reveal(app: &AppHandle, still: bool) {
         #[cfg(not(desktop))]
         let _ = main.set_focus();
     }
-    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress: 1.0, label: None, done: true, still });
+    let _ = app.emit_to(EventTarget::webview_window(LABEL), "tbv://splash", Splash { progress: 1.0, label: None, done: true, still, pop });
     let app = app.clone();
     std::thread::spawn(move || {
         // The card's fade; or, breaking up, the card says when its last page has

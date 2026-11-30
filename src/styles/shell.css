@@ -1022,3 +1022,7 @@
 .header-slot {
   display: contents;
 }
+/* A phone's Sanctum: no line under the top bar (embre, 30 November). */
+.header.header-sanctum {
+  border-bottom: 0;
+}

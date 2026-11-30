@@ -80,6 +80,8 @@ export interface AppSettings {
   surface: SurfaceStyle;
   highContrast: boolean;
   reduceMotion: boolean;
+  /** How the splash leaves once TBV has opened (embre, 30 November). */
+  splash: SplashStyle;
   /** Always draws a focus ring, not only when moving with the keyboard. */
   strongFocus: boolean;
   underlineLinks: boolean;
@@ -110,6 +112,8 @@ export interface AppSettings {
   sync: SyncSettings;
 }
 
+export type SplashStyle = "disintegrate" | "pop" | "fade";
+
 export const APP_SETTINGS_KEY = "app.settings";
 
 /** Sent when a book is opened in the reader, for Adaptive's Auto-apply. */
@@ -129,6 +133,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   surface: "clean",
   highContrast: false,
   reduceMotion: false,
+  splash: "disintegrate",
   strongFocus: false,
   underlineLinks: false,
   closeToTray: false,
@@ -205,6 +210,7 @@ export function parseAppSettings(json: string | null): AppSettings {
     surface: oneOf(raw.surface, ["clean", "matte", "paper", "linen", "vellum"], d.surface),
     highContrast: flag(raw.highContrast, d.highContrast),
     reduceMotion: flag(raw.reduceMotion, d.reduceMotion),
+    splash: oneOf(raw.splash, ["disintegrate", "pop", "fade"], d.splash),
     strongFocus: flag(raw.strongFocus, d.strongFocus),
     underlineLinks: flag(raw.underlineLinks, d.underlineLinks),
     closeToTray: flag(raw.closeToTray, d.closeToTray),
@@ -382,6 +388,7 @@ export function applyAppSettings(settings: AppSettings, dark: boolean, adaptive:
   root.dataset.density = settings.density;
   root.toggleAttribute("data-high-contrast", settings.highContrast);
   root.toggleAttribute("data-reduce-motion", settings.reduceMotion);
+  root.dataset.splash = settings.splash;
   root.toggleAttribute("data-strong-focus", settings.strongFocus);
   root.toggleAttribute("data-underline-links", settings.underlineLinks);
   root.toggleAttribute("data-hide-progress", !settings.showProgress);

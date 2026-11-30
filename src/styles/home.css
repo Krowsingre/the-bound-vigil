@@ -1964,3 +1964,21 @@
 .personal-activity .section-head {
   align-items: center;
 }
+/* On a phone the goal's side takes a soft colour for how it stands, in place of a badge. */
+.reading-goal.is-compact.pace-ahead .reading-goal-body {
+  background: color-mix(in srgb, var(--sync-ok) 16%, transparent) !important;
+}
+.reading-goal.is-compact.pace-behind .reading-goal-body {
+  background: color-mix(in srgb, var(--sync-busy) 18%, transparent) !important;
+}
+.reading-goal.is-compact.pace-far .reading-goal-body {
+  background: color-mix(in srgb, var(--danger) 14%, transparent) !important;
+}
+:root[data-theme="dark"] .reading-goal.is-compact.pace-ahead .reading-goal-body,
+:root[data-theme="dark"] .reading-goal.is-compact.pace-behind .reading-goal-body,
+:root[data-theme="dark"] .reading-goal.is-compact.pace-far .reading-goal-body {
+  background: color-mix(in srgb, var(--pace) 24%, transparent) !important;
+}
+.reading-goal.pace-ahead { --pace: var(--sync-ok); }
+.reading-goal.pace-behind { --pace: var(--sync-busy); }
+.reading-goal.pace-far { --pace: var(--danger); }

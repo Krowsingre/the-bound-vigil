@@ -79,7 +79,7 @@ export const Header = forwardRef<
     (document.getElementById("global-search") as HTMLInputElement | null)?.blur();
   };
   return (
-    <header className="header" data-tauri-drag-region>
+    <header className={`header${noSearch ? " header-sanctum" : ""}`} data-tauri-drag-region>
       {onOpenMenu && (
         <button type="button" className="header-menu" aria-label="Menu" onClick={onOpenMenu}>
           <Icon name="menu" size={22} />

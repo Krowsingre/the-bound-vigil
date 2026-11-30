@@ -8,12 +8,19 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { PRIVACY_POLICY, TERMS, useLicense } from "../license/License";
 import type { LicenseView } from "../api/types";
-import { useAppSettings } from "./appSettings";
-import { AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
+import { useAppSettings, type SplashStyle } from "./appSettings";
+import { AtChoice, AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
 import { Icon } from "../components/Icon";
 import { AtWindow } from "./AtWindow";
 import { PlanTab, ShortcutsTab, useLibraryInfo } from "./OtherTabs";
 import { canSelfUpdate, useUpdater } from "./updates";
+
+/** How the splash leaves (embre, 30 November); Reduce motion always fades it. */
+const SPLASH_STYLES: { value: SplashStyle; label: string }[] = [
+  { value: "disintegrate", label: "Disintegrate" },
+  { value: "pop", label: "Pop" },
+  { value: "fade", label: "Fade" },
+];
 
 export function DeskAccessibility({ keys }: { keys: boolean }) {
   const { settings, change } = useAppSettings();
@@ -60,6 +67,9 @@ export function DeskAccessibility({ keys }: { keys: boolean }) {
           <AtSwitch label="Focus ring" checked={settings.strongFocus} onChange={(strongFocus) => change({ strongFocus })} />
           <AtSwitch label="Underline links" checked={settings.underlineLinks} onChange={(underlineLinks) => change({ underlineLinks })} />
           <AtSwitch label="Reduce motion" checked={settings.reduceMotion} onChange={(reduceMotion) => change({ reduceMotion })} />
+          <AtRow label="Splash screen">
+            <AtChoice<SplashStyle> label="Splash screen" value={settings.splash} options={SPLASH_STYLES} onChange={(splash) => change({ splash })} />
+          </AtRow>
         </AtRows>
       </AtSection>
       {windows && keyboard ? (

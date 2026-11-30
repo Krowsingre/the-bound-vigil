@@ -4,14 +4,14 @@
 
 import "@fontsource/gelasio/400.css";
 import { disintegrate } from "./disintegrate";
-import { setSplash, showSplash } from "./splashView";
+import { POP_MS, setSplash, showSplash } from "./splashView";
 
 const card = showSplash(true);
 let leaving = false;
 
 if ("__TAURI_INTERNALS__" in window) {
   void import("@tauri-apps/api/event").then(({ listen }) =>
-    listen<{ progress: number; label: string | null; done: boolean; still: boolean }>("tbv://splash", ({ payload }) => {
+    listen<{ progress: number; label: string | null; done: boolean; still: boolean; pop: boolean }>("tbv://splash", ({ payload }) => {
       if (leaving) return;
       setSplash(card, payload.progress, payload.label ?? "Loading…");
       if (!payload.done) return;
@@ -21,6 +21,10 @@ if ("__TAURI_INTERNALS__" in window) {
       // TBV closes it anyway after a while, should this never say so.
       const gone = () => void import("@tauri-apps/api/core").then(({ invoke }) => invoke("splash_finished")).catch(() => undefined);
       if (payload.still) fade();
+      else if (payload.pop) {
+        card.classList.add("is-popping");
+        setTimeout(gone, POP_MS + 50);
+      }
       // Slower than the iPhone's, and only once the window behind has drawn itself,
       // so it plays out whole and smoothly (embre, 28 November).
       else void disintegrate(card, { pace: 1.7, hold: 350 }).then(gone, fade);
