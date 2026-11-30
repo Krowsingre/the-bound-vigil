@@ -30,11 +30,13 @@ export function DiscoverHeader({ icon, title, caption, about, layout = "row" }: 
 }
 
 /** One of a page's cards: an icon and title, then what it holds. */
-export function DiscoverCard({ id, icon, title, lede, className = "", children }: {
+export function DiscoverCard({ id, icon, title, lede, aside, className = "", children }: {
   id: string;
   icon: IconName;
   title: string;
   lede?: ReactNode;
+  /** A few words at the right of the title, like who's signed in. */
+  aside?: ReactNode;
   className?: string;
   children?: ReactNode;
 }) {
@@ -43,6 +45,7 @@ export function DiscoverCard({ id, icon, title, lede, className = "", children }
       <header className="discover-card-head">
         <Icon name={icon} size={30} />
         <h2 id={`discover-${id}-title`}>{title}</h2>
+        {aside}
       </header>
       {lede && <p className="discover-card-lede">{lede}</p>}
       {children}

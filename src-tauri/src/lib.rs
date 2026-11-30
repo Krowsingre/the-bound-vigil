@@ -20,6 +20,7 @@ mod folder_watch;
 mod hardcover;
 mod home;
 mod imports;
+mod kobo;
 mod license;
 mod lining;
 mod alike;
@@ -66,7 +67,7 @@ use tbv_core::ereaders::{self, email};
 use tbv_core::sync::{SupabaseProject, SyncOverview};
 use tbv_core::{Library, LibraryPaths, SUPPORTED_FORMATS};
 
-struct AppLibrary(Arc<Mutex<Library>>);
+pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>);
 
 type CommandResult<T> = Result<T, String>;
 
@@ -2458,6 +2459,9 @@ pub fn run() {
             }
             #[cfg(target_os = "ios")]
             cloud_events::listen(app.handle().clone());
+            // New Kobo books come in by themselves while signed in here.
+            app.manage(Arc::new(kobo::Kobo::default()));
+            kobo::start_looking(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2717,6 +2721,15 @@ pub fn run() {
             license_unlock,
             license_activate,
             hardcover_sign_out,
+            kobo::kobo_status,
+            kobo::kobo_begin_sign_in,
+            kobo::kobo_open_activate,
+            kobo::kobo_finish_sign_in,
+            kobo::kobo_cancel_sign_in,
+            kobo::kobo_sign_out,
+            kobo::kobo_check_now,
+            kobo::kobo_stop,
+            kobo::kobo_locked_books,
             canva_status,
             canva_sign_in,
             canva_sign_out,

@@ -542,7 +542,7 @@ export interface ImportsView {
 }
 
 export type Shelf = "all" | "favorites" | "want_to_read" | "send_to_device" | "in_progress" | "read" | "unread";
-export type SortOrder = "recently_added" | "recently_opened" | "title" | "author" | "series" | "progress" | "rating" | "genre";
+export type SortOrder = "recently_added" | "recently_opened" | "title" | "author" | "series" | "progress" | "rating" | "genre" | "language";
 /** Ebooks live in the Library; PDF, DOC, DOCX and TXT on the Documents page. */
 export type ItemKind = "books" | "documents" | "audiobooks";
 export type Location = "on_device" | "cloud_only";
@@ -979,6 +979,38 @@ export interface HardcoverStatus {
   available: boolean;
   username: string | null;
   sendRatings: boolean;
+}
+
+/** Kobo on this device (Discover › Commune). */
+export interface KoboView {
+  /** The signed-in account's email; null when signed out here. */
+  account: string | null;
+  books: number;
+  audiobooks: number;
+  locked: number;
+  /** When this device last looked at the Kobo library (ISO). */
+  checked: string | null;
+  /** Looking at the Kobo library right now. */
+  checking: boolean;
+  /** Books brought down so far, of how many, while downloading. */
+  downloading: [number, number] | null;
+  problem: string | null;
+}
+
+/** A sign-in waiting for the code to be typed at kobo.com/activate. */
+export interface KoboActivation {
+  code: string;
+  url: string;
+}
+
+/** A Kobo book that's copy-protected: listed, never brought in. */
+export interface KoboLockedBook {
+  id: string;
+  title: string;
+  author: string;
+  coverUrl: string | null;
+  audiobook: boolean;
+  link: string | null;
 }
 
 /** Whether Canva is connected on this device. */

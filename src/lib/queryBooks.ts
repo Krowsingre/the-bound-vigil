@@ -120,6 +120,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
       byTitle(a, b),
     progress: (a, b) => (b.totalProgression ?? 0) - (a.totalProgression ?? 0) || byTitle(a, b),
     rating: (a, b) => nullsLast(a.rating, b.rating, (x, y) => y - x) || byTitle(a, b),
+    language: (a, b) => nullsLast(a.language ?? null, b.language ?? null, (x, y) => x.localeCompare(y)) || byTitle(a, b),
     genre: (a, b) =>
       nullsLast(a.genres?.[0] ?? null, b.genres?.[0] ?? null, (x, y) => x.localeCompare(y, undefined, { sensitivity: "base" })) || byTitle(a, b),
   };

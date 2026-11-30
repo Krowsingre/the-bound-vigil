@@ -37,6 +37,8 @@ import type {
   BookPreview,
   Ereader,
   HardcoverStatus,
+  KoboLockedBook,
+  KoboView,
   LicenseView,
   HomeViewModel,
   KindleEmailView,
@@ -179,6 +181,18 @@ let previewLicense: LicenseView = {
   publisherMonthlyPrice: "$9.99",
   upgradePrice: "$60.00",
 };
+// `?kobo` shows Kobo signed in, and `?kobo=downloading` part-way through bringing books in.
+const KOBO_OUT: KoboView = { account: null, books: 0, audiobooks: 0, locked: 0, checked: null, checking: false, downloading: null, problem: null };
+const KOBO_IN: KoboView = { account: "reader@example.com", books: 312, audiobooks: 6, locked: 3, checked: new Date().toISOString(), checking: false, downloading: null, problem: null };
+const koboParam = new URLSearchParams(location.search).get("kobo");
+let kobo: KoboView =
+  koboParam === null ? { ...KOBO_OUT } : koboParam === "downloading" ? { ...KOBO_IN, checking: true, downloading: [121, 318] } : { ...KOBO_IN };
+const PREVIEW_KOBO_LOCKED: KoboLockedBook[] = [
+  { id: "k1", title: "The Glass Orchard", author: "Mara Ellison", coverUrl: null, audiobook: false, link: "https://www.kobo.com/" },
+  { id: "k2", title: "A Lantern for Winter", author: "Tobias Wren", coverUrl: null, audiobook: false, link: "https://www.kobo.com/" },
+  { id: "k3", title: "Salt Roads", author: "Ines Calder", coverUrl: null, audiobook: true, link: "https://www.kobo.com/" },
+];
+
 // `?hardcover` shows Hardcover signed in, for reviewing Settings.
 let hardcover: HardcoverStatus = new URLSearchParams(location.search).has("hardcover")
   ? { available: true, username: "wrenhale", sendRatings: true }
@@ -912,6 +926,23 @@ export function previewApi(): Api {
     canvaOpen: async (url) => {
       window.open(url, "_blank", "noopener");
     },
+    koboStatus: async () => ({ ...kobo }),
+    koboBeginSignIn: async () => ({ code: "482913", url: "https://www.kobo.com/activate" }),
+    koboOpenActivate: async () => undefined,
+    koboFinishSignIn: async () => {
+      await new Promise((r) => setTimeout(r, 2500));
+      kobo = { ...KOBO_IN };
+      return { ...kobo };
+    },
+    koboCancelSignIn: async () => undefined,
+    koboSignOut: async () => {
+      kobo = { ...KOBO_OUT };
+      return { ...kobo };
+    },
+    koboCheckNow: async () => undefined,
+    koboStop: async () => undefined,
+    koboLockedBooks: async () => PREVIEW_KOBO_LOCKED,
+    onKoboChanged: () => () => undefined,
     hardcoverStatus: async () => ({ ...hardcover }),
     hardcoverSignIn: async () => {
       hardcover = { ...hardcover, username: "wrenhale", sendRatings: true };
@@ -1178,7 +1209,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.185.0", version: "0.185.0", notes: "The Bound Vigil 0.185.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.186.0", version: "0.186.0", notes: "The Bound Vigil 0.186.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
