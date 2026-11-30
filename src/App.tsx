@@ -6,6 +6,7 @@ import { useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { CollectionRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
 import { isKindleList, KINDLE_CHANGED, KindleReviewDialog } from "./imports/KindleReview";
+import { ImportSeriesDialog, isArchive } from "./imports/ImportSeries";
 import { AddToCollectionHost } from "./collections/AddToCollection";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { BookDialogsHost } from "./library/BookDialogs";
@@ -393,8 +394,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, [toast]);
 
   const [kindleReview, setKindleReview] = useState<KindleImport | null>(null);
+  // Several books chosen by hand wait here while the series is asked for.
+  const [askingSeries, setAskingSeries] = useState<string[] | null>(null);
   const runImport = useCallback(
-    async (chosen: string[]) => {
+    async (chosen: string[], series?: string) => {
       // A list of books bought on Kindle is read as a list, then reviewed.
       const lists = chosen.filter(isKindleList);
       const paths = chosen.filter((p) => !isKindleList(p));
@@ -408,7 +411,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       }
       if (paths.length === 0) return;
       try {
-        const found = await api.queueImports(paths);
+        const found = await api.queueImports(paths, series);
         toast(found === 0 ? "No book files were found there." : `Importing ${found} ${found === 1 ? "book" : "books"}. Follow along in Imports.`);
       } catch (e) {
         toast(`Import didn't start: ${String(e)}`);
@@ -418,14 +421,24 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   );
   const reloadImports = useCallback(() => void api.importQueue().then(setImports, () => undefined), []);
 
+  // Chosen by hand (not dropped): several books, a folder or an archive may
+  // all go in one series, asked first (embre, 30 November).
+  const importChosen = useCallback(
+    (chosen: string[], folder: boolean) => {
+      const books = chosen.filter((p) => !isKindleList(p));
+      if (isApp && (folder || books.length > 1 || books.some(isArchive))) setAskingSeries(chosen);
+      else void runImport(chosen);
+    },
+    [runImport],
+  );
   const importBooks = useCallback(() => {
     if (isHome || (!isApp && !isWeb)) return toast(NO_IMPORTS);
-    void api.pickBooks().then(runImport);
-  }, [runImport, toast]);
+    void api.pickBooks().then((chosen) => importChosen(chosen, false));
+  }, [importChosen, toast]);
   const importFolder = useCallback(() => {
     if (isHome || (!isApp && !isWeb)) return toast(NO_IMPORTS);
-    void api.pickFolder().then(runImport);
-  }, [runImport, toast]);
+    void api.pickFolder().then((chosen) => chosen.length > 0 && importChosen(chosen, true));
+  }, [importChosen, toast]);
 
   // Lining up paired books and audiobooks word by word, in the background.
   useEffect(() => {
@@ -997,6 +1010,16 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         <button type="button" className="import-progress" onClick={() => navigate("imports")}>
           Imported {importCounts(imports).done} of {importCounts(imports).total} books <span className="import-progress-link">View</span>
         </button>
+      )}
+      {askingSeries && (
+        <ImportSeriesDialog
+          onImport={(series) => {
+            const chosen = askingSeries;
+            setAskingSeries(null);
+            void runImport(chosen, series || undefined);
+          }}
+          onCancel={() => setAskingSeries(null)}
+        />
       )}
       {kindleReview && (
         <KindleReviewDialog

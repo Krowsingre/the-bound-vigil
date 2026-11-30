@@ -134,14 +134,15 @@ async fn move_sanctum_link(state: State<'_, AppLibrary>, id: String, to: usize) 
     with_library(state, move |library| library.move_sanctum_link(&id, to)).await
 }
 
-/// Queues book files (and folders of them) on the Imports page. Returns how
-/// many books were found.
+/// Queues book files (and folders and archives of them) on the Imports page,
+/// optionally all in one series. Returns how many books were found.
 #[tauri::command]
 async fn queue_imports(
     app: tauri::AppHandle,
     state: State<'_, AppLibrary>,
     imports: State<'_, Arc<imports::Imports>>,
     paths: Vec<String>,
+    series: Option<String>,
 ) -> CommandResult<usize> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let (library, imports) = (state.0.clone(), imports.inner().clone());
@@ -152,7 +153,8 @@ async fn queue_imports(
         for path in paths.iter().filter(|p| p.is_dir()) {
             tbv_core::sync::files::bring_down_folder(path);
         }
-        imports.add(&app, &library, paths)
+        // Archives among them are opened, and their books brought in.
+        imports.add_chosen(&app, &library, paths, series)
     })
     .await
     .map_err(|e| e.to_string())

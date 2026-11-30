@@ -459,3 +459,15 @@
 .imports-group > .settings-row-hint {
   margin: 0 0 10px;
 }
+
+/* Import books: an optional series for everything chosen (embre, 30 November). */
+.import-series-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(440px, calc(100vw - 32px));
+}
+
+.import-series-dialog h2 {
+  margin: 0;
+}

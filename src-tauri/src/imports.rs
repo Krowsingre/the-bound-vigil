@@ -91,6 +91,8 @@ struct Queue {
     browser_downloads: HashMap<u64, String>,
     /// Books sent with Grimoire: one only in the cloud so far keeps this copy.
     adopting: std::collections::HashSet<u64>,
+    /// The series chosen for an import, put on each new book it brings.
+    series: HashMap<u64, String>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
 }
@@ -164,12 +166,58 @@ impl Imports {
         self.queue.lock().map(|mut q| std::mem::take(&mut q.pdf_covers)).unwrap_or_default()
     }
 
-    /// Finds the book files in `paths` and queues them. Returns how many.
-    pub fn add(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, paths: Vec<PathBuf>) -> usize {
-        self.add_holding(app, library, paths, None)
+    /// Finds the book files in `paths` and queues them, opening any .zip, .rar or .7z among them (or in chosen
+    /// folders) first, and putting the new books in `series` when one is given
+    /// (embre, 30 November). An archive that can't be opened is listed as
+    /// failed. Returns how many books were found.
+    pub fn add_chosen(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, paths: Vec<PathBuf>, series: Option<String>) -> usize {
+        let Ok(opening) = library.lock().map(|l| l.books_dir().with_file_name("Opened archives")) else { return 0 };
+        let wants_opening = paths.iter().any(|p| tbv_core::archives::is_archive(p) || p.is_dir());
+        let hold = if wants_opening { TempFolder::new(&opening).ok().map(Arc::new) } else { None };
+        let (sources, problems, hold) = match &hold {
+            Some(folder) => {
+                let opened = tbv_core::archives::open_archives(paths, folder.path());
+                let keep = opened.any.then(|| folder.clone());
+                (opened.sources, opened.problems, keep)
+            }
+            None => (paths, Vec::new(), None),
+        };
+        let series = series.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        self.fail_now(app, problems);
+        let books_dir = match library.lock() {
+            Ok(l) => l.books_dir().to_path_buf(),
+            Err(_) => return 0,
+        };
+        let hold = hold.map(|h| h as Hold);
+        let files: Vec<(PathBuf, Option<Hold>)> = find_book_files(&sources, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
+        self.enqueue_in_series(app, library, files, series)
     }
 
-    /// Like `add`, keeping `hold` (a folder of downloads) until the last of
+    /// Lists archives that couldn't be opened, as failed, so the page says why.
+    fn fail_now(&self, app: &AppHandle, problems: Vec<(PathBuf, String)>) {
+        if problems.is_empty() {
+            return;
+        }
+        if let Ok(mut queue) = self.queue.lock() {
+            for (path, why) in problems {
+                queue.next_id += 1;
+                let id = queue.next_id;
+                let bytes = size_of(&path);
+                queue.items.push(ImportItem {
+                    id,
+                    name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    bytes,
+                    path: path.display().to_string(),
+                    bytes_read: bytes,
+                    stage: Stage::Done,
+                    result: Some(failed(&path, &why)),
+                });
+            }
+        }
+        self.tell(app, true);
+    }
+
+    /// Finds the book files in `paths` and queues them, keeping `hold` (a folder of downloads) until the last of
     /// these books is in, when it is deleted.
     pub fn add_holding(
         self: &Arc<Self>,
@@ -201,20 +249,27 @@ impl Imports {
     /// Books sent with Grimoire. One sync already brought, but only as far
     /// as the cloud, keeps the copy that came, so it isn't downloaded again.
     pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>) -> usize {
-        self.enqueue(app, library, sources, None, true)
+        self.enqueue(app, library, sources, None, true, None)
     }
 
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {
-        self.enqueue(app, library, sources, download, false)
+        self.enqueue(app, library, sources, download, false, None)
     }
 
-    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool) -> usize {
+    fn enqueue_in_series(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, series: Option<String>) -> usize {
+        self.enqueue(app, library, sources, None, false, series)
+    }
+
+    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
             for (file, hold) in sources {
                 queue.next_id += 1;
                 let id = queue.next_id;
+                if let Some(series) = &series {
+                    queue.series.insert(id, series.clone());
+                }
                 if let Some(download) = &download {
                     queue.browser_downloads.insert(id, download.clone());
                 }
@@ -259,6 +314,7 @@ impl Imports {
                 queue.items.retain(|i| i.stage == Stage::Done || i.stage == Stage::Adding);
                 let left: Vec<u64> = queue.items.iter().map(|i| i.id).collect();
                 queue.adopting.retain(|id| left.contains(id));
+                queue.series.retain(|id, _| left.contains(id));
                 queue.browser_downloads.retain(|id, download| {
                     if left.contains(id) { return true; }
                     downloads.push(download.clone());
@@ -323,8 +379,16 @@ impl Imports {
                 continue;
             }
             let added = matches!(result, ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. });
-            if let Ok(mut queue) = self.queue.lock() {
+            let series = self.queue.lock().ok().and_then(|mut queue| {
                 queue.adopting.remove(&id);
+                queue.series.remove(&id)
+            });
+            // Only books this import added: one already here keeps its series.
+            if let (Some(series), ImportResult::Imported { book_id, .. }) = (series, &result) {
+                if let Ok(library) = library.lock() {
+                    let change = tbv_core::details::DetailChange { field: "series".into(), value: Some(series) };
+                    let _ = library.edit_details(std::slice::from_ref(book_id), &[change]);
+                }
             }
             let download = self.queue.lock().ok().and_then(|mut queue| queue.browser_downloads.remove(&id));
             if let Some(id) = download {
