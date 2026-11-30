@@ -571,6 +571,11 @@
   font: 400 44px/1 var(--font-serif);
   letter-spacing: 0.18em;
   text-align: center;
+  /* A button (tap or click copies it), drawn as the code box. */
+  display: block;
+  width: 100%;
+  color: inherit;
+  cursor: copy;
 }
 
 .kobo-waiting {

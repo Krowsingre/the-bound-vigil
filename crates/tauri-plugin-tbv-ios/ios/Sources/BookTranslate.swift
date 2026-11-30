@@ -44,9 +44,12 @@ private struct BatchTranslator: View {
 }
 #endif
 
+// The commands themselves sit in TbvPlugin.swift's class body and call these,
+// so the iPhone app always includes this file (0.188: "No command
+// bookTranslate found" on iOS 27.2 when they lived only out here).
 extension TbvPlugin {
   /// Whether this device can translate whole books.
-  @objc public func bookTranslateReady(_ invoke: Invoke) throws {
+  func bookTranslateReadyNow(_ invoke: Invoke) throws {
     #if canImport(Translation)
     if #available(iOS 18.0, *) {
       invoke.resolve(["ready": true])
@@ -59,7 +62,7 @@ extension TbvPlugin {
   }
 
   /// Translates a batch of texts, keeping their order.
-  @objc public func bookTranslate(_ invoke: Invoke) throws {
+  func bookTranslateNow(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(BookTranslateArgs.self)
     #if canImport(Translation)
     guard #available(iOS 18.0, *) else {

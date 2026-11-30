@@ -83,6 +83,18 @@ function useSignIn(onSignedIn: (view: KoboView) => void) {
 
 function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activation: KoboActivation; error: string | null; phone: boolean; onOpen: () => void; onCancel: () => void }) {
   const code = `${activation.code.slice(0, 3)} ${activation.code.slice(3)}`.trim();
+  const toast = useToast();
+  // A tap or click on the code copies it, ready to paste on kobo.com/activate.
+  const copyCode = () =>
+    void navigator.clipboard.writeText(activation.code).then(
+      () => toast("Code copied."),
+      () => toast("Couldn't copy the code."),
+    );
+  const codeBox = (
+    <button type="button" className="kobo-code" aria-label={`Your code ${code}. Copy it`} title="Copy" onClick={copyCode}>
+      {code}
+    </button>
+  );
   if (phone)
     return (
       <div className="kobo-sheet-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
@@ -95,7 +107,7 @@ function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activati
             <span />
           </div>
           <h3 className="at-ios-head">Your code</h3>
-          <p className="kobo-code">{code}</p>
+          {codeBox}
           <p className="kobo-sheet-note">Go to kobo.com/activate, sign in to your Kobo account, and type this code.</p>
           <button type="button" className="btn btn-primary kobo-sheet-open" onClick={onOpen}>
             Open kobo.com/activate
@@ -117,7 +129,7 @@ function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activati
       <div className="dialog confirm-dialog kobo-dialog" role="dialog" aria-label="Sign in to Kobo" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
         <h2>Sign in to Kobo</h2>
         <p className="muted">Go to kobo.com/activate, sign in to your Kobo account, and type this code.</p>
-        <p className="kobo-code">{code}</p>
+        {codeBox}
         {error ? (
           <p className="form-error" role="alert">
             {error}

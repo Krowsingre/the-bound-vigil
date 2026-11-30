@@ -22,9 +22,11 @@ fn in_tab(kind: NoteKind, tab: NotesTab) -> bool {
         NotesTab::All => true,
         NotesTab::Highlights => kind == NoteKind::Highlight,
         NotesTab::Annotations => kind == NoteKind::Annotation,
-        // Everything from a book: notes about it, and highlights in it.
-        NotesTab::BookNotes => kind != NoteKind::Personal,
-        NotesTab::Personal => kind == NoteKind::Personal,
+        // Reading notes are highlights, with or without words of your own
+        // (embre, 30 November). Notes about a whole book, from before that,
+        // sit with Personal notes and still show their book.
+        NotesTab::BookNotes => matches!(kind, NoteKind::Highlight | NoteKind::Annotation),
+        NotesTab::Personal => matches!(kind, NoteKind::Personal | NoteKind::BookNote),
     }
 }
 
@@ -527,10 +529,12 @@ mod tests {
                 .notes
         };
         assert_eq!(tab(NotesTab::Annotations)[0].id, annotated);
-        // Reading notes hold everything about books: the book's own note, and its highlights and annotations.
+        // Reading notes are highlights, with or without words; a note about a
+        // whole book sits with Personal notes, still showing its book.
         let reading = tab(NotesTab::BookNotes);
-        assert_eq!(reading.len(), 3);
-        assert!(reading.iter().any(|n| n.kind == NoteKind::BookNote && n.book.as_ref().unwrap().title == "Tides"));
+        assert_eq!(reading.len(), 2);
+        assert!(reading.iter().all(|n| matches!(n.kind, NoteKind::Highlight | NoteKind::Annotation)));
+        assert!(tab(NotesTab::Personal).iter().any(|n| n.kind == NoteKind::BookNote && n.book.as_ref().unwrap().title == "Tides"));
 
         let search = |s: &str| {
             library

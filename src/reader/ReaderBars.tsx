@@ -14,6 +14,9 @@ import { useShortcuts } from "../lib/shortcuts";
  * the bottom row. On a phone it hides while reading (focus) and a tap on the
  * page brings it back.
  */
+/** How long the phone tools take to slide open or shut (reader.css .reader-top-tools-slide). */
+const FOLD_MS = 260;
+
 export function ReaderTopBar({
   title,
   focus,
@@ -60,12 +63,20 @@ export function ReaderTopBar({
   const hidden = overlay && focus;
   const keys = useShortcuts();
   const bookmarkLabel = `${bookmarked ? "Remove bookmark" : "Bookmark this page"}${keys ? " (Ctrl+B)" : ""}`;
-  // Phones: the tools fold into a ‹ beside •••; a tap on anything else in
-  // the bar (or the page, which goes back into focus) folds them again.
+  // Phones: the tools fold into a ‹ beside •••. Opening them slides the
+  // chevron left with them until it's the leftmost tool, where it turns into
+  // ›; closing slides it back beside •••, where it turns into ‹ again. A tap
+  // on anything else in the bar (or the page) folds them too.
   const [unfolded, setUnfolded] = useState(false);
+  // Whether the chevron has reached the end of its slide (it turns there).
+  const [arrived, setArrived] = useState(false);
   useEffect(() => {
     if (hidden || !overlay) setUnfolded(false);
   }, [hidden, overlay]);
+  useEffect(() => {
+    const t = window.setTimeout(() => setArrived(unfolded), FOLD_MS);
+    return () => window.clearTimeout(t);
+  }, [unfolded]);
   const tools = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!unfolded) return;
@@ -130,20 +141,29 @@ export function ReaderTopBar({
             <Icon name="home" size={22} filled />
           </button>
           <span className="reader-top-spacer" data-tauri-drag-region />
-          {unfolded ? (
-            <div className="reader-top-tools" ref={tools}>
-              {contents}
-              {textSettings}
-              {translate}
-              {readAloud}
-              {bookmark}
-              {notes}
-            </div>
-          ) : (
-            <button type="button" className="icon-btn" aria-label="Show tools" title="Show tools" aria-expanded={false} onClick={() => setUnfolded(true)}>
-              <Icon name="chevronLeft" size={20} />
+          <div className="reader-top-fold" ref={tools}>
+            <button
+              type="button"
+              className="icon-btn reader-fold-chevron"
+              aria-label={unfolded ? "Hide tools" : "Show tools"}
+              title={unfolded ? "Hide tools" : "Show tools"}
+              aria-expanded={unfolded}
+              onClick={() => setUnfolded((u) => !u)}
+            >
+              {/* Turns only once it has arrived: › while open (and on the way back), ‹ while closed (and on the way out). */}
+              <Icon name={arrived ? "chevronRight" : "chevronLeft"} size={20} />
             </button>
-          )}
+            <div className={`reader-top-tools-slide${unfolded ? " is-open" : ""}`}>
+              <div className="reader-top-tools" aria-hidden={!unfolded || undefined} inert={!unfolded || undefined}>
+                {contents}
+                {textSettings}
+                {translate}
+                {readAloud}
+                {bookmark}
+                {notes}
+              </div>
+            </div>
+          </div>
           {more}
           <WindowControls />
         </div>
