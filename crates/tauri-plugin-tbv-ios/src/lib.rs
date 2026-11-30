@@ -557,17 +557,19 @@ pub fn translate(text: &str, x: f64, y: f64, width: f64, height: f64) -> Result<
     }
 }
 
-/// Whether Apple Translate can translate whole books here (iOS 18 and
-/// newer, BookTranslate.swift). Must not be called on the main thread.
-pub fn book_translate_ready() -> bool {
+/// What BookTranslate.swift says about translating whole books here: ready,
+/// and if not, why. Only noted in Activity; TBV offers Apple Translate by the
+/// iOS version. Must not be called on the main thread.
+pub fn book_translate_check() -> Result<(bool, String), String> {
     #[cfg(target_os = "ios")]
     {
-        let Some(swift) = SWIFT.get() else { return false };
-        let answer: Result<serde_json::Value, _> = swift.run_mobile_plugin("bookTranslateReady", ());
-        answer.ok().and_then(|a| a.get("ready").and_then(|r| r.as_bool())).unwrap_or(false)
+        let swift = SWIFT.get().ok_or("The iOS bridge isn't ready.")?;
+        let answer: serde_json::Value = swift.run_mobile_plugin("bookTranslateReady", ()).map_err(|e| e.to_string())?;
+        let ready = answer.get("ready").and_then(|r| r.as_bool()).ok_or_else(|| format!("unexpected answer {answer}"))?;
+        Ok((ready, answer.get("why").and_then(|w| w.as_str()).unwrap_or_default().to_string()))
     }
     #[cfg(not(target_os = "ios"))]
-    false
+    Ok((false, String::new()))
 }
 
 #[cfg(target_os = "ios")]

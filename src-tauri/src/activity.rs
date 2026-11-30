@@ -30,6 +30,8 @@ pub struct SyncActivity {
     pub sharing: VecDeque<NoteActivity>,
     /// Syncs on a phone while TBV was off the screen, newest first.
     pub background: VecDeque<NoteActivity>,
+    /// Apple Translate: whether it can run here, and books it couldn't translate.
+    pub translate: VecDeque<NoteActivity>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -302,6 +304,17 @@ pub fn background(what: impl Into<String>, problem: Option<String>) {
     change(move |a| {
         a.background.push_front(NoteActivity { what, at: now(), problem });
         a.background.truncate(KEEP);
+    });
+}
+
+/// Apple Translate on iPhone, iPad and Mac: what its check said, and why a
+/// book couldn't be translated, shown on the Sync activity page.
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
+pub fn translate(what: impl Into<String>, problem: Option<String>) {
+    let what = what.into();
+    change(move |a| {
+        a.translate.push_front(NoteActivity { what, at: now(), problem });
+        a.translate.truncate(KEEP);
     });
 }
 

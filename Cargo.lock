@@ -6640,6 +6640,7 @@ dependencies = [
  "adblock",
  "base64 0.22.1",
  "block2",
+ "libc",
  "notify",
  "objc2",
  "objc2-foundation",

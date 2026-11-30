@@ -55,6 +55,8 @@ notify = { version = "8", default-features = false, features = ["macos_fsevent"]
 # What this device remembers across a reinstall, in the Keychain (remember.rs).
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 security-framework = "3"
+# The system's version for Apple Translate (look_up.rs).
+libc = "0.2"
 
 # Keeping the way into folders chosen on the Mac (folder_access.rs).
 [target.'cfg(target_os = "macos")'.dependencies]
