@@ -38,6 +38,8 @@ pub struct Kobo {
     progress: Mutex<Option<(usize, usize)>>,
     problem: Mutex<Option<String>>,
     told: Mutex<Option<Instant>>,
+    /// Books handed to the import queue and not done there yet.
+    queued: Mutex<std::collections::HashSet<String>>,
 }
 
 /// What Commune shows.
@@ -110,15 +112,12 @@ impl Kobo {
         });
     }
 
-    fn run(&self, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>) -> tbv_core::Result<()> {
+    fn run(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>) -> tbv_core::Result<()> {
         let Some(account) = lock(library)?.kobo_account()? else { return Ok(()) };
         self.set_problem(None);
         let mut client = Client::new(account)?;
         let items = client.library();
-        if client.renewed {
-            lock(library)?.save_kobo_account(Some(&client.account))?;
-            client.renewed = false;
-        }
+        self.keep_renewed(library, &mut client)?;
         let items = items?;
         let (wanted, folder) = {
             let library = lock(library)?;
@@ -126,8 +125,11 @@ impl Kobo {
             (library.kobo_to_fetch()?, kobo::downloads_dir(&library))
         };
         // The listing carries the download addresses an audiobook needs.
+        // Books still in the import queue from an earlier look aren't fetched twice.
+        let queued = self.queued.lock().map_err(|_| busy())?.clone();
         let wanted: Vec<KoboItem> = wanted
             .into_iter()
+            .filter(|w| !queued.contains(&w.id))
             .map(|w| items.iter().find(|i| i.id == w.id).cloned().unwrap_or(w))
             .collect();
         self.tell(app, true);
@@ -151,10 +153,7 @@ impl Kobo {
                 Err(_) if self.stop.load(Ordering::SeqCst) => break,
                 Err(_) => failed += 1,
             }
-            if client.renewed {
-                lock(library)?.save_kobo_account(Some(&client.account))?;
-                client.renewed = false;
-            }
+            self.keep_renewed(library, &mut client)?;
         }
         if failed > 0 {
             self.set_problem(Some(format!(
@@ -168,7 +167,7 @@ impl Kobo {
     /// Brings one Kobo book in: downloaded to a folder of its own, then
     /// handed to the import queue, which deletes the folder once it's in.
     fn bring(
-        &self,
+        self: &Arc<Self>,
         app: &AppHandle,
         library: &Arc<Mutex<Library>>,
         imports: &Arc<Imports>,
@@ -195,8 +194,38 @@ impl Kobo {
         };
         let (path, hold) = source;
         let hold: Hold = Arc::new(hold);
-        imports.queue_sources(app, library, vec![(path, Some(hold))]);
-        lock(library)?.kobo_fetched(&item.id)
+        // It counts as brought in only once the import is over, so a book whose
+        // import fails, is cancelled, or never finishes is fetched again later.
+        let (me, shared, id) = (self.clone(), library.clone(), item.id.clone());
+        if let Ok(mut queued) = self.queued.lock() {
+            queued.insert(id.clone());
+        }
+        let settled = Box::new(move |done: bool| {
+            if done {
+                if let Err(e) = lock(&shared).and_then(|l| l.kobo_fetched(&id)) {
+                    eprintln!("couldn't note a Kobo book as brought in: {e}");
+                }
+            }
+            if let Ok(mut queued) = me.queued.lock() {
+                queued.remove(&id);
+            }
+        });
+        imports.queue_settled(app, library, path, hold, settled);
+        Ok(())
+    }
+
+    /// Keeps Kobo's renewed sign-in, unless this device signed out meanwhile.
+    fn keep_renewed(&self, library: &Mutex<Library>, client: &mut Client) -> tbv_core::Result<()> {
+        if !client.renewed {
+            return Ok(());
+        }
+        client.renewed = false;
+        let library = lock(library)?;
+        let same = library.kobo_account()?.is_some_and(|a| a.user_id == client.account.user_id);
+        if same && !self.stop.load(Ordering::SeqCst) {
+            library.save_kobo_account(Some(&client.account))?;
+        }
+        Ok(())
     }
 }
 
