@@ -476,7 +476,18 @@ export interface HomeViewModel {
   suggested?: BookPreview[];
   /** The authors you read most, for suggestions of their other books. */
   readAuthors?: string[];
+  /** Personal Activity: the Archive's books and Resonance's audiobooks, as their pages count them. */
+  archiveCounts?: ShelfCounts;
+  resonanceCounts?: ShelfCounts;
+  readingGoal?: ReadingGoal | null;
   sync: SyncStatus;
+}
+
+export type GoalPeriod = "day" | "week" | "month" | "year";
+/** How many books and audiobooks to finish in a day, week, month or year. */
+export interface ReadingGoal {
+  books: number;
+  period: GoalPeriod;
 }
 
 export type ImportResult =

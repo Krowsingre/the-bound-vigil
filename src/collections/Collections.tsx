@@ -24,7 +24,7 @@ import { HiddenCard, HiddenView, useHiddenCount } from "../library/hidden";
 import { KINDLE_CHANGED } from "../imports/KindleReview";
 import { moved, useReorder } from "./useReorder";
 import { useAppSettings } from "../settings/appSettings";
-import { Stat } from "../home/ReadingActivity";
+import { Stat } from "../home/Stat";
 import { PageSwitch } from "../library/Library";
 import { askOathkin } from "../library/SendToOathkin";
 

@@ -864,7 +864,17 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
-    // v55: the books in a Kobo account (embre, 30 November; see kobo.rs).
+    // v55: the reading goal (embre, 30 November): books to finish in a day,
+    // week, month or year. One row, 'me'. Synced.
+    r#"
+    CREATE TABLE reading_goal (
+        id TEXT PRIMARY KEY,
+        books INTEGER NOT NULL,
+        period TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
+    // v56: the books in a Kobo account (embre, 30 November; see kobo.rs).
     // Synced, so a book one device brought in isn't fetched by another, and
     // locked (copy-protected) ones are listed everywhere. Never unlocked.
     r#"

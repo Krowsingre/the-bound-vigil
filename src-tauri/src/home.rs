@@ -432,6 +432,8 @@ async fn dispatch(app: &AppHandle, command: &str, a: Value) -> Result<Answer, St
     let s = || app.state::<AppLibrary>();
     match command {
         "get_home" => answer(get_home(s()).await),
+        "reading_goal" => answer(reading_goal(s()).await),
+        "set_reading_goal" => answer(set_reading_goal(s(), arg(&a, "books")?, arg(&a, "period")?).await),
         "get_library" => answer(get_library(s(), arg(&a, "query")?).await),
         "get_collections" => answer(get_collections(s()).await),
         "get_collections_overview" => answer(get_collections_overview(s()).await),

@@ -272,6 +272,14 @@ pub struct HomeViewModel {
     /// The authors you read most, for suggestions of their other books.
     #[serde(default)]
     pub read_authors: Vec<String>,
+    /// Personal Activity (embre, 30 November): the Archive's books and
+    /// Resonance's audiobooks, counted as their own pages count them.
+    #[serde(default)]
+    pub archive_counts: ShelfCounts,
+    #[serde(default)]
+    pub resonance_counts: ShelfCounts,
+    #[serde(default)]
+    pub reading_goal: Option<crate::goal::ReadingGoal>,
     pub sync: SyncStatus,
 }
 

@@ -19,6 +19,7 @@ import { previewWriting } from "../preview/writing";
 import { previewKindle } from "../preview/kindle";
 import { browseStub } from "../preview/browse";
 import type {
+  ReadingGoal,
   Suggestion,
   AiShown,
   AlikeIgnored,
@@ -454,6 +455,8 @@ const collections = previewCollections(library, empty);
 let annotations: Annotation[] = empty ? [] : sampleAnnotations(books);
 const notes = previewNotes(library, { get: () => annotations, set: (list) => (annotations = list) }, empty);
 
+let previewGoal: ReadingGoal | null = { books: 24, period: "year" };
+
 function home(): HomeViewModel {
   const all = library();
   // Home is for reading; audiobooks have their own page.
@@ -500,6 +503,9 @@ function home(): HomeViewModel {
     finishedDates: [ago(1), ago(4), ago(12), ago(40)],
     suggested: reading.filter((b) => b.status === "unread" && !b.lastOpenedAt).sort((a, b) => Number(b.wantToRead) - Number(a.wantToRead)).slice(0, 6),
     readAuthors: [...new Set(reading.filter((b) => b.status !== "unread").map((b) => b.authors[0]).filter(Boolean))].slice(0, 4),
+    archiveCounts: queryBooks(all, { kind: "books", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
+    resonanceCounts: queryBooks(all, { kind: "audiobooks", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
+    readingGoal: previewGoal,
     sync: previewSync().status,
   };
 }
@@ -796,6 +802,7 @@ export function previewApi(): Api {
       databaseBytes: params.has("oldsetup") ? null : 61_000_000,
     }),
     getHome: async () => home(),
+    setReadingGoal: async (count, period) => (previewGoal = count > 0 ? { books: count, period } : null),
     ownedTitles: async (titles) => titles.map((t) => library().some((b) => b.title.toLowerCase() === t.trim().toLowerCase())),
     queueImports: async () => 0,
     importQueue: async () => importsViewOf(imports),

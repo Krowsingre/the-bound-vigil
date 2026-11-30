@@ -793,6 +793,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               window.dispatchEvent(new Event("tbv:submit-library-search"));
             } else if (route !== "notes" && route !== "writing" && route !== "collections" && route !== "settings") setRoute("library");
           }}
+          noSearch={narrow && route === "home"}
           onPasteAndGo={route === "catalogs" && !narrow ? (text) => {
             window.dispatchEvent(new CustomEvent(BROWSER_GO, { detail: text }));
           } : undefined}

@@ -52,15 +52,49 @@ pub fn ready(app: &AppHandle, data_dir: &std::path::Path) {
 /// is tried again the next time TBV looks.
 static TAKING: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 /// Tries a batch gets before it's given up on.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 const TRIES: u32 = 3;
 
-/// Brings in what TBV's share-sheet add-on has left for it. iOS doesn't
-/// always open TBV when a share finishes, so this runs when TBV opens and
-/// each time it comes back on screen.
-#[cfg(target_os = "ios")]
+/// Mac: the folder books from Oathkin are brought down into (its
+/// IncomingShares). None on iPhone and iPad, where it's the App Group.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub fn mac_inbox(app: &AppHandle) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return app.path().app_data_dir().ok().map(|d| d.to_string_lossy().into_owned());
+    #[cfg(target_os = "ios")]
+    {
+        let _ = app;
+        None
+    }
+}
+
+/// Batches waiting in IncomingShares: from the share-sheet add-on or
+/// Oathkin on iPhone and iPad, from Oathkin on the Mac.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn pending(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
+    #[cfg(target_os = "ios")]
+    {
+        let _ = app;
+        tauri_plugin_tbv_ios::pending_shares()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let inbox = app.path().app_data_dir().map_err(|e| e.to_string())?.join("IncomingShares");
+        let Ok(entries) = std::fs::read_dir(&inbox) else { return Ok(Vec::new()) };
+        Ok(entries
+            .flatten()
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.') && e.path().is_dir())
+            .map(|e| e.path())
+            .collect())
+    }
+}
+
+/// Brings in what TBV's share-sheet add-on or Oathkin has left for it. iOS
+/// doesn't always open TBV when a share finishes, so this runs when TBV
+/// opens and each time it comes back on screen.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 pub fn check(app: &AppHandle) {
-    let Ok(batches) = tauri_plugin_tbv_ios::pending_shares() else { return };
+    let Ok(batches) = pending(app) else { return };
     for batch in batches {
         let Ok(mut taking) = TAKING.lock() else { return };
         if taking.contains(&batch) {
@@ -102,7 +136,7 @@ const COLLECTION_ID_FILE: &str = ".collection-id";
 
 /// The books in a share batch: its files, and any unpacked EPUB folder as
 /// one book (Apple Books shares its books that way), never its pages.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 fn collect_files(folder: &std::path::Path, out: &mut Vec<PathBuf>) {
     if let Ok(entries) = std::fs::read_dir(folder) {
         for entry in entries.flatten() {
