@@ -109,4 +109,13 @@ mod tests {
         assert!(library.save_translation("b1", "other", "en", 0, &[], 3, "").is_err());
         assert!(library.save_translation("b1", "ai", "en", 3, &[], 3, "").is_err());
     }
+
+    /// Translations stay on the device that made them (embre, 30 November).
+    #[test]
+    fn a_translation_is_not_synced() {
+        let (_dir, library) = open_temp_library();
+        library.save_translation("b1", "apple", "de", 0, &["Hallo".into()], 1, "Apple").unwrap();
+        let waiting: i64 = library.conn.query_row("SELECT COUNT(*) FROM sync_clock WHERE kind = 'book_translation'", [], |r| r.get(0)).unwrap();
+        assert_eq!(waiting, 0);
+    }
 }

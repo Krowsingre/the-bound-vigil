@@ -470,14 +470,6 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
-        name: "book_translation",
-        table: "book_translations",
-        keys: &["book_id", "engine", "lang", "section"],
-        cols: &["blocks", "sections", "name", "updated_at"],
-        category: Category::Library,
-        creates: true,
-    },
-    Kind {
         name: "suggestion",
         table: "suggestions",
         keys: &["id"],
@@ -504,8 +496,19 @@ fn kind_named(name: &str) -> Option<&'static Kind> {
 
 /// (Re)creates the triggers that stamp `sync_clock`. Run every time the
 /// library opens, so they always match `KINDS`.
+/// Kinds that synced once and don't any more. Their triggers go, and changes
+/// still waiting to be sent are dropped. Translations stay on the device that
+/// made them (embre, 30 November): each device translates for itself.
+const RETIRED_KINDS: &[&str] = &["book_translation"];
+
 pub(crate) fn install_triggers(conn: &Connection) -> Result<()> {
     let mut sql = String::new();
+    for n in RETIRED_KINDS {
+        for when in ["ins", "upd", "del"] {
+            sql += &format!("DROP TRIGGER IF EXISTS sync_{n}_{when};\n");
+        }
+        sql += &format!("DELETE FROM sync_clock WHERE kind = '{n}';\n");
+    }
     for kind in KINDS {
         let n = kind.name;
         let t = kind.table;
