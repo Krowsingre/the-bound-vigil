@@ -1,5 +1,5 @@
 import { downloadable, useBatchDownloads } from "./BatchDownloads";
-import { ofKind } from "../lib/queryBooks";
+import { kindOf, sameShelf } from "../lib/queryBooks";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
@@ -135,7 +135,7 @@ export function Library({
   const busy = bulkBusy || downloads.progress || null;
   const seriesBooks = async (name: string) => {
     const detail = await api.getCollection({ kind: "series", name });
-    return detail.books.filter((book) => ofKind(book, kind));
+    return detail.books.filter((book) => sameShelf(book, kind));
   };
   const downloadSeries = (name: string) => downloads.download(() => seriesBooks(name));
   /** The search and filters everything was last chosen for. */
@@ -304,6 +304,11 @@ export function Library({
   const phoneList = useNarrow(PHONE_LIST);
   const Layout = phoneList && view.layout !== "grid" ? PhoneList : { grid: BookGrid, list: BookList, compact: BookTable }[view.layout];
   /** An open stack's books, under a header with the way to its own page. */
+  // A stack of books and documents counts items (embre, 30 November).
+  const fanWords = (books: BookPreview[]) => {
+    const mixed = new Set(books.map((book) => kindOf(book.format))).size > 1;
+    return books.length === 1 ? words.one : mixed ? "items" : words.many;
+  };
   const fanOf = (name: string) => {
     if (!(name in fanned)) return null;
     const books = fanned[name];
@@ -311,7 +316,7 @@ export function Library({
       <>
         <div className="series-fan-head">
           <span className="series-fan-name">{name}</span>
-          {books && <span className="muted num">{books.length.toLocaleString()} {books.length === 1 ? words.one : words.many}</span>}
+          {books && <span className="muted num">{books.length.toLocaleString()} {fanWords(books)}</span>}
           <button type="button" className="btn btn-quiet btn-small series-fan-open" onClick={() => goToSeries(name)}>
             {albums ? "Open album" : "Open series"} <Icon name="chevronRight" size={14} />
           </button>
@@ -327,7 +332,7 @@ export function Library({
   // In Music an album is always one stack: grouping songs as an album means
   // seeing them as one item (embre, 20 November).
   const albums = kind === "audiobooks" && view.audioType === "music";
-  const groupSeries = kind !== "documents" && (albums || view.seriesGrouping !== "individual") && !seriesBack;
+  const groupSeries = (albums || view.seriesGrouping !== "individual") && !seriesBack;
   const inSeries = !!seriesBack;
   const seriesName = inSeries ? view.series[0] : undefined;
   // Opening a pinned series leaves the Pinned view, so the series' own books show.
@@ -407,7 +412,6 @@ export function Library({
   // (embre, 20 November). Whole series, whatever the filters show.
   const [seriesHere, setSeriesHere] = useState<{ toGet: Set<string>; here: Set<string> } | null>(null);
   useEffect(() => {
-    if (kind === "documents") return;
     let current = true;
     const named = async (location: "on_device" | "cloud_only") => {
       const found = new Set<string>();
@@ -818,7 +822,7 @@ export function Library({
     try {
       const all = new Map(selected ?? []);
       for (let p = 0; ; p++) {
-        const got = await api.getLibrary({ ...query, pinned: undefined, groupSeries: false, page: p, pageSize: 200 });
+        const got = await api.getLibrary({ ...query, pinned: undefined, groupSeries: false, stackMembers: groupSeries, page: p, pageSize: 200 });
         got.books.forEach((b) => all.set(b.id, b));
         if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
       }
@@ -1238,7 +1242,7 @@ export function Library({
         authors={facets?.authors ?? undefined}
         narrators={facets?.narrators ?? undefined}
         allLabel={kind === "books" ? undefined : `All ${words.many}`}
-        allowSeries={kind !== "documents" && !albums}
+        allowSeries={!albums}
         seriesNames={facets?.seriesNames ?? []}
         paired={paired}
         onPairing={onPairing}

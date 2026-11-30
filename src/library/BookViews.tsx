@@ -9,7 +9,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { Stars } from "../components/StarRating";
 import { authorLine, percent } from "../lib/format";
 import { groupPlaces, placeLine, placesIn, placesMark, placesOf, placesWords } from "../lib/details";
-import { formatLabel } from "../lib/queryBooks";
+import { formatLabel, isDocument } from "../lib/queryBooks";
 import { bookContextMenu, bookMenu, clickBook, type BookActions } from "../home/bookActions";
 
 /** While choosing books for a change to many at once, a click picks a book instead of opening it. */
@@ -23,6 +23,12 @@ export interface Selection {
   /** `book` is the one showing the stack; `range` as for `toggle`. */
   toggleSeries?: (name: string, book?: BookPreview, range?: BookPreview[]) => void;
 }
+
+/** A series holding both books and documents shows each one's file type
+ *  (embre, 30 November), as Find alike does. */
+const mixedKinds = (books: BookPreview[], inSeries?: string) =>
+  !!inSeries && books.some((b) => isDocument(b.format)) && books.some((b) => !isDocument(b.format));
+const kindBadge = (book: BookPreview, show: boolean) => (show ? <span className="alike-badge">{formatLabel(book.format)}</span> : null);
 
 /** A series stack while choosing: its tick, and whether a click chooses it. */
 function pickedSeries(name: string, selection?: Selection | null, book?: BookPreview, books?: BookPreview[]) {
@@ -192,7 +198,9 @@ function Progress({ book }: { book: BookPreview }) {
 const stackMenu = (name: string, seriesMenu?: Props["seriesMenu"]) => (seriesMenu ? holdForMenu(`More for ${name}`, () => seriesMenu(name)) : {});
 
 export function BookGrid({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, showStatus, inSeries, pinnedCard, lead, fan }: Props) {
+  const mixed = mixedKinds(books, inSeries);
   const row = (book: BookPreview, leading?: string) => {
+    const badge = kindBadge(book, mixed);
         const count = leading ? undefined : seriesCounts?.[book.id];
         if (count && book.series && onOpenSeries) {
           const name = book.series.trim();
@@ -245,7 +253,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
             <div className="grid-caption">
               <div className="grid-text">
                 {leadLabel(leading)}
-                <span className="book-title">{book.title}</span>
+                <span className="book-title">{book.title}{badge}</span>
                 <span className="book-author">
                   {authorLine(book.authors, book.audioType)}
                   <Marks book={book} />
@@ -404,7 +412,8 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
  * The list on a phone, portrait iPad or upright Duo (embre, 20 November): just the name (cut short
  * when there's no room), how far along once started, and the ••• menu. A series is just its name.
  */
-export function PhoneList({ books, actions, selection, seriesCounts, onOpenSeries, seriesMenu, pinnedCard, lead }: Props) {
+export function PhoneList({ books, actions, selection, seriesCounts, onOpenSeries, seriesMenu, inSeries, pinnedCard, lead }: Props) {
+  const mixed = mixedKinds(books, inSeries);
   const row = (book: BookPreview, leading?: string) => {
     const count = leading ? undefined : seriesCounts?.[book.id];
     const name = book.series?.trim();
@@ -428,7 +437,7 @@ export function PhoneList({ books, actions, selection, seriesCounts, onOpenSerie
         <button type="button" className="phone-open" title={book.title} onClick={(e) => press(book, actions, selection, books, e.shiftKey)} {...props}>
           {mark}
           {leadLabel(leading)}
-          <span className="book-title">{book.title}</span>
+          <span className="book-title">{book.title}{kindBadge(book, mixed)}</span>
         </button>
         {book.status === "in_progress" && <span className="phone-percent num">{percent(book.totalProgression)}</span>}
         <MoreMenu book={book} actions={actions} />
