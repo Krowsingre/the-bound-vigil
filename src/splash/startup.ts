@@ -7,7 +7,7 @@ import { workspaceFrame } from "../shell/workspaceFrame";
 
 import { api, isAndroid, isApp, isIOS } from "../api";
 import { disintegrate } from "./disintegrate";
-import { setSplash, showSplash } from "./splashView";
+import { POP_MS, setSplash, showSplash } from "./splashView";
 
 /** What has to be ready before the splash goes. */
 export type StartupStep = "look" | "library" | "sanctum" | "covers" | "fonts";
@@ -150,20 +150,28 @@ async function finish() {
     new Promise((ok) => setTimeout(ok, 120)),
   ]);
   document.documentElement.classList.remove("is-starting");
+  // Attunement › Accessibility › Splash screen: Disintegrate, Pop or Fade; Reduce motion always fades.
+  const style = document.documentElement.dataset.splash;
   const still =
-    document.documentElement.hasAttribute("data-reduce-motion") || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    style === "fade" || document.documentElement.hasAttribute("data-reduce-motion") || !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const pop = !still && style === "pop";
   if (onComputer) {
     const { invoke } = await import("@tauri-apps/api/core");
     // The window shows behind the card; the card goes once it has drawn on screen.
     await invoke("startup_done").catch(() => undefined);
     await drawnOnScreen();
-    await invoke("startup_painted", { still }).catch(() => undefined);
+    await invoke("startup_painted", { still, pop }).catch(() => undefined);
     return;
   }
   if (!overlay) return;
   if (still) {
     overlay.classList.add("is-leaving");
     setTimeout(() => overlay.remove(), 400);
+    return;
+  }
+  if (pop) {
+    overlay.classList.add("is-popping");
+    setTimeout(() => overlay.remove(), POP_MS + 50);
     return;
   }
   // A phone draws the break-up with bigger, fewer pages on a lighter canvas, and a

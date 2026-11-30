@@ -21,6 +21,9 @@ const SUMMARY: Record<SyncStatus["state"], string> = {
 };
 
 /** In words, for the sync menu and Settings: which devices this one is behind. */
+/** Of the ring round a picture, the part not under the small sync circle (292 of 360 degrees). */
+const RING_SPAN = (292 / 360) * 100;
+
 export function behindText(behind: SyncBehind[]): string {
   return behind
     .map(
@@ -138,9 +141,11 @@ export function SyncMenu({
           {state === "syncing" && (
             // The ring round the circle fills as the sync goes (embre, 28 November);
             // a short arc turns while there's nothing to count yet.
+            // With a picture, the ring runs under the small sync circle: from its lower edge, round
+            // the picture, to its upper edge, never beneath it (embre, 30 November).
             <span className={`sync-ring${progress?.fraction == null ? " is-waiting" : ""}`} aria-hidden>
               <svg viewBox="0 0 36 36">
-                <circle cx="18" cy="18" r="17" pathLength={100} strokeDasharray={progress?.fraction == null ? "22 78" : `${Math.max(2, progress.fraction * 100)} 100`} />
+                <circle cx="18" cy="18" r="17" pathLength={100} strokeDasharray={progress?.fraction == null ? "22 78" : `${Math.max(2, progress.fraction * (avatar ? RING_SPAN : 100))} 100`} />
               </svg>
             </span>
           )}

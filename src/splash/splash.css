@@ -152,7 +152,29 @@ html.is-starting body {
   z-index: 1;
 }
 
-/* Fading out, when motion is turned down or on a computer. */
+/* Popping (Attunement › Accessibility › Splash screen): it swells a little,
+   then bursts like a bubble. 0.45s, as POP_MS in startup.ts. */
+@keyframes splash-pop {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  40% {
+    transform: scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+    filter: blur(8px);
+  }
+}
+.splash.is-popping {
+  animation: splash-pop 0.45s cubic-bezier(0.3, 0.6, 0.4, 1) forwards;
+  pointer-events: none;
+}
+
+/* Fading out, when motion is turned down or chosen. */
 .splash.is-leaving {
   opacity: 0;
   transition: opacity 0.35s ease;

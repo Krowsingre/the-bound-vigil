@@ -490,7 +490,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     tab: "accessibility",
     section: "vision",
     label: "Seeing and motion",
-    words: "contrast focus ring underline links reduce motion animation transitions accessibility",
+    words: "contrast focus ring underline links reduce motion animation transitions splash screen disintegrate pop fade opening accessibility",
   },
   {
     tab: "accessibility",

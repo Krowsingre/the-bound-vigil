@@ -25,6 +25,38 @@ type EditGroup = { ids: string[]; list: DetailChange[] };
 
 type Values = Partial<Record<DetailFieldName, string | string[]>>;
 
+/** Shown when the books chosen differ in a detail (embre, 30 November). */
+export const MULTIPLE = "Multiple";
+
+/** What every chosen book has in a detail: the value they share, or null where they differ. */
+export function sharedValues(all: DetailField[][], names: DetailFieldName[]): Partial<Record<DetailFieldName, string | null>> {
+  const out: Partial<Record<DetailFieldName, string | null>> = {};
+  for (const name of names) {
+    const each = all.map((fields) => {
+      const f = fields.find((x) => x.field === name);
+      const value = f ? effective(f) : null;
+      // Lists compare by their names, so [] and nothing are the same.
+      return isList(name) ? JSON.stringify(listOf(value)) : (value ?? "").trim();
+    });
+    out[name] = each.every((v) => v === each[0]) ? (each[0] ?? "") : null;
+  }
+  return out;
+}
+
+/** Loads many books' details a few at a time. */
+async function detailsOf(ids: string[]): Promise<Map<string, DetailField[]>> {
+  const out = new Map<string, DetailField[]>();
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      out.set(id, (await api.bookDetails(id)).fields);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, ids.length) }, worker));
+  return out;
+}
+
 /** Places as text that's the same whenever they mean the same. */
 const samePlaces = (json: string | null | undefined) => {
   try {
@@ -80,6 +112,40 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     language: useSuggestions("language"),
   } as Partial<Record<DetailFieldName, string[]>>;
 
+  // Many books: each one's details, and what they all share, so the form shows what's there now.
+  const [each, setEach] = useState<Map<string, DetailField[]> | null>(null);
+  const [shared, setShared] = useState<Partial<Record<DetailFieldName, string | null>>>({});
+  useEffect(() => {
+    if (!many) return;
+    let current = true;
+    detailsOf(books.map((b) => b.id)).then(
+      (found) => {
+        if (!current) return;
+        const common = sharedValues([...found.values()], [...MASS_FIELDS, "narrators"]);
+        setEach(found);
+        setShared(common);
+        // A detail they all share starts filled in; nothing changes until it's ticked or typed in.
+        const start: Values = {};
+        for (const field of MASS_FIELDS) {
+          const value = common[field];
+          if (field === "series" || value == null || isList(field)) continue;
+          start[field] = value;
+        }
+        setValues((v) => ({ ...start, ...v }));
+        if (common.series) setBulkName((n) => n || common.series!);
+      },
+      () => current && setEach(new Map()),
+    );
+    return () => {
+      current = false;
+    };
+  }, [many, books]);
+  /** The list every chosen book has, or null where they differ. */
+  const sharedList = (field: DetailFieldName): string[] | null => {
+    const value = shared[field];
+    return value == null ? null : listOf(value);
+  };
+
   useEffect(() => {
     if (many) return;
     api.bookDetails(books[0].id).then(
@@ -105,7 +171,8 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
 
   /** A list a book has now, as it shows. */
   const listNow = (book: BookPreview, field: DetailFieldName): string[] => {
-    if (!many) return listOf(effective(fields?.find((f) => f.field === field) ?? ({} as DetailField)) ?? null);
+    const own = many ? each?.get(book.id) : fields;
+    if (own) return listOf(effective(own.find((f) => f.field === field) ?? ({} as DetailField)) ?? null);
     return (field === "authors" ? book.authors : field === "genres" ? book.genres : (book.narrators ?? [])) ?? [];
   };
   /** What's typed, joined to what `book` has where the field adds. */
@@ -129,7 +196,14 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
         const v = values[field] ?? (isList(field) ? [] : "");
         // Adding nothing changes nothing.
         if (Array.isArray(v) && !v.length && modeOf(field) === "add") return [];
-        return [{ field, value: cleanValue(field, fromForm(typedFor(book, field, v))) }];
+        const value = cleanValue(field, fromForm(typedFor(book, field, v)));
+        // A book that has this already is left as it is.
+        const now = each?.get(book.id)?.find((f) => f.field === field);
+        if (now) {
+          const shown = effective(now);
+          if (isList(field) ? JSON.stringify(listOf(value)) === JSON.stringify(listOf(shown)) : (value ?? "") === (shown ?? "")) return [];
+        }
+        return [{ field, value }];
       });
     const out: DetailChange[] = [];
     const places = placesFromRows(seriesRows ?? []);
@@ -233,6 +307,9 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
       );
   };
 
+  /** Many books that differ in this detail. */
+  const differ = (field: DetailFieldName) => many && each !== null && shared[field] === null;
+
   // Narrators belong to audiobooks only.
   const audio = books.every((b) => isAudio(b.format));
   const listening = kind === "music" ? (many ? MUSIC_MASS : MUSIC_FIELDS) : kind === "spoken" ? (many ? SPOKEN_MASS : SPOKEN_FIELDS) : null;
@@ -256,9 +333,9 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
   const chooseMode = (field: DetailFieldName, mode: ListMode) => {
     if (mode === modeOf(field)) return;
     setModes((m) => ({ ...m, [field]: mode }));
-    // One book: Replace shows the list it has, Add starts empty.
-    if (!many) {
-      const had = listNow(books[0], field);
+    // Replace shows the list the book has (or all of them share), Add starts empty.
+    const had = many ? sharedList(field) : listNow(books[0], field);
+    if (had) {
       const typed = (values[field] as string[] | undefined) ?? [];
       set(field, mode === "replace" ? joined(had, typed) : typed.filter((t) => !had.includes(t)));
     }
@@ -279,7 +356,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
             ? "Tick the details to change. They're set the same on every book you chose; the rest stay as they are."
             : books[0].title}
         </p>
-        {fields === null ? (
+        {fields === null || (many && each === null) ? (
           <div className="library-loading" aria-busy="true" aria-label="Loading the details" />
         ) : (
           <div className="details-form">
@@ -328,7 +405,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
                             onChange={(v) => { set("series", v); setBulkName(v); }}
                             all={suggested.series ?? []}
                             label={kind === "music" ? "Album" : "Series"}
-                            placeholder={kind === "music" ? "Album name" : "Series name"}
+                            placeholder={differ("series") ? MULTIPLE : kind === "music" ? "Album name" : "Series name"}
                           />
                           <input
                             inputMode="decimal"
@@ -361,13 +438,16 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
                   {Array.isArray(value) && modeOf(field) === "add" && !many && listNow(books[0], field).length > 0 && (
                     <span className="details-origin">Joins {listNow(books[0], field).join(", ")}.</span>
                   )}
+                  {Array.isArray(value) && modeOf(field) === "add" && many && !!sharedList(field)?.length && (
+                    <span className="details-origin">Joins {sharedList(field)!.join(", ")}.</span>
+                  )}
                   {field === "series" && !plainSeries ? null : Array.isArray(value) ? (
                     <ChipInput
                       value={value}
                       onChange={(v) => set(field, v)}
                       suggestions={suggested[field]}
                       label={label}
-                      placeholder={field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
+                      placeholder={differ(field) ? MULTIPLE : field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
                     />
                   ) : long ? (
                     <textarea id={`detail-${field}`} rows={6} value={value} onChange={(e) => set(field, e.target.value)} />
@@ -378,7 +458,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
                       onChange={(v) => set(field, v)}
                       all={suggested[field] ?? []}
                       label={many ? label : undefined}
-                      placeholder={field === "language" ? "Like en or English" : undefined}
+                      placeholder={differ(field) ? MULTIPLE : field === "language" ? "Like en or English" : undefined}
                     />
                   ) : (
                     <input
@@ -387,7 +467,9 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
                       autoComplete="off"
                       inputMode={field === "series_index" || field === "disc" ? "decimal" : undefined}
                       placeholder={
-                        field === "published"
+                        differ(field)
+                          ? MULTIPLE
+                          : field === "published"
                           ? "Like 1897 or 1897-05-26"
                           : field === "language"
                             ? "Like en or English"

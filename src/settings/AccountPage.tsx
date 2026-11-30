@@ -2,7 +2,6 @@
 // Conduit, Signet with Copy and Share) and Oathkin, one under the other, each folding.
 // No page title and no flavour text; spacing comes from the shared .attune tokens.
 
-import { AccountCounts } from "./AccountCounts";
 import { useContext, useEffect, useId, useState } from "react";
 import { api } from "../api";
 import type { Friend, Profile } from "../api/types";
@@ -196,7 +195,6 @@ export function AccountPage() {
     <AtPage>
       <ProfilePart />
       <OathkinPart />
-      <AccountCounts />
     </AtPage>
   );
 }
@@ -483,7 +481,6 @@ function PhoneAccount() {
           )}
         </AtRows>
       </AtSection>
-      <AccountCounts />
     </AtPage>
   );
 }
