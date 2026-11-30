@@ -132,7 +132,7 @@ export function Home({
   }
 
   const activity = !activityHidden && (
-    <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} />
+    <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} foldable={narrow} />
   );
   const goal = !activityHidden && (
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
@@ -161,7 +161,8 @@ export function Home({
     );
 
   // A phone (embre's picture, 30 November): the goal in the top bar, then cards, with
-  // Recently added, In progress and Sigils side by side, and Personal Activity last.
+  // Recently added and In progress side by side, Sigils in a strip under them, and
+  // Personal Activity last, folded (embre, 30 November).
   return (
     <div className="home home-phone">
       {goal && headerSlot && createPortal(goal, headerSlot)}
@@ -169,8 +170,8 @@ export function Home({
       <div className="home-trio">
         {recent}
         {inProgress}
-        {sigils}
       </div>
+      <div className="home-sigils">{sigils}</div>
       {seriesNews}
       <WatchNewsRow onOpenLink={openLink} />
       {activity}

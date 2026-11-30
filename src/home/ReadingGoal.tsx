@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { GoalPeriod, ReadingGoal } from "../api/types";
 import { Icon } from "../components/Icon";
@@ -15,7 +16,8 @@ const PERIOD_NAMES: { value: GoalPeriod; label: string; goal: string }[] = [
 /** How far through the goal's period now is, from 0 to 1. */
 export function periodPassed(period: GoalPeriod, now = new Date()): number {
   const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
-  const span = (from: Date, to: Date) => (now.getTime() - from.getTime()) / (to.getTime() - from.getTime());
+  const span = (from: Date, to: Date) =>
+    (now.getTime() - from.getTime()) / (to.getTime() - from.getTime());
   if (period === "day") return span(new Date(y, m, d), new Date(y, m, d + 1));
   if (period === "week") {
     const monday = d - ((now.getDay() + 6) % 7);
@@ -26,14 +28,30 @@ export function periodPassed(period: GoalPeriod, now = new Date()): number {
 }
 
 /** Books and audiobooks finished in the goal's period, and how that stands. */
-export function goalProgress(goal: ReadingGoal, finishedDates: string[], now = new Date()) {
-  const start = periodStart(goal.period === "day" ? "today" : goal.period, now)!;
+export function goalProgress(
+  goal: ReadingGoal,
+  finishedDates: string[],
+  now = new Date(),
+) {
+  const start = periodStart(
+    goal.period === "day" ? "today" : goal.period,
+    now,
+  )!;
   const done = finishedSince(finishedDates, start);
-  const pace: "met" | "on" | "behind" = done >= goal.books ? "met" : done >= Math.floor(goal.books * periodPassed(goal.period, now)) ? "on" : "behind";
+  const pace: "met" | "on" | "behind" =
+    done >= goal.books
+      ? "met"
+      : done >= Math.floor(goal.books * periodPassed(goal.period, now))
+        ? "on"
+        : "behind";
   return { done, pace };
 }
 
-const PACE_WORDS = { met: "Goal met", on: "On Pace", behind: "Behind" } as const;
+const PACE_WORDS = {
+  met: "Goal met",
+  on: "On Pace",
+  behind: "Behind",
+} as const;
 
 /**
  * The reading goal (embre, 30 November): one joined control. "Reading Goal"
@@ -41,20 +59,47 @@ const PACE_WORDS = { met: "Goal met", on: "On Pace", behind: "Behind" } as const
  * of the strip into the goal's settings, right there; Save or Cancel turns it
  * back. On a computer a strip across Sanctum; on a phone, small, in the top bar.
  */
-export function ReadingGoalControl({ goal, finishedDates, compact = false, onChanged }: { goal: ReadingGoal | null; finishedDates: string[]; compact?: boolean; onChanged: () => void }) {
+export function ReadingGoalControl({
+  goal,
+  finishedDates,
+  compact = false,
+  onChanged,
+}: {
+  goal: ReadingGoal | null;
+  finishedDates: string[];
+  compact?: boolean;
+  onChanged: () => void;
+}) {
   const [editing, setEditing] = useState(false);
+  const body = useRef<HTMLButtonElement>(null);
   const progress = goal ? goalProgress(goal, finishedDates) : null;
   const named = goal && PERIOD_NAMES.find((p) => p.value === goal.period)!;
-  const fill = goal && progress ? `${Math.min(100, (progress.done / goal.books) * 100)}%` : "0%";
-  const said = goal && progress ? `${progress.done} of ${goal.books} books, ${named!.goal.toLowerCase()}. ${PACE_WORDS[progress.pace]}.` : "No goal set.";
+  const fill =
+    goal && progress
+      ? `${Math.min(100, (progress.done / goal.books) * 100)}%`
+      : "0%";
+  const said =
+    goal && progress
+      ? `${progress.done} of ${goal.books} books, ${named!.goal.toLowerCase()}. ${PACE_WORDS[progress.pace]}.`
+      : "No goal set.";
   const unit = (n: number) => (n === 1 ? "book" : "books");
   return (
-    <div className={`reading-goal${compact ? " is-compact" : ""}${editing ? " is-editing" : ""}`}>
-      <button type="button" className="reading-goal-label" aria-expanded={editing} aria-label={editing ? "Reading goal" : `Reading goal: ${said} Change it`} onClick={() => setEditing((on) => !on)}>
+    <div
+      className={`reading-goal${compact ? " is-compact" : ""}${editing ? " is-editing" : ""}`}
+    >
+      <button
+        type="button"
+        className="reading-goal-label"
+        aria-expanded={editing}
+        aria-label={
+          editing ? "Reading goal" : `Reading goal: ${said} Change it`
+        }
+        onClick={() => setEditing((on) => !on)}
+      >
         <Icon name="target" size={compact ? 15 : 22} />
         <span className="reading-goal-name">Reading Goal</span>
       </button>
-      {editing ? (
+      {editing && !compact ? (
         <GoalForm
           goal={goal}
           compact={compact}
@@ -64,24 +109,29 @@ export function ReadingGoalControl({ goal, finishedDates, compact = false, onCha
           }}
         />
       ) : (
-        <button type="button" className="reading-goal-body" tabIndex={-1} aria-hidden onClick={() => setEditing(true)}>
+        <button
+          type="button"
+          className="reading-goal-body"
+          tabIndex={-1}
+          aria-hidden
+          onClick={() => setEditing(true)}
+          ref={body}
+        >
           {!goal || !progress ? (
             <span className="reading-goal-none">No goal set</span>
           ) : compact ? (
-            <span className="reading-goal-compact">
-              <span className="reading-goal-line">
+            <>
+              <span className="reading-goal-period">
                 <span className="reading-goal-count num">
-                  {progress.done.toLocaleString()} / {goal.books.toLocaleString()} {unit(goal.books)}
+                  {progress.done.toLocaleString()} /{" "}
+                  {goal.books.toLocaleString()} {unit(goal.books)}
                 </span>
-                <span className="reading-goal-kind">{named!.label === "Day" ? "Today" : `This ${named!.label.toLowerCase()}`}</span>
+                <span className="reading-goal-kind">{named!.goal}</span>
               </span>
-              <span className="reading-goal-line">
-                <span className="reading-goal-bar">
-                  <span style={{ width: fill }} />
-                </span>
-                <span className={`reading-goal-pace is-${progress.pace}`}>{PACE_WORDS[progress.pace]}</span>
+              <span className={`reading-goal-pace is-${progress.pace}`}>
+                {PACE_WORDS[progress.pace]}
               </span>
-            </span>
+            </>
           ) : (
             <>
               <span className="reading-goal-period">
@@ -94,7 +144,8 @@ export function ReadingGoalControl({ goal, finishedDates, compact = false, onCha
                 <span style={{ width: fill }} />
               </span>
               <span className="reading-goal-count num">
-                {progress.done.toLocaleString()} / {goal.books.toLocaleString()} {unit(goal.books)}
+                {progress.done.toLocaleString()} / {goal.books.toLocaleString()}{" "}
+                {unit(goal.books)}
               </span>
               <span className={`reading-goal-pace is-${progress.pace}`}>
                 {progress.pace !== "behind" && <Icon name="check" size={14} />}
@@ -104,20 +155,64 @@ export function ReadingGoalControl({ goal, finishedDates, compact = false, onCha
           )}
         </button>
       )}
+      {editing &&
+        compact &&
+        createPortal(
+          <>
+            <div
+              className="reading-goal-sheet-backdrop"
+              onPointerDown={() => setEditing(false)}
+            />
+            <GoalForm
+              goal={goal}
+              compact
+              top={
+                (body.current?.closest(".reading-goal")?.getBoundingClientRect()
+                  .bottom ?? 56) + 8
+              }
+              onDone={(changed) => {
+                setEditing(false);
+                if (changed) onChanged();
+              }}
+            />
+          </>,
+          document.body,
+        )}
     </div>
   );
 }
 
-/** The goal's settings, in the strip: how many books, for which period. */
-function GoalForm({ goal, compact, onDone }: { goal: ReadingGoal | null; compact: boolean; onDone: (changed: boolean) => void }) {
+/** The goal's settings: in the strip on a computer, in a panel under the top bar on a phone. */
+function GoalForm({
+  goal,
+  compact,
+  top,
+  onDone,
+}: {
+  goal: ReadingGoal | null;
+  compact: boolean;
+  top?: number;
+  onDone: (changed: boolean) => void;
+}) {
   const toast = useToast();
   const [books, setBooks] = useState(goal ? String(goal.books) : "");
   const [period, setPeriod] = useState<GoalPeriod>(goal?.period ?? "year");
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => form.current?.querySelector("input")?.select(), []);
+  useEffect(() => {
+    if (!compact) form.current?.querySelector("input")?.select();
+  }, [compact]);
   const count = Number(books.trim());
   const valid = /^\d+$/.test(books.trim()) && count > 0 && count <= 100_000;
+  const step = (by: number) =>
+    setBooks(
+      String(
+        Math.min(
+          100_000,
+          Math.max(1, (Number.isFinite(count) ? count : 0) + by),
+        ),
+      ),
+    );
   const save = (n: number) => {
     if (!api.setReadingGoal) return;
     setSaving(true);
@@ -129,10 +224,31 @@ function GoalForm({ goal, compact, onDone }: { goal: ReadingGoal | null; compact
       },
     );
   };
+  const periods = (
+    <div
+      className="series-switch reading-goal-periods"
+      role="radiogroup"
+      aria-label="Period"
+    >
+      {PERIOD_NAMES.map((p) => (
+        <button
+          key={p.value}
+          type="button"
+          role="radio"
+          aria-checked={period === p.value}
+          className={period === p.value ? "is-active" : undefined}
+          onClick={() => setPeriod(p.value)}
+        >
+          {p.label}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <form
       ref={form}
-      className="reading-goal-form"
+      className={compact ? "reading-goal-sheet" : "reading-goal-form"}
+      style={compact ? { top } : undefined}
       aria-label="Reading goal"
       onSubmit={(e) => {
         e.preventDefault();
@@ -140,58 +256,109 @@ function GoalForm({ goal, compact, onDone }: { goal: ReadingGoal | null; compact
       }}
       onKeyDown={(e) => e.key === "Escape" && onDone(false)}
     >
-      <label className="reading-goal-field">
-        <span className="reading-goal-kind">Books</span>
-        <input className="reading-goal-input" inputMode="numeric" autoComplete="off" aria-label="Books" value={books} onChange={(e) => setBooks(e.target.value)} />
-      </label>
       {compact ? (
-        <select className="reading-goal-select" aria-label="Period" value={period} onChange={(e) => setPeriod(e.target.value as GoalPeriod)}>
-          {PERIOD_NAMES.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <div className="series-switch reading-goal-periods" role="radiogroup" aria-label="Period">
-          {PERIOD_NAMES.map((p) => (
-            <button key={p.value} type="button" role="radio" aria-checked={period === p.value} className={period === p.value ? "is-active" : undefined} onClick={() => setPeriod(p.value)}>
-              {p.label}
+        <>
+          <h2>Reading goal</h2>
+          <div className="reading-goal-stepper">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="One fewer"
+              disabled={count <= 1}
+              onClick={() => step(-1)}
+            >
+              <Icon name="minus" size={18} />
             </button>
-          ))}
-        </div>
-      )}
-      <span className="reading-goal-actions">
-        {goal &&
-          (compact ? (
-            <button type="button" className="icon-btn" aria-label="Remove goal" title="Remove goal" disabled={saving} onClick={() => save(0)}>
-              <Icon name="trash" size={16} />
+            <input
+              className="reading-goal-input"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-label="Books"
+              value={books}
+              onChange={(e) => setBooks(e.target.value)}
+            />
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="One more"
+              onClick={() => step(1)}
+            >
+              <Icon name="plus" size={18} />
             </button>
-          ) : (
-            <button type="button" className="btn btn-quiet" disabled={saving} onClick={() => save(0)}>
-              Remove goal
-            </button>
-          ))}
-        {compact ? (
-          <>
-            <button type="button" className="icon-btn" aria-label="Cancel" title="Cancel" onClick={() => onDone(false)}>
-              <Icon name="close" size={16} />
-            </button>
-            <button type="submit" className="icon-btn reading-goal-save" aria-label="Save" title="Save" disabled={!valid || saving}>
-              <Icon name="check" size={16} />
-            </button>
-          </>
-        ) : (
-          <>
-            <button type="button" className="btn btn-quiet" onClick={() => onDone(false)}>
+          </div>
+          <span className="reading-goal-unit">
+            {count === 1 ? "book" : "books"}
+          </span>
+          {periods}
+          <span className="reading-goal-actions">
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => onDone(false)}
+            >
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={!valid || saving}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!valid || saving}
+            >
               Save
             </button>
-          </>
-        )}
-      </span>
+            {goal && (
+              <button
+                type="button"
+                className="btn btn-quiet reading-goal-remove"
+                disabled={saving}
+                onClick={() => save(0)}
+              >
+                Remove goal
+              </button>
+            )}
+          </span>
+        </>
+      ) : (
+        <>
+          <label className="reading-goal-field">
+            <span className="reading-goal-kind">Books</span>
+            <input
+              className="reading-goal-input"
+              inputMode="numeric"
+              autoComplete="off"
+              aria-label="Books"
+              value={books}
+              onChange={(e) => setBooks(e.target.value)}
+            />
+          </label>
+          {periods}
+          <span className="reading-goal-actions">
+            {goal && (
+              <button
+                type="button"
+                className="btn btn-quiet"
+                disabled={saving}
+                onClick={() => save(0)}
+              >
+                Remove goal
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-quiet"
+              onClick={() => onDone(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={!valid || saving}
+            >
+              Save
+            </button>
+          </span>
+        </>
+      )}
     </form>
   );
 }

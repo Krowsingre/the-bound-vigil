@@ -1,12 +1,26 @@
 import { useState } from "react";
 import type { ShelfCounts } from "../api/types";
 import { Icon, type IconName } from "../components/Icon";
-import { periodStart, PERIODS, spentSince, type Period } from "../lib/timeSpent";
+import {
+  periodStart,
+  PERIODS,
+  spentSince,
+  type Period,
+} from "../lib/timeSpent";
 import { Spent, Stat } from "./Stat";
 import { Section } from "./Section";
 import { useTimeSpent } from "./useTimeSpent";
 
 const PERIOD_KEY = "tbv.home.activityPeriod";
+const OPEN_KEY = "tbv.home.activityOpen";
+
+function readOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function readPeriod(): Period {
   try {
@@ -22,9 +36,29 @@ function readPeriod(): Period {
  * audiobooks as they stand now, and the time spent on each over the chosen
  * period. Only the times follow the period; the counts are the whole collection.
  */
-export function PersonalActivity({ archive, resonance, refreshKey }: { archive?: ShelfCounts; resonance?: ShelfCounts; refreshKey?: number }) {
+export function PersonalActivity({
+  archive,
+  resonance,
+  refreshKey,
+  foldable = false,
+}: {
+  archive?: ShelfCounts;
+  resonance?: ShelfCounts;
+  refreshKey?: number;
+  foldable?: boolean;
+}) {
   const spent = useTimeSpent(refreshKey);
   const [period, setPeriod] = useState(readPeriod);
+  // On a phone it starts folded (embre, 30 November) and remembers being opened.
+  const [open, setOpen] = useState(() => !foldable || readOpen());
+  const toggle = () => {
+    setOpen(!open);
+    try {
+      localStorage.setItem(OPEN_KEY, open ? "0" : "1");
+    } catch {
+      // Remembered until TBV closes.
+    }
+  };
   const inPeriod = spent ? spentSince(spent.days, periodStart(period)) : null;
   const choose = (next: Period) => {
     setPeriod(next);
@@ -37,36 +71,74 @@ export function PersonalActivity({ archive, resonance, refreshKey }: { archive?:
   return (
     <Section
       title="Personal activity"
-      className="activity personal-activity"
+      className={`activity personal-activity${open ? "" : " is-folded"}`}
       action={
-        <select className="activity-period" aria-label="Period" value={period} onChange={(e) => choose(e.target.value as Period)}>
-          {PERIODS.map((p) => (
-            <option key={p.value} value={p.value}>
-              {p.label}
-            </option>
-          ))}
-        </select>
+        <>
+          {open && (
+            <select
+              className="activity-period"
+              aria-label="Period"
+              value={period}
+              onChange={(e) => choose(e.target.value as Period)}
+            >
+              {PERIODS.map((p) => (
+                <option key={p.value} value={p.value}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          )}
+          {foldable && (
+            <button
+              type="button"
+              className="icon-btn activity-fold"
+              aria-expanded={open}
+              aria-label={
+                open ? "Fold Personal activity" : "Open Personal activity"
+              }
+              onClick={toggle}
+            >
+              <Icon name={open ? "chevronUp" : "chevronDown"} size={18} />
+            </button>
+          )}
+        </>
       }
     >
-      <Part
-        name="Archive"
-        icon="bookOpen"
-        counts={archive}
-        words={["Read", "In Progress", "Unread", "Time Read"]}
-        time={inPeriod ? <Spent seconds={inPeriod.read} /> : "—"}
-      />
-      <Part
-        name="Resonance"
-        icon="headphones"
-        counts={resonance}
-        words={["Completed", "In Progress", "Unplayed", "Time Listened"]}
-        time={inPeriod ? <Spent seconds={inPeriod.listen} /> : "—"}
-      />
+      {open && (
+        <>
+          <Part
+            name="Archive"
+            icon="bookOpen"
+            counts={archive}
+            words={["Read", "In Progress", "Unread", "Time Read"]}
+            time={inPeriod ? <Spent seconds={inPeriod.read} /> : "—"}
+          />
+          <Part
+            name="Resonance"
+            icon="headphones"
+            counts={resonance}
+            words={["Completed", "In Progress", "Unplayed", "Time Listened"]}
+            time={inPeriod ? <Spent seconds={inPeriod.listen} /> : "—"}
+          />
+        </>
+      )}
     </Section>
   );
 }
 
-function Part({ name, icon, counts, words, time }: { name: string; icon: IconName; counts?: ShelfCounts; words: [string, string, string, string]; time: React.ReactNode }) {
+function Part({
+  name,
+  icon,
+  counts,
+  words,
+  time,
+}: {
+  name: string;
+  icon: IconName;
+  counts?: ShelfCounts;
+  words: [string, string, string, string];
+  time: React.ReactNode;
+}) {
   const [done, going, waiting, spent] = words;
   const total = counts?.all ?? 0;
   const read = counts?.read ?? 0;
@@ -94,7 +166,10 @@ function Part({ name, icon, counts, words, time }: { name: string; icon: IconNam
         aria-label={`${read.toLocaleString()} ${done.toLowerCase()}, ${inProgress.toLocaleString()} in progress, ${unread.toLocaleString()} ${waiting.toLowerCase()}`}
       >
         <span className="collection-done" style={{ width: share(read) }} />
-        <span className="collection-going" style={{ width: share(inProgress) }} />
+        <span
+          className="collection-going"
+          style={{ width: share(inProgress) }}
+        />
       </div>
     </div>
   );
