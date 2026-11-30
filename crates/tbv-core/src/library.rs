@@ -894,6 +894,21 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v57: books locked by Adobe (embre, 30 November; see drm.rs). The lock
+    // found inside a book's file is synced, so every device lists it; which
+    // files this device has looked inside stays here.
+    r#"
+    CREATE TABLE locked_books (
+        book_id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        added_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    CREATE TABLE lock_checked (
+        book_id TEXT PRIMARY KEY,
+        checked_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

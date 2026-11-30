@@ -790,6 +790,8 @@ export async function webApi(): Promise<Api> {
     koboStop: async () => undefined,
     koboLockedBooks: async () => [],
     onKoboChanged: () => () => undefined,
+    adobeLockedBooks: async () => [],
+    onLockedBooksChanged: () => () => undefined,
     hardcoverSignIn: async () => {
       throw new Error(DESKTOP_ONLY);
     },

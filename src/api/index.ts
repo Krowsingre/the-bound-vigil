@@ -258,6 +258,9 @@ export interface Api {
   koboLockedBooks(): Promise<KoboLockedBook[]>;
   /** Kobo's state as it changes. */
   onKoboChanged(listener: (view: KoboView) => void): () => void;
+  /** Books whose file carries Adobe's lock, so they can't be opened (embre, 30 November). */
+  adobeLockedBooks(): Promise<BookPreview[]>;
+  onLockedBooksChanged(listener: () => void): () => void;
   canvaStatus(): Promise<CanvaStatus>;
   /** Opens Canva in the browser and waits for the person to allow TBV. */
   canvaSignIn(): Promise<CanvaStatus>;
@@ -1167,6 +1170,8 @@ function appApi(): Api {
     koboStop: async () => (await core).invoke("kobo_stop"),
     koboLockedBooks: async () => (await core).invoke<KoboLockedBook[]>("kobo_locked_books"),
     onKoboChanged: (listener) => onEvent<KoboView>("kobo-changed", listener),
+    adobeLockedBooks: async () => (await core).invoke<BookPreview[]>("adobe_locked_books"),
+    onLockedBooksChanged: (listener) => onEvent<null>("locked-books-changed", () => listener()),
     canvaStatus: async () => (await core).invoke<CanvaStatus>("canva_status"),
     canvaSignIn: async () => (await core).invoke<CanvaStatus>("canva_sign_in"),
     canvaSignOut: async () => (await core).invoke<CanvaStatus>("canva_sign_out"),

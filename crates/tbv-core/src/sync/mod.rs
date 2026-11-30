@@ -398,6 +398,14 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
+        name: "locked_book",
+        table: "locked_books",
+        keys: &["book_id"],
+        cols: &["kind", "added_at", "updated_at"],
+        category: Category::Library,
+        creates: true,
+    },
+    Kind {
         name: "reading_history",
         table: "reading_history",
         keys: &["book_id"],
@@ -1875,6 +1883,7 @@ impl Library {
             "writing_provenance" => "Where a Scribe book came from".into(),
             "kindle_purchase" => named("Bought on Kindle", text("title")),
             "kobo_item" => named("In your Kobo library", text("title")),
+            "locked_book" => if gone { "No longer locked by Adobe".into() } else { "Locked by Adobe".into() },
             "reading_history" => named(if gone { "Taken off reading history" } else { "Reading history" }, text("title")),
             "bookmark" => named("Discover bookmark", text("title")),
             "bookmark_folder" => named(if gone { "Bookmark folder removed" } else { "Bookmark folder" }, text("name")),
@@ -2177,6 +2186,7 @@ impl Library {
             "writing_provenance" => "The signed record of where a Scribe book came from".into(),
             "kindle_purchase" => format!("The Kindle purchase {}", field("title").unwrap_or_default()),
             "kobo_item" => format!("The Kobo book {}", field("title").unwrap_or_default()),
+            "locked_book" => "A book locked by Adobe".into(),
             "reading_history" => format!("A book in your reading history: {}", field("title").unwrap_or_default()),
             _ => format!("The note {}", field("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "without a title".into())),
         })
@@ -2745,6 +2755,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "writing_draft" => format!("Draft {}", data.get("number").and_then(Value::as_i64).unwrap_or(1)),
         "kindle_purchase" => if text("dismissed_at").is_empty() { short(text("title")) } else { "Taken off the Kindle list".into() },
         "kobo_item" => short(text("title")),
+        "locked_book" => "Locked by Adobe".into(),
         "writing_provenance" => if text("event") == "duplicate" { "Duplicated".into() } else { "Imported, rights confirmed".into() },
         "reading_history" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Taken off".into() } else { short(text("title")) },
         "annotation" => short(if text("note").is_empty() { text("excerpt") } else { text("note") }),

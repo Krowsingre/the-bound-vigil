@@ -31,6 +31,7 @@ pub mod http;
 pub mod ids;
 pub mod kindle;
 pub mod kobo;
+pub mod drm;
 pub mod library;
 pub mod license;
 pub mod localsend;

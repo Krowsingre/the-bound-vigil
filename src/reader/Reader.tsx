@@ -117,6 +117,8 @@ const QUIET_MS = 1500;
 
 /** Each book's own Reading direction choice, kept on this device; missing means "what the book says". */
 const DIRECTIONS_KEY = "reader.directions";
+/** How the app starts its message for a book locked by Adobe (embre, 30 November). */
+const ADOBE_LOCKED = "Locked by Adobe:";
 function readDirections(): Record<string, ReadingDirection> {
   try {
     const parsed = JSON.parse(localStorage.getItem(DIRECTIONS_KEY) ?? "{}");
@@ -866,8 +868,9 @@ export function Reader({
         <ReaderTopBarFallback onHome={onClose} />
         <div className="reader-message-body">
           <Icon name="warning" size={28} />
-          <h1>This book couldn't be opened</h1>
-          <p>{loadError}</p>
+          {/* A copy locked by Adobe says so (embre, 30 November). */}
+          <h1>{loadError.startsWith(ADOBE_LOCKED) ? "Locked by Adobe" : "This book couldn't be opened"}</h1>
+          <p>{loadError.startsWith(ADOBE_LOCKED) ? loadError.slice(ADOBE_LOCKED.length + 1).trim().replace(/^./, (c) => c.toUpperCase()) : loadError}</p>
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Back to Sanctum
           </button>

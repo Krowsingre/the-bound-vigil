@@ -20,6 +20,7 @@ import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
 import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
+import { AdobeCard, AdobeView, ADOBE_NAME, useAdobeLocked } from "./AdobeList";
 import { HiddenCard, HiddenView, useHiddenCount } from "../library/hidden";
 import { KINDLE_CHANGED } from "../imports/KindleReview";
 import { moved, useReorder } from "./useReorder";
@@ -174,11 +175,15 @@ export function Collections({
       setKindleOpen(false);
       setHiddenOpen(false);
       setKoboOpen(false);
+      setAdobeOpen(false);
     }
   }, [open]);
   // Locked by Kobo (embre, 30 November): the copy-protected Kobo books, which open in Kobo.
   const koboLocked = useKoboLocked(refreshKey + reload);
   const [koboOpen, setKoboOpen] = useState(false);
+  // Locked by Adobe (embre, 30 November): books whose file carries Adobe's DRM.
+  const adobeLocked = useAdobeLocked(refreshKey + reload);
+  const [adobeOpen, setAdobeOpen] = useState(false);
   // The locked Hidden collection (embre, 21 November), shown once something is hidden.
   const hiddenCount = useHiddenCount(refreshKey + reload);
   const [hiddenOpen, setHiddenOpen] = useState(false);
@@ -374,6 +379,7 @@ export function Collections({
   const matches = (...texts: (string | null | undefined)[]) => !q || texts.some((t) => t?.toLocaleLowerCase().includes(q));
 
   const hiddenCard = !!hiddenCount && tab !== "reading_lists" && matches("Hidden");
+  const adobeCard = !!adobeLocked && adobeLocked.length > 0 && tab !== "reading_lists" && matches(ADOBE_NAME, "adobe acsm drm");
   const koboCard = !!koboLocked && koboLocked.length > 0 && tab !== "reading_lists" && matches(KOBO_NAME, "kobo");
   const kindleCard = !!kindle && kindle.total > 0 && (kindle.missing > 0 || kindle.removed > 0 || kindle.waiting > 0) && tab !== "reading_lists" && matches(KINDLE_NAME, "kindle amazon");
 
@@ -454,6 +460,9 @@ export function Collections({
         }}
       />
     );
+
+  if (adobeOpen && !open && adobeLocked)
+    return <AdobeView books={adobeLocked} filter={filter} onBack={() => setAdobeOpen(false)} onOpenBook={onOpenBook} />;
 
   if (koboOpen && !open && koboLocked)
     return <KoboView books={koboLocked} filter={filter} onBack={() => setKoboOpen(false)} />;
@@ -696,7 +705,7 @@ export function Collections({
               </div>
             </div>
 
-            {own.length === 0 && !kindleCard && !koboCard && !hiddenCard ? (
+            {own.length === 0 && !kindleCard && !koboCard && !adobeCard && !hiddenCard ? (
               <div className="library-empty collections-empty">
                 {q ? (
                   <>
@@ -731,6 +740,7 @@ export function Collections({
                   );
                 })}
                 {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
+                {adobeCard && <AdobeCard books={adobeLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
                 {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
                 {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
                 {!q && (

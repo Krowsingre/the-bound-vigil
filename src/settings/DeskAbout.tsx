@@ -162,7 +162,7 @@ function publisherPlan(license: LicenseView): string {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.187.0");
+  const [version, setVersion] = useState("0.189.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
