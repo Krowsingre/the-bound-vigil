@@ -219,7 +219,7 @@ pub(crate) fn places_of(series: Option<&str>, index: Option<f64>, list: Option<&
 
 const SERIES: &str = "COALESCE(o_series.value, f_series.value, b.series)";
 const SERIES_INDEX: &str =
-    "COALESCE(CAST(NULLIF(o_series_index.value, '') AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index)";
+    "CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END";
 /// A book's places in series (see [`SeriesPlace`]), as rows, for queries on `BOOK_FROM`.
 const PLACES: &str = "json_each(CASE WHEN json_valid(o_series_list.value) THEN o_series_list.value ELSE '[]' END)";
 

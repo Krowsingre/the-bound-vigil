@@ -1376,6 +1376,18 @@ const CREDITS: { name: string; what: string; licence: string; url?: string }[] =
     url: "https://github.com/brave/adblock-rust",
   },
   {
+    name: "UnRAR",
+    what: "Opens .rar archives and CBR comics, by Alexander Roshal",
+    licence: "UnRAR licence",
+    url: "https://www.rarlab.com/",
+  },
+  {
+    name: "sevenz-rust2",
+    what: "Opens .7z archives",
+    licence: "Apache 2.0",
+    url: "https://github.com/hasenbanck/sevenz-rust2",
+  },
+  {
     name: "EasyList and EasyPrivacy",
     what: "Discover's advert and tracker lists, by the EasyList authors (downloaded to your device)",
     licence: "GPLv3 or CC BY-SA 3.0",
@@ -1605,7 +1617,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.178.0");
+  const [version, setVersion] = useState("0.179.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

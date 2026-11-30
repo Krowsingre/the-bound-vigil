@@ -88,6 +88,8 @@ const LICENCES: { name: string; licence: string; file: string }[] = [
   { name: "PDF.js", licence: "Apache 2.0", file: "pdfjs" },
   { name: "Readability", licence: "Apache 2.0", file: "readability" },
   { name: "adblock-rust", licence: "MPL 2.0", file: "adblock-rust" },
+  { name: "UnRAR", licence: "UnRAR licence", file: "unrar" },
+  { name: "sevenz-rust2", licence: "Apache 2.0", file: "sevenz-rust2" },
   { name: "EasyList and EasyPrivacy", licence: "GPLv3 or CC BY-SA 3.0", file: "easylist" },
   { name: "Mammoth", licence: "BSD 2-Clause", file: "mammoth" },
   { name: "Lora", licence: "SIL Open Font License 1.1", file: "lora" },
@@ -150,7 +152,7 @@ function publisherPlan(license: LicenseView): string {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.178.0");
+  const [version, setVersion] = useState("0.179.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

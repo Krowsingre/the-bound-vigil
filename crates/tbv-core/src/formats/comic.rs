@@ -180,7 +180,7 @@ fn comic_info(xml: &str) -> BookMetadata {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;

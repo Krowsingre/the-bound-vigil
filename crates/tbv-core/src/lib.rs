@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod alike;
+pub mod archives;
 pub mod audio;
 pub mod audiobookshelf;
 pub mod bookmarks;

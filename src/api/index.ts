@@ -147,8 +147,8 @@ import type {
 export interface Api {
   readonly kind: "app" | "preview" | "web";
   getHome(): Promise<HomeViewModel>;
-  /** Queues book files and folders on the Imports page. Returns how many books were found. */
-  queueImports(paths: string[]): Promise<number>;
+  /** Queues book files, folders and archives (.zip, .rar, .7z) on the Imports page, the new books optionally all in one series. Returns how many books were found. */
+  queueImports(paths: string[], series?: string): Promise<number>;
   /** Find alike: groups of alike books of one kind (the app only). */
   findAlike?(kind: ItemKind, options?: AlikeOptions): Promise<AlikeGroup[]>;
   /** Keeps books out of one Find alike group (by its keys), or lets them back. */
@@ -922,6 +922,8 @@ function pickInPage(multiple: boolean): Promise<File[]> {
 }
 
 const BOOK_EXTENSIONS = ["epub", "pdf", "mobi", "azw", "azw3", "fb2", "fbz", "cbz", "cbr", "txt", "docx", "doc"];
+/** Archives of books, opened on import (embre, 30 November). */
+export const ARCHIVE_EXTENSIONS = ["zip", "rar", "7z"];
 
 // At home on the phone there's no app window to hear events from.
 const tauriEvents = () => (isHome ? Promise.resolve(homeEvents) : import("@tauri-apps/api/event")) as Promise<typeof import("@tauri-apps/api/event")>;
@@ -1014,7 +1016,7 @@ function appApi(): Api {
   return {
     kind: "app",
     getHome: async () => (await core).invoke<HomeViewModel>("get_home"),
-    queueImports: async (paths) => (await core).invoke<number>("queue_imports", { paths }),
+    queueImports: async (paths, series) => (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null }),
     findAlike: async (kind, options) => (await core).invoke<AlikeGroup[]>("find_alike", { kind, options: options ?? null }),
     keepOutOfAlike: async (bookIds, keys, out) => (await core).invoke("keep_out_of_alike", { bookIds, keys, out }),
     keptOutOfAlike: async (bookId) => (await core).invoke<boolean>("kept_out_of_alike", { bookId }),
@@ -1253,7 +1255,7 @@ function appApi(): Api {
         title: "Import books",
         // A list of books bought on Kindle (.json) can be chosen here too,
         // under All files: it's read as a list, not imported as a book.
-        filters: isIOS || isAndroid ? [{ name: "Books", extensions: [...BOOK_EXTENSIONS, "json"] }] : [{ name: "Books", extensions: BOOK_EXTENSIONS }, { name: "All files", extensions: ["*"] }],
+        filters: isIOS || isAndroid ? [{ name: "Books", extensions: [...BOOK_EXTENSIONS, ...ARCHIVE_EXTENSIONS, "json"] }] : [{ name: "Books", extensions: [...BOOK_EXTENSIONS, ...ARCHIVE_EXTENSIONS] }, { name: "All files", extensions: ["*"] }],
       }),
     pickFolder: async () =>
       isIOS
