@@ -544,4 +544,22 @@ mod tests {
         let docs = library.library_page(&LibraryQuery { kind: Some(ItemKind::Documents), ..Default::default() }).unwrap();
         assert_eq!((docs.total, docs.counts.all), (0, 0), "EPUBs belong in the Library");
     }
+
+    #[test]
+    fn sorts_by_language() {
+        let (dir, mut library) = open_temp_library();
+        let a = import(&mut library, dir.path(), "Carmilla");
+        let b = import(&mut library, dir.path(), "Emma");
+        let c = import(&mut library, dir.path(), "Middlemarch");
+        let set = |id: &String, value: &str| {
+            library.edit_details(std::slice::from_ref(id), &[DetailChange { field: "language".into(), value: Some(value.into()) }]).unwrap()
+        };
+        set(&b, "fr");
+        set(&c, "German");
+        let query = LibraryQuery { sort: SortOrder::Language, page_size: 50, ..Default::default() };
+        let page = library.library_page(&query).unwrap();
+        let order: Vec<String> = page.books.iter().map(|x| x.id.clone()).collect();
+        // German (de), English (en, from the book's file), French (fr).
+        assert_eq!(order, [c, a, b]);
+    }
 }

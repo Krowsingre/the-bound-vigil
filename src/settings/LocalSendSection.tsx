@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, isApp } from "../api";
 import type { LocalSendStatus } from "../api/types";
 import { DiscoverCard } from "../browse/DiscoverPage";
+import { AtSection, AtSwitch, usePhone } from "./attune";
 import { Toggle } from "./controls";
 
 export function LocalSendSection() {
@@ -17,13 +18,32 @@ export function LocalSendSection() {
     setError(null);
     api.setLocalSend(on).then(setStatus, (e: unknown) => setError(String(e).replace(/^Error: /, "")));
   };
+  const phone = usePhone();
+  const problem = status?.enabled && !status.running && status.problem;
+  if (phone)
+    return (
+      <AtSection id="grimoire" title="Grimoire">
+        <AtSwitch
+          label="Receive with Grimoire"
+          hint={status?.running ? `Seen as “${status.alias}”` : undefined}
+          checked={Boolean(status?.enabled)}
+          disabled={!isApp && status === null}
+          onChange={set}
+        />
+        {(problem || error) && (
+          <div className="at-row">
+            <p className="form-error">{problem || error}</p>
+          </div>
+        )}
+      </AtSection>
+    );
   return (
     <DiscoverCard
       id="grimoire"
       icon="broadcast"
       title="Grimoire"
       className="geas-grimoire"
-      lede="Grimoire passes books, documents and audiobooks between your devices on the same Wi-Fi: TBV on another phone, iPad or computer, or the free LocalSend app on a device without TBV."
+      lede="Pass books, documents and audiobooks between your devices on the same Wi-Fi."
     >
       <Toggle
         label="Receive with Grimoire"

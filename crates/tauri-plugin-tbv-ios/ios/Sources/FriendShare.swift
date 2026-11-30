@@ -12,7 +12,11 @@ import AppKit
 ///
 /// - "SentBook", in the sender's own iCloud: one per book, holding its file.
 ///   Each send gets a zone of its own ("Sent-<seconds>-<id>"), shared
-///   read-only with the one person it was sent to and nobody else.
+///   read-only with the one person it was sent to and nobody else. Fields:
+///   `title` (the book's title), `fileName` (its file's name), `file` (the
+///   book file itself) and `collection` (only when the books were sent as a
+///   collection: its name, the same on every book of the send, so they arrive
+///   as a new collection by that name; embre, 30 November).
 /// - "Signet", in the public database: how a Signet is found. Its record is
 ///   named "Signet-<code>"; fields `code` (the Signet, e.g. TBV-7K3Q-9F2M) and
 ///   `owner` (the iCloud account's id in TBV's container, which is neither a
@@ -116,7 +120,8 @@ final class TbvFriendShare: NSObject {
 
   /// Shares the files with the one person whose Signet is `to`, and leaves
   /// them a Delivery saying so. `from` is the sender's own Signet.
-  func send(paths: [String], titles: [String], to: String, from: String, done: @escaping (Result<Void, Error>) -> Void) {
+  /// `collection`: sent as a collection by that name, or nil for loose books.
+  func send(paths: [String], titles: [String], collection: String?, to: String, from: String, done: @escaping (Result<Void, Error>) -> Void) {
     publish(code: from) { mine in
       guard case .success(let me) = mine else {
         if case .failure(let error) = mine { done(.failure(error)) }
@@ -135,7 +140,7 @@ final class TbvFriendShare: NSObject {
           self.person(owner) { person in
             switch person {
             case .failure(let error): done(.failure(error))
-            case .success(let participant): self.share(paths: paths, titles: titles, with: participant, owner: owner, from: from, done: done)
+            case .success(let participant): self.share(paths: paths, titles: titles, collection: collection, with: participant, owner: owner, from: from, done: done)
             }
           }
         }
@@ -164,7 +169,7 @@ final class TbvFriendShare: NSObject {
     container.add(fetch)
   }
 
-  private func share(paths: [String], titles: [String], with participant: CKShare.Participant, owner: String, from: String,
+  private func share(paths: [String], titles: [String], collection: String?, with participant: CKShare.Participant, owner: String, from: String,
                      done: @escaping (Result<Void, Error>) -> Void) {
     let db = container.privateCloudDatabase
     let stamp = Int(Date().timeIntervalSince1970)
@@ -175,10 +180,12 @@ final class TbvFriendShare: NSObject {
       record["title"] = (index < titles.count ? titles[index] : file.deletingPathExtension().lastPathComponent) as CKRecordValue
       record["fileName"] = file.lastPathComponent as CKRecordValue
       record["file"] = CKAsset(fileURL: file)
+      // Set only when sent as a collection, so a plain send needs nothing new in the schema.
+      if let collection { record["collection"] = collection as CKRecordValue }
       return record
     }
     let share = CKShare(recordZoneID: zone.zoneID)
-    share[CKShare.SystemFieldKey.title] = (titles.count == 1 ? titles[0] : "\(titles.count) books") as CKRecordValue
+    share[CKShare.SystemFieldKey.title] = (collection ?? (titles.count == 1 ? titles[0] : "\(titles.count) books")) as CKRecordValue
     // Only the person it was sent to can open it.
     share.publicPermission = .none
     participant.permission = .readOnly
@@ -601,6 +608,8 @@ final class TbvFriendShare: NSObject {
       return
     }
     var count = 0
+    // Sent as a collection: its name, for shared.rs to make the collection.
+    var collection: String?
     // A book that couldn't be copied (a full phone, say) fails the whole
     // receive, so nothing arrives half done; the link can be opened again.
     var staging: Error?
@@ -609,6 +618,9 @@ final class TbvFriendShare: NSObject {
     changes.recordWasChangedBlock = { _, result in
       guard case .success(let record) = result, record.recordType == self.recordType,
             let asset = record["file"] as? CKAsset, let from = asset.fileURL else { return }
+      if let named = (record["collection"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !named.isEmpty {
+        collection = named
+      }
       let name = (record["fileName"] as? String).map(Self.safeName) ?? "Book \(count + 1)"
       // The asset's file goes when this block ends, so it's copied now.
       let folder = batch.appendingPathComponent(String(count), isDirectory: true)
@@ -637,6 +649,10 @@ final class TbvFriendShare: NSObject {
         return
       }
       do {
+        // Hidden, so it's never taken for a book (shared.rs COLLECTION_FILE).
+        if let collection {
+          try collection.write(to: batch.appendingPathComponent(".collection"), atomically: true, encoding: .utf8)
+        }
         try FileManager.default.moveItem(at: batch, to: published)
       } catch {
         done(.failure(error))
@@ -692,6 +708,8 @@ class FriendShareArgs: Decodable {
   let action: String
   let paths: [String]?
   let titles: [String]?
+  /// Send: the collection's name, when the books go as a collection.
+  let collection: String?
   /// Send: their Signet. Inbox: unused.
   let to: String?
   /// This library's own Signet.

@@ -19,12 +19,14 @@ import { sameRef, SMART_INFO } from "./collectionInfo";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
+import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
 import { HiddenCard, HiddenView, useHiddenCount } from "../library/hidden";
 import { KINDLE_CHANGED } from "../imports/KindleReview";
 import { moved, useReorder } from "./useReorder";
 import { useAppSettings } from "../settings/appSettings";
 import { Stat } from "../home/Stat";
 import { PageSwitch } from "../library/Library";
+import { askOathkin } from "../library/SendToOathkin";
 
 type Tab = "all" | "collections" | "reading_lists";
 /** Compendium's two sides (embre, 2026-10-23): your compendiums, or series alone. */
@@ -149,6 +151,9 @@ export function Collections({
   const wide = useWide();
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<CollectionSummary | null>(null);
+  // Merge into… (embre, 30 November): the collection merged away, and the one chosen to keep.
+  const [merging, setMerging] = useState<CollectionSummary | null>(null);
+  const [mergeInto, setMergeInto] = useState<string | null>(null);
   const toast = useToast();
   const { settings } = useAppSettings();
   const [kindle, setKindle] = useState<KindleSummary | null>(null);
@@ -168,8 +173,12 @@ export function Collections({
     if (open) {
       setKindleOpen(false);
       setHiddenOpen(false);
+      setKoboOpen(false);
     }
   }, [open]);
+  // Locked by Kobo (embre, 30 November): the copy-protected Kobo books, which open in Kobo.
+  const koboLocked = useKoboLocked(refreshKey + reload);
+  const [koboOpen, setKoboOpen] = useState(false);
   // The locked Hidden collection (embre, 21 November), shown once something is hidden.
   const hiddenCount = useHiddenCount(refreshKey + reload);
   const [hiddenOpen, setHiddenOpen] = useState(false);
@@ -241,6 +250,17 @@ export function Collections({
     [changed, toast],
   );
 
+  // Sends the whole collection to an Oathkin, arriving as a new collection by its name.
+  const share = useCallback(
+    (c: CollectionSummary) =>
+      void api.getCollection({ kind: "collection", id: c.id }).then(
+        ({ books }) => (books.length ? askOathkin(books, c.name) : toast(`${c.name} has no books to send.`)),
+        (e: unknown) => toast(String(e)),
+      ),
+    [toast],
+  );
+  const mergeable = useMemo(() => (overview?.collections ?? []).filter(handMade), [overview]);
+
   const menuFor = useCallback(
     (c: CollectionSummary): MenuEntry[] => [
       { label: "Open", onSelect: () => onOpen({ kind: "collection", id: c.id }) },
@@ -248,11 +268,15 @@ export function Collections({
       c.pinned
         ? { label: "Unpin from the top", onSelect: () => void togglePin(c) }
         : { label: "Pin to the top", onSelect: () => void togglePin(c) },
+      ...(api.sendToFriend && c.kind !== "shelf" ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => share(c) }] : []),
+      ...(api.mergeCollections && handMade(c) && mergeable.some((o) => o.id !== c.id)
+        ? [{ label: "Merge into…", onSelect: () => (setMerging(c), setMergeInto(null)) }]
+        : []),
       ...(c.kind === "shelf"
         ? []
         : (["divider", { label: "Delete…", icon: "trash", danger: true, onSelect: () => setDeleting(c) }] as MenuEntry[])),
     ],
-    [edit, togglePin, onOpen],
+    [edit, togglePin, onOpen, share, mergeable],
   );
   const detailMenu = useCallback(
     (detail: CollectionDetail) => (detail.collection ? menuFor(detail.collection).slice(1) : []),
@@ -266,6 +290,18 @@ export function Collections({
         toast(`Deleted ${c.name}. Its books are still in your library.`);
         if (selected?.kind === "collection" && selected.id === c.id) setSelected(null);
         if (open?.kind === "collection" && open.id === c.id) onOpen(null);
+        changed();
+      },
+      (e: unknown) => toast(String(e)),
+    );
+
+  const confirmMerge = (from: CollectionSummary, keep: string) =>
+    api.mergeCollections!(keep, from.id).then(
+      (kept) => {
+        setMerging(null);
+        toast(`Merged ${from.name} into ${kept.name}. It holds ${kept.count} ${kept.count === 1 ? "book" : "books"} now.`);
+        if (selected?.kind === "collection" && selected.id === from.id) setSelected({ kind: "collection", id: kept.id });
+        if (open?.kind === "collection" && open.id === from.id) onOpen({ kind: "collection", id: kept.id });
         changed();
       },
       (e: unknown) => toast(String(e)),
@@ -292,6 +328,35 @@ export function Collections({
           }}
         />
       )}
+      {merging && (
+        <ConfirmDialog
+          title={`Merge ${merging.name} into…`}
+          body={
+            <>
+              <p className="muted">The one you choose gets all the books of {merging.name}, which is then removed on every device.</p>
+              <ul className="oathkin-choices" role="radiogroup" aria-label="Collection to keep">
+                {mergeable
+                  .filter((o) => o.id !== merging.id)
+                  .map((o) => (
+                    <li key={o.id}>
+                      <label>
+                        <input type="radio" name="merge-into" checked={mergeInto === o.id} onChange={() => setMergeInto(o.id)} />
+                        <span>{o.name}</span>
+                        <span className="muted">
+                          {o.count} {o.count === 1 ? "book" : "books"}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+              </ul>
+            </>
+          }
+          confirm="Merge"
+          confirmDisabled={!mergeInto}
+          onCancel={() => setMerging(null)}
+          onConfirm={() => mergeInto && void confirmMerge(merging, mergeInto)}
+        />
+      )}
       {deleting && (
         <ConfirmDialog
           title={`Delete ${deleting.name}?`}
@@ -309,6 +374,7 @@ export function Collections({
   const matches = (...texts: (string | null | undefined)[]) => !q || texts.some((t) => t?.toLocaleLowerCase().includes(q));
 
   const hiddenCard = !!hiddenCount && tab !== "reading_lists" && matches("Hidden");
+  const koboCard = !!koboLocked && koboLocked.length > 0 && tab !== "reading_lists" && matches(KOBO_NAME, "kobo");
   const kindleCard = !!kindle && kindle.total > 0 && (kindle.missing > 0 || kindle.removed > 0 || kindle.waiting > 0) && tab !== "reading_lists" && matches(KINDLE_NAME, "kindle amazon");
 
   const own = useMemo(() => {
@@ -388,6 +454,9 @@ export function Collections({
         }}
       />
     );
+
+  if (koboOpen && !open && koboLocked)
+    return <KoboView books={koboLocked} filter={filter} onBack={() => setKoboOpen(false)} />;
 
   if (kindleOpen && !open)
     return (
@@ -627,7 +696,7 @@ export function Collections({
               </div>
             </div>
 
-            {own.length === 0 && !kindleCard && !hiddenCard ? (
+            {own.length === 0 && !kindleCard && !koboCard && !hiddenCard ? (
               <div className="library-empty collections-empty">
                 {q ? (
                   <>
@@ -662,6 +731,7 @@ export function Collections({
                   );
                 })}
                 {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
+                {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
                 {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
                 {!q && (
                   <li className="collection-card collection-card-new">
@@ -733,3 +803,6 @@ function useShownBit(total: number, resetKey: string) {
   }, [end, shown, total]);
   return { shown, more };
 }
+
+/** A collection made by hand: one that can be merged. */
+const handMade = (c: CollectionSummary) => c.kind !== "shelf" && !c.rules && c.id !== "collection:previously_deleted";

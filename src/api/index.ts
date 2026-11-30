@@ -107,6 +107,9 @@ import type {
   KindleSummary,
   HardcoverSendAll,
   HardcoverStatus,
+  KoboActivation,
+  KoboLockedBook,
+  KoboView,
   HomeViewModel,
   ImportsView,
   SyncActivity,
@@ -150,7 +153,7 @@ export interface Api {
   readonly kind: "app" | "preview" | "web";
   getHome(): Promise<HomeViewModel>;
   /** Queues book files, folders and archives (.zip, .rar, .7z) on the Imports page, the new books optionally all in one series. Returns how many books were found. */
-  queueImports(paths: string[], series?: string): Promise<number>;
+  queueImports(paths: string[], series?: string, collection?: string): Promise<number>;
   /** Find alike: groups of alike books of one kind (the app only). */
   findAlike?(kind: ItemKind, options?: AlikeOptions): Promise<AlikeGroup[]>;
   /** Keeps books out of one Find alike group (by its keys), or lets them back. */
@@ -237,6 +240,24 @@ export interface Api {
   hardcoverSignOut(): Promise<HardcoverStatus>;
   hardcoverSetSending(on: boolean): Promise<HardcoverStatus>;
   hardcoverSendAll(): Promise<HardcoverSendAll>;
+  /** Kobo on this device: signed in or not, the counts, and what's coming down. */
+  koboStatus(): Promise<KoboView>;
+  /** Asks Kobo for a sign-in code. */
+  koboBeginSignIn(): Promise<KoboActivation>;
+  /** Opens kobo.com/activate (over TBV on iPhone). */
+  koboOpenActivate(): Promise<void>;
+  /** Waits for the code to be typed, finishes signing in, and starts bringing books in. */
+  koboFinishSignIn(): Promise<KoboView>;
+  koboCancelSignIn(): Promise<void>;
+  /** Forgets this device's Kobo sign-in; books already here stay. */
+  koboSignOut(): Promise<KoboView>;
+  /** Looks at the Kobo library now and brings in what's new. */
+  koboCheckNow(): Promise<void>;
+  koboStop(): Promise<void>;
+  /** The copy-protected Kobo books, for their list in Compendium. */
+  koboLockedBooks(): Promise<KoboLockedBook[]>;
+  /** Kobo's state as it changes. */
+  onKoboChanged(listener: (view: KoboView) => void): () => void;
   canvaStatus(): Promise<CanvaStatus>;
   /** Opens Canva in the browser and waits for the person to allow TBV. */
   canvaSignIn(): Promise<CanvaStatus>;
@@ -375,6 +396,8 @@ export interface Api {
   /** Uses a copy of a picture on the computer for a collection. */
   setCollectionPictureFile(id: string, path: string): Promise<CollectionSummary>;
   addToCollection(id: string, bookIds: string[]): Promise<void>;
+  /** Merges `other` into `keep`: keep gets all its books, and other is deleted. Collections made by hand only. */
+  mergeCollections?(keep: string, other: string): Promise<CollectionSummary>;
   removeFromCollection(id: string, bookId: string): Promise<void>;
   /** Moves one of your collections to a new place (zero-based) in "Your order". */
   moveCollection(id: string, toIndex: number): Promise<void>;
@@ -457,7 +480,8 @@ export interface Api {
    * already ended. Only in the app. */
   stopDownload?(name: string): Promise<boolean>;
   /** Send to Oathkin: the books go to the person's iCloud, shared with them alone. iPhone, iPad and Mac. */
-  sendToFriend?(bookIds: string[], to: string): Promise<{ shared: number; skipped: [string, string][] }>;
+  /** With `collection`, the books go as a collection by that name. */
+  sendToFriend?(bookIds: string[], to: string, collection?: string): Promise<{ shared: number; skipped: [string, string][] }>;
   /** Brings in books Oathkin sent; answers how many came and what went wrong. */
   checkDeliveries?(): Promise<{ count: number; problems: string[] }>;
   /** Asks the holder of a Signet to bind oaths; they wait in Oathkin until accepted. iPhone, iPad and Mac. */
@@ -1020,7 +1044,8 @@ function appApi(): Api {
   return {
     kind: "app",
     getHome: async () => (await core).invoke<HomeViewModel>("get_home"),
-    queueImports: async (paths, series) => (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null }),
+    queueImports: async (paths, series, collection) =>
+      (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null, collection: collection?.trim() || null }),
     findAlike: async (kind, options) => (await core).invoke<AlikeGroup[]>("find_alike", { kind, options: options ?? null }),
     keepOutOfAlike: async (bookIds, keys, out) => (await core).invoke("keep_out_of_alike", { bookIds, keys, out }),
     keptOutOfAlike: async (bookId) => (await core).invoke<boolean>("kept_out_of_alike", { bookId }),
@@ -1132,6 +1157,16 @@ function appApi(): Api {
     hardcoverStatus: async () => (await core).invoke<HardcoverStatus>("hardcover_status"),
     hardcoverSignIn: async () => (await core).invoke<HardcoverStatus>("hardcover_sign_in"),
     hardcoverSignOut: async () => (await core).invoke<HardcoverStatus>("hardcover_sign_out"),
+    koboStatus: async () => (await core).invoke<KoboView>("kobo_status"),
+    koboBeginSignIn: async () => (await core).invoke<KoboActivation>("kobo_begin_sign_in"),
+    koboOpenActivate: async () => (await core).invoke("kobo_open_activate"),
+    koboFinishSignIn: async () => (await core).invoke<KoboView>("kobo_finish_sign_in"),
+    koboCancelSignIn: async () => (await core).invoke("kobo_cancel_sign_in"),
+    koboSignOut: async () => (await core).invoke<KoboView>("kobo_sign_out"),
+    koboCheckNow: async () => (await core).invoke("kobo_check_now"),
+    koboStop: async () => (await core).invoke("kobo_stop"),
+    koboLockedBooks: async () => (await core).invoke<KoboLockedBook[]>("kobo_locked_books"),
+    onKoboChanged: (listener) => onEvent<KoboView>("kobo-changed", listener),
     canvaStatus: async () => (await core).invoke<CanvaStatus>("canva_status"),
     canvaSignIn: async () => (await core).invoke<CanvaStatus>("canva_sign_in"),
     canvaSignOut: async () => (await core).invoke<CanvaStatus>("canva_sign_out"),
@@ -1302,6 +1337,7 @@ function appApi(): Api {
     },
     setCollectionPictureFile: async (id, path) => (await core).invoke<CollectionSummary>("set_collection_picture_file", { id, path }),
     addToCollection: async (id, bookIds) => (await core).invoke("add_to_collection", { id, bookIds }),
+    mergeCollections: async (keep, other) => (await core).invoke<CollectionSummary>("merge_collections", { keep, other }),
     removeFromCollection: async (id, bookId) => (await core).invoke("remove_from_collection", { id, bookId }),
     moveCollection: async (id, toIndex) => (await core).invoke("move_collection", { id, toIndex }),
     moveInCollection: async (id, bookId, toIndex) => (await core).invoke("move_in_collection", { id, bookId, toIndex }),
@@ -1450,7 +1486,11 @@ function appApi(): Api {
       return { saved, folder: picked };
     },
     shareBookFiles: isIOS ? async (bookIds) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("share_book_files", { bookIds, anchor: null }) : undefined,
-    sendToFriend: isIOS || isMac ? async (bookIds, to) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("send_to_friend", { bookIds, to }) : undefined,
+    sendToFriend:
+      isIOS || isMac
+        ? async (bookIds, to, collection) =>
+            (await core).invoke<{ shared: number; skipped: [string, string][] }>("send_to_friend", { bookIds, to, collection: collection?.trim() || null })
+        : undefined,
     checkDeliveries: isIOS || isMac ? async () => (await core).invoke<{ count: number; problems: string[] }>("check_deliveries") : undefined,
     swearOath: isIOS || isMac ? async (code, name) => (await core).invoke<Friend[]>("swear_oath", { code, name }) : undefined,
     checkOaths: isIOS || isMac ? async () => (await core).invoke<OathAsked[]>("check_oaths") : undefined,

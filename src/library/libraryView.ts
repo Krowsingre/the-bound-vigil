@@ -77,6 +77,7 @@ export const SORTS: { sort: SortOrder; label: string }[] = [
   { sort: "progress", label: "Progress" },
   { sort: "rating", label: "Your rating" },
   { sort: "genre", label: "Genre" },
+  { sort: "language", label: "Language" },
 ];
 
 const KEY = "tbv.libraryView";

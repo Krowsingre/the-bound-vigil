@@ -9,6 +9,7 @@ import type { RemoteEntry, ServerInput, ServerQueueView, ServerListing, ServerPr
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { DiscoverCard } from "../browse/DiscoverPage";
+import { AtChoice, AtRow, AtSection, usePhone } from "./attune";
 import { formatBytes, Segmented } from "./controls";
 
 const PROTOCOLS: { value: ServerProtocol; label: string }[] = [
@@ -59,6 +60,7 @@ interface KeyQuestion {
 
 export function ServersCard() {
   const toast = useToast();
+  const phone = usePhone();
   const [servers, setServers] = useState<ServerView[] | null>(null);
   const [editing, setEditing] = useState<ServerInput | null>(null);
   const [browsing, setBrowsing] = useState<ServerView | null>(null);
@@ -94,17 +96,52 @@ export function ServersCard() {
 
   return (
     <>
+      {phone ? (
+        <AtSection id="servers" title="Servers">
+          <FilesAtOnce phone />
+          {servers?.map((s) => (
+            <AtRow key={s.id} label={s.name} hint={`${LABEL[s.protocol]} · ${s.host}`}>
+              <button type="button" className="btn btn-quiet" onClick={() => setBrowsing(s)}>
+                Browse
+              </button>
+              <button type="button" className="icon-btn" aria-label={`Change ${s.name}`} onClick={() => setEditing({ ...s, password: null })}>
+                <Icon name="edit" size={16} />
+              </button>
+              <button type="button" className="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => setRemoving(s)}>
+                <Icon name="trash" size={16} />
+              </button>
+            </AtRow>
+          ))}
+          {editing ? (
+            <div className="at-ios-form">
+            <ServerForm
+              initial={editing}
+              saved={servers?.find((s) => s.id === editing.id) ?? null}
+              withKey={withKey}
+              onSaved={(s) => {
+                setServers((list) => (list?.some((x) => x.id === s.id) ? list.map((x) => (x.id === s.id ? s : x)) : [...(list ?? []), s]));
+                setEditing((e) => (e ? { ...e, id: s.id } : e));
+              }}
+              onClose={() => setEditing(null)}
+            />
+            </div>
+          ) : (
+            <div className="at-row">
+              <button type="button" className="at-ios-text-btn" disabled={!isApp && servers === null} onClick={() => setEditing(EMPTY)}>
+                Add a server
+              </button>
+            </div>
+          )}
+        </AtSection>
+      ) : (
       <DiscoverCard
         id="servers"
         icon="database"
         title="Servers"
         className="geas-servers"
-        lede="Bring in books, documents and audiobooks from a seedbox, a NAS or another computer. Files are copied into TBV; nothing on the server is changed."
+        lede="Bring in books, documents and audiobooks from a seedbox, a NAS or another computer."
       >
         {!isApp && <p className="settings-row-hint">{SERVERS_DESKTOP_ONLY}</p>}
-        {servers !== null && servers.length === 0 && !editing && (
-          <p className="settings-row-hint">No servers yet. Add one with its address and your sign-in.</p>
-        )}
         {servers && servers.length > 0 && (
           <ul className="ereader-list server-list">
             {servers.map((s) => (
@@ -140,6 +177,7 @@ export function ServersCard() {
             ))}
           </ul>
         )}
+        <FilesAtOnce />
         {editing ? (
           <ServerForm
             initial={editing}
@@ -152,14 +190,14 @@ export function ServersCard() {
             onClose={() => setEditing(null)}
           />
         ) : (
-          <div className="connection-actions">
+          <div className="geas-foot">
             <button type="button" className="btn btn-quiet" disabled={!isApp && servers === null} onClick={() => setEditing(EMPTY)}>
               <Icon name="plus" size={16} /> Add a server
             </button>
           </div>
         )}
-        <DownloadStatus />
       </DiscoverCard>
+      )}
 
       {browsing && (
         <BrowseDialog
@@ -602,7 +640,8 @@ function BrowseDialog({
 
 /** How many files come down at once, and how the list stands; the files
  *  themselves are on the Imports page. */
-function DownloadStatus() {
+/** How many files come down from servers at once, and what's on the way. */
+function FilesAtOnce({ phone = false }: { phone?: boolean }) {
   const [view, setView] = useState<ServerQueueView>(NO_SERVER_QUEUE);
   useEffect(() => {
     const load = () => void api.serverQueue().then(setView, () => undefined);
@@ -611,29 +650,30 @@ function DownloadStatus() {
   }, []);
   const c = view.counts;
   const left = c.waiting + c.downloading + c.downloaded;
+  const options = ["1", "2", "3", "4", "5"].map((n) => ({ value: n, label: n }));
+  const set = (n: string) => void api.setServerConnections(Number(n)).then(() => api.serverQueue().then(setView));
+  const status = (left > 0 || view.looking.length > 0) && (
+    <p className="settings-row-hint" role="status">
+      {view.looking.length > 0 && `Looking through ${view.looking[0]}… `}
+      {left > 0 && `${left} ${left === 1 ? "file" : "files"} on the way. Every file is listed on the Imports page.`}
+    </p>
+  );
+  if (phone)
+    return (
+      <>
+        <AtRow label="Files at once">
+          <AtChoice label="Files at once" value={String(view.connections)} options={options} onChange={set} />
+        </AtRow>
+        {status && <div className="at-row">{status}</div>}
+      </>
+    );
   return (
-    <div className="server-download">
-      <div className="settings-row">
-        <Icon name="connections" size={26} className="server-download-mark" />
-        <div className="settings-row-text">
-          <p className="settings-row-label">Connections</p>
-          <p className="settings-row-hint">
-            How many files come down at once. Each uses its own connection; some servers allow only a few.
-          </p>
-        </div>
-        <Segmented
-          label="Connections"
-          value={String(view.connections)}
-          options={["1", "2", "3", "4", "5"].map((n) => ({ value: n, label: n }))}
-          onChange={(n) => void api.setServerConnections(Number(n)).then(() => api.serverQueue().then(setView))}
-        />
+    <>
+      <div className="geas-files">
+        <span>Files at once</span>
+        <Segmented label="Files at once" value={String(view.connections)} options={options} onChange={set} />
       </div>
-      {(left > 0 || view.looking.length > 0) && (
-        <p className="settings-row-hint" role="status">
-          {view.looking.length > 0 && `Looking through ${view.looking[0]}… `}
-          {left > 0 && `${left} ${left === 1 ? "file" : "files"} on the way from servers. Every file is listed on the Imports page.`}
-        </p>
-      )}
-    </div>
+      {status}
+    </>
   );
 }

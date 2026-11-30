@@ -20,6 +20,7 @@ mod folder_watch;
 mod hardcover;
 mod home;
 mod imports;
+mod kobo;
 mod license;
 mod lining;
 mod alike;
@@ -66,7 +67,7 @@ use tbv_core::ereaders::{self, email};
 use tbv_core::sync::{SupabaseProject, SyncOverview};
 use tbv_core::{Library, LibraryPaths, SUPPORTED_FORMATS};
 
-struct AppLibrary(Arc<Mutex<Library>>);
+pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>);
 
 type CommandResult<T> = Result<T, String>;
 
@@ -145,7 +146,7 @@ async fn move_sanctum_link(state: State<'_, AppLibrary>, id: String, to: usize) 
 }
 
 /// Queues book files (and folders and archives of them) on the Imports page,
-/// optionally all in one series. Returns how many books were found.
+/// optionally all in one series and/or one collection. Returns how many books were found.
 #[tauri::command]
 async fn queue_imports(
     app: tauri::AppHandle,
@@ -153,6 +154,7 @@ async fn queue_imports(
     imports: State<'_, Arc<imports::Imports>>,
     paths: Vec<String>,
     series: Option<String>,
+    collection: Option<String>,
 ) -> CommandResult<usize> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let (library, imports) = (state.0.clone(), imports.inner().clone());
@@ -164,7 +166,7 @@ async fn queue_imports(
             tbv_core::sync::files::bring_down_folder(path);
         }
         // Archives among them are opened, and their books brought in.
-        imports.add_chosen(&app, &library, paths, series)
+        imports.add_chosen(&app, &library, paths, series, collection)
     })
     .await
     .map_err(|e| e.to_string())
@@ -899,6 +901,13 @@ async fn add_to_collection(
         library.add_to_collection(&id, &book_ids)
     })
     .await
+}
+
+/// Merges `other` into `keep`: keep gets all its books, and other is deleted
+/// (embre, 30 November). Only collections made by hand.
+#[tauri::command]
+async fn merge_collections(state: State<'_, AppLibrary>, keep: String, other: String) -> CommandResult<CollectionSummary> {
+    with_library(state, move |library| library.merge_collections(&keep, &other)).await
 }
 
 #[tauri::command]
@@ -2450,6 +2459,9 @@ pub fn run() {
             }
             #[cfg(target_os = "ios")]
             cloud_events::listen(app.handle().clone());
+            // New Kobo books come in by themselves while signed in here.
+            app.manage(Arc::new(kobo::Kobo::default()));
+            kobo::start_looking(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2709,6 +2721,15 @@ pub fn run() {
             license_unlock,
             license_activate,
             hardcover_sign_out,
+            kobo::kobo_status,
+            kobo::kobo_begin_sign_in,
+            kobo::kobo_open_activate,
+            kobo::kobo_finish_sign_in,
+            kobo::kobo_cancel_sign_in,
+            kobo::kobo_sign_out,
+            kobo::kobo_check_now,
+            kobo::kobo_stop,
+            kobo::kobo_locked_books,
             canva_status,
             canva_sign_in,
             canva_sign_out,
@@ -2777,6 +2798,7 @@ pub fn run() {
             set_collection_picture,
             set_collection_picture_file,
             add_to_collection,
+            merge_collections,
             remove_from_collection,
             move_collection,
             move_in_collection,

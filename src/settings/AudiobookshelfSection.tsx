@@ -7,6 +7,8 @@ import { api, isApp } from "../api";
 import type { CatalogView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
+import { DiscoverCard } from "../browse/DiscoverPage";
+import { AtRow, AtSection, usePhone } from "./attune";
 
 interface Form {
   id: string | null;
@@ -20,6 +22,7 @@ const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
 export function AudiobookshelfSection() {
   const toast = useToast();
+  const phone = usePhone();
   const [servers, setServers] = useState<CatalogView[] | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,53 +59,8 @@ export function AudiobookshelfSection() {
     if (ok) setForm(null);
   };
 
-  return (
-    <section className="discover-card geas-abs" id="discover-audiobookshelf" aria-labelledby="discover-audiobookshelf-title">
-      <div className="geas-abs-row">
-        <span className="discover-card-head">
-          <Icon name="headphones" size={30} />
-          <h2 id="discover-audiobookshelf-title">Audiobookshelf</h2>
-        </span>
-        <p className="discover-card-lede">
-          Sign in to your Audiobookshelf server here.
-        </p>
-        {!form && (
-          <button type="button" className="btn btn-quiet" disabled={!isApp} onClick={() => (setError(null), setForm({ id: null, name: "", url: "", username: "", password: "" }))}>
-            <Icon name="plus" size={16} /> Add an Audiobookshelf server
-          </button>
-        )}
-      </div>
-      {!isApp && <p className="settings-row-hint">Audiobookshelf works in the TBV app.</p>}
-      {servers && servers.length > 0 && (
-        <ul className="ereader-list server-list">
-          {servers.map((s) => (
-            <li key={s.id} className="ereader-item server-item">
-              <Icon name="headphones" size={20} />
-              <span>
-                <span className="settings-row-label">{s.name}</span>
-                <span className="settings-row-hint">
-                  {s.hasPassword ? `Signed in as ${s.username ?? "you"}` : "Signed out"} · {s.url}
-                </span>
-              </span>
-              <span className="server-actions">
-                {s.hasPassword ? (
-                  <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void run(() => api.signOutAbsServer(s.id), `Signed out of ${s.name}.`)}>
-                    Sign out
-                  </button>
-                ) : (
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (setError(null), setForm({ id: s.id, name: s.name, url: s.url, username: s.username ?? "", password: "" }))}>
-                    Sign in
-                  </button>
-                )}
-                <button type="button" className="icon-btn" aria-label={`Remove ${s.name}`} title="Remove" disabled={busy} onClick={() => void run(() => api.removeCatalog(s.id), `${s.name} was removed.`)}>
-                  <Icon name="trash" size={16} />
-                </button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {form ? (
+  const add = () => (setError(null), setForm({ id: null, name: "", url: "", username: "", password: "" }));
+  const formHere = form ? (
         <form
           className="kindle-form server-form"
           onSubmit={(e) => {
@@ -141,12 +99,85 @@ export function AudiobookshelfSection() {
             </button>
           </div>
         </form>
-      ) : null}
-      {error && !form && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
+  ) : null;
+  const errorLine = error && !form && (
+    <p className="form-error" role="alert">
+      {error}
+    </p>
+  );
+
+  if (phone)
+    return (
+      <AtSection id="audiobookshelf" title="Audiobookshelf">
+        {servers?.map((s) => (
+          <AtRow key={s.id} label={s.name} hint={s.hasPassword ? `Signed in as ${s.username ?? "you"}` : "Signed out"}>
+            {s.hasPassword ? (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void run(() => api.signOutAbsServer(s.id), `Signed out of ${s.name}.`)}>
+                Sign out
+              </button>
+            ) : (
+              <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => (setError(null), setForm({ id: s.id, name: s.name, url: s.url, username: s.username ?? "", password: "" }))}>
+                Sign in
+              </button>
+            )}
+            <button type="button" className="icon-btn" aria-label={`Remove ${s.name}`} disabled={busy} onClick={() => void run(() => api.removeCatalog(s.id), `${s.name} was removed.`)}>
+              <Icon name="trash" size={16} />
+            </button>
+          </AtRow>
+        ))}
+        {formHere ? (
+          <div className="at-ios-form">{formHere}</div>
+        ) : (
+          <div className="at-row">
+            <button type="button" className="at-ios-text-btn" disabled={!isApp} onClick={add}>
+              Add a server
+            </button>
+          </div>
+        )}
+        {errorLine && <div className="at-row">{errorLine}</div>}
+      </AtSection>
+    );
+
+  return (
+    <DiscoverCard id="audiobookshelf" icon="headphones" title="Audiobookshelf" className="geas-abs" lede="Stream and download audiobooks from your own Audiobookshelf server.">
+      {!isApp && <p className="settings-row-hint">Audiobookshelf works in the TBV app.</p>}
+      {servers && servers.length > 0 && (
+        <ul className="ereader-list server-list">
+          {servers.map((s) => (
+            <li key={s.id} className="ereader-item server-item">
+              <Icon name="headphones" size={20} />
+              <span>
+                <span className="settings-row-label">{s.name}</span>
+                <span className="settings-row-hint">
+                  {s.hasPassword ? `Signed in as ${s.username ?? "you"}` : "Signed out"} · {s.url}
+                </span>
+              </span>
+              <span className="server-actions">
+                {s.hasPassword ? (
+                  <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void run(() => api.signOutAbsServer(s.id), `Signed out of ${s.name}.`)}>
+                    Sign out
+                  </button>
+                ) : (
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => (setError(null), setForm({ id: s.id, name: s.name, url: s.url, username: s.username ?? "", password: "" }))}>
+                    Sign in
+                  </button>
+                )}
+                <button type="button" className="icon-btn" aria-label={`Remove ${s.name}`} title="Remove" disabled={busy} onClick={() => void run(() => api.removeCatalog(s.id), `${s.name} was removed.`)}>
+                  <Icon name="trash" size={16} />
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
-    </section>
+      {formHere ?? (
+        <div className="geas-foot">
+          <button type="button" className="btn btn-quiet" disabled={!isApp} onClick={add}>
+            <Icon name="plus" size={16} /> Add an Audiobookshelf server
+          </button>
+        </div>
+      )}
+      {errorLine}
+    </DiscoverCard>
   );
 }
