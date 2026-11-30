@@ -572,6 +572,8 @@ export interface LibraryQuery {
   /** Pinned books first: the Archive's own list. */
   pinnedFirst?: boolean;
   groupSeries?: boolean;
+  /** One by one, but holding what the series stacks hold: books and documents of a series they share. */
+  stackMembers?: boolean;
   mixSeries?: boolean;
   pinned?: boolean;
   /** Zero-based. */
