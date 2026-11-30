@@ -128,10 +128,10 @@ pub fn check(app: &AppHandle) {
 
 /// Where FriendShare.swift writes the name of the collection a send came as.
 /// Hidden, so it's never taken for a book.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 const COLLECTION_FILE: &str = ".collection";
 /// The id of the collection made for it, kept for a retry.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 const COLLECTION_ID_FILE: &str = ".collection-id";
 
 /// The books in a share batch: its files, and any unpacked EPUB folder as

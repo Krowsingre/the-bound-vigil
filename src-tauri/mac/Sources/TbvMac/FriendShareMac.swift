@@ -32,7 +32,7 @@ public func friendShare(_ jsonPointer: UnsafePointer<CChar>) -> UnsafeMutablePoi
   switch args.action {
   case "send":
     guard let to = args.to else { return reply(["error": "Choose who to send to."]) }
-    share.send(paths: args.paths ?? [], titles: args.titles ?? [], to: to, from: from) { settle($0.map { [:] }) }
+    share.send(paths: args.paths ?? [], titles: args.titles ?? [], collection: args.collection, to: to, from: from) { settle($0.map { [:] }) }
   case "inbox":
     share.inbox(code: from, oathkin: args.oathkin ?? []) { settle($0.map { ["count": $0.count, "problems": $0.problems] }) }
   case "swear":
