@@ -34,7 +34,7 @@ pub fn opened(app: &AppHandle, urls: &[tauri::Url]) {
         }
         return;
     }
-    bring_in(app, files, Vec::new());
+    bring_in(app, files, Vec::new(), None);
 }
 
 /// Brings in what was shared while TBV was starting, and clears copies an
@@ -43,7 +43,7 @@ pub fn ready(app: &AppHandle, data_dir: &std::path::Path) {
     let _ = std::fs::remove_dir_all(holding_dir(data_dir));
     let files = WAITING.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
     if !files.is_empty() {
-        bring_in(app, files, Vec::new());
+        bring_in(app, files, Vec::new(), None);
     }
 }
 
@@ -80,9 +80,19 @@ pub fn check(app: &AppHandle) {
         let _ = std::fs::write(&tries_file, (tries + 1).to_string());
         taking.push(batch.clone());
         drop(taking);
-        bring_in(app, files, vec![batch]);
+        // Sent from Oathkin as a collection (embre, 30 November): FriendShare
+        // leaves its name in the batch, and the books come in as a new one.
+        let collection = std::fs::read_to_string(batch.join(COLLECTION_FILE))
+            .ok()
+            .and_then(|name| crate::imports::IntoCollection::named(&name, true));
+        bring_in(app, files, vec![batch], collection);
     }
 }
+
+/// Where FriendShare.swift writes the name of the collection a send came as.
+/// Hidden, so it's never taken for a book.
+#[cfg(target_os = "ios")]
+const COLLECTION_FILE: &str = ".collection";
 
 /// The books in a share batch: its files, and any unpacked EPUB folder as
 /// one book (Apple Books shares its books that way), never its pages.
@@ -110,7 +120,7 @@ fn holding_dir(data_dir: &std::path::Path) -> PathBuf {
     data_dir.join("Shared books")
 }
 
-fn bring_in(app: &AppHandle, files: Vec<PathBuf>, completed_batches: Vec<PathBuf>) {
+fn bring_in(app: &AppHandle, files: Vec<PathBuf>, completed_batches: Vec<PathBuf>, collection: Option<Arc<crate::imports::IntoCollection>>) {
     let (Some(library), Some(imports), Ok(data_dir)) = (app.try_state::<AppLibrary>(), app.try_state::<Arc<Imports>>(), app.path().app_data_dir()) else {
         if let Ok(mut taking) = TAKING.lock() {
             taking.retain(|b| !completed_batches.contains(b));
@@ -147,7 +157,7 @@ fn bring_in(app: &AppHandle, files: Vec<PathBuf>, completed_batches: Vec<PathBuf
             }
             staged.push(file);
             name = Some(tbv_core::audio::display_name(&target));
-            count += imports.add_holding(&app, &library, vec![target], Some(Arc::new(hold)));
+            count += imports.add_holding_into(&app, &library, vec![target], Some(Arc::new(hold)), collection.clone());
         }
         // Keep the original batch if any file could not be staged.
         // The import queue owns successful copies from this point onward.

@@ -397,7 +397,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // Several books chosen by hand wait here while the series is asked for.
   const [askingSeries, setAskingSeries] = useState<string[] | null>(null);
   const runImport = useCallback(
-    async (chosen: string[], series?: string) => {
+    async (chosen: string[], series?: string, collection?: string) => {
       // A list of books bought on Kindle is read as a list, then reviewed.
       const lists = chosen.filter(isKindleList);
       const paths = chosen.filter((p) => !isKindleList(p));
@@ -411,7 +411,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       }
       if (paths.length === 0) return;
       try {
-        const found = await api.queueImports(paths, series);
+        const found = await api.queueImports(paths, series, collection);
         toast(found === 0 ? "No book files were found there." : `Importing ${found} ${found === 1 ? "book" : "books"}. Follow along in Imports.`);
       } catch (e) {
         toast(`Import didn't start: ${String(e)}`);
@@ -1013,10 +1013,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       )}
       {askingSeries && (
         <ImportSeriesDialog
-          onImport={(series) => {
+          onImport={(series, collection) => {
             const chosen = askingSeries;
             setAskingSeries(null);
-            void runImport(chosen, series || undefined);
+            void runImport(chosen, series || undefined, collection || undefined);
           }}
           onCancel={() => setAskingSeries(null)}
         />

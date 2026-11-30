@@ -93,12 +93,50 @@ struct Queue {
     adopting: std::collections::HashSet<u64>,
     /// The series chosen for an import, put on each new book it brings.
     series: HashMap<u64, String>,
+    /// The collection chosen for an import: every book it brings, new or
+    /// already here, goes in it.
+    collections: HashMap<u64, Arc<IntoCollection>>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
 }
 
 /// Kept while a book is in the queue, and dropped once it's done.
 pub type Hold = Arc<dyn Send + Sync>;
+
+/// The collection books brought in together go in (embre, 30 November). It's
+/// found or made when the first book is in, so an import that brings nothing
+/// leaves no empty collection behind.
+pub struct IntoCollection {
+    name: String,
+    /// Always a new collection (a send from Oathkin), even when one by this
+    /// name is here already. Otherwise one made by hand with this name is used.
+    fresh: bool,
+    id: Mutex<Option<String>>,
+}
+
+impl IntoCollection {
+    pub fn named(name: &str, fresh: bool) -> Option<Arc<Self>> {
+        let name = name.trim();
+        (!name.is_empty()).then(|| Arc::new(Self { name: name.to_string(), fresh, id: Mutex::new(None) }))
+    }
+
+    fn put(&self, library: &Library, book_id: &tbv_core::model::BookId) -> tbv_core::Result<()> {
+        let Ok(mut id) = self.id.lock() else { return Ok(()) };
+        let id = match &mut *id {
+            Some(id) => id.clone(),
+            empty => {
+                let found = if self.fresh { None } else { library.hand_made_collection_named(&self.name)? };
+                let made = match found {
+                    Some(id) => id,
+                    None => library.new_hand_made_collection(&self.name)?,
+                };
+                *empty = Some(made.clone());
+                made
+            }
+        };
+        library.add_to_collection(&id, std::slice::from_ref(book_id))
+    }
+}
 
 /// Books added at once. More would mostly wait on the same disk or network.
 const WORKERS: usize = 3;
@@ -170,7 +208,7 @@ impl Imports {
     /// folders) first, and putting the new books in `series` when one is given
     /// (embre, 30 November). An archive that can't be opened is listed as
     /// failed. Returns how many books were found.
-    pub fn add_chosen(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, paths: Vec<PathBuf>, series: Option<String>) -> usize {
+    pub fn add_chosen(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, paths: Vec<PathBuf>, series: Option<String>, collection: Option<String>) -> usize {
         let Ok(opening) = library.lock().map(|l| l.books_dir().with_file_name("Opened archives")) else { return 0 };
         let wants_opening = paths.iter().any(|p| tbv_core::archives::is_archive(p) || p.is_dir());
         let hold = if wants_opening { TempFolder::new(&opening).ok().map(Arc::new) } else { None };
@@ -190,7 +228,8 @@ impl Imports {
         };
         let hold = hold.map(|h| h as Hold);
         let files: Vec<(PathBuf, Option<Hold>)> = find_book_files(&sources, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
-        self.enqueue_in_series(app, library, files, series)
+        let collection = collection.as_deref().and_then(|name| IntoCollection::named(name, false));
+        self.enqueue(app, library, files, None, false, series, collection)
     }
 
     /// Lists archives that couldn't be opened, as failed, so the page says why.
@@ -226,13 +265,25 @@ impl Imports {
         paths: Vec<PathBuf>,
         hold: Option<Arc<TempFolder>>,
     ) -> usize {
+        self.add_holding_into(app, library, paths, hold, None)
+    }
+
+    /// As `add_holding`, putting every book in `collection` too.
+    pub fn add_holding_into(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        library: &Arc<Mutex<Library>>,
+        paths: Vec<PathBuf>,
+        hold: Option<Arc<TempFolder>>,
+        collection: Option<Arc<IntoCollection>>,
+    ) -> usize {
         let books_dir = match library.lock() {
             Ok(l) => l.books_dir().to_path_buf(),
             Err(_) => return 0,
         };
         let hold = hold.map(|h| h as Hold);
         let files = find_book_files(&paths, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
-        self.queue_sources(app, library, files)
+        self.enqueue(app, library, files, None, false, None, collection)
     }
 
     /// Queues each source as it is (a file, an audiobook's folder or a group
@@ -249,18 +300,15 @@ impl Imports {
     /// Books sent with Grimoire. One sync already brought, but only as far
     /// as the cloud, keeps the copy that came, so it isn't downloaded again.
     pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>) -> usize {
-        self.enqueue(app, library, sources, None, true, None)
+        self.enqueue(app, library, sources, None, true, None, None)
     }
 
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {
-        self.enqueue(app, library, sources, download, false, None)
+        self.enqueue(app, library, sources, download, false, None, None)
     }
 
-    fn enqueue_in_series(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, series: Option<String>) -> usize {
-        self.enqueue(app, library, sources, None, false, series)
-    }
-
-    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>) -> usize {
+    #[allow(clippy::too_many_arguments)]
+    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
@@ -269,6 +317,9 @@ impl Imports {
                 let id = queue.next_id;
                 if let Some(series) = &series {
                     queue.series.insert(id, series.clone());
+                }
+                if let Some(collection) = &collection {
+                    queue.collections.insert(id, collection.clone());
                 }
                 if let Some(download) = &download {
                     queue.browser_downloads.insert(id, download.clone());
@@ -315,6 +366,7 @@ impl Imports {
                 let left: Vec<u64> = queue.items.iter().map(|i| i.id).collect();
                 queue.adopting.retain(|id| left.contains(id));
                 queue.series.retain(|id, _| left.contains(id));
+                queue.collections.retain(|id, _| left.contains(id));
                 queue.browser_downloads.retain(|id, download| {
                     if left.contains(id) { return true; }
                     downloads.push(download.clone());
@@ -379,10 +431,18 @@ impl Imports {
                 continue;
             }
             let added = matches!(result, ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. });
-            let series = self.queue.lock().ok().and_then(|mut queue| {
+            let (series, collection) = self.queue.lock().ok().map(|mut queue| {
                 queue.adopting.remove(&id);
-                queue.series.remove(&id)
-            });
+                (queue.series.remove(&id), queue.collections.remove(&id))
+            }).unwrap_or_default();
+            // Every book it brought, also one already here, so the collection is whole.
+            if let (Some(collection), ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. }) = (collection, &result) {
+                if let Ok(library) = library.lock() {
+                    if let Err(e) = collection.put(&library, book_id) {
+                        eprintln!("couldn't put an imported book in its collection: {e}");
+                    }
+                }
+            }
             // Only books this import added: one already here keeps its series.
             // No number (embre, 30 November), not even one the file carries.
             if let (Some(series), ImportResult::Imported { book_id, .. }) = (series, &result) {

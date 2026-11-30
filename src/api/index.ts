@@ -148,7 +148,7 @@ export interface Api {
   readonly kind: "app" | "preview" | "web";
   getHome(): Promise<HomeViewModel>;
   /** Queues book files, folders and archives (.zip, .rar, .7z) on the Imports page, the new books optionally all in one series. Returns how many books were found. */
-  queueImports(paths: string[], series?: string): Promise<number>;
+  queueImports(paths: string[], series?: string, collection?: string): Promise<number>;
   /** Find alike: groups of alike books of one kind (the app only). */
   findAlike?(kind: ItemKind, options?: AlikeOptions): Promise<AlikeGroup[]>;
   /** Keeps books out of one Find alike group (by its keys), or lets them back. */
@@ -373,6 +373,8 @@ export interface Api {
   /** Uses a copy of a picture on the computer for a collection. */
   setCollectionPictureFile(id: string, path: string): Promise<CollectionSummary>;
   addToCollection(id: string, bookIds: string[]): Promise<void>;
+  /** Merges `other` into `keep`: keep gets all its books, and other is deleted. Collections made by hand only. */
+  mergeCollections?(keep: string, other: string): Promise<CollectionSummary>;
   removeFromCollection(id: string, bookId: string): Promise<void>;
   /** Moves one of your collections to a new place (zero-based) in "Your order". */
   moveCollection(id: string, toIndex: number): Promise<void>;
@@ -455,7 +457,8 @@ export interface Api {
    * already ended. Only in the app. */
   stopDownload?(name: string): Promise<boolean>;
   /** Send to Oathkin: the books go to the person's iCloud, shared with them alone. iPhone and iPad. */
-  sendToFriend?(bookIds: string[], to: string): Promise<{ shared: number; skipped: [string, string][] }>;
+  /** With `collection`, the books go as a collection by that name. */
+  sendToFriend?(bookIds: string[], to: string, collection?: string): Promise<{ shared: number; skipped: [string, string][] }>;
   /** Brings in books Oathkin sent; answers how many came and what went wrong. */
   checkDeliveries?(): Promise<{ count: number; problems: string[] }>;
   /** Asks the holder of a Signet to bind oaths; they wait in Oathkin until accepted. iPhone and iPad. */
@@ -1016,7 +1019,8 @@ function appApi(): Api {
   return {
     kind: "app",
     getHome: async () => (await core).invoke<HomeViewModel>("get_home"),
-    queueImports: async (paths, series) => (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null }),
+    queueImports: async (paths, series, collection) =>
+      (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null, collection: collection?.trim() || null }),
     findAlike: async (kind, options) => (await core).invoke<AlikeGroup[]>("find_alike", { kind, options: options ?? null }),
     keepOutOfAlike: async (bookIds, keys, out) => (await core).invoke("keep_out_of_alike", { bookIds, keys, out }),
     keptOutOfAlike: async (bookId) => (await core).invoke<boolean>("kept_out_of_alike", { bookId }),
@@ -1298,6 +1302,7 @@ function appApi(): Api {
     },
     setCollectionPictureFile: async (id, path) => (await core).invoke<CollectionSummary>("set_collection_picture_file", { id, path }),
     addToCollection: async (id, bookIds) => (await core).invoke("add_to_collection", { id, bookIds }),
+    mergeCollections: async (keep, other) => (await core).invoke<CollectionSummary>("merge_collections", { keep, other }),
     removeFromCollection: async (id, bookId) => (await core).invoke("remove_from_collection", { id, bookId }),
     moveCollection: async (id, toIndex) => (await core).invoke("move_collection", { id, toIndex }),
     moveInCollection: async (id, bookId, toIndex) => (await core).invoke("move_in_collection", { id, bookId, toIndex }),
@@ -1446,7 +1451,10 @@ function appApi(): Api {
       return { saved, folder: picked };
     },
     shareBookFiles: isIOS ? async (bookIds) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("share_book_files", { bookIds, anchor: null }) : undefined,
-    sendToFriend: isIOS ? async (bookIds, to) => (await core).invoke<{ shared: number; skipped: [string, string][] }>("send_to_friend", { bookIds, to }) : undefined,
+    sendToFriend: isIOS
+      ? async (bookIds, to, collection) =>
+          (await core).invoke<{ shared: number; skipped: [string, string][] }>("send_to_friend", { bookIds, to, collection: collection?.trim() || null })
+      : undefined,
     checkDeliveries: isIOS ? async () => (await core).invoke<{ count: number; problems: string[] }>("check_deliveries") : undefined,
     swearOath: isIOS ? async (code, name) => (await core).invoke<Friend[]>("swear_oath", { code, name }) : undefined,
     checkOaths: isIOS ? async () => (await core).invoke<OathAsked[]>("check_oaths") : undefined,

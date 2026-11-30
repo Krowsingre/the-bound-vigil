@@ -693,6 +693,62 @@ impl Library {
         Ok(())
     }
 
+    /// A collection made by hand with this name (any case), if there is one:
+    /// where Import books puts books when an existing name is chosen
+    /// (embre, 30 November). Never a shelf, one that fills itself from rules,
+    /// or Previously deleted.
+    pub fn hand_made_collection_named(&self, name: &str) -> Result<Option<String>> {
+        let Some(name) = clean_text(Some(name), MAX_NAME_CHARS) else { return Ok(None) };
+        let found: Vec<(String, Option<String>)> = self
+            .conn
+            .prepare(
+                "SELECT id, rules FROM collections
+                 WHERE deleted_at IS NULL AND kind <> 'shelf' AND id <> ?2
+                   AND name = ?1 COLLATE NOCASE
+                 ORDER BY position, id",
+            )?
+            .query_map(params![name, PREVIOUSLY_DELETED], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<std::result::Result<_, _>>()?;
+        Ok(found.into_iter().find(|(_, rules)| rules.is_none()).map(|(id, _)| id))
+    }
+
+    /// Makes a new collection by hand, named `name`, for books brought in
+    /// together (an import, or a send from Oathkin).
+    pub fn new_hand_made_collection(&self, name: &str) -> Result<String> {
+        let input = CollectionInput { name: name.to_string(), description: None, kind: CollectionKind::Collection, badge: None, pinned: false, rules: None };
+        Ok(self.create_collection(&input)?.id)
+    }
+
+    /// Merges `other` into `keep` (embre, 30 November): `keep` gets every book
+    /// of `other` after its own, in `other`'s order, and `other` is deleted.
+    /// Only collections made by hand: one filled by rules, a shelf or
+    /// Previously deleted can't be merged.
+    pub fn merge_collections(&self, keep: &str, other: &str) -> Result<CollectionSummary> {
+        if keep == other {
+            return Err(Error::Unsuitable("choose a different collection to merge into".into()));
+        }
+        for id in [keep, other] {
+            if id == PREVIOUSLY_DELETED || self.collection_kind(id)? == CollectionKind::Shelf {
+                return Err(Error::Unsuitable("only collections you made can be merged".into()));
+            }
+            if self.collection_rules(id)?.is_some() {
+                return Err(Error::Unsuitable("a collection that fills itself from its rules can't be merged".into()));
+            }
+        }
+        let books: Vec<BookId> = self
+            .conn
+            .prepare(
+                "SELECT book_id FROM collection_books
+                 WHERE collection_id = ?1 AND removed_at IS NULL
+                 ORDER BY position, added_at, book_id",
+            )?
+            .query_map(params![other], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        self.add_to_collection(keep, &books)?;
+        self.delete_collection(other)?;
+        self.collection(keep)
+    }
+
     /// Takes a book out of a collection. The book stays in the library.
     pub fn remove_from_collection(&self, id: &str, book_id: &str) -> Result<()> {
         let now = now_utc();
@@ -1013,6 +1069,43 @@ mod tests {
                 .len(),
             3
         );
+    }
+
+    #[test]
+    fn collections_merge_and_are_found_by_name() {
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "Alpha", "");
+        let b = add(&mut library, dir.path(), "Beta", "");
+        let c = add(&mut library, dir.path(), "Gamma", "");
+        let keep = library.new_hand_made_collection("Sea stories").unwrap();
+        let other = library.new_hand_made_collection("Sea stories").unwrap();
+        assert_ne!(keep, other, "a send from Oathkin always makes a new one");
+        assert_eq!(library.hand_made_collection_named(" sea STORIES ").unwrap().as_deref(), Some(keep.as_str()));
+        assert_eq!(library.hand_made_collection_named("Nothing").unwrap(), None);
+        library.add_to_collection(&keep, &[a.clone(), b.clone()]).unwrap();
+        library.add_to_collection(&other, &[c.clone(), b.clone()]).unwrap();
+
+        let merged = library.merge_collections(&keep, &other).unwrap();
+        assert_eq!(merged.count, 3, "Beta is in it once");
+        let mut titles: Vec<String> = library
+            .collection_detail(&CollectionRef::Collection { id: keep.clone() })
+            .unwrap()
+            .books
+            .into_iter()
+            .map(|b| b.title)
+            .collect();
+        titles.sort();
+        assert_eq!(titles, ["Alpha", "Beta", "Gamma"]);
+        assert!(library.collection(&other).is_err(), "the other one is gone");
+        assert!(library.merge_collections(&keep, &keep).is_err());
+        assert!(library.merge_collections(&keep, PREVIOUSLY_DELETED).is_err());
+
+        use crate::rules::{CollectionRules, Rule, RuleField, RuleOp};
+        let mut ruled = input("By rules", CollectionKind::Collection);
+        ruled.rules = Some(CollectionRules { any: false, rules: vec![Rule { field: RuleField::Author, op: RuleOp::Contains, value: "Author".into() }] });
+        let ruled = library.create_collection(&ruled).unwrap();
+        assert!(library.merge_collections(&keep, &ruled.id).is_err());
+        assert_eq!(library.hand_made_collection_named("By rules").unwrap(), None);
     }
 
     #[test]

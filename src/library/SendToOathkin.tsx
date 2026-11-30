@@ -3,6 +3,8 @@
 // front, oaths asked of this library are shown for Accept or Decline, and
 // what Oathkin sent is brought in (FriendShare.swift). What goes wrong is
 // shown, and kept on the Sync activity page (embre, 29 November).
+// Several books can go as a collection, which arrives as a new one in their
+// Compendium (embre, 30 November).
 
 import { useEffect, useState } from "react";
 import { api } from "../api";
@@ -10,26 +12,45 @@ import type { BookPreview, Friend, OathAsked } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 
-let listener: ((books: BookPreview[]) => void) | null = null;
+let listener: ((books: BookPreview[], collection?: string) => void) | null = null;
 
 /** Sent when Oathkin changes here (an oath accepted), so lists of them reload. */
 export const OATHKIN_CHANGED = "tbv:oathkin-changed";
 
-/** Opens the Oathkin to choose from, for these books. */
-export function askOathkin(books: BookPreview[]) {
-  listener?.(books);
+/** Opens the Oathkin to choose from, for these books. From a collection, its
+ * name: they're sent as that collection. */
+export function askOathkin(books: BookPreview[], collection?: string) {
+  listener?.(books, collection);
+}
+
+/** The name of a collection made by hand that holds every one of these books, if any. */
+async function sharedCollection(books: BookPreview[]): Promise<string | null> {
+  try {
+    const [{ collections }, ...each] = await Promise.all([api.getCollectionsOverview(), ...books.slice(0, 500).map((b) => api.collectionsForBook(b.id))]);
+    if (books.length > 500) return null;
+    const common = each.reduce((all, ids) => all.filter((id) => ids.includes(id)));
+    return collections.find((c) => common.includes(c.id) && c.kind !== "shelf" && !c.rules)?.name ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export function SendToOathkinHost() {
   const [books, setBooks] = useState<BookPreview[] | null>(null);
   const [friends, setFriends] = useState<Friend[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [asCollection, setAsCollection] = useState(false);
+  const [collectionName, setCollectionName] = useState("");
   const [asked, setAsked] = useState<OathAsked[]>([]);
   const [answering, setAnswering] = useState(false);
   const toast = useToast();
   useEffect(() => {
-    listener = (next) => {
+    listener = (next, collection) => {
       setBooks(next);
+      setAsCollection(!!collection);
+      setCollectionName(collection ?? "");
+      // Books all in one collection of yours: its name is ready, should they go as one.
+      if (!collection && next.length > 1) void sharedCollection(next).then((name) => name && setCollectionName((typed) => typed || name));
       setChosen(null);
       setFriends(null);
       void api.friends().then(
@@ -116,13 +137,14 @@ export function SendToOathkinHost() {
     const friend = friends?.find((f) => f.code === chosen);
     if (!friend) return;
     const who = friend.name || friend.code;
+    const collection = asCollection ? collectionName.trim() : "";
     close();
-    toast(books.length === 1 ? `Sending “${books[0].title}” to ${who}…` : `Sending ${books.length} books to ${who}…`);
-    void api.sendToFriend!(books.map((b) => b.id), friend.code).then(
+    toast(collection ? `Sending ${collection} to ${who}…` : books.length === 1 ? `Sending “${books[0].title}” to ${who}…` : `Sending ${books.length} books to ${who}…`);
+    void api.sendToFriend!(books.map((b) => b.id), friend.code, collection || undefined).then(
       ({ shared, skipped }) => {
         const title = (id: string) => books.find((b) => b.id === id)?.title ?? "a book";
         if (skipped.length) toast(skipped.length === 1 ? `Couldn't send “${title(skipped[0][0])}”: ${skipped[0][1]}` : `Couldn't send ${skipped.length} of the books.`);
-        else if (shared) toast(`Sent to ${who}.`);
+        else if (shared) toast(collection ? `Sent ${collection} to ${who}.` : `Sent to ${who}.`);
       },
       (e: unknown) => toast(`Couldn't send to ${who}: ${String(e)}`),
     );
@@ -134,6 +156,34 @@ export function SendToOathkinHost() {
         friends === null ? null : friends.length === 0 ? (
           <p className="muted">No oaths yet sworn.</p>
         ) : (
+          <>
+          {books.length > 1 && (
+            <div className="oathkin-collection">
+              <div className="oathkin-collection-switch">
+                <span id="oathkin-as-collection">Send as a collection</span>
+                <button
+                  type="button"
+                  role="switch"
+                  className="switch"
+                  aria-labelledby="oathkin-as-collection"
+                  aria-checked={asCollection}
+                  onClick={() => setAsCollection(!asCollection)}
+                >
+                  <span className="switch-knob" aria-hidden />
+                </button>
+              </div>
+              {asCollection && (
+                <input
+                  className="input"
+                  value={collectionName}
+                  onChange={(e) => setCollectionName(e.target.value)}
+                  placeholder="Collection name"
+                  aria-label="Collection name"
+                  maxLength={120}
+                />
+              )}
+            </div>
+          )}
           <ul className="oathkin-choices" role="radiogroup" aria-label="Oathkin">
             {friends.map((f) => (
               <li key={f.code}>
@@ -145,10 +195,11 @@ export function SendToOathkinHost() {
               </li>
             ))}
           </ul>
+          </>
         )
       }
       confirm="Send"
-      confirmDisabled={!chosen}
+      confirmDisabled={!chosen || (asCollection && !collectionName.trim())}
       onConfirm={send}
       onCancel={close}
     />
