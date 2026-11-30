@@ -102,6 +102,10 @@ fn order_by(sort: SortOrder) -> String {
             let first = format!("CASE WHEN json_valid({GENRES}) THEN json_extract({GENRES}, '$[0]') END");
             format!("{first} IS NULL, {first} COLLATE NOCASE, {title}")
         }
+        SortOrder::Language => {
+            let code = format!("tbv_language({LANGUAGE})");
+            format!("{code} IS NULL, {code}, {title}")
+        }
         SortOrder::Progress => format!("COALESCE(b.total_progression, 0) DESC, {title}"),
         SortOrder::Rating => format!("COALESCE(b.stars, b.rating) IS NULL, COALESCE(b.stars, b.rating) DESC, {title}"),
     }

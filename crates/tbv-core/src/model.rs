@@ -305,6 +305,8 @@ pub enum SortOrder {
     Rating,
     /// By first genre, A to Z; books without one last.
     Genre,
+    /// By the language it's written in (embre, 30 November); books without one last.
+    Language,
 }
 
 /// Which page a book belongs on: ebooks in the Library, PDF/DOC/DOCX/TXT in
