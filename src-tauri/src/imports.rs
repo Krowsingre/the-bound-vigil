@@ -384,15 +384,11 @@ impl Imports {
                 queue.series.remove(&id)
             });
             // Only books this import added: one already here keeps its series.
-            // No number (embre, 30 November), not even one the file carries.
+            // A number the book already has stays (embre, 30 November).
             if let (Some(series), ImportResult::Imported { book_id, .. }) = (series, &result) {
                 if let Ok(library) = library.lock() {
-                    use tbv_core::details::DetailChange;
-                    let changes = [
-                        DetailChange { field: "series".into(), value: Some(series) },
-                        DetailChange { field: "series_index".into(), value: Some(String::new()) },
-                    ];
-                    let _ = library.edit_details(std::slice::from_ref(book_id), &changes);
+                    let change = tbv_core::details::DetailChange { field: "series".into(), value: Some(series) };
+                    let _ = library.edit_details(std::slice::from_ref(book_id), &[change]);
                 }
             }
             let download = self.queue.lock().ok().and_then(|mut queue| queue.browser_downloads.remove(&id));

@@ -497,15 +497,6 @@ mod tests {
         library.save_fetched(&id, "google", &BTreeMap::from([("series".to_string(), "Count".to_string())])).unwrap();
         library.conn.execute("INSERT INTO metadata_fetched (book_id, field, value, source, updated_at) VALUES (?1, 'series_index', '', 'google', '')", params![id]).unwrap();
         assert_eq!(library.book(&id).unwrap().unwrap().series_index, None);
-
-        // A number cleared by hand stays cleared, even when the file has one
-        // (a series chosen on import has no number: embre, 30 November).
-        library.conn.execute("UPDATE books SET series_index = 3 WHERE id = ?1", params![id]).unwrap();
-        assert_eq!(library.book(&id).unwrap().unwrap().series_index, Some(3.0));
-        library
-            .edit_details(std::slice::from_ref(&id), &[DetailChange { field: "series_index".into(), value: Some(String::new()) }])
-            .unwrap();
-        assert_eq!(library.book(&id).unwrap().unwrap().series_index, None);
     }
 
     #[test]

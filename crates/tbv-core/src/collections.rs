@@ -27,7 +27,7 @@ pub const PREVIOUSLY_DELETED: &str = "collection:previously_deleted";
 const TITLE: &str = "COALESCE(o_title.value, f_title.value, b.title) COLLATE NOCASE";
 const SERIES: &str = "COALESCE(o_series.value, f_series.value, b.series)";
 const SERIES_INDEX: &str =
-    "CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END";
+    "COALESCE(CAST(NULLIF(o_series_index.value, '') AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index)";
 
 /// The books on a built-in shelf, from each book's own flags.
 fn shelf_condition(id: &str) -> Option<(&'static str, &'static str)> {
