@@ -25,7 +25,7 @@ type StackDetails = (
 const FIRST_AUTHOR: &str = "json_extract(COALESCE(o_authors.value, f_authors.value, b.authors), '$[0]')";
 const SERIES: &str = "COALESCE(o_series.value, f_series.value, b.series)";
 const SERIES_INDEX: &str =
-    "COALESCE(CAST(NULLIF(o_series_index.value, '') AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index)";
+    "CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END";
 const ISBN: &str = "COALESCE((SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'isbn'),
     (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'isbn'), b.isbn)";
 const DESCRIPTION: &str = "COALESCE(o_synopsis.value, f_synopsis.value, b.synopsis)";
