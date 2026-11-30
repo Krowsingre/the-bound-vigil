@@ -52,8 +52,10 @@ extension TbvPlugin {
       invoke.resolve(["ready": true])
       return
     }
+    invoke.resolve(["ready": false, "why": "iOS \(ProcessInfo.processInfo.operatingSystemVersionString) is older than 18."])
+    #else
+    invoke.resolve(["ready": false, "why": "This build has no Translation framework."])
     #endif
-    invoke.resolve(["ready": false])
   }
 
   /// Translates a batch of texts, keeping their order.

@@ -1578,6 +1578,8 @@ export interface SyncActivity {
   sharing: NoteActivity[];
   /** Syncs on a phone while TBV was off the screen, newest first. */
   background: NoteActivity[];
+  /** Apple Translate: what its check said, and books it couldn't translate. */
+  translate?: NoteActivity[];
 }
 
 export interface NoteActivity {

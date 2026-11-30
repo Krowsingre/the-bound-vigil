@@ -259,6 +259,24 @@ export function SyncActivity({
         </section>
       )}
 
+      {(activity.translate?.length ?? 0) > 0 && (
+        <section className="imports-group">
+          <h3 className="section-label">Translate · {activity.translate!.length}</h3>
+          <ul className="imports-list">
+            {activity.translate!.map((n, i) => (
+              <li key={`${n.at}-${i}`} className={`import-row${n.problem ? " is-bad" : ""}`}>
+                <Icon name="translate" size={18} />
+                <div className="import-text">
+                  <span className="import-name">{n.what}</span>
+                  {n.problem && <span className="import-detail">{n.problem}</span>}
+                </div>
+                <span className="import-detail sync-when">{relativeTime(n.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {(activity.sharing?.length ?? 0) > 0 && (
         <section className="imports-group">
           <h3 className="section-label">Sharing · {activity.sharing.length}</h3>

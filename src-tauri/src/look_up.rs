@@ -123,33 +123,71 @@ mod mac {
     }
 }
 
-/// Whether Apple Translate can translate whole books here (iOS 18 and macOS 15 and newer).
+/// Whether Apple Translate can translate whole books here: iOS 18 and
+/// macOS 15 and newer, read from the system's own version number. The
+/// older check through Apple's Swift said no on iOS 27.2 for an unknown
+/// reason (embre, 30 November), so it only goes to Activity › Translate,
+/// once a run, to find out why.
 #[tauri::command]
 pub async fn apple_translate_ready() -> Result<bool, String> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
-        return tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::book_translate_ready).await.map_err(|e| e.to_string());
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return Ok(mac::book_translate_ready());
+        let version = os_version();
+        let major = version.as_deref().and_then(|v| v.split('.').next()).and_then(|m| m.parse::<u32>().ok());
+        let (system, needed) = if cfg!(target_os = "ios") { ("iOS", 18) } else { ("macOS", 15) };
+        // Unknown version: offered anyway; a failure then says why.
+        let ready = major.is_none_or(|m| m >= needed);
+        static CHECKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !CHECKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            let shown = version.clone().unwrap_or_else(|| "unknown".into());
+            #[cfg(target_os = "ios")]
+            let check = tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::book_translate_check).await.map_err(|e| e.to_string()).and_then(|c| c);
+            #[cfg(target_os = "macos")]
+            let check: Result<(bool, String), String> = Ok((mac::book_translate_ready(), String::new()));
+            let what = format!("Apple Translate on {system} {shown}: {}", if ready { "offered".to_string() } else { format!("needs {system} {needed}") });
+            let problem = match check {
+                Ok((true, _)) => None,
+                Ok((false, why)) if why.is_empty() => Some("Apple's own check said no.".to_string()),
+                Ok((false, why)) => Some(format!("Apple's own check said no: {why}")),
+                Err(e) => Some(format!("Apple's own check failed: {e}")),
+            };
+            crate::activity::translate(what, problem);
+        }
+        Ok(ready)
     }
     #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     Ok(false)
 }
 
+/// The system's version, such as "27.2" (kern.osproductversion).
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn os_version() -> Option<String> {
+    let name = c"kern.osproductversion";
+    let mut buffer = [0u8; 64];
+    let mut size = buffer.len();
+    // SAFETY: the buffer and its size are passed together; sysctl writes at most `size` bytes.
+    let done = unsafe { libc::sysctlbyname(name.as_ptr(), buffer.as_mut_ptr().cast(), &mut size, std::ptr::null_mut(), 0) };
+    if done != 0 || size == 0 {
+        return None;
+    }
+    let text = std::ffi::CStr::from_bytes_until_nul(&buffer[..size.min(buffer.len())]).ok()?.to_string_lossy().trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
 /// Translates a batch of a book's text blocks with Apple Translate, keeping their order.
 #[tauri::command]
 pub async fn apple_translate(texts: Vec<String>, from: String, into: String) -> Result<Vec<String>, String> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
-        return tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::book_translate(&texts, &from, &into))
-            .await
-            .map_err(|e| e.to_string())?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return tauri::async_runtime::spawn_blocking(move || mac::book_translate(&texts, &from, &into)).await.map_err(|e| e.to_string())?;
+        let pair = format!("{} to {into}", if from.is_empty() { "the book's language" } else { from.as_str() });
+        #[cfg(target_os = "ios")]
+        let done = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::book_translate(&texts, &from, &into)).await.map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        let done = tauri::async_runtime::spawn_blocking(move || mac::book_translate(&texts, &from, &into)).await.map_err(|e| e.to_string())?;
+        if let Err(e) = &done {
+            crate::activity::translate(format!("Translating {pair} with Apple"), Some(e.clone()));
+        }
+        return done;
     }
     #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
