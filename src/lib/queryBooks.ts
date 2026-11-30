@@ -63,12 +63,28 @@ function excluded(b: BookPreview, x: LibraryExclude): boolean {
   );
 }
 
+/** Books and documents share a series' stack (embre, 30 November); audiobooks keep to themselves. */
+export const sameShelf = (b: BookPreview, kind: ItemKind | null | undefined) =>
+  !kind || (kind === "audiobooks" ? isAudio(b.format) : !isAudio(b.format));
+
+/** What a Library query looks through: one kind, or for series stacks the
+ *  other of books and documents too, in a series this kind also has. */
+function sharedStacks(everything: BookPreview[], own: BookPreview[], q: LibraryQuery): BookPreview[] {
+  if (!q.kind || q.kind === "audiobooks") return own;
+  if (q.series?.length) return everything.filter((b) => sameShelf(b, q.kind));
+  if (!q.groupSeries) return own;
+  const key = (b: BookPreview) => b.series?.trim().toLowerCase();
+  const names = new Set(own.map(key).filter(Boolean));
+  return everything.filter((b) => ofKind(b, q.kind) || (sameShelf(b, q.kind) && !(q.pinnedFirst && b.pinnedAt) && names.has(key(b))));
+}
+
 /** Mirrors the core's Library query, for the browser preview and the web version. */
 export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectionCount: number): LibraryPage {
   const all = everything.filter((b) => ofKind(b, q.kind));
+  const pool = sharedStacks(everything, all, q);
   const search = q.search?.trim().toLowerCase();
   const only = q.ids && new Set(q.ids);
-  let list = all.filter((b) => {
+  let list = pool.filter((b) => {
     if (only && !only.has(b.id)) return false;
     if (q.shelf === "favorites" && !b.favorite) return false;
     if (q.shelf === "want_to_read" && !b.wantToRead) return false;
@@ -142,7 +158,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (!seriesCounts[book.id]) continue;
     const name = seriesKey(book);
     const chosen = name && q.seriesCoverChoices?.[name];
-    const candidates = all.filter((b) => seriesKey(b) === name);
+    const candidates = everything.filter((b) => seriesKey(b) === name && sameShelf(b, q.kind));
     seriesCounts[book.id] = candidates.length;
     const cover = seriesCover(candidates, chosen || undefined);
     if (cover) seriesCovers[book.id] = cover;

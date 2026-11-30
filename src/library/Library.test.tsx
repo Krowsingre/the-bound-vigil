@@ -349,6 +349,22 @@ test("series stacks count the whole series and apply combined filters to the sam
   expect(queryBooks(books, { ...query, location: "on_device" }, 0).total).toBe(0);
 });
 
+test("books and documents in one series share its stack in both tabs", () => {
+  const books = [
+    book(1, { series: "Shared series" }),
+    book(2, { series: "shared series", format: "pdf" }),
+    book(3, { series: "Documents only", format: "txt" }),
+  ];
+  const query: LibraryQuery = { kind: "books", shelf: "all", sort: "title", search: null, formats: [], location: null, groupSeries: true, page: 0, pageSize: 24 };
+  const shelf = queryBooks(books, query, 0);
+  expect(shelf.total).toBe(1);
+  expect(shelf.seriesCounts?.[shelf.books[0].id]).toBe(2);
+  expect(queryBooks(books, { ...query, kind: "documents" }, 0).total).toBe(2);
+  const opened = queryBooks(books, { ...query, kind: "documents", groupSeries: false, series: ["Shared series"] }, 0);
+  expect(opened.books.map(({ id }) => id).sort()).toEqual([books[0].id, books[1].id].sort());
+  expect(queryBooks(books, { ...query, groupSeries: false }, 0).books.map(({ id }) => id)).toEqual([books[0].id]);
+});
+
 test("series details report the filtered count and offer to show the rest", async () => {
   const showAll = vi.fn();
   getLibrary.mockImplementation(async (query) => ({
