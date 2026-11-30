@@ -2251,6 +2251,27 @@ button.tag-chip-add:hover {
   font-size: 0.85em;
 }
 
+/* Send as a collection (embre, 30 November): a switch, then its name. */
+.oathkin-collection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.oathkin-collection-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oathkin-collection .input {
+  width: 100%;
+}
+
 /* Select and Find alike at the left of the search bar, on a computer (embre, 21 November). */
 .header-library-tools {
   display: flex;

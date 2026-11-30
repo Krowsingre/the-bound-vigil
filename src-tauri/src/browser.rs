@@ -2391,13 +2391,15 @@ pub(crate) async fn share_book_files(
 
 /// Send to Oathkin: the books go into the person's own iCloud, shared with
 /// the one person whose Signet is `to`, who finds them waiting
-/// (FriendShare.swift). Sends last 30 days.
+/// (FriendShare.swift). Sends last 30 days. With `collection`, the books go
+/// as a collection by that name, made new in their Compendium (embre, 30 November).
 #[tauri::command]
 pub(crate) async fn send_to_friend(
     app: tauri::AppHandle,
     state: tauri::State<'_, crate::AppLibrary>,
     book_ids: Vec<String>,
     to: String,
+    collection: Option<String>,
 ) -> CommandResult<SharedFiles> {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
@@ -2407,8 +2409,10 @@ pub(crate) async fn send_to_friend(
             return Ok(SharedFiles { shared: 0, skipped });
         }
         let count = copies.len();
+        let collection = collection.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
         let args = serde_json::json!({
             "action": "send",
+            "collection": collection,
             "paths": copies.iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect::<Vec<_>>(),
             "titles": copies.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>(),
             "to": to,
@@ -2419,7 +2423,10 @@ pub(crate) async fn send_to_friend(
         if let Some(folder) = copies[0].0.parent() {
             let _ = std::fs::remove_dir_all(folder);
         }
-        let titles = copies.iter().map(|(_, t)| format!("“{t}”")).collect::<Vec<_>>().join(", ");
+        let titles = match &collection {
+            Some(name) => format!("the collection “{name}”"),
+            None => copies.iter().map(|(_, t)| format!("“{t}”")).collect::<Vec<_>>().join(", "),
+        };
         match sent {
             Ok(_) => crate::activity::note(format!("Shared {titles} to {to}"), None),
             Err(e) => {
@@ -2431,7 +2438,7 @@ pub(crate) async fn send_to_friend(
     }
     #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
-        let _ = (app, state, book_ids, to);
+        let _ = (app, state, book_ids, to, collection);
         Err("Sending to Oathkin is on the iPhone, iPad and Mac.".into())
     }
 }

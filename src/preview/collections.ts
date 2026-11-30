@@ -53,6 +53,7 @@ type CollectionsApi = Pick<
   | "pickCollectionPicture"
   | "setCollectionPictureFile"
   | "addToCollection"
+  | "mergeCollections"
   | "removeFromCollection"
   | "moveCollection"
   | "moveInCollection"
@@ -290,6 +291,17 @@ export function previewCollections(books: () => BookPreview[], empty: boolean) {
           ...bookIds.filter((b) => !c.members.some((m) => m.bookId === b)).map((bookId) => ({ bookId, addedAt: stamp() })),
         ],
       }));
+    },
+    mergeCollections: async (keep, other) => {
+      const [k, o] = [find(keep), find(other)];
+      if (keep === other) throw new Error("choose a different collection to merge into");
+      if (k.kind === "shelf" || o.kind === "shelf" || k.rules || o.rules) throw new Error("only collections you made by hand can be merged");
+      const merged = change(keep, (c) => ({
+        ...c,
+        members: [...c.members, ...o.members.filter((m) => !c.members.some((n) => n.bookId === m.bookId)).map((m) => ({ bookId: m.bookId, addedAt: stamp() }))],
+      }));
+      stored = stored.filter((c) => c.id !== other);
+      return merged;
     },
     removeFromCollection: async (id, bookId) => {
       change(id, (c) => ({ ...c, members: c.members.filter((m) => m.bookId !== bookId) }));

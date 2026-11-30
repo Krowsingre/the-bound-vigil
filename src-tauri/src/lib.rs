@@ -145,7 +145,7 @@ async fn move_sanctum_link(state: State<'_, AppLibrary>, id: String, to: usize) 
 }
 
 /// Queues book files (and folders and archives of them) on the Imports page,
-/// optionally all in one series. Returns how many books were found.
+/// optionally all in one series and/or one collection. Returns how many books were found.
 #[tauri::command]
 async fn queue_imports(
     app: tauri::AppHandle,
@@ -153,6 +153,7 @@ async fn queue_imports(
     imports: State<'_, Arc<imports::Imports>>,
     paths: Vec<String>,
     series: Option<String>,
+    collection: Option<String>,
 ) -> CommandResult<usize> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let (library, imports) = (state.0.clone(), imports.inner().clone());
@@ -164,7 +165,7 @@ async fn queue_imports(
             tbv_core::sync::files::bring_down_folder(path);
         }
         // Archives among them are opened, and their books brought in.
-        imports.add_chosen(&app, &library, paths, series)
+        imports.add_chosen(&app, &library, paths, series, collection)
     })
     .await
     .map_err(|e| e.to_string())
@@ -899,6 +900,13 @@ async fn add_to_collection(
         library.add_to_collection(&id, &book_ids)
     })
     .await
+}
+
+/// Merges `other` into `keep`: keep gets all its books, and other is deleted
+/// (embre, 30 November). Only collections made by hand.
+#[tauri::command]
+async fn merge_collections(state: State<'_, AppLibrary>, keep: String, other: String) -> CommandResult<CollectionSummary> {
+    with_library(state, move |library| library.merge_collections(&keep, &other)).await
 }
 
 #[tauri::command]
@@ -2777,6 +2785,7 @@ pub fn run() {
             set_collection_picture,
             set_collection_picture_file,
             add_to_collection,
+            merge_collections,
             remove_from_collection,
             move_collection,
             move_in_collection,
