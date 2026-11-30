@@ -19,6 +19,7 @@ import { sameRef, SMART_INFO } from "./collectionInfo";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
+import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
 import { HiddenCard, HiddenView, useHiddenCount } from "../library/hidden";
 import { KINDLE_CHANGED } from "../imports/KindleReview";
 import { moved, useReorder } from "./useReorder";
@@ -172,8 +173,12 @@ export function Collections({
     if (open) {
       setKindleOpen(false);
       setHiddenOpen(false);
+      setKoboOpen(false);
     }
   }, [open]);
+  // Locked by Kobo (embre, 30 November): the copy-protected Kobo books, which open in Kobo.
+  const koboLocked = useKoboLocked(refreshKey + reload);
+  const [koboOpen, setKoboOpen] = useState(false);
   // The locked Hidden collection (embre, 21 November), shown once something is hidden.
   const hiddenCount = useHiddenCount(refreshKey + reload);
   const [hiddenOpen, setHiddenOpen] = useState(false);
@@ -369,6 +374,7 @@ export function Collections({
   const matches = (...texts: (string | null | undefined)[]) => !q || texts.some((t) => t?.toLocaleLowerCase().includes(q));
 
   const hiddenCard = !!hiddenCount && tab !== "reading_lists" && matches("Hidden");
+  const koboCard = !!koboLocked && koboLocked.length > 0 && tab !== "reading_lists" && matches(KOBO_NAME, "kobo");
   const kindleCard = !!kindle && kindle.total > 0 && (kindle.missing > 0 || kindle.removed > 0 || kindle.waiting > 0) && tab !== "reading_lists" && matches(KINDLE_NAME, "kindle amazon");
 
   const own = useMemo(() => {
@@ -448,6 +454,9 @@ export function Collections({
         }}
       />
     );
+
+  if (koboOpen && !open && koboLocked)
+    return <KoboView books={koboLocked} filter={filter} onBack={() => setKoboOpen(false)} />;
 
   if (kindleOpen && !open)
     return (
@@ -687,7 +696,7 @@ export function Collections({
               </div>
             </div>
 
-            {own.length === 0 && !kindleCard && !hiddenCard ? (
+            {own.length === 0 && !kindleCard && !koboCard && !hiddenCard ? (
               <div className="library-empty collections-empty">
                 {q ? (
                   <>
@@ -722,6 +731,7 @@ export function Collections({
                   );
                 })}
                 {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
+                {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
                 {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
                 {!q && (
                   <li className="collection-card collection-card-new">

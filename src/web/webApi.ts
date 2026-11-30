@@ -758,6 +758,20 @@ export async function webApi(): Promise<Api> {
     matchKindleManually: async () => { throw new Error(DESKTOP_ONLY); },
     setKindleRemoved: async () => {},
     hardcoverStatus: async () => ({ available: false, username: null, sendRatings: false }),
+    koboStatus: async () => ({ account: null, books: 0, audiobooks: 0, locked: 0, checked: null, checking: false, downloading: null, problem: null }),
+    koboBeginSignIn: async () => {
+      throw new Error("Kobo works in the TBV app.");
+    },
+    koboOpenActivate: async () => undefined,
+    koboFinishSignIn: async () => {
+      throw new Error("Kobo works in the TBV app.");
+    },
+    koboCancelSignIn: async () => undefined,
+    koboSignOut: async () => ({ account: null, books: 0, audiobooks: 0, locked: 0, checked: null, checking: false, downloading: null, problem: null }),
+    koboCheckNow: async () => undefined,
+    koboStop: async () => undefined,
+    koboLockedBooks: async () => [],
+    onKoboChanged: () => () => undefined,
     hardcoverSignIn: async () => {
       throw new Error(DESKTOP_ONLY);
     },

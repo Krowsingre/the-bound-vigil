@@ -105,6 +105,9 @@ import type {
   KindleSummary,
   HardcoverSendAll,
   HardcoverStatus,
+  KoboActivation,
+  KoboLockedBook,
+  KoboView,
   HomeViewModel,
   ImportsView,
   SyncActivity,
@@ -235,6 +238,24 @@ export interface Api {
   hardcoverSignOut(): Promise<HardcoverStatus>;
   hardcoverSetSending(on: boolean): Promise<HardcoverStatus>;
   hardcoverSendAll(): Promise<HardcoverSendAll>;
+  /** Kobo on this device: signed in or not, the counts, and what's coming down. */
+  koboStatus(): Promise<KoboView>;
+  /** Asks Kobo for a sign-in code. */
+  koboBeginSignIn(): Promise<KoboActivation>;
+  /** Opens kobo.com/activate (over TBV on iPhone). */
+  koboOpenActivate(): Promise<void>;
+  /** Waits for the code to be typed, finishes signing in, and starts bringing books in. */
+  koboFinishSignIn(): Promise<KoboView>;
+  koboCancelSignIn(): Promise<void>;
+  /** Forgets this device's Kobo sign-in; books already here stay. */
+  koboSignOut(): Promise<KoboView>;
+  /** Looks at the Kobo library now and brings in what's new. */
+  koboCheckNow(): Promise<void>;
+  koboStop(): Promise<void>;
+  /** The copy-protected Kobo books, for their list in Compendium. */
+  koboLockedBooks(): Promise<KoboLockedBook[]>;
+  /** Kobo's state as it changes. */
+  onKoboChanged(listener: (view: KoboView) => void): () => void;
   canvaStatus(): Promise<CanvaStatus>;
   /** Opens Canva in the browser and waits for the person to allow TBV. */
   canvaSignIn(): Promise<CanvaStatus>;
@@ -1132,6 +1153,16 @@ function appApi(): Api {
     hardcoverStatus: async () => (await core).invoke<HardcoverStatus>("hardcover_status"),
     hardcoverSignIn: async () => (await core).invoke<HardcoverStatus>("hardcover_sign_in"),
     hardcoverSignOut: async () => (await core).invoke<HardcoverStatus>("hardcover_sign_out"),
+    koboStatus: async () => (await core).invoke<KoboView>("kobo_status"),
+    koboBeginSignIn: async () => (await core).invoke<KoboActivation>("kobo_begin_sign_in"),
+    koboOpenActivate: async () => (await core).invoke("kobo_open_activate"),
+    koboFinishSignIn: async () => (await core).invoke<KoboView>("kobo_finish_sign_in"),
+    koboCancelSignIn: async () => (await core).invoke("kobo_cancel_sign_in"),
+    koboSignOut: async () => (await core).invoke<KoboView>("kobo_sign_out"),
+    koboCheckNow: async () => (await core).invoke("kobo_check_now"),
+    koboStop: async () => (await core).invoke("kobo_stop"),
+    koboLockedBooks: async () => (await core).invoke<KoboLockedBook[]>("kobo_locked_books"),
+    onKoboChanged: (listener) => onEvent<KoboView>("kobo-changed", listener),
     canvaStatus: async () => (await core).invoke<CanvaStatus>("canva_status"),
     canvaSignIn: async () => (await core).invoke<CanvaStatus>("canva_sign_in"),
     canvaSignOut: async () => (await core).invoke<CanvaStatus>("canva_sign_out"),

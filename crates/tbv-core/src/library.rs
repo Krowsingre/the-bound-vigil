@@ -864,6 +864,26 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v55: the books in a Kobo account (embre, 30 November; see kobo.rs).
+    // Synced, so a book one device brought in isn't fetched by another, and
+    // locked (copy-protected) ones are listed everywhere. Never unlocked.
+    r#"
+    CREATE TABLE kobo_items (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        author TEXT NOT NULL DEFAULT '',
+        series TEXT,
+        series_number TEXT,
+        cover_url TEXT,
+        link TEXT,
+        audiobook INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        locked INTEGER NOT NULL DEFAULT 0,
+        fetched_at TEXT,
+        added_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
