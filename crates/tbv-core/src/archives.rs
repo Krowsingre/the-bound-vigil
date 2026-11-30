@@ -148,8 +148,11 @@ fn comic_from(folder: &Path, name: &str) -> Option<PathBuf> {
     }
     let relative = |p: &PathBuf| p.strip_prefix(folder).unwrap_or(p).to_string_lossy().replace('\\', "/");
     pictures.sort_by(|a, b| crate::formats::natural_cmp(&relative(a), &relative(b)));
-    let comic = folder.with_file_name(format!("{}.cbz", safe_name(name)));
+    // In a folder of its own, so two archives with the same name don't meet.
+    let home = folder.with_extension("comic");
+    let comic = home.join(format!("{}.cbz", safe_name(name)));
     let made = (|| -> Result<()> {
+        fs::create_dir_all(&home)?;
         let mut zip = zip::ZipWriter::new(fs::File::create(&comic)?);
         let stored = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored).large_file(true);
         for picture in &pictures {
@@ -165,7 +168,7 @@ fn comic_from(folder: &Path, name: &str) -> Option<PathBuf> {
             Some(comic)
         }
         Err(_) => {
-            let _ = fs::remove_file(&comic);
+            let _ = fs::remove_dir_all(&home);
             None
         }
     }
@@ -381,6 +384,25 @@ mod tests {
         let mut zip = zip::ZipArchive::new(fs::File::open(comic).unwrap()).unwrap();
         let names: Vec<String> = (0..zip.len()).map(|i| zip.by_index(i).unwrap().name().to_string()).collect();
         assert_eq!(names, ["p1.jpg", "p2.png", "p10.png"]);
+    }
+
+    #[test]
+    fn comics_with_the_same_name_both_come_in() {
+        let dir = tempfile::tempdir().unwrap();
+        for volume in ["Volume A", "Volume B"] {
+            fs::create_dir_all(dir.path().join(volume)).unwrap();
+            zip_of(&dir.path().join(volume).join("Issue.zip"), &[("p1.png", volume.as_bytes())]);
+        }
+        let opened = open_archives(vec![dir.path().join("Volume A/Issue.zip"), dir.path().join("Volume B/Issue.zip")], &dir.path().join("open"));
+        assert_eq!(opened.sources.len(), 2);
+        assert_ne!(opened.sources[0], opened.sources[1]);
+        let page = |comic: &Path| {
+            let mut zip = zip::ZipArchive::new(fs::File::open(comic).unwrap()).unwrap();
+            let mut text = String::new();
+            zip.by_index(0).unwrap().read_to_string(&mut text).unwrap();
+            text
+        };
+        assert_eq!([page(&opened.sources[0]), page(&opened.sources[1])], ["Volume A", "Volume B"]);
     }
 
     #[test]
