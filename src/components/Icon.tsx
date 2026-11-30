@@ -100,6 +100,8 @@ const paths = {
     "M20.6 10.6A9 9 0 1 0 10.6 20.6M3 12h12.5M12 3c2.5 2.5 3.5 5.5 3.5 9M12 3c-2.5 2.5-3.5 5.5-3.5 9s1 6.5 3.5 9M18 14.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM18 16.3v3.4M16.3 18h3.4",
   /** Paged browsing: page numbers. */
   hash: "M10 4 8 20M16 4l-2 16M4.5 9h15.5M4 15h15.5",
+  /** The reading goal: a target with an arrow in it. */
+  target: "M20.5 11a8.5 8.5 0 1 1-7.5-7.44M16.6 12a4.6 4.6 0 1 1-4.6-4.6M12 12l7-7M16 4.5V8h3.5",
   bookOpen: "M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13",
   /** Libram: TBV's arch, with a cross above it. */
   chapel: "M5 21V11a7 7 0 0 1 14 0v10M8.5 21v-9.5a3.5 3.5 0 0 1 7 0V21M12 1v3.2M10.4 2.4h3.2",

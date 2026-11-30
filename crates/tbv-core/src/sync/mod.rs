@@ -294,6 +294,14 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
+        name: "reading_goal",
+        table: "reading_goal",
+        keys: &["id"],
+        cols: &["books", "period", "updated_at"],
+        category: Category::Library,
+        creates: true,
+    },
+    Kind {
         name: "friend_code",
         table: "friend_code",
         keys: &["id"],
@@ -1847,6 +1855,7 @@ impl Library {
             }
             "profile" => "Profile".into(),
             "friend_code" => "Signet".into(),
+            "reading_goal" => "Reading goal".into(),
             "friend" => named("Oathkin", text("name")),
             "personal_note" => named("Note", text("title")),
             "writing_project" => named("Writing", text("title")),
@@ -2132,6 +2141,7 @@ impl Library {
             "book_tag" => format!("The tag {}{}", key.get(1).and_then(Value::as_str).unwrap_or_default(), book(key.first())?),
             "profile" => "Your name and profile picture".into(),
             "friend_code" => "Your Signet".into(),
+            "reading_goal" => "Your reading goal".into(),
             "friend" => format!("The Signet {}", key.first().and_then(Value::as_str).unwrap_or_default()),
             "bookmark" => format!("The bookmark {}", field("title").unwrap_or_default()),
             "bookmark_folder" => format!("The bookmark folder {}", field("name").unwrap_or_default()),
@@ -2702,6 +2712,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "profile" if !text("name").is_empty() => short(text("name")),
         "profile" => if text("avatar").is_empty() { "No picture".into() } else { "A picture".into() },
         "friend_code" => short(text("code")),
+        "reading_goal" => format!("{} a {}", data.get("books").map(|v| v.to_string()).unwrap_or_default(), text("period")),
         "friend" => if data.get("removed_at").is_some_and(|v| !v.is_null()) { "Friend removed".into() } else { "A friend".into() },
         "bookmark" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Bookmark removed".into() } else { short(text("url")) },
         "bookmark_folder" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Folder removed".into() } else { short(text("name")) },

@@ -945,7 +945,12 @@ mod view {
     pub fn share(app: &tauri::AppHandle, url: &str, title: &str, _anchor: Option<Frame>) -> CommandResult<()> {
         #[cfg(windows)]
         return super::windows::share(app, url.to_string(), title.to_string());
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        {
+            let _ = (app, title);
+            return super::mac_share(url, true);
+        }
+        #[cfg(not(any(windows, target_os = "macos")))]
         {
             let _ = (app, url, title);
             Err("Sharing isn't available on this computer. Copy the link instead.".into())
@@ -2244,7 +2249,21 @@ pub async fn browser_share(app: tauri::AppHandle, url: String, title: String, an
     view::share(&app, url.as_str(), title.trim(), anchor)
 }
 
-/// The system's Share panel for a few words, like a Signet. Windows only for now.
+/// The Mac's own Share menu (src-tauri/mac, Share.swift): a link or a few words.
+#[cfg(target_os = "macos")]
+fn mac_share(text: &str, is_link: bool) -> CommandResult<()> {
+    extern "C" {
+        fn tbv_mac_share(text: *const std::ffi::c_char, is_link: bool) -> bool;
+    }
+    let text = std::ffi::CString::new(text.replace('\0', "")).map_err(|e| e.to_string())?;
+    if unsafe { tbv_mac_share(text.as_ptr(), is_link) } {
+        Ok(())
+    } else {
+        Err("TBV's window isn't open.".into())
+    }
+}
+
+/// The system's Share panel for a few words, like a Signet.
 #[tauri::command]
 pub async fn share_text(app: tauri::AppHandle, text: String, title: String) -> CommandResult<()> {
     #[cfg(windows)]
@@ -2254,10 +2273,45 @@ pub async fn share_text(app: tauri::AppHandle, text: String, title: String) -> C
         let _ = (app, title);
         return view::share_text(&text);
     }
-    #[cfg(not(any(windows, target_os = "ios")))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (app, title);
+        return mac_share(&text, false);
+    }
+    #[cfg(not(any(windows, target_os = "ios", target_os = "macos")))]
     {
         let _ = (app, text, title);
         Err("Sharing isn't available on this computer. Copy it instead.".into())
+    }
+}
+
+/// Oathkin's CloudKit work (FriendShare.swift): the iOS plugin on iPhone
+/// and iPad, the Mac app's own Swift on the Mac.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn friend_share(args: serde_json::Value) -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "ios")]
+    return tauri_plugin_tbv_ios::friend_share(args);
+    #[cfg(target_os = "macos")]
+    {
+        extern "C" {
+            fn tbv_mac_friend_share(json: *const std::ffi::c_char) -> *mut std::ffi::c_char;
+            fn free(pointer: *mut std::ffi::c_void);
+        }
+        let json = std::ffi::CString::new(args.to_string()).map_err(|e| e.to_string())?;
+        let answer = unsafe {
+            let raw = tbv_mac_friend_share(json.as_ptr());
+            if raw.is_null() {
+                return Err("iCloud didn't answer.".into());
+            }
+            let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+            free(raw.cast());
+            text
+        };
+        let mut answer: serde_json::Value = serde_json::from_str(&answer).map_err(|e| e.to_string())?;
+        if let Some(error) = answer.get("error").and_then(|e| e.as_str()) {
+            return Err(error.to_string());
+        }
+        Ok(answer.get_mut("ok").map(serde_json::Value::take).unwrap_or_default())
     }
 }
 
@@ -2265,7 +2319,7 @@ pub async fn share_text(app: tauri::AppHandle, text: String, title: String) -> C
 /// fetched from the cloud first if it's only there. Each send has a folder
 /// of its own, so a second one started while the first still fetches leaves
 /// the first one's copies alone. Folders from sends over an hour old go.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 async fn copies_to_send(
     app: &tauri::AppHandle,
     state: &tauri::State<'_, crate::AppLibrary>,
@@ -2347,7 +2401,7 @@ pub(crate) async fn send_to_friend(
     to: String,
     collection: Option<String>,
 ) -> CommandResult<SharedFiles> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         let from = signets(&state)?.0;
         let (copies, skipped) = copies_to_send(&app, &state, book_ids).await?;
@@ -2364,7 +2418,7 @@ pub(crate) async fn send_to_friend(
             "to": to,
             "from": from,
         });
-        let sent = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())?;
+        let sent = tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())?;
         // iCloud has its own copy now (or nothing was sent).
         if let Some(folder) = copies[0].0.parent() {
             let _ = std::fs::remove_dir_all(folder);
@@ -2382,15 +2436,15 @@ pub(crate) async fn send_to_friend(
         }
         Ok(SharedFiles { shared: count, skipped })
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
         let _ = (app, state, book_ids, to, collection);
-        Err("Sending to Oathkin is on the iPhone and iPad.".into())
+        Err("Sending to Oathkin is on the iPhone, iPad and Mac.".into())
     }
 }
 
 /// This library's Signet and the Signets saved in Oathkin.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 fn signets(state: &tauri::State<'_, crate::AppLibrary>) -> CommandResult<(String, Vec<String>)> {
     let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
     let mine = library.friend_code().map_err(|e| e.to_string())?;
@@ -2404,11 +2458,11 @@ fn signets(state: &tauri::State<'_, crate::AppLibrary>) -> CommandResult<(String
 /// and what went wrong, each also on the Sync activity page.
 #[tauri::command]
 pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<Deliveries> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         let (from, oathkin) = signets(&state)?;
-        let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin });
-        let answer = match tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+        let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin, "inbox": crate::shared::mac_inbox(&app) });
+        let answer = match tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())? {
             Ok(answer) => answer,
             Err(e) => {
                 crate::activity::note("Looking for books from Oathkin", Some(e.clone()));
@@ -2426,7 +2480,7 @@ pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<
         }
         Ok(Deliveries { count, problems })
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
         let _ = (app, state);
         Ok(Deliveries { count: 0, problems: Vec::new() })
@@ -2457,7 +2511,7 @@ pub struct OathAsked {
 /// shown as waiting in Oathkin until they accept; then both are bound.
 #[tauri::command]
 pub(crate) async fn swear_oath(state: tauri::State<'_, crate::AppLibrary>, code: String, name: String) -> CommandResult<Vec<tbv_core::model::Friend>> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         let (from, moniker, to) = {
             let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
@@ -2465,7 +2519,7 @@ pub(crate) async fn swear_oath(state: tauri::State<'_, crate::AppLibrary>, code:
             (library.friend_code().map_err(|e| e.to_string())?, library.profile().map_err(|e| e.to_string())?.name.unwrap_or_default(), to)
         };
         let args = serde_json::json!({ "action": "swear", "from": from, "to": to, "moniker": moniker, "answer": "" });
-        let sworn = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())?;
+        let sworn = tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())?;
         let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
         if let Err(e) = sworn {
             crate::activity::note(format!("Asking {to} to bind oaths"), Some(e.clone()));
@@ -2475,10 +2529,10 @@ pub(crate) async fn swear_oath(state: tauri::State<'_, crate::AppLibrary>, code:
         crate::activity::note(format!("Asked {to} to bind oaths"), None);
         library.oathkin().map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
         let _ = (state, code, name);
-        Err("Binding oaths is on the iPhone and iPad.".into())
+        Err("Binding oaths is on the iPhone, iPad and Mac.".into())
     }
 }
 
@@ -2488,11 +2542,11 @@ pub(crate) async fn swear_oath(state: tauri::State<'_, crate::AppLibrary>, code:
 /// Accept or Decline and are answered.
 #[tauri::command]
 pub(crate) async fn check_oaths(state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<Vec<OathAsked>> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         let mine = state.0.lock().map_err(|_| "library is unavailable".to_string())?.friend_code().map_err(|e| e.to_string())?;
         let args = serde_json::json!({ "action": "oaths", "from": mine });
-        let answer = match tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+        let answer = match tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())? {
             Ok(answer) => answer,
             Err(e) => {
                 crate::activity::note("Looking for oaths", Some(e.clone()));
@@ -2529,7 +2583,7 @@ pub(crate) async fn check_oaths(state: tauri::State<'_, crate::AppLibrary>) -> C
         }
         Ok(waiting)
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
         let _ = state;
         Ok(Vec::new())
@@ -2545,19 +2599,19 @@ pub(crate) async fn answer_oath(
     key: String,
     accept: bool,
 ) -> CommandResult<Vec<tbv_core::model::Friend>> {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         answer_oath_inner(&state, &code, &moniker, &key, accept).await?;
         state.0.lock().map_err(|_| "library is unavailable".to_string())?.oathkin().map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
         let _ = (state, code, moniker, key, accept);
-        Err("Binding oaths is on the iPhone and iPad.".into())
+        Err("Binding oaths is on the iPhone, iPad and Mac.".into())
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 async fn answer_oath_inner(state: &tauri::State<'_, crate::AppLibrary>, code: &str, moniker: &str, key: &str, accept: bool) -> CommandResult<()> {
     let (from, mine_name) = {
         let library = state.0.lock().map_err(|_| "library is unavailable".to_string())?;
@@ -2565,7 +2619,7 @@ async fn answer_oath_inner(state: &tauri::State<'_, crate::AppLibrary>, code: &s
     };
     let args = serde_json::json!({ "action": "swear", "from": from, "to": code, "moniker": mine_name, "answer": if accept { "accepted" } else { "declined" } });
     let who = if moniker.is_empty() { code.to_string() } else { moniker.to_string() };
-    if let Err(e) = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await.map_err(|e| e.to_string())? {
+    if let Err(e) = tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())? {
         crate::activity::note(format!("Answering {who}'s oath"), Some(e.clone()));
         return Err(e);
     }
@@ -2581,10 +2635,10 @@ async fn answer_oath_inner(state: &tauri::State<'_, crate::AppLibrary>, code: &s
 }
 
 /// An oath taken care of, so it isn't brought up again.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "macos"))]
 async fn seen(key: &str) {
     let args = serde_json::json!({ "action": "seen", "from": "", "key": key });
-    let _ = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::friend_share(args)).await;
+    let _ = tauri::async_runtime::spawn_blocking(move || friend_share(args)).await;
 }
 
 /// What sharing books' files did.

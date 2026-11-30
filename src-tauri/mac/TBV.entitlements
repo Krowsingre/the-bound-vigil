@@ -19,6 +19,17 @@
 	<!-- Books downloaded in Discover. -->
 	<key>com.apple.security.files.downloads.read-write</key>
 	<true/>
+	<!-- Send to Oathkin (FriendShare.swift): CloudKit in TBV's iCloud container, as on the iPhone. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.krowsingre.theboundvigil</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<key>com.apple.developer.icloud-container-environment</key>
+	<string>Production</string>
 	<key>com.apple.application-identifier</key>
 	<string>TEAM_ID.com.krowsingre.theboundvigil</string>
 	<key>com.apple.developer.team-identifier</key>

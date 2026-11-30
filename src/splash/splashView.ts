@@ -76,3 +76,6 @@ export function setSplash(el: HTMLElement, progress: number, label?: string) {
     if (words) words.textContent = label;
   }
 }
+
+/** How long the splash takes to pop (Attunement › Accessibility › Splash screen), as in splash.css. */
+export const POP_MS = 450;

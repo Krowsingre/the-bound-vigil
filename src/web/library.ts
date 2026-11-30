@@ -25,6 +25,7 @@ export type Table =
   | "book_tags"
   | "annotations"
   | "profile"
+  | "reading_goal"
   | "read_along"
   | "read_along_pieces"
   | "personal_notes"
@@ -70,6 +71,7 @@ export const KINDS: Kind[] = [
     cols: ["book_id", "kind", "excerpt", "note", "locator", "color", "created_at", "updated_at", "deleted_at"],
   },
   { name: "profile", table: "profile", keys: ["id"], cols: ["avatar", "name", "updated_at"] },
+  { name: "reading_goal", table: "reading_goal", keys: ["id"], cols: ["books", "period", "updated_at"] },
   { name: "personal_note", table: "personal_notes", keys: ["id"], cols: ["title", "body", "created_at", "updated_at", "deleted_at"] },
   { name: "annotation_mark", table: "annotations", keys: ["id"], cols: ["pinned_at", "tags"] },
   { name: "personal_note_mark", table: "personal_notes", keys: ["id"], cols: ["pinned_at", "tags"] },
