@@ -45,8 +45,16 @@ function useKobo() {
 }
 
 /** Signing in: the code, a button to open kobo.com/activate, and the wait for Kobo. */
+// Kept outside the card so the code is still there after a trip to Nexus
+// (opening kobo.com/activate leaves Commune; the sign-in carries on).
+let pendingActivation: KoboActivation | null = null;
+
 function useSignIn(onSignedIn: (view: KoboView) => void) {
-  const [activation, setActivation] = useState<KoboActivation | null>(null);
+  const [activation, setShown] = useState<KoboActivation | null>(pendingActivation);
+  const setActivation = (a: KoboActivation | null) => {
+    pendingActivation = a;
+    setShown(a);
+  };
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const cancelled = useRef(false);
@@ -78,7 +86,12 @@ function useSignIn(onSignedIn: (view: KoboView) => void) {
     setActivation(null);
     setError(null);
   };
-  return { activation, error, starting, begin, cancel, open: () => void api.koboOpenActivate().catch((e) => setError(plain(e))) };
+  /** The sign-in finished while this card was away: just stop showing the code. */
+  const forget = () => {
+    setActivation(null);
+    setError(null);
+  };
+  return { activation, error, starting, begin, cancel, forget };
 }
 
 function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activation: KoboActivation; error: string | null; phone: boolean; onOpen: () => void; onCancel: () => void }) {
@@ -152,7 +165,15 @@ function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activati
   );
 }
 
-export function KoboSection() {
+/**
+ * Opens kobo.com/activate in a Nexus tab with the code after a #tbv-kobo-code
+ * mark (src-tauri/src/browser_kobo_code.js fills it into Kobo's boxes).
+ */
+export function koboActivateUrl(activation: KoboActivation) {
+  return `${activation.url}#tbv-kobo-code=${activation.code}`;
+}
+
+export function KoboSection({ onOpenWeb }: { onOpenWeb?: (url: string) => void }) {
   const phone = usePhone();
   const toast = useToast();
   const [view, setView] = useKobo();
@@ -172,10 +193,24 @@ export function KoboSection() {
     }
   };
   const signedIn = !!view?.account;
+  // Signed in while the card was away (in Nexus): the code is done with.
+  useEffect(() => {
+    if (signedIn && signIn.activation) signIn.forget();
+  }, [signedIn, signIn]);
   const checked = checkedWhen(view?.checked ?? null);
   const downloading = view?.downloading ?? null;
   const dialog = signIn.activation && (
-    <SignInDialog activation={signIn.activation} error={signIn.error} phone={phone} onOpen={signIn.open} onCancel={signIn.cancel} />
+    <SignInDialog
+      activation={signIn.activation}
+      error={signIn.error}
+      phone={phone}
+      onOpen={() => {
+        const url = koboActivateUrl(signIn.activation!);
+        if (onOpenWeb) onOpenWeb(url);
+        else void api.koboOpenActivate().catch(() => toast("kobo.com/activate couldn't be opened."));
+      }}
+      onCancel={signIn.cancel}
+    />
   );
   const startError = !signIn.activation && signIn.error;
 
