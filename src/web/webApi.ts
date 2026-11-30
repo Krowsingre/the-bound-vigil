@@ -8,6 +8,8 @@ import { printInBrowser } from "../print/inBrowser";
 import { browseStub } from "../preview/browse";
 import type { Api } from "../api";
 import type {
+  GoalPeriod,
+  ReadingGoal,
   Annotation,
   AnnotationKind,
   BookId,
@@ -33,7 +35,7 @@ import type {
   TimeSpent,
 } from "../api/types";
 import { matches, usable } from "../collections/rules";
-import { cleanTag, isAudio, queryBooks, tagCounts } from "../lib/queryBooks";
+import { cleanTag, isAudio, isDocument, queryBooks, tagCounts } from "../lib/queryBooks";
 import { cleanValue, DETAIL_FIELDS, listOf, suggestionsFrom } from "../lib/details";
 import { copyName } from "../lib/format";
 import { DESKTOP_ONLY as SENDING_DESKTOP_ONLY } from "../ereaders/ereaders";
@@ -544,6 +546,14 @@ export async function webApi(): Promise<Api> {
   const AVATAR = "profile.avatar";
   /** The library's profile picture, shared by every device; else one this browser kept before pictures synced. */
   const DEVICE_NAME = "profile.device";
+  const GOAL_PERIODS: GoalPeriod[] = ["day", "week", "month", "year"];
+  /** The synced reading goal, or null when there isn't one (0 books takes it away). */
+  const readingGoal = (): ReadingGoal | null => {
+    const row = library.row("reading_goal", ["me"]);
+    const books = Number(row?.books ?? 0);
+    const period = row?.period as GoalPeriod;
+    return books > 0 && GOAL_PERIODS.includes(period) ? { books, period } : null;
+  };
   const profile = () => {
     const row = library.row("profile", ["me"]);
     const avatar = row?.avatar;
@@ -673,14 +683,20 @@ export async function webApi(): Promise<Api> {
         },
         activity: null,
         finishedDates: all
-          .filter((b) => b.status === "read" && b.finishedAt)
+          .filter((b) => b.status === "read" && b.finishedAt && !isDocument(b.format))
           .map((b) => b.finishedAt!)
           .sort()
           .reverse(),
         archiveCounts: queryBooks(all, { kind: "books", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
         resonanceCounts: queryBooks(all, { kind: "audiobooks", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
+        readingGoal: readingGoal(),
         sync: sync.status(),
       };
+    },
+    setReadingGoal: async (books, period) => {
+      if (!GOAL_PERIODS.includes(period)) throw new Error("Choose a day, week, month or year.");
+      library.write("reading_goal", { id: "me", books: Math.max(0, Math.floor(books)), period, updated_at: now() });
+      return readingGoal();
     },
     queueImports: async (paths) => phoneImports.queue(paths),
     importQueue: async () => phoneImports.view(),
