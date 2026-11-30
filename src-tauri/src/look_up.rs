@@ -144,7 +144,7 @@ pub async fn apple_translate_ready() -> Result<bool, String> {
             let check = tauri::async_runtime::spawn_blocking(tauri_plugin_tbv_ios::book_translate_check).await.map_err(|e| e.to_string()).and_then(|c| c);
             #[cfg(target_os = "macos")]
             let check: Result<(bool, String), String> = Ok((mac::book_translate_ready(), String::new()));
-            let what = format!("Apple Translate on {system} {shown}: {}", if ready { "offered" } else { format!("needs {system} {needed}") });
+            let what = format!("Apple Translate on {system} {shown}: {}", if ready { "offered".to_string() } else { format!("needs {system} {needed}") });
             let problem = match check {
                 Ok((true, _)) => None,
                 Ok((false, why)) if why.is_empty() => Some("Apple's own check said no.".to_string()),
