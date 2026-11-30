@@ -1026,6 +1026,8 @@ export function previewApi(): Api {
     setAccountName: async (name) => (profile = { ...profile, name: name.trim() || null }),
     setDeviceName: async (name) => (profile = { ...profile, deviceName: name.trim() || "This computer" }),
     friends: async () => friends,
+    // `?friends`: Share to Oathkin can be tried (nothing is sent).
+    ...(params.has("friends") ? { sendToFriend: async (bookIds: string[]) => ({ shared: bookIds.length, skipped: [] as [string, string][] }) } : {}),
     saveFriend: async (code, name) => {
       const letters = code.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^TBV(?=.{8}$)/, "");
       if (!/^[2-9A-HJKMNP-Z]{8}$/.test(letters)) throw new Error("that isn't a Signet. They look like TBV-7K3Q-9F2M");
