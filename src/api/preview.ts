@@ -1171,7 +1171,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.180.0", version: "0.180.0", notes: "The Bound Vigil 0.180.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.181.0", version: "0.181.0", notes: "The Bound Vigil 0.181.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
