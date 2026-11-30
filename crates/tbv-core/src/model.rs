@@ -377,6 +377,10 @@ pub struct LibraryQuery {
     pub pinned_first: bool,
     #[serde(default)]
     pub group_series: bool,
+    /// One by one, but with what the series stacks would hold: books and
+    /// documents of a series they share (Select all of a stacked list).
+    #[serde(default)]
+    pub stack_members: bool,
     pub mix_series: bool,
     pub omit_facets: bool,
     pub series_cover_choices: std::collections::BTreeMap<String, String>,

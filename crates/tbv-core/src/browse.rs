@@ -42,6 +42,34 @@ pub(crate) fn kind_condition(kind: ItemKind) -> String {
     }
 }
 
+/// Books and documents in one series share its stack (embre, 30 November):
+/// the test for books of one kind, and of the other of those two kinds when
+/// in a series this kind has too. `book_from` is the list looked through.
+/// Audiobooks keep to themselves.
+fn kind_with_series(kind: ItemKind, book_from: &str, pinned_apart: bool) -> String {
+    let other = match kind {
+        ItemKind::Books => ItemKind::Documents,
+        ItemKind::Documents => ItemKind::Books,
+        ItemKind::Audiobooks => return kind_condition(kind),
+    };
+    let own = kind_condition(kind);
+    // A pinned item is its own card, not part of a stack.
+    let unpinned = if pinned_apart { " AND b.pinned_at IS NULL" } else { "" };
+    format!(
+        "({own} OR ({other}{unpinned} AND NULLIF(trim({SERIES}), '') IS NOT NULL AND tbv_fold(trim({SERIES})) IN (
+            SELECT tbv_fold(trim({SERIES})) {book_from} AND {own} AND NULLIF(trim({SERIES}), '') IS NOT NULL)))",
+        other = kind_condition(other),
+    )
+}
+
+/// Books or documents: both, for a series' stack.
+fn stack_kind_condition(kind: ItemKind) -> String {
+    match kind {
+        ItemKind::Audiobooks => kind_condition(kind),
+        _ => format!("NOT ({})", kind_condition(ItemKind::Audiobooks)),
+    }
+}
+
 /// Title without a leading "The", "A" or "An", so "The Hobbit" sorts under H.
 fn sort_title() -> String {
     sort_title_value(TITLE)
@@ -279,7 +307,14 @@ impl Library {
         }
 
         if let Some(kind) = query.kind {
-            conditions.push(kind_condition(kind));
+            conditions.push(if !query.series.is_empty() {
+                // One series: its books and documents together.
+                stack_kind_condition(kind)
+            } else if query.group_series || query.stack_members {
+                kind_with_series(kind, &book_from, query.pinned_first)
+            } else {
+                kind_condition(kind)
+            });
         }
 
         if let Some(pinned) = query.pinned {
@@ -423,7 +458,7 @@ impl Library {
         }
         let choices = serde_json::to_string(&query.series_cover_choices).unwrap_or_else(|_| "{}".into());
         let keys = serde_json::to_string(&names.keys().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
-        let kind = query.kind.map(|kind| format!(" AND {}", kind_condition(kind))).unwrap_or_default();
+        let kind = query.kind.map(|kind| format!(" AND {}", stack_kind_condition(kind))).unwrap_or_default();
         let series = format!("tbv_fold(trim({SERIES}))");
         let order = sort_title();
         let sql = format!(
@@ -506,7 +541,7 @@ impl Library {
     /// at the library, without checking each file (embre, 21 November: checking every
     /// downloaded book's file, page after page, made a big Archive very slow).
     pub fn series_here(&self, kind: Option<ItemKind>, audio_type: Option<&str>) -> Result<SeriesHere> {
-        let mut only = kind.map(|kind| format!(" AND {}", kind_condition(kind))).unwrap_or_default();
+        let mut only = kind.map(|kind| format!(" AND {}", stack_kind_condition(kind))).unwrap_or_default();
         if audio_type.is_some() {
             only.push_str(" AND COALESCE(b.audio_type, 'audiobook') = ?1");
         }
@@ -1183,6 +1218,48 @@ mod tests {
         library.set_pinned(&c, true).unwrap();
         assert_eq!(stack(&library, 0).books[0].id, c);
         assert_eq!(stack(&library, 1).series_counts.get(&a), Some(&2));
+    }
+
+    #[test]
+    fn books_and_documents_in_one_series_share_its_stack() {
+        let (dir, mut library) = open_temp_library();
+        let series = r#"<meta name="calibre:series" content="Shared Series"/>"#;
+        let book = add_with(&mut library, dir.path(), "Novel", "Writer", series);
+        let notes = dir.path().join("Series_Notes.txt");
+        std::fs::write(&notes, "Chapter 1\n\nNotes.").unwrap();
+        let ImportResult::Imported { book_id: doc, .. } = &library.import_files(&[notes])[0] else { panic!() };
+        let lone = dir.path().join("Lone_Notes.txt");
+        std::fs::write(&lone, "Chapter 1\n\nAlone.").unwrap();
+        let ImportResult::Imported { book_id: alone, .. } = &library.import_files(&[lone])[0] else { panic!() };
+        let named = |name: &str| [crate::details::DetailChange { field: "series".into(), value: Some(name.into()) }];
+        library.edit_details(std::slice::from_ref(doc), &named("shared series")).unwrap();
+        library.edit_details(std::slice::from_ref(alone), &named("Documents Only")).unwrap();
+        let page = |kind, f: &dyn Fn(&mut LibraryQuery)| library.library_page(&query(|q| {
+            q.kind = Some(kind);
+            q.sort = SortOrder::Title;
+            f(q);
+        })).unwrap();
+        let grouped = |q: &mut LibraryQuery| q.group_series = true;
+        // One stack of two in each tab; a series only of documents stays out of Books.
+        let books = page(ItemKind::Books, &grouped);
+        assert_eq!(books.total, 1);
+        assert_eq!(books.series_counts.get(&books.books[0].id), Some(&2));
+        let documents = page(ItemKind::Documents, &grouped);
+        assert_eq!(documents.total, 2);
+        let stack = documents.books.iter().find(|b| b.series.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("shared series"))).unwrap();
+        assert_eq!(documents.series_counts.get(&stack.id), Some(&2));
+        // Opened, the stack holds both, from either tab.
+        for kind in [ItemKind::Books, ItemKind::Documents] {
+            let mut opened: Vec<_> = page(kind, &|q| q.series = vec!["Shared Series".into()]).books.into_iter().map(|b| b.id).collect();
+            opened.sort();
+            let mut both = vec![book.clone(), doc.clone()];
+            both.sort();
+            assert_eq!(opened, both);
+        }
+        // Shown one by one, each tab keeps to its own kind.
+        assert_eq!(titles(&page(ItemKind::Books, &|_| {})), ["Novel"]);
+        // Select all of a stacked list takes what its stacks hold.
+        assert_eq!(page(ItemKind::Books, &|q| q.stack_members = true).total, 2);
     }
 
     #[test]
