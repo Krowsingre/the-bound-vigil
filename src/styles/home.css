@@ -1485,34 +1485,41 @@
   align-items: stretch;
   width: 100%;
   min-width: 0;
-  padding: 0;
+  min-height: 64px;
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
   background: var(--surface);
   color: var(--text);
-  text-align: left;
-  cursor: pointer;
+  overflow: hidden;
 }
 .home-desk .reading-goal {
   box-shadow: var(--shadow);
 }
-.reading-goal:hover {
-  border-color: var(--text-muted);
+.reading-goal > button {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 .reading-goal-label {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 12px;
-  padding: 14px 24px;
-  border-right: 1px solid var(--border);
-  font: 400 15px/1.2 var(--font-serif);
+  padding: 0 24px;
+  border-right: 1px solid var(--border) !important;
+  font: 400 15px/1.2 var(--font-serif) !important;
   letter-spacing: 0.22em;
   text-transform: uppercase;
   white-space: nowrap;
 }
-.reading-goal:hover .reading-goal-label {
-  background: var(--surface-sunk);
+.reading-goal-label:hover,
+.reading-goal.is-editing .reading-goal-label {
+  background: var(--surface-sunk) !important;
 }
 .reading-goal-body {
   display: flex;
@@ -1521,6 +1528,9 @@
   gap: 28px;
   min-width: 0;
   padding: 10px 24px;
+}
+.reading-goal-body:hover {
+  background: color-mix(in srgb, var(--surface-sunk) 50%, transparent) !important;
 }
 .reading-goal-period {
   display: grid;
@@ -1531,6 +1541,7 @@
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 .reading-goal-books {
   font: 400 18px/1.3 var(--font-serif);
@@ -1553,6 +1564,7 @@
 .reading-goal-count {
   flex: none;
   font: 400 17px var(--font-serif);
+  white-space: nowrap;
 }
 .reading-goal-pace {
   display: inline-flex;
@@ -1562,12 +1574,17 @@
   padding: 5px 14px;
   border-radius: 999px;
   font: 400 14px var(--font-serif);
+  white-space: nowrap;
   background: var(--surface-sunk);
   color: var(--text-muted);
 }
 .reading-goal-pace.is-on,
 .reading-goal-pace.is-met {
   background: color-mix(in srgb, var(--sync-ok) 18%, transparent);
+  color: var(--text);
+}
+.reading-goal-pace.is-behind {
+  background: color-mix(in srgb, var(--sync-busy) 20%, transparent);
   color: var(--text);
 }
 .reading-goal-pace.is-on svg,
@@ -1578,22 +1595,57 @@
   font: italic 400 15px var(--font-serif);
   color: var(--text-muted);
 }
+/* The goal's settings, in the strip where the progress was. */
+.reading-goal-form {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+  padding: 8px 16px 8px 24px;
+}
+.reading-goal-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.reading-goal-input {
+  width: 76px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s, 8px);
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px var(--font-serif);
+  text-align: center;
+}
+.reading-goal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
 /* On a phone, small, in the top bar where the search box was. */
 .reading-goal.is-compact {
-  flex: 1 1 auto;
-  height: 36px;
-  margin: 0 8px;
-  border-radius: 18px;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 44px;
+  margin: 0 6px;
+  border-radius: 14px;
 }
 .reading-goal.is-compact .reading-goal-label {
-  gap: 6px;
-  padding: 0 12px;
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  gap: 5px;
+  padding: 0 9px;
+  font-size: 10px !important;
+  letter-spacing: 0.1em;
+}
+.reading-goal.is-compact.is-editing .reading-goal-name {
+  display: none;
 }
 .reading-goal.is-compact .reading-goal-body {
   gap: 0;
-  padding: 0 14px 0 12px;
+  padding: 0 10px;
 }
 .reading-goal-compact {
   display: grid;
@@ -1601,24 +1653,64 @@
   gap: 4px;
   min-width: 0;
 }
+.reading-goal-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .reading-goal.is-compact .reading-goal-count {
-  font-size: 13px;
-  line-height: 1;
+  font-size: 12px;
+  line-height: 1.1;
+}
+.reading-goal.is-compact .reading-goal-kind {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.06em;
 }
 .reading-goal.is-compact .reading-goal-bar {
-  flex: none;
   height: 4px;
   min-width: 0;
+}
+.reading-goal.is-compact .reading-goal-pace {
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 1.3;
 }
 .reading-goal.is-compact .reading-goal-none {
   font-size: 13px;
   white-space: nowrap;
 }
-.reading-goal-dialog .reading-goal-periods {
-  align-self: start;
+.reading-goal.is-compact .reading-goal-form {
+  gap: 6px;
+  padding: 0 4px 0 8px;
 }
-.reading-goal-dialog .dialog-actions .reading-goal-remove {
-  margin-right: auto;
+.reading-goal.is-compact .reading-goal-field .reading-goal-kind {
+  display: none;
+}
+.reading-goal.is-compact .reading-goal-input {
+  width: 52px;
+  padding: 4px 6px;
+  font-size: 15px;
+}
+.reading-goal-select {
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 14px var(--font-serif);
+}
+.reading-goal.is-compact .reading-goal-actions {
+  gap: 0;
+}
+.reading-goal.is-compact .reading-goal-actions .icon-btn {
+  width: 30px;
+  height: 30px;
+}
+.reading-goal-save:not(:disabled) {
+  color: var(--accent);
 }
 
 /* A phone's Sanctum (embre's picture, 30 November): everything in cards. */
@@ -1639,112 +1731,179 @@
   box-shadow: var(--shadow);
   overflow: hidden;
 }
-.home-phone > .personal-activity .stat-value {
-  font-size: 20px;
+/* The arrows sit at the card's edges, never over what's in it. */
+.home-phone > .hero.is-turning {
+  padding-inline: 40px;
 }
-/* Recently added, In progress and Sigils side by side, small. */
+.home-phone .hero-where {
+  display: block;
+  font-size: 13px;
+}
+.home-phone .hero-progress .hero-percent {
+  display: none;
+}
+
+/* Recently added, In progress and Sigils side by side, small, as in the picture. */
 .home-trio {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 .home-trio > .section {
+  display: flex;
+  flex-direction: column;
   gap: 10px;
-  padding: 12px 10px;
+  padding: 12px 8px 10px;
+}
+.home-trio .section-head {
+  gap: 2px;
+  flex-wrap: nowrap;
+  align-items: center;
 }
 .home-trio .section-title {
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  min-width: 0;
+  font-size: 9px;
+  letter-spacing: 0.08em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home-trio .section-head {
-  gap: 4px;
-  flex-wrap: nowrap;
-}
 .home-trio .view-all {
   flex: none;
+  margin-left: auto;
+  padding: 0 2px;
   font-size: 0;
 }
 .home-trio .view-all span {
-  font-size: 15px;
+  font-size: 13px;
 }
+.home-trio .empty-note {
+  font-size: 11px;
+}
+/* Recently added: the newest one, a small cover and its title on one line. */
 .home-trio .shelf {
-  grid-template-columns: minmax(0, 1fr);
+  display: block;
 }
-.home-trio .shelf > li:nth-child(n + 2) {
+.home-trio .shelf > li:nth-child(n + 2),
+.home-trio .shelf-book .book-author,
+.home-trio .shelf .book-more {
   display: none;
 }
+.home-trio .shelf-book {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: 100%;
+}
 .home-trio .shelf-book .cover {
-  max-width: 82px;
+  width: 64px;
+  max-width: 64px;
   margin: 0 auto;
 }
 .home-trio .shelf-book .book-title {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   text-align: center;
-  font-size: 13px;
+  font-size: 12px;
 }
-.home-trio .shelf-book .book-author {
-  display: none;
-}
+/* In progress: three rows, a tiny cover, the title on one line, a bar and the percent. */
 .home-trio .progress-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+.home-trio .progress-row {
+  padding: 0;
 }
 .home-trio .progress-row .book-author,
 .home-trio .progress-row .book-more {
   display: none;
 }
 .home-trio .progress-open {
+  display: flex;
+  align-items: center;
   gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.home-trio .progress-open .cover-s,
+.home-trio .progress-open .cover {
+  width: 22px;
+  flex: none;
+}
+.home-trio .progress-text {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
 }
 .home-trio .progress-row .book-title {
-  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.2;
+}
+.home-trio .progress-line {
+  gap: 4px;
 }
 .home-trio .progress-line .num {
-  font-size: 10px;
+  font-size: 9px;
 }
+/* Sigils: two tiles, their names whole. */
 .home-trio .link-tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
 }
-.home-trio .link-tiles > li:nth-child(n + 3) {
+.home-trio .link-tiles > li:nth-child(n + 3),
+.home-trio .link-tile-edit {
   display: none;
 }
-.home-trio .empty-note {
-  font-size: 12px;
+.home-trio .link-tile {
+  aspect-ratio: 3 / 4;
+  min-height: 0;
+  gap: 4px;
+  padding: 4px 2px;
+}
+.home-trio .link-tile svg {
+  width: 18px;
+  height: 18px;
+}
+.home-trio .link-tile span {
+  max-width: 100%;
+  font-size: 9px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: center;
+}
+
+/* Personal Activity on a phone: tighter, plain labels as in the picture. */
+.home-phone > .personal-activity .stat-value {
+  font-size: 20px;
+}
+.home-phone > .personal-activity .stat-label {
+  font: 400 12px var(--font-serif);
+  font-variant: normal;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.home-phone > .personal-activity .activity-part-head h3 {
+  font-size: 14px;
 }
 .home-desk .personal-activity .stat-value,
 .home-desk .personal-activity .stat-label {
   grid-area: auto;
 }
-.reading-goal.is-compact {
-  flex: 1 1 0;
-}
-.home-trio .progress-open .cover-s {
-  width: 34px;
-  flex: none;
-}
-.home-trio .progress-row .book-title,
-.home-trio .shelf-book .book-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: normal;
-  line-height: 1.25;
-}
-.home-trio .progress-list {
-  grid-template-columns: minmax(0, 1fr);
-}
-.home-trio .progress-open .cover-s {
-  width: 30px;
-}
-.home-trio .progress-row .book-title {
-  font-size: 11px;
-}
-.home-trio .section-title {
-  letter-spacing: 0.08em;
-}
-.home-trio .link-tile-edit {
+/* Covers without a picture stay readable at these small sizes. */
+.home-trio .progress-open .cover-generated > * {
   display: none;
+}
+.home-trio .shelf-book .cover-title {
+  font-size: 10px;
+}
+.home-trio .shelf-book .cover-author {
+  font-size: 6px;
+  overflow-wrap: normal;
 }
