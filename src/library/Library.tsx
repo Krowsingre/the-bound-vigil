@@ -822,7 +822,7 @@ export function Library({
     try {
       const all = new Map(selected ?? []);
       for (let p = 0; ; p++) {
-        const got = await api.getLibrary({ ...query, pinned: undefined, groupSeries: false, page: p, pageSize: 200 });
+        const got = await api.getLibrary({ ...query, pinned: undefined, groupSeries: false, stackMembers: groupSeries, page: p, pageSize: 200 });
         got.books.forEach((b) => all.set(b.id, b));
         if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
       }

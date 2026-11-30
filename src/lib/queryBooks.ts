@@ -72,7 +72,7 @@ export const sameShelf = (b: BookPreview, kind: ItemKind | null | undefined) =>
 function sharedStacks(everything: BookPreview[], own: BookPreview[], q: LibraryQuery): BookPreview[] {
   if (!q.kind || q.kind === "audiobooks") return own;
   if (q.series?.length) return everything.filter((b) => sameShelf(b, q.kind));
-  if (!q.groupSeries) return own;
+  if (!q.groupSeries && !q.stackMembers) return own;
   const key = (b: BookPreview) => b.series?.trim().toLowerCase();
   const names = new Set(own.map(key).filter(Boolean));
   return everything.filter((b) => ofKind(b, q.kind) || (sameShelf(b, q.kind) && !(q.pinnedFirst && b.pinnedAt) && names.has(key(b))));

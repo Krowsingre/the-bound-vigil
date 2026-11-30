@@ -363,6 +363,7 @@ test("books and documents in one series share its stack in both tabs", () => {
   const opened = queryBooks(books, { ...query, kind: "documents", groupSeries: false, series: ["Shared series"] }, 0);
   expect(opened.books.map(({ id }) => id).sort()).toEqual([books[0].id, books[1].id].sort());
   expect(queryBooks(books, { ...query, groupSeries: false }, 0).books.map(({ id }) => id)).toEqual([books[0].id]);
+  expect(queryBooks(books, { ...query, groupSeries: false, stackMembers: true }, 0).total).toBe(2);
 });
 
 test("series details report the filtered count and offer to show the rest", async () => {

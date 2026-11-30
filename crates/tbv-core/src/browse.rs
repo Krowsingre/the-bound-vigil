@@ -310,7 +310,7 @@ impl Library {
             conditions.push(if !query.series.is_empty() {
                 // One series: its books and documents together.
                 stack_kind_condition(kind)
-            } else if query.group_series {
+            } else if query.group_series || query.stack_members {
                 kind_with_series(kind, &book_from, query.pinned_first)
             } else {
                 kind_condition(kind)
@@ -1258,6 +1258,8 @@ mod tests {
         }
         // Shown one by one, each tab keeps to its own kind.
         assert_eq!(titles(&page(ItemKind::Books, &|_| {})), ["Novel"]);
+        // Select all of a stacked list takes what its stacks hold.
+        assert_eq!(page(ItemKind::Books, &|q| q.stack_members = true).total, 2);
     }
 
     #[test]

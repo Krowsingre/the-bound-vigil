@@ -89,10 +89,8 @@ export function initialView(kind: ItemKind = "books"): LibraryView {
     const saved = JSON.parse(localStorage.getItem(keyOf(kind)) ?? "{}") as Partial<Omit<LibraryView, "layout">> & { layout?: Layout | "series" };
     if (SORTS.some((s) => s.sort === saved.sort)) view.sort = saved.sort!;
     if (saved.layout === "grid" || saved.layout === "list" || saved.layout === "compact") view.layout = saved.layout;
-    if (kind !== "documents") {
-      if (saved.layout === "series") view.seriesGrouping = "seriesFirst";
-      else if (saved.seriesGrouping === "mixed" || saved.seriesGrouping === "seriesFirst") view.seriesGrouping = saved.seriesGrouping;
-    }
+    if (saved.layout === "series") view.seriesGrouping = "seriesFirst";
+    else if (saved.seriesGrouping === "mixed" || saved.seriesGrouping === "seriesFirst") view.seriesGrouping = saved.seriesGrouping;
     view.hideRead = saved.hideRead === true;
   } catch {
     /* fall back to defaults */
