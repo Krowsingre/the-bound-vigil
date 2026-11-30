@@ -427,6 +427,48 @@
 .sync-ring.is-waiting svg {
   animation: sync-ring-turn 1.2s linear infinite;
 }
+/* With a picture the ring sits under the small sync circle and starts at its lower edge
+   (79 degrees round from the right), so it never runs beneath it (embre, 30 November). */
+.has-avatar .sync-ring {
+  z-index: 1;
+}
+.has-avatar .sync-badge {
+  z-index: 2;
+}
+.has-avatar .sync-ring svg {
+  transform: rotate(79deg);
+}
+.has-avatar .sync-ring.is-waiting svg {
+  animation-name: sync-ring-turn-avatar;
+}
+@keyframes sync-ring-turn-avatar {
+  from {
+    transform: rotate(79deg);
+  }
+  to {
+    transform: rotate(439deg);
+  }
+}
+/* The sync arrows turn while a sync runs. */
+.sync-syncing .sync-badge svg,
+.sync-syncing > svg {
+  animation: sync-icon-turn 1.6s linear infinite;
+}
+@keyframes sync-icon-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+:root[data-reduce-motion] .sync-syncing .sync-badge svg,
+:root[data-reduce-motion] .sync-syncing > svg {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-syncing .sync-badge svg,
+  .sync-syncing > svg {
+    animation: none;
+  }
+}
 @keyframes sync-ring-turn {
   from {
     transform: rotate(-90deg);
@@ -439,7 +481,8 @@
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .sync-ring.is-waiting svg {
+  .sync-ring.is-waiting svg,
+  .has-avatar .sync-ring.is-waiting svg {
     animation: none;
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { HomeViewModel, SmartKind } from "../api/types";
 import { startupStep } from "../splash/startup";
@@ -11,7 +12,8 @@ import { useNarrow } from "../lib/useNarrow";
 import { makeBookActions } from "./bookActions";
 import { CompendiumRow } from "./CompendiumRow";
 import { InProgress } from "./InProgress";
-import { ReadingActivity } from "./ReadingActivity";
+import { PersonalActivity } from "./PersonalActivity";
+import { ReadingGoalControl } from "./ReadingGoal";
 import { RecentlyAdded } from "./RecentlyAdded";
 import { QuickLinks } from "./QuickLinks";
 import { ResumeHero } from "./ResumeHero";
@@ -54,6 +56,9 @@ export function Home({
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const toast = useToast();
+  // A phone's top bar holds the reading goal in the search box's place.
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeaderSlot(narrow ? document.getElementById("header-page-start") : null), [narrow]);
 
   useEffect(() => {
     let current = true;
@@ -126,39 +131,49 @@ export function Home({
     );
   }
 
-  // On a computer: cards in three rows, as in embre's picture. A phone keeps its own layout.
+  const activity = !activityHidden && (
+    <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} />
+  );
+  const goal = !activityHidden && (
+    <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
+  );
+  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} />;
+  const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
+  const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
+  const sigils = <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
+
+  // On a computer: cards in rows, as in embre's pictures; the reading goal is a strip
+  // above Recently added, In progress and Sigils (30 November).
   if (!narrow)
     return (
       <div className="home home-desk">
         {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
-        {!activityHidden && <ReadingActivity finished={home.libraryCounts.read} finishedDates={home.finishedDates} refreshKey={refreshKey} wide />}
-        <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} />
+        {activity}
+        {seriesNews}
         <WatchNewsRow onOpenLink={openLink} />
-        <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus />
-        {!activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />}
-        <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />
+        {goal && <div className="home-goal">{goal}</div>}
+        {recent}
+        {inProgress}
+        {sigils}
         <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
         <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onViewAll={() => onNavigate("collections")} />
       </div>
     );
 
+  // A phone (embre's picture, 30 November): the goal in the top bar, then cards, with
+  // Recently added, In progress and Sigils side by side, and Personal Activity last.
   return (
-    <div className="home">
-      <div className="home-top">
-        {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
-        {!activityHidden && <ReadingActivity finished={home.libraryCounts.read} finishedDates={home.finishedDates} refreshKey={refreshKey} />}
+    <div className="home home-phone">
+      {goal && headerSlot && createPortal(goal, headerSlot)}
+      {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
+      <div className="home-trio">
+        {recent}
+        {inProgress}
+        {sigils}
       </div>
-      <div className="home-middle">
-        {!activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} />}
-        <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} />
-        <WatchNewsRow onOpenLink={openLink} />
-        <RecentlyAdded
-          books={home.recentlyAdded}
-          actions={actions}
-          onOpenSeries={onOpenSeries ?? openLibrary}
-          onViewAll={() => onOpenCompendium("recently_added")}
-        />
-      </div>
+      {seriesNews}
+      <WatchNewsRow onOpenLink={openLink} />
+      {activity}
     </div>
   );
 }

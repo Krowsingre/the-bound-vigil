@@ -104,6 +104,16 @@ async fn owned_titles(state: State<'_, AppLibrary>, titles: Vec<String>) -> Comm
 }
 
 #[tauri::command]
+async fn reading_goal(state: State<'_, AppLibrary>) -> CommandResult<Option<tbv_core::goal::ReadingGoal>> {
+    with_library(state, |library| library.reading_goal()).await
+}
+
+#[tauri::command]
+async fn set_reading_goal(state: State<'_, AppLibrary>, books: u32, period: String) -> CommandResult<Option<tbv_core::goal::ReadingGoal>> {
+    with_library(state, move |library| library.set_reading_goal(books, &period)).await
+}
+
+#[tauri::command]
 async fn sanctum_links(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::sanctum_links::SanctumLink>> {
     with_library(state, |library| library.sanctum_links()).await
 }
@@ -2588,6 +2598,8 @@ pub fn run() {
             get_home,
             owned_titles,
             sanctum_links,
+            reading_goal,
+            set_reading_goal,
             add_sanctum_link,
             update_sanctum_link,
             set_sanctum_link_picture_file,

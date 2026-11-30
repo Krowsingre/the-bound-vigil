@@ -864,6 +864,16 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v55: the reading goal (embre, 30 November): books to finish in a day,
+    // week, month or year. One row, 'me'. Synced.
+    r#"
+    CREATE TABLE reading_goal (
+        id TEXT PRIMARY KEY,
+        books INTEGER NOT NULL,
+        period TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

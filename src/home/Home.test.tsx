@@ -83,7 +83,7 @@ test("an empty library offers import and invents nothing", async () => {
   expect(screen.getByRole("button", { name: /Import books/ })).toBeEnabled();
   fireEvent.click(screen.getByRole("button", { name: /Join an existing library/ }));
   expect(onNavigate).toHaveBeenCalledWith("sync");
-  expect(screen.queryByText(/Reading activity/i)).toBeNull();
+  expect(screen.queryByText(/Personal activity/i)).toBeNull();
 });
 
 test("a library with nothing in progress invites the reader to begin", async () => {
@@ -95,8 +95,10 @@ test("a library with nothing in progress invites the reader to begin", async () 
   renderHome();
   expect(await screen.findByText("Begin reading")).toBeInTheDocument();
   expect(screen.getAllByText("Dracula").length).toBeGreaterThan(0);
-  // No reading has been recorded yet, so it says where the time will show.
-  expect(await screen.findByText(/Time spent reading and listening adds up here/)).toBeInTheDocument();
+  // Personal Activity counts the Archive and Resonance; with no goal, the strip says so.
+  expect(screen.getByText("Personal activity")).toBeInTheDocument();
+  expect(screen.getByText("Unplayed")).toBeInTheDocument();
+  expect(screen.getByText("No goal set")).toBeInTheDocument();
 });
 
 test("the resume hero shows the in-progress book and other devices' positions", async () => {

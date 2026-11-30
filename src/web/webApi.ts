@@ -677,6 +677,8 @@ export async function webApi(): Promise<Api> {
           .map((b) => b.finishedAt!)
           .sort()
           .reverse(),
+        archiveCounts: queryBooks(all, { kind: "books", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
+        resonanceCounts: queryBooks(all, { kind: "audiobooks", shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1 }, 0).counts,
         sync: sync.status(),
       };
     },

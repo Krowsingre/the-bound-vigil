@@ -5,6 +5,8 @@
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
 import type { Found } from "../lib/onlineDetails";
 import type {
+  GoalPeriod,
+  ReadingGoal,
   Suggestion,
   AiProvider,
   AiSetup,
@@ -707,6 +709,8 @@ export interface Api {
   /** Saves a theme: a new one when it has no id. */
   saveCustomTheme(theme: CustomTheme): Promise<CustomTheme>;
   removeCustomTheme(id: string): Promise<void>;
+  /** Sets the reading goal, on every device; 0 books takes it away. */
+  setReadingGoal?(books: number, period: GoalPeriod): Promise<ReadingGoal | null>;
   /** Sanctum's own Quick Links, apart from Discover's. */
   sanctumLinks(): Promise<SanctumLink[]>;
   addSanctumLink(title: string, target: string, icon: string, picture: string): Promise<SanctumLink>;
@@ -1552,6 +1556,7 @@ function appApi(): Api {
     customThemes: async () => (await core).invoke<CustomTheme[]>("custom_themes"),
     saveCustomTheme: async (theme) => (await core).invoke<CustomTheme>("save_custom_theme", { theme }),
     removeCustomTheme: async (id) => (await core).invoke("remove_custom_theme", { id }),
+    setReadingGoal: async (books, period) => (await core).invoke<ReadingGoal | null>("set_reading_goal", { books, period }),
     sanctumLinks: async () => (await core).invoke<SanctumLink[]>("sanctum_links"),
     addSanctumLink: async (title, target, icon, picture) => (await core).invoke<SanctumLink>("add_sanctum_link", { title, target, icon, picture }),
     updateSanctumLink: async (id, title, target, icon, picture) => (await core).invoke("update_sanctum_link", { id, title, target, icon, picture }),

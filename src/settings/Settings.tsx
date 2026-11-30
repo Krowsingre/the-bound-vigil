@@ -56,8 +56,12 @@ const own = (tab: SettingsTab): DeskPage => ({ tab, label: tabOf(tab).label, ico
  * tags, duplicates, deleted books, reading history and the Scribe export.
  */
 const DESK_GROUPS: DeskPage[][] = [
+  // About sits under Account, on a line of its own (embre, 30 November).
   [
     own("account"),
+    { tab: "about", label: "About", icon: "info", holds: ["about", "advanced"] },
+  ],
+  [
     own("appearance"),
     own("reading"),
     { tab: "collections", label: "Library", icon: "library", holds: ["collections"] },
@@ -74,9 +78,6 @@ const DESK_GROUPS: DeskPage[][] = [
     { tab: "activity", label: "Activity", icon: "activity", holds: ["activity"] },
   ],
   [{ tab: "accessibility", label: "Accessibility", icon: "accessibility", holds: ["accessibility", "shortcuts"] }],
-  // About is back on the computer (embre, 28 November), with Troubleshooting from Advanced,
-  // under its own line (28 November).
-  [{ tab: "about", label: "About", icon: "info", holds: ["about", "advanced"] }],
 ];
 const DESK_PAGES = DESK_GROUPS.flat();
 /** Sections that moved to another page on a computer, as "tab/section". */
@@ -500,7 +501,10 @@ export function Settings({
 
 /** A phone's list of pages: coloured icons in groups, as an iPhone's own Settings (embre, 28 November). */
 const PHONE_GROUPS: { tab: SettingsTab; label: string; icon: IconName; color: string }[][] = [
-  [{ tab: "account", label: "Account", icon: "person", color: "#8a8f98" }],
+  [
+    { tab: "account", label: "Account", icon: "person", color: "#8a8f98" },
+    { tab: "about", label: "About", icon: "info", color: "#8a8f98" },
+  ],
   [
     { tab: "appearance", label: "Appearance", icon: "palette", color: "#5b7fa6" },
     { tab: "reading", label: "Reading", icon: "readingA", color: "#a0714f" },
@@ -519,7 +523,6 @@ const PHONE_GROUPS: { tab: SettingsTab; label: string; icon: IconName; color: st
   ],
   [
     { tab: "accessibility", label: "Accessibility", icon: "accessibility", color: "#3a6fd8" },
-    { tab: "about", label: "About", icon: "info", color: "#8a8f98" },
   ],
 ];
 

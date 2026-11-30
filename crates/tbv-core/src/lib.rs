@@ -45,6 +45,7 @@ pub mod oauth;
 pub mod people;
 pub mod opds;
 pub mod profile;
+pub mod goal;
 pub mod activation;
 pub mod apple_attest;
 pub mod provenance;

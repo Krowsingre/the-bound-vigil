@@ -154,6 +154,9 @@ impl Library {
             finished_dates: self.finished_dates()?,
             suggested: self.suggested_from_shelves()?,
             read_authors: self.read_authors()?,
+            archive_counts: self.shelf_counts_of(Some(crate::model::ItemKind::Books))?,
+            resonance_counts: self.shelf_counts_of(Some(crate::model::ItemKind::Audiobooks))?,
+            reading_goal: self.reading_goal()?,
             sync: self.sync_status()?,
         })
     }
@@ -204,14 +207,17 @@ impl Library {
         titles.iter().map(|t| Ok(statement.query_row([t.trim()], |r| r.get(0))?)).collect()
     }
 
-    /// When books were finished in the last 400 days, newest first.
+    /// When books and audiobooks were finished in the last 400 days, newest
+    /// first, for the reading goal. Documents aren't counted.
     fn finished_dates(&self) -> Result<Vec<IsoUtc>> {
         let since = (chrono::Utc::now() - chrono::Duration::days(400)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let mut statement = self.conn.prepare(
+        let docs = DOCUMENT_FORMATS.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>().join(", ");
+        let mut statement = self.conn.prepare(&format!(
             "SELECT finished_at FROM books
              WHERE deleted_at IS NULL AND same_as IS NULL AND hidden_at IS NULL AND status = 'read' AND finished_at >= ?1
+               AND format NOT IN ({docs})
              ORDER BY finished_at DESC",
-        )?;
+        ))?;
         let rows = statement.query_map([since], |r| r.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }

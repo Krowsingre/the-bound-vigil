@@ -36,8 +36,10 @@ export const Header = forwardRef<
     addressLabel?: string;
     /** Drops down under the box while typing (Discover's suggestions); `done` empties and leaves the box. */
     typingPanel?: (typed: string, done: () => void) => ReactNode;
+    /** No search box: a phone's Sanctum shows the reading goal in its place (embre, 30 November). */
+    noSearch?: boolean;
   }
->(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, ...menu }, searchRef) {
+>(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, noSearch, ...menu }, searchRef) {
   const [typing, setTyping] = useState(false);
   const [clipboardReady, setClipboardReady] = useState(false);
   const revision = useRef(0);
@@ -86,7 +88,7 @@ export const Header = forwardRef<
       {pageAction}
       {/* A page can put its own things here (Scribe's open book: its title, Preview and •••). */}
       <div id="header-page-start" className="header-slot" />
-      <form
+      {!noSearch && <form
         className="search"
         role="search"
         onSubmit={(e) => {
@@ -162,7 +164,7 @@ export const Header = forwardRef<
         />
         {searchEnd}
         {typing && typingPanel?.(search, done)}
-      </form>
+      </form>}
       <div id="header-page-end" className="header-slot" />
       <div className="header-spacer" data-tauri-drag-region />
       <SyncMenu sync={sync} profile={profile} {...menu} />
