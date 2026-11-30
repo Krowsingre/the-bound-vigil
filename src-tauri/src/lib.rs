@@ -2433,7 +2433,7 @@ pub fn run() {
             shared::ready(app.handle(), &data_dir);
             // And books from TBV's own share-sheet add-on, now and each time
             // TBV comes back on screen, when iCloud's changes are read too.
-            #[cfg(target_os = "ios")]
+            #[cfg(any(target_os = "ios", target_os = "macos"))]
             {
                 let app = app.handle().clone();
                 std::thread::spawn(move || shared::check(&app));
