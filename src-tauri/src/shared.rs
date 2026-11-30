@@ -82,9 +82,12 @@ pub fn check(app: &AppHandle) {
         drop(taking);
         // Sent from Oathkin as a collection (embre, 30 November): FriendShare
         // leaves its name in the batch, and the books come in as a new one.
-        let collection = std::fs::read_to_string(batch.join(COLLECTION_FILE))
-            .ok()
-            .and_then(|name| crate::imports::IntoCollection::named(&name, true));
+        // A retry of the books that didn't come in finishes the same collection.
+        let collection = std::fs::read_to_string(batch.join(COLLECTION_FILE)).ok().and_then(|name| {
+            let library = app.try_state::<AppLibrary>()?;
+            let library = library.0.lock().ok()?;
+            crate::imports::IntoCollection::received(&library, &name, batch.join(COLLECTION_ID_FILE))
+        });
         bring_in(app, files, vec![batch], collection);
     }
 }
@@ -93,6 +96,9 @@ pub fn check(app: &AppHandle) {
 /// Hidden, so it's never taken for a book.
 #[cfg(target_os = "ios")]
 const COLLECTION_FILE: &str = ".collection";
+/// The id of the collection made for it, kept for a retry.
+#[cfg(target_os = "ios")]
+const COLLECTION_ID_FILE: &str = ".collection-id";
 
 /// The books in a share batch: its files, and any unpacked EPUB folder as
 /// one book (Apple Books shares its books that way), never its pages.

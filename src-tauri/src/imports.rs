@@ -108,6 +108,9 @@ pub type Hold = Arc<dyn Send + Sync>;
 /// leaves no empty collection behind.
 pub struct IntoCollection {
     name: String,
+    /// Where the made collection's id is written (a received batch), so a
+    /// retry of the books that didn't come in finishes the same collection.
+    remember: Option<PathBuf>,
     /// Always a new collection (a send from Oathkin), even when one by this
     /// name is here already. Otherwise one made by hand with this name is used.
     fresh: bool,
@@ -117,7 +120,18 @@ pub struct IntoCollection {
 impl IntoCollection {
     pub fn named(name: &str, fresh: bool) -> Option<Arc<Self>> {
         let name = name.trim();
-        (!name.is_empty()).then(|| Arc::new(Self { name: name.to_string(), fresh, id: Mutex::new(None) }))
+        (!name.is_empty()).then(|| Arc::new(Self { name: name.to_string(), fresh, remember: None, id: Mutex::new(None) }))
+    }
+
+    /// A new collection for a received batch, or the one an earlier try of
+    /// that batch made (its id in `remember`), while it's still there.
+    pub fn received(library: &Library, name: &str, remember: PathBuf) -> Option<Arc<Self>> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let earlier = std::fs::read_to_string(&remember).ok().map(|id| id.trim().to_string()).filter(|id| library.collection(id).is_ok());
+        Some(Arc::new(Self { name: name.to_string(), fresh: true, remember: Some(remember), id: Mutex::new(earlier) }))
     }
 
     fn put(&self, library: &Library, book_id: &tbv_core::model::BookId) -> tbv_core::Result<()> {
@@ -130,6 +144,9 @@ impl IntoCollection {
                     Some(id) => id,
                     None => library.new_hand_made_collection(&self.name)?,
                 };
+                if let Some(file) = &self.remember {
+                    let _ = std::fs::write(file, &made);
+                }
                 *empty = Some(made.clone());
                 made
             }
@@ -390,6 +407,7 @@ impl Imports {
             Ok(mut queue) => {
                 let done: Vec<u64> = queue.items.iter().filter(|i| i.stage == Stage::Done).map(|i| i.id).collect();
                 queue.items.retain(|i| i.stage != Stage::Done);
+                queue.collections.retain(|id, _| !done.contains(id));
                 done.iter().filter_map(|id| queue.holds.remove(id)).collect()
             }
             Err(_) => Vec::new(),
@@ -405,10 +423,11 @@ impl Imports {
             let path = queue.items.iter()
                 .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. })))
                 .map(|i| PathBuf::from(&i.path))?;
-            Some((path, queue.holds.remove(&id)))
+            // It still goes in the collection its import was for.
+            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id)))
         });
-        let Some(source) = source else { return false };
-        self.enqueue_sources(app, library, vec![source], None) == 1
+        let Some((source, collection)) = source else { return false };
+        self.enqueue(app, library, vec![source], None, false, None, collection) == 1
     }
 
     fn work(&self, app: &AppHandle, library: &Arc<Mutex<Library>>) {
@@ -436,12 +455,21 @@ impl Imports {
                 (queue.series.remove(&id), queue.collections.remove(&id))
             }).unwrap_or_default();
             // Every book it brought, also one already here, so the collection is whole.
-            if let (Some(collection), ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. }) = (collection, &result) {
-                if let Ok(library) = library.lock() {
-                    if let Err(e) = collection.put(&library, book_id) {
-                        eprintln!("couldn't put an imported book in its collection: {e}");
+            match (collection, &result) {
+                (Some(collection), ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. }) => {
+                    if let Ok(library) = library.lock() {
+                        if let Err(e) = collection.put(&library, book_id) {
+                            eprintln!("couldn't put an imported book in its collection: {e}");
+                        }
                     }
                 }
+                // Kept for "Add anyway", which brings it into the same collection.
+                (Some(collection), ImportResult::SkippedDeleted { .. }) => {
+                    if let Ok(mut queue) = self.queue.lock() {
+                        queue.collections.insert(id, collection);
+                    }
+                }
+                _ => {}
             }
             // Only books this import added: one already here keeps its series.
             // No number (embre, 30 November), not even one the file carries.
