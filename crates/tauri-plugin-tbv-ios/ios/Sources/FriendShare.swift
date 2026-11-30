@@ -1,5 +1,9 @@
 import CloudKit
+#if os(iOS)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Send to Oathkin (embre, 28 November): books go only to someone saved in
 /// Oathkin, through Apple's CloudKit, with no server of TBV's own.
@@ -31,7 +35,9 @@ import UIKit
 /// down into the shared inbox the share-sheet add-on uses, and TBV adds them
 /// as it does shared books. Sends older than 30 days are deleted, with their
 /// Deliveries, so the sender's iCloud doesn't fill up.
-@available(iOS 15.0, *)
+// Also built into the Mac app: src-tauri/mac/Sources/TbvMac/FriendShare.swift
+// is a link to this file, and FriendShareMac.swift calls it from Rust.
+@available(iOS 15.0, macOS 12.0, *)
 final class TbvFriendShare: NSObject {
   static let shared = TbvFriendShare()
   static let arrived = Notification.Name("TBVFriendBooksArrived")
@@ -48,6 +54,9 @@ final class TbvFriendShare: NSObject {
   private let gate = NSLock()
   private let keepDays: Double = 30
   private var started = false
+  /// Mac: where sends are brought down to (set by FriendShareMac.swift).
+  /// iPhone and iPad use the App Group the share-sheet add-on writes to.
+  static var inboxRoot: URL?
 
   /// Sends older than 30 days go even for someone who never sends again.
   /// A tapped share link isn't answered: books come in only through
@@ -117,7 +126,7 @@ final class TbvFriendShare: NSObject {
         switch found {
         case .failure(let error): done(.failure(error))
         case .success(.none):
-          done(.failure(Self.problem("They haven't opened TBV on an iPhone or iPad yet, so books can't reach them.")))
+          done(.failure(Self.problem("They haven't opened TBV on an iPhone, iPad or Mac yet, so books can't reach them.")))
         case .success(.some(let owner)):
           if owner == me {
             done(.failure(Self.problem("That Signet is on your own iCloud.")))
@@ -422,7 +431,7 @@ final class TbvFriendShare: NSObject {
         switch found {
         case .failure(let error): done(.failure(error))
         case .success(.none):
-          done(.failure(Self.problem("They haven't opened TBV on an iPhone or iPad yet, so the oath can't reach them.")))
+          done(.failure(Self.problem("They haven't opened TBV on an iPhone, iPad or Mac yet, so the oath can't reach them.")))
         case .success(.some(let owner)):
           if owner == me {
             done(.failure(Self.problem("That Signet is on your own iCloud.")))
@@ -572,7 +581,12 @@ final class TbvFriendShare: NSObject {
   /// Copies each book into a new batch of the shared inbox, hidden until all
   /// are there, then tells TBV to look.
   private func bringDown(_ zone: CKRecordZone.ID, done: @escaping (Result<Int, Error>) -> Void) {
-    guard let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.krowsingre.theboundvigil") else {
+    #if os(iOS)
+    let root = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.krowsingre.theboundvigil")
+    #else
+    let root = Self.inboxRoot
+    #endif
+    guard let root = root else {
       done(.failure(Self.problem("TBV's shared storage is unavailable.")))
       return
     }
@@ -648,7 +662,11 @@ final class TbvFriendShare: NSObject {
     guard let ck = error as? CKError else { return error.localizedDescription }
     switch ck.code {
     case .notAuthenticated:
+      #if os(iOS)
       return "Sign in to iCloud in the Settings app first. TBV uses it to pass books between Oathkin."
+      #else
+      return "Sign in to iCloud in System Settings first. TBV uses it to pass books between Oathkin."
+      #endif
     case .quotaExceeded:
       return "Your iCloud storage is full, so the books couldn't be sent."
     case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited, .zoneBusy:
@@ -680,4 +698,6 @@ class FriendShareArgs: Decodable {
   let from: String?
   /// Inbox: the Signets saved in Oathkin.
   let oathkin: [String]?
+  /// Mac: the folder sends are brought down into.
+  let inbox: String?
 }

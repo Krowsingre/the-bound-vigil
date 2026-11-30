@@ -1,0 +1,1 @@
+../../../../crates/tauri-plugin-tbv-ios/ios/Sources/FriendShare.swift
