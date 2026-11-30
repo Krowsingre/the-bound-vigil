@@ -24,10 +24,11 @@ Read it in Adobe Digital Editions, or in the app of the store you bought it from
 const AT_ONCE: usize = 25;
 
 /// Whether an EPUB carries Adobe's lock (ADEPT). A font scrambled to keep it
-/// in the book doesn't count: that's not copy protection.
-pub fn adobe_locked(path: &Path) -> bool {
-    let Ok(file) = File::open(path) else { return false };
-    let Ok(mut zip) = ZipArchive::new(file) else { return false };
+/// in the book doesn't count: that's not copy protection. `None` when the
+/// file couldn't be looked inside (missing or unreadable): nothing is known then.
+pub fn adobe_locked(path: &Path) -> Option<bool> {
+    let file = File::open(path).ok()?;
+    let mut zip = ZipArchive::new(file).ok()?;
     let mut text = |name: &str| -> Option<String> {
         let mut entry = zip.by_name(name).ok()?;
         let mut bytes = Vec::new();
@@ -35,7 +36,7 @@ pub fn adobe_locked(path: &Path) -> bool {
         Some(String::from_utf8_lossy(&bytes).into_owned())
     };
     let adept = |s: &str| s.contains("ns.adobe.com/adept");
-    text("META-INF/rights.xml").is_some_and(|s| adept(&s)) || text("META-INF/encryption.xml").is_some_and(|s| adept(&s))
+    Some(text("META-INF/rights.xml").is_some_and(|s| adept(&s)) || text("META-INF/encryption.xml").is_some_and(|s| adept(&s)))
 }
 
 /// Whether a file is an EPUB (or Kobo's kind of one) by its name.
@@ -65,15 +66,16 @@ impl Library {
         Ok(())
     }
 
-    /// EPUBs here not looked inside yet, a few at a time, as (book, file).
-    pub fn lock_unchecked(&self) -> Result<Vec<(String, String)>> {
+    /// EPUBs here not looked inside yet, a few at a time, as (book, file),
+    /// passing over the first `skip` (ones that couldn't be read this time).
+    pub fn lock_unchecked(&self, skip: usize) -> Result<Vec<(String, String)>> {
         let mut statement = self.conn.prepare(
             "SELECT lf.book_id, lf.path FROM local_files lf
              WHERE lf.path <> '' AND NOT EXISTS (SELECT 1 FROM lock_checked c WHERE c.book_id = lf.book_id)
                AND (lower(lf.path) LIKE '%.epub' OR lower(lf.path) LIKE '%.kepub')
-             LIMIT ?1",
+             ORDER BY lf.book_id LIMIT ?1 OFFSET ?2",
         )?;
-        let rows = statement.query_map(params![AT_ONCE as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = statement.query_map(params![AT_ONCE as i64, skip as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -86,9 +88,13 @@ impl Library {
     }
 
     /// The books locked by Adobe that are still in the library, A to Z.
+    /// Hidden books stay hidden: they're not listed.
     pub fn adobe_locked_books(&self) -> Result<Vec<BookPreview>> {
         let ids: Vec<String> = {
-            let mut statement = self.conn.prepare("SELECT book_id FROM locked_books WHERE kind = 'adobe'")?;
+            let mut statement = self.conn.prepare(
+                "SELECT l.book_id FROM locked_books l JOIN books b ON b.id = l.book_id
+                 WHERE l.kind = 'adobe' AND b.hidden_at IS NULL",
+            )?;
             let rows = statement.query_map([], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
@@ -128,11 +134,11 @@ mod tests {
     fn finds_adobes_lock_but_not_scrambled_fonts() {
         let dir = tempfile::tempdir().unwrap();
         let rights = r#"<adept:rights xmlns:adept="http://ns.adobe.com/adept"><adept:licenseToken/></adept:rights>"#;
-        assert!(adobe_locked(&epub(dir.path(), "a.epub", &[("META-INF/rights.xml", rights)])));
+        assert_eq!(adobe_locked(&epub(dir.path(), "a.epub", &[("META-INF/rights.xml", rights)])), Some(true));
         let fonts = r#"<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><EncryptedData><EncryptionMethod Algorithm="http://www.idpf.org/2008/embedding"/></EncryptedData></encryption>"#;
-        assert!(!adobe_locked(&epub(dir.path(), "b.epub", &[("META-INF/encryption.xml", fonts)])));
-        assert!(!adobe_locked(&epub(dir.path(), "c.epub", &[])));
-        assert!(!adobe_locked(&dir.path().join("missing.epub")));
+        assert_eq!(adobe_locked(&epub(dir.path(), "b.epub", &[("META-INF/encryption.xml", fonts)])), Some(false));
+        assert_eq!(adobe_locked(&epub(dir.path(), "c.epub", &[])), Some(false));
+        assert_eq!(adobe_locked(&dir.path().join("missing.epub")), None, "nothing known about a file that isn't there");
     }
 
     #[test]

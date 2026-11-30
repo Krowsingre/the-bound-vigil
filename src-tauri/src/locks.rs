@@ -23,15 +23,20 @@ pub fn start_looking(app: &AppHandle) {
         loop {
             let library = app.state::<AppLibrary>().0.clone();
             let mut found_any = false;
+            // Files that couldn't be read are passed over this time, unchanged, and tried again next look.
+            let mut skipped = 0;
             loop {
-                let Ok(batch) = lock(&library).and_then(|l| l.lock_unchecked()) else { break };
+                let Ok(batch) = lock(&library).and_then(|l| l.lock_unchecked(skipped)) else { break };
                 if batch.is_empty() {
                     break;
                 }
-                let found: Vec<(String, bool)> = batch.into_iter().map(|(id, path)| {
-                    let locked = tbv_core::drm::adobe_locked(Path::new(&path));
-                    (id, locked)
-                }).collect();
+                let mut found = Vec::new();
+                for (id, path) in batch {
+                    match tbv_core::drm::adobe_locked(Path::new(&path)) {
+                        Some(locked) => found.push((id, locked)),
+                        None => skipped += 1,
+                    }
+                }
                 found_any |= found.iter().any(|(_, locked)| *locked);
                 if lock(&library).and_then(|l| l.note_adobe_checks(&found)).is_err() {
                     break;

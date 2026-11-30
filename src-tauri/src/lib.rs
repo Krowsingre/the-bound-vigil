@@ -765,7 +765,8 @@ async fn book_bytes(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
         if !tbv_core::drm::is_epub(&check.display().to_string()) {
             return false;
         }
-        let locked = tbv_core::drm::adobe_locked(&check);
+        // Nothing is noted when the file couldn't be looked inside.
+        let Some(locked) = tbv_core::drm::adobe_locked(&check) else { return false };
         if let Ok(library) = shared.lock() {
             let _ = library.note_adobe_checks(&[(checked_id, locked)]);
         }
