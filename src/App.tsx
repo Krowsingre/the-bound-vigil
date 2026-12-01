@@ -141,7 +141,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   /** A section of Attune to show once it opens. */
   const [settingsJump, setSettingsJump] = useState<string | null>(null);
-  const [activitySide, setActivitySide] = useState<ActivitySide>("imports");
+  const [activitySide, setActivitySide] = useState<ActivitySide>(isWeb ? "imports" : "sync");
   const search = useRef<HTMLInputElement>(null);
   const toast = useToast();
   const activeDownloads = useDownloads().filter(isActiveDownload).length;

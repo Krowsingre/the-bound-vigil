@@ -9,6 +9,7 @@ import { moved, useReorder, type ReorderProps } from "../collections/useReorder"
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { showBookDetails } from "../details/openDetails";
+import { TranslateActivity } from "../sync/SyncActivity";
 import { PageSwitch } from "../library/Library";
 import { PauseLiningUpButton, pausedUntilText } from "../readAlong/PauseLiningUp";
 import {
@@ -25,7 +26,7 @@ import {
   type LiningUp,
 } from "../readAlong/lineUp";
 
-export type ActivitySide = "imports" | "sync" | "lining";
+export type ActivitySide = "sync" | "imports" | "translate" | "lining";
 
 export function ActivityTab({
   side,
@@ -45,13 +46,13 @@ export function ActivityTab({
         label="Which activity"
         value={side}
         options={[
-          { value: "imports", label: "Imports" },
           ...(api.kind === "web" ? [] : [{ value: "sync" as const, label: "Sync" }]),
-          ...(isApp || api.kind === "preview" ? [{ value: "lining" as const, label: "Confluence" }] : []),
+          { value: "imports", label: "Imports" },
+          ...(isApp || api.kind === "preview" ? [{ value: "translate" as const, label: "Translate" }, { value: "lining" as const, label: "Confluence" }] : []),
         ]}
         onChange={onSide}
       />
-      {side === "imports" ? imports : side === "sync" ? sync : <LiningUpPane />}
+      {side === "imports" ? imports : side === "sync" ? sync : side === "translate" ? <TranslateActivity /> : <LiningUpPane />}
     </div>
   );
 }

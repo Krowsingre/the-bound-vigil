@@ -259,13 +259,13 @@ export function SyncActivity({
         </section>
       )}
 
-      {(activity.translate?.length ?? 0) > 0 && (
+      {(activity.sharing?.length ?? 0) > 0 && (
         <section className="imports-group">
-          <h3 className="section-label">Translate · {activity.translate!.length}</h3>
+          <h3 className="section-label">Sharing · {activity.sharing.length}</h3>
           <ul className="imports-list">
-            {activity.translate!.map((n, i) => (
+            {activity.sharing.map((n, i) => (
               <li key={`${n.at}-${i}`} className={`import-row${n.problem ? " is-bad" : ""}`}>
-                <Icon name="translate" size={18} />
+                <Icon name="share" size={18} />
                 <div className="import-text">
                   <span className="import-name">{n.what}</span>
                   {n.problem && <span className="import-detail">{n.problem}</span>}
@@ -276,14 +276,31 @@ export function SyncActivity({
           </ul>
         </section>
       )}
+    </div>
+  );
+}
 
-      {(activity.sharing?.length ?? 0) > 0 && (
+/**
+ * Attune › Activity › Translate (embre, 1 December): what Apple Translate
+ * said it could do here, and books it couldn't translate. Kept while TBV is open.
+ */
+export function TranslateActivity() {
+  const [activity, setActivity] = useState<Activity>(NOTHING);
+  useEffect(() => api.onSyncActivity(setActivity), []);
+  const list = activity.translate ?? [];
+  return (
+    <div className="imports-page activity-pane">
+      {list.length === 0 ? (
+        <div className="imports-empty">
+          <Icon name="translate" size={28} />
+          <p>Nothing yet since TBV opened. When you translate a book, what happens shows up here.</p>
+        </div>
+      ) : (
         <section className="imports-group">
-          <h3 className="section-label">Sharing · {activity.sharing.length}</h3>
           <ul className="imports-list">
-            {activity.sharing.map((n, i) => (
+            {list.map((n, i) => (
               <li key={`${n.at}-${i}`} className={`import-row${n.problem ? " is-bad" : ""}`}>
-                <Icon name="share" size={18} />
+                <Icon name="translate" size={18} />
                 <div className="import-text">
                   <span className="import-name">{n.what}</span>
                   {n.problem && <span className="import-detail">{n.problem}</span>}
