@@ -6,6 +6,7 @@
 
 import { api } from "../api";
 import type { TranslateEngine } from "../api/types";
+import { languageCode } from "../lib/language";
 
 /** The blocks of text a section is made of, translated one for one. */
 const BLOCK = "p, h1, h2, h3, h4, h5, h6, li, blockquote, dt, dd, figcaption, td, th, caption, pre";
@@ -71,6 +72,34 @@ export function languageName(code: string | null | undefined): string | null {
 /** Just the language of a code ("de-AT" → "de"). */
 export const baseLanguage = (code: string | null | undefined) => (code ?? "").split(/[-_]/)[0].toLowerCase();
 
+/** Languages books name in their own words, as codes Apple Translate takes. */
+const OWN_NAMES: Record<string, string> = {
+  "简体中文": "zh-Hans", "简体": "zh-Hans", "中文（简体）": "zh-Hans", "中文(简体)": "zh-Hans", "汉语": "zh-Hans", "中文": "zh-Hans",
+  "繁體中文": "zh-Hant", "繁体中文": "zh-Hant", "繁體": "zh-Hant", "中文（繁體）": "zh-Hant", "中文(繁體)": "zh-Hant",
+  "simplified chinese": "zh-Hans", "chinese (simplified)": "zh-Hans", "traditional chinese": "zh-Hant", "chinese (traditional)": "zh-Hant",
+  "日本語": "ja", "한국어": "ko", "русский": "ru", "українська": "uk", "ελληνικά": "el", "עברית": "he",
+  "العربية": "ar", "हिन्दी": "hi", "ไทย": "th", "tiếng việt": "vi", "bahasa indonesia": "id", "türkçe": "tr",
+};
+
+/**
+ * The book's language as Apple Translate wants it (embre, 1 December: a
+ * book whose language read "简体中文" made Apple answer "Unable to
+ * Translate"). Codes, English names and languages' own names all become a
+ * code; Chinese keeps its script (zh-Hans or zh-Hant). Empty when it can't
+ * be told, and Apple then works the language out from the text.
+ */
+export function appleLanguage(raw: string | null | undefined): string {
+  const text = (raw ?? "").trim();
+  if (!text) return "";
+  const own = OWN_NAMES[text.toLowerCase()];
+  if (own) return own;
+  const parts = text.toLowerCase().split(/[-_]/);
+  const code = /^[a-z]{2,3}([-_][a-z0-9]{2,8})*$/i.test(text) ? languageCode(parts[0]) : languageCode(text);
+  if (!code || !/^[a-z]{2,3}$/.test(code) || !languageName(code)) return "";
+  if (code === "zh") return parts.some((p) => ["hant", "tw", "hk", "mo"].includes(p)) || /tradition/i.test(text) ? "zh-Hant" : "zh-Hans";
+  return code;
+}
+
 /** The language picked first for Into: this device's own, unless the book is in it. */
 export function firstInto(bookLang: string | null): string {
   const own = typeof navigator === "undefined" ? "en" : baseLanguage(navigator.language) || "en";
@@ -130,7 +159,8 @@ export async function translateBook({
 }): Promise<void> {
   const done = new Set(await api.translatedSections!(bookId, engine, into));
   const total = sections.length;
-  const fromName = languageName(from) ?? "the book's language";
+  const fromCode = appleLanguage(from);
+  const fromName = languageName(fromCode) ?? "the book's language";
   const intoName = languageName(into) ?? into;
   for (let index = 0; index < total; index++) {
     if (stopped()) return;
@@ -140,7 +170,7 @@ export async function translateBook({
     const out: string[] = [];
     // A section once begun is finished and kept, so nothing paid for is lost on Pause.
     for (const batch of batches(texts, engine)) {
-      const translated = engine === "apple" ? await api.appleTranslate!(batch, baseLanguage(from), into) : await api.aiTranslate!(batch, fromName, intoName);
+      const translated = engine === "apple" ? await api.appleTranslate!(batch, fromCode, into) : await api.aiTranslate!(batch, fromName, intoName);
       out.push(...batch.map((t, i) => translated[i] ?? t));
     }
     await api.saveTranslation!(bookId, engine, into, index, out, total, name);
