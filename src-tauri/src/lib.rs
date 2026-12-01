@@ -21,6 +21,7 @@ mod hardcover;
 mod home;
 mod imports;
 mod kobo;
+mod locks;
 mod license;
 mod lining;
 mod alike;
@@ -739,6 +740,8 @@ async fn read_book_file(
 /// A book's bytes, fetched from the cloud first if it's only there.
 async fn book_bytes(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<Vec<u8>> {
     let library = state.0.clone();
+    let shared = state.0.clone();
+    let checked_id = book_id.clone();
     let id = book_id.clone();
     let path = match with_library(state, move |library| library.book_file(&id)).await {
         Ok(path) => path,
@@ -756,6 +759,24 @@ async fn book_bytes(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?,
     };
+    // A copy locked by Adobe would open blank: say so instead (embre, 30 November).
+    let check = path.clone();
+    let locked = tauri::async_runtime::spawn_blocking(move || {
+        if !tbv_core::drm::is_epub(&check.display().to_string()) {
+            return false;
+        }
+        // Nothing is noted when the file couldn't be looked inside.
+        let Some(locked) = tbv_core::drm::adobe_locked(&check) else { return false };
+        if let Ok(library) = shared.lock() {
+            let _ = library.note_adobe_checks(&[(checked_id, locked)]);
+        }
+        locked
+    })
+    .await
+    .unwrap_or(false);
+    if locked {
+        return Err(tbv_core::drm::ADOBE_LOCKED.into());
+    }
     // The reader opens comics as zips; a CBR is made into one in memory.
     let bytes = tauri::async_runtime::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cbr")) {
@@ -2462,6 +2483,7 @@ pub fn run() {
             // New Kobo books come in by themselves while signed in here.
             app.manage(Arc::new(kobo::Kobo::default()));
             kobo::start_looking(app.handle());
+            locks::start_looking(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -2730,6 +2752,7 @@ pub fn run() {
             kobo::kobo_check_now,
             kobo::kobo_stop,
             kobo::kobo_locked_books,
+            locks::adobe_locked_books,
             canva_status,
             canva_sign_in,
             canva_sign_out,

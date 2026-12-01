@@ -2394,3 +2394,12 @@ button.tag-chip-add:hover {
   color: var(--text-muted);
   vertical-align: 2px;
 }
+
+/* Locked by Adobe: each cover opens its book's page. */
+.adobe-cover {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: inherit;
+}
