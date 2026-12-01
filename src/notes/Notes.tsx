@@ -42,7 +42,8 @@ const LAYOUTS: { layout: NotesLayout; label: string; icon: "grid" | "list" | "ro
 /** The kinds each tab can narrow to. */
 const TYPES: Record<NotesKindTab, NoteKind[]> = {
   all: ["personal", "book_note", "highlight", "annotation"],
-  book_notes: ["book_note", "highlight", "annotation"],
+  // Reading notes are all highlights: the one filter of their own is colour.
+  book_notes: [],
   personal: [],
 };
 const TYPE_LABEL: Record<NoteKind, string> = {
@@ -361,7 +362,7 @@ export function Notes({
   const filterBook = page?.books.find((b) => b.id === bookId);
   const highlightsShown = kindTab !== "personal" && (!type || type === "highlight" || type === "annotation");
   const typeItems: MenuEntry[] = [
-    { label: kindTab === "book_notes" ? "Everything from books" : "All types", checked: !type, onSelect: () => setType(null) },
+    { label: "All types", checked: !type, onSelect: () => setType(null) },
     ...types.map((k) => ({ label: TYPE_LABEL[k], checked: type === k, onSelect: () => setType(k) })),
     ...(highlightsShown
       ? ([
@@ -375,6 +376,16 @@ export function Notes({
         ] as MenuEntry[])
       : []),
   ];
+  const colorItems: MenuEntry[] = [
+    { label: "All colours", checked: colors.length === 0, onSelect: () => setColors([]) },
+    ...HIGHLIGHT_COLORS.map((c) => ({
+      label: c.label,
+      checked: colors.includes(c.value),
+      onSelect: () => setColors((cs) => (cs.includes(c.value) ? cs.filter((x) => x !== c.value) : [...cs, c.value])),
+    })),
+  ];
+  const colorLabel =
+    colors.length === 0 ? "All colours" : colors.length === 1 ? (HIGHLIGHT_COLORS.find((c) => c.value === colors[0])?.label ?? "1 colour") : `${colors.length} colours`;
   const bookItems: MenuEntry[] = [
     { label: "All books", checked: !bookId, onSelect: () => setBookId(null) },
     ...(page?.books ?? []).map((b) => ({ label: b.title, checked: bookId === b.id, onSelect: () => setBookId(b.id) })),
@@ -425,18 +436,13 @@ export function Notes({
             {kindTab === "personal"
               ? "Notes of your own, about anything, live here."
               : kindTab === "book_notes"
-                ? "Highlights you make while reading gather here, with anything you write about a book."
+                ? "Highlights you make while reading gather here, with anything you write about them."
                 : "Your notes, highlights and thoughts about books gather here."}
           </p>
           <div className="hero-actions">
             {kindTab !== "book_notes" && (
               <button type="button" className="btn btn-primary" onClick={() => setWriting({ kind: "personal" })}>
                 Write a note
-              </button>
-            )}
-            {kindTab !== "personal" && (
-              <button type="button" className={`btn ${kindTab === "book_notes" ? "btn-primary" : "btn-quiet"}`} onClick={() => setWriting({ kind: "book_note" })}>
-                Write about a book
               </button>
             )}
           </div>
@@ -553,8 +559,9 @@ export function Notes({
         <div className="notes-toolbar" role="toolbar" aria-label="Filter notes">
           <div className="notes-filters">
             {types.length > 0 && (
-              <FilterButton label={type ? TYPE_LABEL[type] : kindTab === "book_notes" ? "Everything" : "All types"} on={!!type || colors.length > 0} items={typeItems} />
+              <FilterButton label={type ? TYPE_LABEL[type] : "All types"} on={!!type || colors.length > 0} items={typeItems} />
             )}
+            {kindTab === "book_notes" && <FilterButton label={colorLabel} on={colors.length > 0} items={colorItems} />}
             {kindTab !== "personal" && <FilterButton label={filterBook?.title ?? "All books"} on={!!bookId} items={bookItems} />}
             <FilterButton label={tag ?? "All tags"} on={!!tag} items={tagItems} />
             <FilterButton

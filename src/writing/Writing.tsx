@@ -187,7 +187,7 @@ export function Writing({
         }),
     },
   ];
-  const newLabel = showing === "books" ? "New book" : showing === "book_notes" ? "New reading note" : "New note";
+  const newLabel = showing === "books" ? "New book" : "New note";
 
   return (
     <div className={`library writing-home scribe writing-${showing}`}>
@@ -195,21 +195,21 @@ export function Writing({
       <header className="scribe-top">
         <div className="library-head scribe-head">
           <h1 className="library-title">Scribe</h1>
-          {/* New starts what the tab holds (a note, a reading note, a book); on Write a book the arrow has other ways to start one. */}
-          <div className={showing === "books" ? "split-button" : undefined}>
+          {/* New starts what the tab holds (a note or a book); on Write a book the arrow has other ways to start one. Reading notes start from a highlight in the reader, so that tab has no New. */}
+          {showing !== "book_notes" && <div className={showing === "books" ? "split-button" : undefined}>
             <button
               type="button"
               className={`btn btn-primary${showing === "books" ? " split-main" : ""}`}
               aria-label={newLabel}
               title={newLabel}
-              onClick={() => (showing === "books" ? newBook() : newNote(showing === "book_notes" ? "book_note" : "personal"))}
+              onClick={() => (showing === "books" ? newBook() : newNote("personal"))}
             >
               <Icon name="plus" size={15} /> New
             </button>
             {showing === "books" && (
               <Menu label="Other ways to start a book" className="btn btn-primary split-arrow" align="end" trigger={<Icon name="chevronDown" size={14} />} items={bookItems} />
             )}
-          </div>
+          </div>}
         </div>
         {!isIPhone && <div className="scribe-chips" role="tablist" aria-label="What to show">
           {CHIPS.filter((c) => booksShown || c.chip !== "books").map((c) => (

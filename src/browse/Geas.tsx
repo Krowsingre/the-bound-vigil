@@ -15,7 +15,7 @@ import { ServersCard } from "../settings/ServersTab";
 import { DiscoverHeader } from "./DiscoverPage";
 import { KoboSection } from "./KoboSection";
 
-export function Geas() {
+export function Geas({ onOpenWeb }: { onOpenWeb?: (url: string) => void }) {
   const phone = useNarrow() && !isWeb && !isHome;
   if (phone)
     return (
@@ -31,7 +31,7 @@ export function Geas() {
               <ServersCard />
               <LocalSendSection />
               <AudiobookshelfSection />
-              <KoboSection />
+              <KoboSection onOpenWeb={onOpenWeb} />
             </AtPage>
           </AttunePhone.Provider>
         </div>
@@ -51,7 +51,7 @@ export function Geas() {
         </div>
         <div className="geas-col">
           <LocalSendSection />
-          <KoboSection />
+          <KoboSection onOpenWeb={onOpenWeb} />
         </div>
       </div>
     </div>

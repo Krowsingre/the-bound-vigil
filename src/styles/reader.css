@@ -2350,6 +2350,29 @@
   gap: 2px;
 }
 
+/* Phones (0.188): the chevron sits left of the folded tools, so as they
+   grow open it slides left with them; shut, they take no room at all. */
+.reader-top-fold {
+  display: flex;
+  align-items: center;
+  /* Open, the tools keep their full width; the spacer gives way. */
+  flex-shrink: 0;
+}
+.reader-top-tools-slide {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns 260ms ease;
+  min-width: 0;
+}
+.reader-top-tools-slide.is-open { grid-template-columns: 1fr; }
+.reader-top-tools-slide > .reader-top-tools {
+  min-width: 0;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-top-tools-slide { transition: none; }
+}
+
 /* Whole-book Translate (0.174): a drop-down after Aa on computers, a sheet on phones. */
 .reader-top .translate-popover {
   width: 320px;

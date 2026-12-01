@@ -17,9 +17,10 @@ function inTab(n: NoteItem, tab: NotesQuery["tab"]): boolean {
   if (tab === "all") return true;
   if (tab === "highlights") return n.kind === "highlight";
   if (tab === "annotations") return n.kind === "annotation";
-  // Everything from a book: notes about it, and highlights in it.
-  if (tab === "book_notes") return n.kind !== "personal";
-  return n.kind === "personal";
+  // Reading notes are highlights, with or without words; older notes about a
+  // whole book sit with Personal notes.
+  if (tab === "book_notes") return n.kind === "highlight" || n.kind === "annotation";
+  return n.kind === "personal" || n.kind === "book_note";
 }
 
 /** The notes page for a list of every note, as the core makes it. */
