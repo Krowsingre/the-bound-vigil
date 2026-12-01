@@ -233,12 +233,16 @@ async function matchAll() {
   let library = await inLibrary();
   const now = Date.now();
   let sent = false;
+  // What each value held when its changes were worked out: an edit made while
+  // the library is busy is left for the next round, never overwritten.
+  const submitted = new Map<string, string | null>();
   for (const [name, values] of Object.entries(KEPT_LISTS)) {
     const mine: Items = {};
     for (const [key, shape] of Object.entries(values)) {
+      submitted.set(key, read(key));
       const changes = changesOf(
         shape,
-        read(key),
+        submitted.get(key) ?? null,
         seen[key],
         library[name]?.[key] ?? {},
         now,
@@ -251,9 +255,14 @@ async function matchAll() {
     }
   }
   if (sent) library = await inLibrary();
+  let changedMeanwhile = false;
   for (const [name, values] of Object.entries(KEPT_LISTS)) {
     for (const [key, shape] of Object.entries(values)) {
       const raw = read(key);
+      if (raw !== submitted.get(key)) {
+        changedMeanwhile = true;
+        continue;
+      }
       const items = library[name]?.[key] ?? {};
       const value = valueOf(shape, items, raw);
       if (value !== raw && !(value === null && !Object.keys(items).length)) {
@@ -266,7 +275,7 @@ async function matchAll() {
     }
   }
   put(SEEN_KEY, JSON.stringify(seen));
-  lastLook = look();
+  lastLook = changedMeanwhile ? "" : look();
 }
 
 /** Everything else of TBV's in the window's storage. */
