@@ -927,7 +927,12 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onReadAlong={(ebookId) => openBook(ebookId)}
             />
           ) : route === "geas" ? (
-            <Geas />
+            <Geas
+              onOpenWeb={(url) => {
+                navigate("catalogs");
+                openInDiscover(url);
+              }}
+            />
           ) : route === "libram" ? (
             <Libram
               refreshKey={refreshKey}

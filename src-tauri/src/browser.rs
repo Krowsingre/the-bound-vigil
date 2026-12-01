@@ -1976,6 +1976,8 @@ const KEEP_PLAYING_SCRIPT: &str = include_str!("browser_keep_playing.js");
 /// Attune › Discover › Keep videos playing in the background.
 static KEEP_PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Fills TBV's Kobo sign-in code into kobo.com/activate (browser_kobo_code.js).
+const KOBO_CODE_SCRIPT: &str = include_str!("browser_kobo_code.js");
 /// Keeps Tab out of sites' text boxes, when chosen (browser_tab_keys.js).
 const TAB_KEYS_SCRIPT: &str = include_str!("browser_tab_keys.js");
 /// Whether tabs remember what's typed in sites' forms (off unless chosen).
@@ -1999,7 +2001,7 @@ fn all_frames_script() -> String {
     };
     let keep = start(KEEP_PLAYING_SCRIPT, &KEEP_PLAYING);
     let tab = start(TAB_KEYS_SCRIPT, &TAB_KEYS);
-    format!("{keep}\n{tab}\n{PIP_SCRIPT}")
+    format!("{keep}\n{tab}\n{PIP_SCRIPT}\n{KOBO_CODE_SCRIPT}")
 }
 
 /// The script that changes the background choice on a page already open.

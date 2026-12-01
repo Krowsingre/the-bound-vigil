@@ -115,6 +115,15 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     cloudPaths.removeAll()
   }
 
+  /// Apple Translate for whole books (BookTranslate.swift does the work).
+  @objc public func bookTranslateReady(_ invoke: Invoke) throws {
+    try bookTranslateReadyNow(invoke)
+  }
+
+  @objc public func bookTranslate(_ invoke: Invoke) throws {
+    try bookTranslateNow(invoke)
+  }
+
   /// The next cloud event, once there is one: TBV came back on screen, or
   /// iCloud changed files in a chosen folder (their paths).
   @objc public func cloudEvent(_ invoke: Invoke) throws {
