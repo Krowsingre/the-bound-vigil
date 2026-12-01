@@ -26,7 +26,8 @@ import { AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./
 import { AtWindow } from "./AtWindow";
 import { useRestartAsk } from "./restartAsk";
 import { Select } from "./controls";
-import { LiningUpPane } from "./ActivityTab";
+import { LiningUpPane, type ActivitySide } from "./ActivityTab";
+import { TranslateActivity } from "../sync/SyncActivity";
 import { thisDevice } from "./thisDevice";
 
 const STATE_TEXT: Record<SyncOverview["status"]["state"], string> = {
@@ -750,20 +751,36 @@ function useWholeRows(on: boolean) {
   }, [on]);
 }
 
-/** Imports, Sync and Confluence, one above another; each list scrolls in its own frame. */
-export function DeskActivity({ imports, sync }: { imports: React.ReactNode; sync: React.ReactNode }) {
-  useWholeRows(!usePhone());
+/**
+ * Attune › Activity (embre, 1 December): Sync, Import, Translate and
+ * Confluence. On a computer each is its own page under Activity in the list,
+ * filling the window so its list shows as much as fits; a phone shows all
+ * four, one under another, and scrolls.
+ */
+export function DeskActivity({ part, imports, sync }: { part: ActivitySide; imports: React.ReactNode; sync: React.ReactNode }) {
+  const phone = usePhone();
+  useWholeRows(!phone);
+  const shown = (p: ActivitySide) => phone || part === p;
   return (
     <AtPage className="at-activity">
-      <AtSection id="imports" title="Imports" also={["activity"]}>
-        <div className="at-activity-frame">{imports}</div>
-      </AtSection>
-      {api.kind !== "web" && (
+      {api.kind !== "web" && shown("sync") && (
         <AtSection id="sync-activity" title="Sync">
           <div className="at-activity-frame">{sync}</div>
         </AtSection>
       )}
-      {(isApp || api.kind === "preview") && (
+      {shown("imports") && (
+        <AtSection id="imports" title="Import" also={["activity"]}>
+          <div className="at-activity-frame">{imports}</div>
+        </AtSection>
+      )}
+      {(isApp || api.kind === "preview") && shown("translate") && (
+        <AtSection id="translate-activity" title="Translate">
+          <div className="at-activity-frame">
+            <TranslateActivity />
+          </div>
+        </AtSection>
+      )}
+      {(isApp || api.kind === "preview") && shown("lining") && (
         <AtSection id="lining" title="Confluence">
           <div className="at-activity-frame">
             <LiningUpPane />

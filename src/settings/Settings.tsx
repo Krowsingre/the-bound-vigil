@@ -15,7 +15,7 @@ import { DeskAbout, DeskAccessibility } from "./DeskAbout";
 import { searchSettings, SETTINGS_TABS, type SettingsTab } from "./settingsIndex";
 import { SyncTab } from "./SyncTab";
 import { EreadersTab } from "./EreadersTab";
-import { isHome, isWeb } from "../api";
+import { api, isApp, isHome, isWeb } from "../api";
 import { WebSyncTab } from "../web/WebConnect";
 import { PrefsDesk, unfoldSection } from "./controls";
 import { ActivityTab, type ActivitySide } from "./ActivityTab";
@@ -80,6 +80,13 @@ const DESK_GROUPS: DeskPage[][] = [
   [{ tab: "accessibility", label: "Accessibility", icon: "accessibility", holds: ["accessibility", "shortcuts"] }],
 ];
 const DESK_PAGES = DESK_GROUPS.flat();
+/** Activity's pages on a computer, in embre's order (1 December). */
+const ACTIVITY_PARTS: { side: ActivitySide; label: string; icon: IconName; shown: () => boolean }[] = [
+  { side: "sync", label: "Sync", icon: "sync", shown: () => api.kind !== "web" },
+  { side: "imports", label: "Import", icon: "download", shown: () => true },
+  { side: "translate", label: "Translate", icon: "translate", shown: () => isApp || api.kind === "preview" },
+  { side: "lining", label: "Confluence", icon: "confluence", shown: () => isApp || api.kind === "preview" },
+];
 /** Sections that moved to another page on a computer, as "tab/section". */
 const DESK_SECTION_PAGE: Record<string, SettingsTab> = {
   "library/goodreads": "ereaders",
@@ -257,7 +264,7 @@ export function Settings({
       case "storage":
         return <DeskStorage onRestored={onRestored} onOpenPlaces={onOpenPlaces} />;
       case "activity":
-        return <DeskActivity imports={activity.imports} sync={activity.sync} />;
+        return <DeskActivity part={activity.side} imports={activity.imports} sync={activity.sync} />;
       case "accessibility":
         return (
           <>
@@ -442,13 +449,37 @@ export function Settings({
                 <li key={t.tab}>
                   <button
                     type="button"
-                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab ? " is-active" : ""}`}
+                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab && !(desk && t.tab === "activity") ? " is-active" : ""}`}
                     aria-current={(deskPage?.tab ?? tab) === t.tab ? "page" : undefined}
                     onClick={() => onTab(t.tab)}
                   >
                     <Icon name={t.icon} size={20} />
                     {t.label}
                   </button>
+                  {/* Activity's own pages, under it like Discover's in the sidebar (embre, 1 December). */}
+                  {desk && t.tab === "activity" && (
+                    <ul className="settings-submenu">
+                      {ACTIVITY_PARTS.filter((p) => p.shown()).map((p) => {
+                        const on = (deskPage?.tab ?? tab) === "activity" && activity.side === p.side;
+                        return (
+                          <li key={p.side}>
+                            <button
+                              type="button"
+                              className={`settings-menu-item settings-submenu-item${on ? " is-active" : ""}`}
+                              aria-current={on ? "page" : undefined}
+                              onClick={() => {
+                                activity.onSide(p.side);
+                                onTab("activity");
+                              }}
+                            >
+                              <Icon name={p.icon} size={18} />
+                              {p.label}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>

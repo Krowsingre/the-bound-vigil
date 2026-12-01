@@ -57,6 +57,21 @@
   color: var(--text);
 }
 
+/* Activity's pages under it, like Discover's in the sidebar (embre, 1 December). */
+.settings-submenu {
+  display: grid;
+  gap: 2px;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 6px 0 6px 12px;
+  border-top: 1px solid var(--weathered-iron);
+  border-bottom: 1px solid var(--weathered-iron);
+}
+.settings-submenu-item {
+  height: 40px;
+  font-size: 14px;
+}
+
 .settings-menu-item:hover {
   background: var(--surface);
 }
