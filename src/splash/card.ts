@@ -4,7 +4,7 @@
 
 import "@fontsource/gelasio/400.css";
 import { disintegrate } from "./disintegrate";
-import { POP_MS, setSplash, showSplash } from "./splashView";
+import { POP_MS, POP_WAIT_MS, setSplash, showSplash } from "./splashView";
 
 const card = showSplash(true);
 let leaving = false;
@@ -22,8 +22,10 @@ if ("__TAURI_INTERNALS__" in window) {
       const gone = () => void import("@tauri-apps/api/core").then(({ invoke }) => invoke("splash_finished")).catch(() => undefined);
       if (payload.still) fade();
       else if (payload.pop) {
-        card.classList.add("is-popping");
-        setTimeout(gone, POP_MS + 50);
+        setTimeout(() => {
+          card.classList.add("is-popping");
+          setTimeout(gone, POP_MS + 50);
+        }, POP_WAIT_MS);
       }
       // Slower than the iPhone's, and only once the window behind has drawn itself,
       // so it plays out whole and smoothly (embre, 28 November).

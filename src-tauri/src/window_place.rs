@@ -1,0 +1,216 @@
+//! Where the computer's main window goes, and how big it is when not
+//! maximised (embre, 1 December). It used to be made the size of the whole
+//! screen and then maximised, so "Restore down" brought back a window that
+//! was still nearly the whole screen, and a size dragged by hand was
+//! forgotten. Now the last normal size and place are kept on this computer,
+//! with whether it was maximised, and TBV opens the same way. The first time,
+//! the normal size is three quarters of the screen, centred, and it opens
+//! maximised as before.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+/// The window's normal place and size (logical pixels), and whether it was maximised.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    pub maximized: bool,
+}
+
+static LATEST: Mutex<Option<Place>> = Mutex::new(None);
+static WAITING: AtomicBool = AtomicBool::new(false);
+/// Whether the window opens maximised, settled once it's made.
+static OPENS_MAXIMIZED: AtomicBool = AtomicBool::new(true);
+
+fn file(app: &AppHandle) -> Option<PathBuf> {
+    Some(app.path().app_local_data_dir().ok()?.join("window.json"))
+}
+
+/// The place kept from last time, if it was kept.
+pub fn saved(app: &AppHandle) -> Option<Place> {
+    let place: Place = serde_json::from_slice(&std::fs::read(file(app)?).ok()?).ok()?;
+    (place.width.is_finite()
+        && place.height.is_finite()
+        && place.x.is_finite()
+        && place.y.is_finite())
+    .then_some(place)
+}
+
+/// The place to open at, given the screens' working areas (position, size; logical)
+/// and the smallest size the window may be. The place kept from last time is
+/// used if its top still lands on a screen; otherwise three quarters of the
+/// first screen, centred.
+pub fn choose(
+    saved: Option<Place>,
+    areas: &[((f64, f64), (f64, f64))],
+    min: (f64, f64),
+    maximized_first: bool,
+) -> Option<Place> {
+    let fits = |p: &Place, ((ax, ay), (aw, ah)): &((f64, f64), (f64, f64))| {
+        let (cx, cy) = (p.x + p.width.min(200.0) / 2.0, p.y + 10.0);
+        cx >= *ax && cx < ax + aw && cy >= *ay && cy < ay + ah
+    };
+    if let Some(p) = saved {
+        if let Some(((_, _), (aw, ah))) = areas.iter().find(|a| fits(&p, a)) {
+            return Some(Place {
+                width: p.width.clamp(min.0.min(*aw), *aw),
+                height: p.height.clamp(min.1.min(*ah), *ah),
+                ..p
+            });
+        }
+    }
+    let ((ax, ay), (aw, ah)) = *areas.first()?;
+    let (width, height) = (
+        (aw * 0.75).max(min.0).min(aw),
+        (ah * 0.75).max(min.1).min(ah),
+    );
+    Some(Place {
+        x: ax + (aw - width) / 2.0,
+        y: ay + (ah - height) / 2.0,
+        width,
+        height,
+        maximized: saved.map_or(maximized_first, |p| p.maximized),
+    })
+}
+
+pub fn set_opens_maximized(on: bool) {
+    OPENS_MAXIMIZED.store(on, Ordering::SeqCst);
+}
+
+pub fn opens_maximized() -> bool {
+    OPENS_MAXIMIZED.load(Ordering::SeqCst)
+}
+
+/// Notes the window's size and place after it moves or changes size, and
+/// keeps them a moment later (once a drag has settled).
+pub fn note(window: &tauri::Window) {
+    let maximized = window.is_maximized().unwrap_or(false);
+    if window.is_minimized().unwrap_or(false)
+        || window.is_fullscreen().unwrap_or(false)
+        || !window.is_visible().unwrap_or(false)
+    {
+        return;
+    }
+    let Ok(scale) = window.scale_factor() else {
+        return;
+    };
+    let mut latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
+    let place = if maximized {
+        // Only that it's maximised: the normal size stays what it was.
+        match *latest {
+            Some(p) => Place {
+                maximized: true,
+                ..p
+            },
+            None => match saved(window.app_handle()) {
+                Some(p) => Place {
+                    maximized: true,
+                    ..p
+                },
+                None => return,
+            },
+        }
+    } else {
+        let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) else {
+            return;
+        };
+        let (at, size) = (at.to_logical::<f64>(scale), size.to_logical::<f64>(scale));
+        Place {
+            x: at.x,
+            y: at.y,
+            width: size.width,
+            height: size.height,
+            maximized: false,
+        }
+    };
+    if *latest == Some(place) {
+        return;
+    }
+    *latest = Some(place);
+    drop(latest);
+    if WAITING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        WAITING.store(false, Ordering::SeqCst);
+        keep(&app);
+    });
+}
+
+/// Writes the latest place to disk.
+pub fn keep(app: &AppHandle) {
+    let Some(place) = *LATEST.lock().unwrap_or_else(|e| e.into_inner()) else {
+        return;
+    };
+    if let (Some(path), Ok(bytes)) = (file(app), serde_json::to_vec(&place)) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: ((f64, f64), (f64, f64)) = ((0.0, 0.0), (1920.0, 1040.0));
+    const MIN: (f64, f64) = (960.0, 640.0);
+
+    #[test]
+    fn the_first_time_the_normal_size_is_three_quarters_centred_and_it_opens_maximised() {
+        let p = choose(None, &[SCREEN], MIN, true).unwrap();
+        assert_eq!((p.width, p.height), (1440.0, 780.0));
+        assert_eq!((p.x, p.y), (240.0, 130.0));
+        assert!(p.maximized);
+    }
+
+    #[test]
+    fn the_kept_size_and_place_come_back() {
+        let kept = Place {
+            x: 100.0,
+            y: 80.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: false,
+        };
+        assert_eq!(choose(Some(kept), &[SCREEN], MIN, true), Some(kept));
+    }
+
+    #[test]
+    fn a_place_on_a_screen_no_longer_there_is_centred_again() {
+        let kept = Place {
+            x: 2500.0,
+            y: 80.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: true,
+        };
+        let p = choose(Some(kept), &[SCREEN], MIN, false).unwrap();
+        assert_eq!((p.x, p.y), (240.0, 130.0));
+        assert!(p.maximized, "maximised or not is still kept");
+    }
+
+    #[test]
+    fn a_kept_size_too_big_for_the_screen_is_made_to_fit() {
+        let kept = Place {
+            x: 0.0,
+            y: 0.0,
+            width: 3000.0,
+            height: 300.0,
+            maximized: false,
+        };
+        let p = choose(Some(kept), &[SCREEN], MIN, true).unwrap();
+        assert_eq!((p.width, p.height), (1920.0, 640.0));
+    }
+}

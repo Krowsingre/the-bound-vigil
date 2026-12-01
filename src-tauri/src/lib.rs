@@ -42,6 +42,8 @@ mod servers;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod shared;
 mod splash;
+#[cfg(desktop)]
+mod window_place;
 mod stops;
 mod tray;
 #[cfg(windows)]
@@ -113,6 +115,17 @@ async fn reading_goal(state: State<'_, AppLibrary>) -> CommandResult<Option<tbv_
 #[tauri::command]
 async fn set_reading_goal(state: State<'_, AppLibrary>, books: u32, period: String) -> CommandResult<Option<tbv_core::goal::ReadingGoal>> {
     with_library(state, move |library| library.set_reading_goal(books, &period)).await
+}
+
+/// The kept lists (watch list, New in your series and the rest; see tbv-core kept.rs), by name.
+#[tauri::command]
+async fn kept_lists(state: State<'_, AppLibrary>) -> CommandResult<Vec<(String, String)>> {
+    with_library(state, |library| library.kept_lists()).await
+}
+
+#[tauri::command]
+async fn set_kept_list(state: State<'_, AppLibrary>, name: String, items: String) -> CommandResult<()> {
+    with_library(state, move |library| library.set_kept_list(&name, &items)).await
 }
 
 #[tauri::command]
@@ -2640,6 +2653,8 @@ pub fn run() {
             sanctum_links,
             reading_goal,
             set_reading_goal,
+            kept_lists,
+            set_kept_list,
             add_sanctum_link,
             update_sanctum_link,
             set_sanctum_link_picture_file,
@@ -2942,7 +2957,14 @@ pub fn run() {
             if window.label() != "main" {
                 return;
             }
+            // Its size and place, kept for next time (embre, 1 December).
+            #[cfg(desktop)]
+            if matches!(event, tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_)) {
+                window_place::note(window);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                #[cfg(desktop)]
+                window_place::keep(window.app_handle());
                 api.prevent_close();
                 // Close to system tray (embre, 28 November): the window hides, and TBV keeps running.
                 if tray::hides_on_close() {

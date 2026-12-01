@@ -45,6 +45,7 @@ import { PlayerProvider } from "./audio/player";
 import { LicenseProvider } from "./license/License";
 import { PublisherProvider } from "./license/Publisher";
 import { restorePrivacy } from "./settings/appSettings";
+import { keepKept, restoreKept } from "./lib/keptStore";
 
 // Covers stay hidden from the very first moment if privacy mode was on.
 restorePrivacy();
@@ -94,28 +95,36 @@ if (workspaceFrame && workspaceHost.tbvWorkspace) workspaceHost.tbvWorkspace.dis
   root.unmount();
   if (workspaceHost.tbvWorkspace) delete workspaceHost.tbvWorkspace.dispose;
 };
-root.render(
-  <StrictMode>
-    <ToastProvider>
-      <AppSettingsProvider>
-        <PlayerProvider>
-          {isWeb ? (
-            <WebGate>
-              <Workspace />
-            </WebGate>
-          ) : isHome ? (
-            <HomePair>
-              <Workspace />
-            </HomePair>
-          ) : (
-            <LicenseProvider>
-              <PublisherProvider>
+// Lists kept in the library are put back before anything reads them (embre, 1 December).
+void (workspaceFrame ? Promise.resolve() : restoreKept()).finally(() => {
+  if (!workspaceFrame) keepKept();
+  render();
+});
+
+function render() {
+  root.render(
+    <StrictMode>
+      <ToastProvider>
+        <AppSettingsProvider>
+          <PlayerProvider>
+            {isWeb ? (
+              <WebGate>
                 <Workspace />
-              </PublisherProvider>
-            </LicenseProvider>
-          )}
-        </PlayerProvider>
-      </AppSettingsProvider>
-    </ToastProvider>
-  </StrictMode>,
-);
+              </WebGate>
+            ) : isHome ? (
+              <HomePair>
+                <Workspace />
+              </HomePair>
+            ) : (
+              <LicenseProvider>
+                <PublisherProvider>
+                  <Workspace />
+                </PublisherProvider>
+              </LicenseProvider>
+            )}
+          </PlayerProvider>
+        </AppSettingsProvider>
+      </ToastProvider>
+    </StrictMode>,
+  );
+}

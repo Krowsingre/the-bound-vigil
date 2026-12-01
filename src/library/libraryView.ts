@@ -83,7 +83,13 @@ export const SORTS: { sort: SortOrder; label: string }[] = [
 const KEY = "tbv.libraryView";
 const keyOf = (kind: ItemKind) => (kind === "books" ? KEY : `tbv.${kind}View`);
 
-/** Sort and layout are remembered on this device, for each page of books; the rest starts fresh. */
+const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/**
+ * Sort, layout and the filters are remembered on this device, for each page of
+ * books, so they're still set after TBV restarts (embre, 1 December). The tab
+ * and the page start fresh.
+ */
 export function initialView(kind: ItemKind = "books"): LibraryView {
   const view: LibraryView = { tab: "all", sort: "recently_added", formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: NO_EXCLUDE, page: 0, layout: "grid", seriesGrouping: "individual" };
   try {
@@ -93,16 +99,62 @@ export function initialView(kind: ItemKind = "books"): LibraryView {
     if (saved.layout === "series") view.seriesGrouping = "seriesFirst";
     else if (saved.seriesGrouping === "mixed" || saved.seriesGrouping === "seriesFirst") view.seriesGrouping = saved.seriesGrouping;
     view.hideRead = saved.hideRead === true;
+    view.formats = strings(saved.formats);
+    view.tags = strings(saved.tags);
+    view.genres = strings(saved.genres);
+    view.languages = strings(saved.languages);
+    view.authors = strings(saved.authors);
+    view.series = strings(saved.series);
+    view.narrators = strings(saved.narrators);
+    if (saved.location === "on_device" || saved.location === "cloud_only") view.location = saved.location;
+    view.downloadable = saved.downloadable === true;
+    const x = (saved.exclude ?? {}) as Partial<LibraryExclude>;
+    view.exclude = {
+      formats: strings(x.formats),
+      tags: strings(x.tags),
+      genres: strings(x.genres),
+      authors: strings(x.authors),
+      narrators: strings(x.narrators),
+      series: strings(x.series),
+      languages: strings(x.languages),
+    };
   } catch {
     /* fall back to defaults */
   }
-  if (kind === "audiobooks") view.audioType = "audiobook";
+  if (kind === "audiobooks") {
+    view.audioType = "audiobook";
+    try {
+      const saved = JSON.parse(localStorage.getItem(keyOf(kind)) ?? "{}") as { audioType?: unknown };
+      if (["audiobook", "podcast", "music", "other"].includes(saved.audioType as string)) view.audioType = saved.audioType as AudioType;
+    } catch {
+      /* Audiobooks, then */
+    }
+  }
   return view;
 }
 
 export function rememberView(view: LibraryView, kind: ItemKind = "books") {
   try {
-    localStorage.setItem(keyOf(kind), JSON.stringify({ sort: view.sort, layout: view.layout, seriesGrouping: view.seriesGrouping, hideRead: view.hideRead }));
+    localStorage.setItem(
+      keyOf(kind),
+      JSON.stringify({
+        sort: view.sort,
+        layout: view.layout,
+        seriesGrouping: view.seriesGrouping,
+        hideRead: view.hideRead,
+        formats: view.formats,
+        location: view.location,
+        tags: view.tags,
+        genres: view.genres,
+        languages: view.languages,
+        downloadable: view.downloadable,
+        authors: view.authors,
+        series: view.series,
+        narrators: view.narrators,
+        exclude: view.exclude,
+        audioType: view.audioType ?? undefined,
+      }),
+    );
   } catch {
     /* the choice just won't be remembered */
   }

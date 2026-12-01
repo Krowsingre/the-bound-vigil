@@ -114,6 +114,24 @@ export interface AppSettings {
 
 export type SplashStyle = "disintegrate" | "pop" | "fade";
 
+/** Phones and tablets have no Disintegrate (embre, 1 December): one set to it pops. */
+const NO_DISINTEGRATE =
+  typeof navigator !== "undefined" && (/iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+/** The splash this device really plays for the chosen one. */
+export function splashShown(style: SplashStyle): SplashStyle {
+  return style === "disintegrate" && NO_DISINTEGRATE ? "pop" : style;
+}
+
+/** The splash choices this device offers. */
+export function splashChoices(): { value: SplashStyle; label: string }[] {
+  return [
+    ...(NO_DISINTEGRATE ? [] : [{ value: "disintegrate" as const, label: "Disintegrate" }]),
+    { value: "pop", label: "Pop" },
+    { value: "fade", label: "Fade" },
+  ];
+}
+
 export const APP_SETTINGS_KEY = "app.settings";
 
 /** Sent when a book is opened in the reader, for Adaptive's Auto-apply. */
@@ -388,7 +406,7 @@ export function applyAppSettings(settings: AppSettings, dark: boolean, adaptive:
   root.dataset.density = settings.density;
   root.toggleAttribute("data-high-contrast", settings.highContrast);
   root.toggleAttribute("data-reduce-motion", settings.reduceMotion);
-  root.dataset.splash = settings.splash;
+  root.dataset.splash = splashShown(settings.splash);
   root.toggleAttribute("data-strong-focus", settings.strongFocus);
   root.toggleAttribute("data-underline-links", settings.underlineLinks);
   root.toggleAttribute("data-hide-progress", !settings.showProgress);

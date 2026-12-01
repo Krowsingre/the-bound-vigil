@@ -740,6 +740,10 @@ export interface Api {
   removeCustomTheme(id: string): Promise<void>;
   /** Sets the reading goal, on every device; 0 books takes it away. */
   setReadingGoal?(books: number, period: GoalPeriod): Promise<ReadingGoal | null>;
+  /** The kept lists (watch list, New in your series and the rest), by name, as their items' JSON. */
+  keptLists?(): Promise<[string, string][]>;
+  /** Merges this device's latest items into a kept list; synced only when something really changed. */
+  setKeptList?(name: string, items: string): Promise<void>;
   /** Sanctum's own Quick Links, apart from Discover's. */
   sanctumLinks(): Promise<SanctumLink[]>;
   addSanctumLink(title: string, target: string, icon: string, picture: string): Promise<SanctumLink>;
@@ -1605,6 +1609,8 @@ function appApi(): Api {
     saveCustomTheme: async (theme) => (await core).invoke<CustomTheme>("save_custom_theme", { theme }),
     removeCustomTheme: async (id) => (await core).invoke("remove_custom_theme", { id }),
     setReadingGoal: async (books, period) => (await core).invoke<ReadingGoal | null>("set_reading_goal", { books, period }),
+    keptLists: async () => (await core).invoke<[string, string][]>("kept_lists"),
+    setKeptList: async (name, items) => (await core).invoke("set_kept_list", { name, items }),
     sanctumLinks: async () => (await core).invoke<SanctumLink[]>("sanctum_links"),
     addSanctumLink: async (title, target, icon, picture) => (await core).invoke<SanctumLink>("add_sanctum_link", { title, target, icon, picture }),
     updateSanctumLink: async (id, title, target, icon, picture) => (await core).invoke("update_sanctum_link", { id, title, target, icon, picture }),

@@ -302,6 +302,14 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
+        name: "kept_list",
+        table: "kept_lists",
+        keys: &["name"],
+        cols: &["items", "updated_at"],
+        category: Category::Library,
+        creates: true,
+    },
+    Kind {
         name: "friend_code",
         table: "friend_code",
         keys: &["id"],
@@ -1272,6 +1280,21 @@ fn to_sql(value: &Value) -> SqlValue {
 
 /// A moment just after `at`, or now if that's later: for a change that must
 /// win over one made at `at`.
+/// A kept list's name in words, for Sync activity and conflicts.
+fn kept_list_name(key: &str) -> &'static str {
+    let keys: Vec<Value> = serde_json::from_str(key).unwrap_or_default();
+    match keys.first().and_then(Value::as_str).unwrap_or_default() {
+        "watch" => "Your watch list",
+        "series" => "New in your series",
+        "directions" => "Reading direction of your books",
+        "reading_list" => "Nexus Reading List",
+        "duplicates" => "Duplicates review",
+        "scribe_stores" => "Scribe store choices",
+        "languages" => "Translate and Bible languages",
+        _ => "A saved list",
+    }
+}
+
 fn after(at: &str) -> IsoUtc {
     let now = now_utc();
     let bumped = DateTime::parse_from_rfc3339(at)
@@ -1875,6 +1898,7 @@ impl Library {
             "profile" => "Profile".into(),
             "friend_code" => "Signet".into(),
             "reading_goal" => "Reading goal".into(),
+            "kept_list" => kept_list_name(&record.key).into(),
             "friend" => named("Oathkin", text("name")),
             "personal_note" => named("Note", text("title")),
             "writing_project" => named("Writing", text("title")),
@@ -1923,6 +1947,38 @@ impl Library {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
+        // A kept list (kept.rs) is merged item by item, never one side over
+        // the other, so what either device added is kept. When this device
+        // has items the other lacks, the merged list is sent back.
+        if kind.name == "kept_list" {
+            if let (Some(theirs), Some(mine)) = (record.data.as_ref(), self.snapshot(kind, &record.key)?) {
+                let items = |m: &Map<String, Value>| m.get("items").and_then(Value::as_str).unwrap_or("{}").to_string();
+                let (mine_items, their_items) = (items(&mine), items(theirs));
+                let merged = crate::kept::merge_items(&mine_items, &their_items);
+                let canonical = |s: &str| serde_json::from_str::<Value>(s).map(|v| v.to_string()).unwrap_or_default();
+                let news_here = merged != canonical(&their_items);
+                let news_there = merged != canonical(&mine_items);
+                let local_at = local.as_ref().map(|(at, _)| at.clone()).unwrap_or_default();
+                if news_there {
+                    let mut data = theirs.clone();
+                    data.insert("items".into(), Value::String(merged));
+                    self.write(kind, &Record { data: Some(data), ..record.clone() })?;
+                }
+                if news_here {
+                    self.stamp(record, after(&record.changed_at.clone().max(local_at)), false)?;
+                } else {
+                    self.stamp(record, record.changed_at.clone().max(local_at), lane == Lane::Main)?;
+                    if lane == Lane::Also {
+                        self.also_has(record, &record.changed_at)?;
+                    }
+                }
+                self.conn.execute("DELETE FROM sync_conflicts WHERE kind = ?1 AND key = ?2", params![record.kind, record.key])?;
+                return Ok(if news_there { Merge::Applied } else { Merge::Kept });
+            }
+            if record.data.is_none() {
+                return Ok(Merge::Kept); // Lists are never taken away whole.
+            }
+        }
         // Two devices that each made a friend code before syncing settle on
         // the one made first, so a code already given out stays the same.
         let mut first_made = false;
@@ -2163,6 +2219,7 @@ impl Library {
             "profile" => "Your name and profile picture".into(),
             "friend_code" => "Your Signet".into(),
             "reading_goal" => "Your reading goal".into(),
+            "kept_list" => kept_list_name(&record.key).into(),
             "friend" => format!("The Signet {}", key.first().and_then(Value::as_str).unwrap_or_default()),
             "bookmark" => format!("The bookmark {}", field("title").unwrap_or_default()),
             "bookmark_folder" => format!("The bookmark folder {}", field("name").unwrap_or_default()),

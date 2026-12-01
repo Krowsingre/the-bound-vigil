@@ -193,6 +193,12 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     tab: "appearance",
+    section: "splash",
+    label: "Splash screen",
+    words: "splash screen disintegrate pop fade opening start loading",
+  },
+  {
+    tab: "appearance",
     section: "adaptive",
     label: "Adaptive theme",
     words: "adaptive cover accent strength auto apply reset colour color book",
@@ -490,7 +496,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     tab: "accessibility",
     section: "vision",
     label: "Seeing and motion",
-    words: "contrast focus ring underline links reduce motion animation transitions splash screen disintegrate pop fade opening accessibility",
+    words: "contrast focus ring underline links reduce motion animation transitions accessibility",
   },
   {
     tab: "accessibility",
