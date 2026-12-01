@@ -44,7 +44,8 @@ fn newer<'a>(a: &'a Value, b: &'a Value) -> &'a Value {
         Some(std::cmp::Ordering::Greater) => a,
         Some(std::cmp::Ordering::Less) => b,
         _ => {
-            if a.to_string() >= b.to_string() {
+            let (a_text, b_text) = (a.to_string(), b.to_string());
+            if a_text >= b_text {
                 a
             } else {
                 b
