@@ -68,19 +68,47 @@ pub fn open(app: &tauri::App) -> tauri::Result<()> {
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
-        // The screen's working area (without the taskbar), where the window will fill.
-        let area = card.current_monitor().ok().flatten().or_else(|| app.primary_monitor().ok().flatten()).map(|m| {
+        // Every screen's working area (without the taskbar), the card's first.
+        let logical = |m: &tauri::Monitor| {
             let scale = m.scale_factor();
             let area = m.work_area();
-            (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale))
+            let (at, size) = (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale));
+            ((at.x, at.y), (size.width, size.height))
+        };
+        let first = card.current_monitor().ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
+        let mut areas: Vec<_> = first.iter().map(logical).collect();
+        let lead = areas.first().copied();
+        areas.extend(app.available_monitors().unwrap_or_default().iter().map(logical).filter(|a| Some(*a) != lead));
+        // The size it had last time when not maximised, and whether it was (embre, 1 December).
+        let place = crate::window_place::choose(
+            crate::window_place::saved(app.handle()),
+            &areas,
+            (config.min_width.unwrap_or(0.0), config.min_height.unwrap_or(0.0)),
+            config.maximized,
+        );
+        crate::window_place::set_opens_maximized(place.map_or(config.maximized, |p| p.maximized));
+        // Opening maximised, the hidden window is made the size of the screen it
+        // will fill (see above); otherwise at its own size and place.
+        let fill = place.filter(|p| p.maximized).and_then(|p| {
+            areas
+                .iter()
+                .copied()
+                .find(|((ax, ay), (aw, ah))| p.x + 100.0 >= *ax && p.x + 100.0 < ax + aw && p.y + 10.0 >= *ay && p.y + 10.0 < ay + ah)
+                .or(areas.first().copied())
         });
-        let main = match area {
-            Some((at, size)) if config.maximized => main.position(at.x, at.y).inner_size(size.width, size.height),
-            _ => main,
+        let main = match (place, fill) {
+            (_, Some(((x, y), (w, h)))) => main.position(x, y).inner_size(w, h),
+            (Some(p), None) => main.maximized(false).position(p.x, p.y).inner_size(p.width, p.height),
+            (None, None) => main,
         };
         let main = main.build()?;
         #[cfg(windows)]
         transitions(&main, false);
+        // Restore down goes back to the normal size, not the whole screen.
+        #[cfg(windows)]
+        if let (Some(p), Some(_)) = (place, fill) {
+            normal_place(&main, p);
+        }
         #[cfg(not(windows))]
         let _ = main;
         let handle = app.handle().clone();
@@ -184,7 +212,7 @@ fn show_main(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         // It opens filling the screen; a window made hidden doesn't always keep that.
         #[cfg(desktop)]
-        let fills = app.config().app.windows.iter().any(|w| w.label == "main" && w.maximized);
+        let fills = crate::window_place::opens_maximized();
         #[cfg(desktop)]
         if fills && !main.is_maximized().unwrap_or(false) {
             let _ = main.maximize();
@@ -255,6 +283,36 @@ fn card_gone(app: &AppHandle) {
     #[cfg(windows)]
     if let Some(main) = app.get_webview_window("main") {
         transitions(&main, true);
+    }
+}
+
+/// Sets the size and place the window goes back to from maximised. The
+/// window is still at its full-screen size here and not yet maximised, so
+/// its placement's normal rectangle compared with where it is gives the
+/// offset Windows keeps it in (from the taskbar, when that's at the top or left).
+#[cfg(windows)]
+fn normal_place(window: &tauri::WebviewWindow, place: crate::window_place::Place) {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, GetWindowRect, SetWindowPlacement, SW_HIDE, WINDOWPLACEMENT};
+    let (Ok(hwnd), Ok(scale)) = (window.hwnd(), window.scale_factor()) else { return };
+    let hwnd = HWND(hwnd.0 as _);
+    let mut placement = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    let mut now = RECT::default();
+    // SAFETY: the window handle is alive (the window is), and both are plain structs Windows fills in.
+    unsafe {
+        if GetWindowPlacement(hwnd, &mut placement).is_err() || GetWindowRect(hwnd, &mut now).is_err() {
+            return;
+        }
+    }
+    let (dx, dy) = (placement.rcNormalPosition.left - now.left, placement.rcNormalPosition.top - now.top);
+    let px = |v: f64| (v * scale).round() as i32;
+    let (left, top) = (px(place.x) + dx, px(place.y) + dy);
+    placement.rcNormalPosition = RECT { left, top, right: left + px(place.width), bottom: top + px(place.height) };
+    // Leaves it hidden; it's maximised and shown with the rest (show_main).
+    placement.showCmd = SW_HIDE.0 as u32;
+    // SAFETY: as above.
+    unsafe {
+        let _ = SetWindowPlacement(hwnd, &placement);
     }
 }
 

@@ -20,3 +20,14 @@ test("migrates the old series layout and remembers grouping separately from layo
   expect(initialView("audiobooks")).toMatchObject({ layout: "grid", seriesGrouping: "individual" });
   localStorage.removeItem("tbv.libraryView");
 });
+
+test("filters are still set after TBV opens again (embre, 1 December)", () => {
+  const archive = initialView();
+  rememberView({ ...archive, location: "on_device", tags: ["fantasy"], exclude: { ...archive.exclude, formats: ["pdf"] } });
+  expect(initialView()).toMatchObject({ location: "on_device", tags: ["fantasy"], exclude: { formats: ["pdf"] }, page: 0, tab: "all" });
+  const audio = initialView("audiobooks");
+  rememberView({ ...audio, audioType: "podcast", narrators: ["Ann"] }, "audiobooks");
+  expect(initialView("audiobooks")).toMatchObject({ audioType: "podcast", narrators: ["Ann"] });
+  localStorage.removeItem("tbv.libraryView");
+  localStorage.removeItem("tbv.audiobooksView");
+});

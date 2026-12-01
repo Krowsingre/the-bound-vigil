@@ -173,11 +173,22 @@ fn shop() -> Shop {
     Shop::None
 }
 
+/// Everything open: Android's test version once activated, and TestFlight copies.
+#[cfg(any(target_os = "ios", target_os = "macos", target_os = "android"))]
+fn everything_open() -> StoreAnswer {
+    StoreAnswer { owned: true, plan: Some("lifetime".into()), publisher: true, publisher_for_life: true, ..StoreAnswer::nothing() }
+}
+
 /// What the store says, or None when it can't be asked.
 fn ask_store(app: &AppHandle) -> Option<StoreAnswer> {
     #[cfg(target_os = "ios")]
     {
         let _ = app;
+        // TestFlight's plans renew about daily and lapse after a few renewals,
+        // which looked to testers like having to buy TBV again (embre, 1 December).
+        if tauri_plugin_tbv_ios::store_is_test() {
+            return Some(everything_open());
+        }
         return apple_answer(|lifetime, yearly| {
             tauri_plugin_tbv_ios::store_status(lifetime, yearly).map(|s| ApplePair {
                 lifetime: s.lifetime,
@@ -193,6 +204,9 @@ fn ask_store(app: &AppHandle) -> Option<StoreAnswer> {
     #[cfg(target_os = "macos")]
     {
         let _ = app;
+        if mac_store::is_test() {
+            return Some(everything_open());
+        }
         return apple_answer(|lifetime, yearly| {
             mac_store::status(lifetime, yearly).map(|s| ApplePair {
                 lifetime: s.lifetime,
@@ -210,7 +224,7 @@ fn ask_store(app: &AppHandle) -> Option<StoreAnswer> {
     // Android's test version: open everywhere once this phone's key is in.
     #[cfg(target_os = "android")]
     return Some(if activated(app) {
-        StoreAnswer { owned: true, plan: Some("lifetime".into()), publisher: true, publisher_for_life: true, ..StoreAnswer::nothing() }
+        everything_open()
     } else {
         StoreAnswer::nothing()
     });
@@ -443,6 +457,7 @@ mod mac_store {
         fn tbv_mac_store_status(lifetime: *const c_char, yearly: *const c_char) -> *mut c_char;
         fn tbv_mac_store_buy(product: *const c_char) -> *mut c_char;
         fn tbv_mac_store_restore() -> *mut c_char;
+        fn tbv_mac_store_is_test() -> *mut c_char;
         fn free(pointer: *mut c_void);
     }
 
@@ -496,6 +511,12 @@ mod mac_store {
         let product = CString::new(product).map_err(|e| e.to_string())?;
         // SAFETY: the string lives for the call.
         done(unsafe { tbv_mac_store_buy(product.as_ptr()) })
+    }
+
+    /// This copy came from TestFlight (or Xcode), not the Mac App Store.
+    pub fn is_test() -> bool {
+        // SAFETY: takes nothing.
+        read(unsafe { tbv_mac_store_is_test() }).ok().and_then(|a| a.get("test").and_then(|t| t.as_bool())).unwrap_or(false)
     }
 
     pub fn restore() -> Result<(), String> {

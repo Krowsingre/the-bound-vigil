@@ -77,5 +77,8 @@ export function setSplash(el: HTMLElement, progress: number, label?: string) {
   }
 }
 
-/** How long the splash takes to pop (Attunement › Accessibility › Splash screen), as in splash.css. */
+/** How long the splash takes to pop (Attunement › Appearance › Splash screen), as in splash.css. */
 export const POP_MS = 450;
+
+/** How much longer the splash stays before it pops (embre, 1 December). */
+export const POP_WAIT_MS = 1_000;

@@ -92,10 +92,8 @@ export function Imports({
   return (
     <div className={`imports-page${embedded ? " activity-pane" : " library"}`}>
       <header className={embedded ? "activity-head" : "library-head"}>
-        <div>
-          {!embedded && <h1 className="library-title">Imports</h1>}
-          <p className={embedded ? "settings-row-hint" : "eyebrow"}>Books being added to your library</p>
-        </div>
+        {/* No line under the title (embre, 1 December). */}
+        <div>{!embedded && <h1 className="library-title">Imports</h1>}</div>
         <div className="imports-actions">
           <button type="button" className="btn btn-quiet" onClick={onImportFolder}>
             <Icon name="folder" size={16} /> Import folder

@@ -15,7 +15,7 @@ import { canWatch, unwatch, useWatch, watchAuthor, watchBook, whenLine } from ".
 import { PAGE_THEME_OPTIONS, widthShown } from "../reader/ReaderPopovers";
 import { FADE_RANGE, fadeShown, FONTS, LINE_HEIGHT_RANGE, PAGE_COLORS, resolveTheme, SIZE_RANGE, WIDTH_RANGE, type ReadingTheme, type TextSpread } from "../reader/settings";
 import { AppearanceTab, useReaderSettings } from "./AppearanceTab";
-import { SCALES, useAppDark, useAppSettings, type InterfaceDensity, type InterfaceFont, type InterfaceScale, type SeriesCheckEvery, type SurfaceStyle, type ThemeChoice } from "./appSettings";
+import { SCALES, useAppDark, useAppSettings, type InterfaceDensity, type InterfaceFont, type InterfaceScale, type SeriesCheckEvery, splashChoices, splashShown, type SplashStyle, type SurfaceStyle, type ThemeChoice } from "./appSettings";
 import { AtChoice, AtMore, AtPage, AtPair, AtRow, AtRows, AtSection, AtSlider, AtSwatches, AtSwitch, usePhone } from "./attune";
 import { useShortcuts } from "../lib/shortcuts";
 import { thisDevice } from "./thisDevice";
@@ -50,6 +50,16 @@ export function DeskAppearance({ sidebarShown, onSidebarShown }: { sidebarShown:
     { value: "default", label: "Default" },
     { value: "spacious", label: "Spacious" },
   ];
+  // Moved here from Accessibility (embre, 1 December); Reduce motion always fades it.
+  const splash = (
+    <AtSection id="splash" title="Splash screen">
+      <AtRows>
+        <AtRow label="Splash screen" wide={!phone}>
+          <AtChoice<SplashStyle> label="Splash screen" value={splashShown(settings.splash)} options={splashChoices()} onChange={(splash) => change({ splash })} />
+        </AtRow>
+      </AtRows>
+    </AtSection>
+  );
   // The size the interface's text really is, not a percentage (embre, 28 November).
   const textSize = (
     <AtRow label="Text size" wide>
@@ -87,6 +97,7 @@ export function DeskAppearance({ sidebarShown, onSidebarShown }: { sidebarShown:
             {textSize}
           </AtRows>
         </AtSection>
+        {splash}
       </AtPage>
     );
   return (
@@ -106,6 +117,7 @@ export function DeskAppearance({ sidebarShown, onSidebarShown }: { sidebarShown:
           <AtSwitch label="Show full sidebar" checked={sidebarShown} onChange={onSidebarShown} />
         </AtRows>
       </AtSection>
+      {splash}
       <AtSection id="touches" title="Surface">
         <div className="at-tiles" role="radiogroup" aria-label="Surface">
           {SURFACES.map((s) => (

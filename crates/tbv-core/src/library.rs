@@ -909,6 +909,16 @@ const MIGRATIONS: &[&str] = &[
         checked_at TEXT NOT NULL
     );
     "#,
+    // v58: small lists that lived only in the app window's storage, which an
+    // update could empty (embre, 1 December; see kept.rs). One row per kind
+    // of list, synced, merged item by item.
+    r#"
+    CREATE TABLE kept_lists (
+        name TEXT PRIMARY KEY,
+        items TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

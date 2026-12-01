@@ -133,6 +133,18 @@ public func storeBuy(_ productId: UnsafePointer<CChar>) -> UnsafeMutablePointer<
 }
 
 /// Asks the App Store for purchases made before (it may ask to sign in).
+/// Whether this copy came from TestFlight (or Xcode) rather than the Mac App
+/// Store: testers get everything open there (embre, 1 December).
+@_cdecl("tbv_mac_store_is_test")
+public func storeIsTest() -> UnsafeMutablePointer<CChar>? {
+  return wait {
+    if let shared = try? await AppTransaction.shared, case .verified(let copy) = shared {
+      return ["test": copy.environment != .production]
+    }
+    return ["test": false]
+  }
+}
+
 @_cdecl("tbv_mac_store_restore")
 public func storeRestore() -> UnsafeMutablePointer<CChar>? {
   return wait {

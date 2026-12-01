@@ -356,6 +356,20 @@ pub fn store_status(lifetime: &str, yearly: &str) -> Result<StoreStatus, String>
     }
 }
 
+/// This copy came from TestFlight (or Xcode), not the App Store.
+pub fn store_is_test() -> bool {
+    #[cfg(target_os = "ios")]
+    {
+        SWIFT
+            .get()
+            .and_then(|swift| swift.run_mobile_plugin::<serde_json::Value>("storeIsTest", ()).ok())
+            .and_then(|answer| answer.get("test").and_then(|t| t.as_bool()))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "ios"))]
+    false
+}
+
 /// Shows the App Store's sheet for buying the unlock.
 pub fn store_buy(product: &str) -> Result<(), String> {
     #[cfg(target_os = "ios")]

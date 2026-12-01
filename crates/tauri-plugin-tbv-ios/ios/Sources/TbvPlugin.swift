@@ -716,6 +716,22 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     }
   }
 
+  /// Whether this copy came from TestFlight (or Xcode) rather than the App
+  /// Store. Testers get everything open there, since TestFlight's plans
+  /// lapse after a few quick renewals (embre, 1 December).
+  @objc public func storeIsTest(_ invoke: Invoke) throws {
+    Task {
+      invoke.resolve(["test": await TbvPlugin.testCopy()])
+    }
+  }
+
+  static func testCopy() async -> Bool {
+    if #available(iOS 16.0, *), let shared = try? await AppTransaction.shared, case .verified(let copy) = shared {
+      return copy.environment != .production
+    }
+    return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+  }
+
   /// The App Store's sheet for buying the unlock.
   @objc public func storeBuy(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(ProductArgs.self)
