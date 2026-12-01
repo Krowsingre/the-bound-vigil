@@ -77,7 +77,8 @@ pub fn open(app: &tauri::App) -> tauri::Result<()> {
         };
         let first = card.current_monitor().ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
         let mut areas: Vec<_> = first.iter().map(logical).collect();
-        areas.extend(app.available_monitors().unwrap_or_default().iter().map(logical).filter(|a| Some(a) != areas.first()));
+        let lead = areas.first().copied();
+        areas.extend(app.available_monitors().unwrap_or_default().iter().map(logical).filter(|a| Some(*a) != lead));
         // The size it had last time when not maximised, and whether it was (embre, 1 December).
         let place = crate::window_place::choose(
             crate::window_place::saved(app.handle()),
