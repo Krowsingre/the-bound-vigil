@@ -5,6 +5,7 @@
 //
 // The password is never kept, only a salted PBKDF2-SHA256 of it, worked out
 // here so every platform (the web version too) does it the same way.
+import { counted } from "../lib/counted";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { BookPreview, DeviceUnlockKind, HiddenLock } from "../api/types";
@@ -55,14 +56,15 @@ type Ask = { books: BookPreview[]; after?: () => void };
 let listener: ((ask: Ask) => void) | null = null;
 let toastHere: ((message: string, action?: { label: string; run: () => void }) => void) | null = null;
 
-const named = (books: BookPreview[]) => (books.length === 1 ? `“${books[0].title}”` : `${books.length} books`);
+// A song isn't a book (embre, 1 December).
+const named = (books: BookPreview[]) => (books.length === 1 ? `“${books[0].title}”` : counted(books));
 
 async function hideNow(books: BookPreview[], after?: () => void) {
   try {
     await api.setHidden(books.map((b) => b.id), true);
     changed();
     after?.();
-    toastHere?.(`Hid ${named(books)}. ${books.length === 1 ? "It's" : "They're"} in Hidden, in the Compendium.`, {
+    toastHere?.(`Hid ${named(books)}.`, {
       label: "Undo",
       run: () => void api.setHidden(books.map((b) => b.id), false).then(() => (changed(), after?.())),
     });

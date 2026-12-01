@@ -428,10 +428,32 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   }
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove download" }));
   const confirm = await screen.findByRole("button", { name: "Remove downloads" });
+  // Only the one really downloaded here is counted (embre, 1 December).
+  expect(screen.getByText("Remove the download of “Book 1”?")).toBeInTheDocument();
+  expect(screen.getByText(/1 not in the cloud yet stays here/)).toBeInTheDocument();
   expect(removeDownload).not.toHaveBeenCalled();
   fireEvent.click(confirm);
-  await waitFor(() => expect(screen.getByText(/was kept here/)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText("Removed 1 download.")).toBeInTheDocument());
   expect(removeDownload.mock.calls).toEqual([[backedUp.id]]);
+});
+
+test("marking chosen books read changes only the unread ones, says how many, and closes Select", async () => {
+  const unread = book(1);
+  const read = book(2, { status: "read" });
+  getLibrary.mockResolvedValue({ books: [unread, read], total: 2, page: 0, pageSize: 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [] });
+  setBookStatus.mockClear();
+  renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "Select" }));
+  fireEvent.click(screen.getByRole("button", { name: /Book 1/, pressed: false }));
+  fireEvent.click(screen.getByRole("button", { name: /Book 2/, pressed: false }));
+  expect(await screen.findByText("2 chosen")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Do something with the chosen/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Reading status" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
+  expect(await screen.findByText("Marked 1 book as read.")).toBeInTheDocument();
+  expect(setBookStatus.mock.calls).toEqual([[unread.id, "read"]]);
+  expect(screen.queryByText(/chosen/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Select", pressed: false })).toBeInTheDocument();
 });
 
 test("Shift-click chooses a range of books, series stacks whole", async () => {

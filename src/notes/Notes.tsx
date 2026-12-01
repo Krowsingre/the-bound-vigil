@@ -61,6 +61,9 @@ const WHEN: { when: When; label: string }[] = [
   { when: "year", label: "This year" },
 ];
 
+/** "1 note", "6 notes". */
+const notesCount = (n: number) => (n === 1 ? "1 note" : `${n.toLocaleString()} notes`);
+
 function sinceOf(when: When): string | null {
   const day = 86_400_000;
   if (when === "week") return new Date(Date.now() - 7 * day).toISOString();
@@ -255,10 +258,18 @@ export function Notes({
   };
 
   const pin = async (list: NoteItem[], on: boolean) => {
+    // Only notes not pinned (or unpinned) already change and are counted (embre, 1 December).
+    let done = 0;
     try {
-      for (const n of list) if (!!n.pinnedAt !== on) await api.setNotePinned(n.id, on);
+      for (const n of list) {
+        if (!!n.pinnedAt === on) continue;
+        await api.setNotePinned(n.id, on);
+        done++;
+      }
       changed();
+      if (list.length > 1) toast(`${on ? "Pinned" : "Unpinned"} ${notesCount(done)}.`);
     } catch (e) {
+      changed();
       toast(String(e));
     }
   };
@@ -603,10 +614,11 @@ export function Notes({
             Choose all
           </button>
           <span className="notes-chosen-actions">
-            <button type="button" className="btn btn-quiet btn-small" disabled={!chosen.size} onClick={() => void pin(chosenNotes, !chosenNotes.every((n) => n.pinnedAt))}>
+            <button type="button" className="btn btn-quiet btn-small" disabled={!chosen.size}
+              onClick={() => void pin(chosenNotes, !chosenNotes.every((n) => n.pinnedAt)).then(() => setChosen(null))}>
               <Icon name="pin" size={14} /> {chosenNotes.length > 0 && chosenNotes.every((n) => n.pinnedAt) ? "Unpin" : "Pin"}
             </button>
-            <button type="button" className="btn btn-quiet btn-small" disabled={!chosen.size} onClick={() => copy(chosenNotes)}>
+            <button type="button" className="btn btn-quiet btn-small" disabled={!chosen.size} onClick={() => (copy(chosenNotes), setChosen(null))}>
               <Icon name="copy" size={14} /> Copy
             </button>
             <button type="button" className="btn btn-quiet btn-small is-danger" disabled={!chosen.size} onClick={() => setDeleting(chosenNotes)}>
@@ -683,14 +695,22 @@ export function Notes({
           onConfirm={() => {
             const gone = deleting;
             void (async () => {
-              try {
-                for (const n of gone) await api.deleteNote(n.id, n.kind);
-              } catch (e) {
-                toast(String(e));
+              // Notes that couldn't be deleted stay chosen; the rest closes (embre, 1 December).
+              const failed = new Set<string>();
+              let problem = "";
+              for (const n of gone) {
+                try {
+                  await api.deleteNote(n.id, n.kind);
+                } catch (e) {
+                  failed.add(n.id);
+                  problem ||= String(e).replace(/^Error: /, "");
+                }
               }
               setDeleting(null);
-              if (gone.some((n) => n.id === selectedId)) setSelectedId(null);
-              setChosen((c) => (c ? new Set([...c].filter((id) => !gone.some((n) => n.id === id))) : c));
+              if (gone.some((n) => n.id === selectedId && !failed.has(n.id))) setSelectedId(null);
+              setChosen((c) => (c && failed.size ? failed : null));
+              const done = gone.length - failed.size;
+              if (gone.length > 1 || failed.size) toast(done ? `Deleted ${notesCount(done)}.${failed.size ? ` ${failed.size} failed.` : ""}` : problem);
               changed();
             })();
           }}

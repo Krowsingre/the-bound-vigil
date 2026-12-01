@@ -1678,6 +1678,12 @@ async fn remove_download(state: State<'_, AppLibrary>, book_id: String) -> Comma
     with_library(state, move |library| library.remove_download(&book_id)).await
 }
 
+/// What removing each book's download would free on this device, in bytes.
+#[tauri::command]
+async fn download_sizes(state: State<'_, AppLibrary>, book_ids: Vec<String>) -> CommandResult<std::collections::BTreeMap<String, u64>> {
+    with_library(state, move |library| library.download_sizes(&book_ids)).await
+}
+
 #[tauri::command]
 async fn find_duplicates(
     state: State<'_, AppLibrary>,
@@ -2646,6 +2652,7 @@ pub fn run() {
             set_book_tags,
             delete_book,
             remove_download,
+            download_sizes,
             remove_from_library,
             deleted_books,
             restore_deleted,

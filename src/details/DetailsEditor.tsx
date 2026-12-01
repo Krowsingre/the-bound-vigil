@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
+import { counted } from "../lib/counted";
 import { api } from "../api";
 import type { BookPreview, DetailChange, DetailField, DetailFieldName, SeriesPlace } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -290,6 +291,16 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     }
   };
 
+  /** How many of the books the ticked changes really change: only those are counted (embre, 1 December). */
+  const changing = (() => {
+    if (!many || !chosen.size) return books.length;
+    try {
+      return books.filter((book) => changes(book).length > 0).length;
+    } catch {
+      return books.length;
+    }
+  })();
+
   const apply = (groups: EditGroup[]) => {
     setConfirmation(null);
     setSaving(true);
@@ -297,7 +308,8 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
       .then(saveTags)
       .then(
         () => {
-          toast(many ? `Updated ${books.length} books.` : `Saved the details of “${books[0].title}”.`);
+          const count = groups.reduce((n, g) => n + g.ids.length, 0);
+          toast(many ? `Changed ${counted(books, count)}.` : `Saved the details of “${books[0].title}”.`);
           onClose(true);
         },
         (e: unknown) => {
@@ -350,7 +362,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
         aria-label={many ? "Edit details of many books" : "Edit details"}
         onKeyDown={(e) => e.key === "Escape" && onClose(false)}
       >
-        <h2>{many ? `Edit ${books.length} books` : "Edit details"}</h2>
+        <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
         <p className="muted add-dialog-book">
           {many
             ? "Tick the details to change. They're set the same on every book you chose; the rest stay as they are."
@@ -504,10 +516,10 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
           <button
             type="button"
             className="btn btn-primary"
-            disabled={saving || fields === null || (many && !chosen.size)}
+            disabled={saving || fields === null || (many && (!chosen.size || !changing))}
             onClick={save}
           >
-            {many ? `Change ${books.length} books` : "Save"}
+            {many ? (chosen.size && !changing ? "Nothing to change" : `Change ${counted(books, changing)}`) : "Save"}
           </button>
         </div>
       </div>

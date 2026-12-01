@@ -500,6 +500,21 @@ impl Library {
         Ok(forgotten)
     }
 
+    /// The size of each book's copy on this device that removing its download
+    /// would delete: TBV's own copy only, so a book kept in the user's own
+    /// folder frees nothing (embre, 1 December: say the space truthfully).
+    pub fn download_sizes(&self, book_ids: &[String]) -> Result<BTreeMap<String, u64>> {
+        let mut sizes = BTreeMap::new();
+        for id in book_ids {
+            let bytes = match self.own_copy(id)? {
+                Some(copy) => fs::metadata(copy).map(|m| m.len()).unwrap_or(0),
+                None => 0,
+            };
+            sizes.insert(id.clone(), bytes);
+        }
+        Ok(sizes)
+    }
+
     /// Removes the book's file from this device and keeps it in the library,
     /// to download again when it's next opened. Only when the cloud has it.
     pub fn remove_download(&self, book_id: &str) -> Result<()> {
@@ -1146,7 +1161,10 @@ mod tests {
             .books
             .remove(0);
         assert!(before.in_cloud);
+        let copy = library.download_sizes(std::slice::from_ref(&a)).unwrap()[&a];
+        assert!(copy > 0, "its own copy has a size");
         library.remove_download(&a).unwrap();
+        assert_eq!(library.download_sizes(std::slice::from_ref(&a)).unwrap()[&a], 0, "nothing left to free");
         let after = library
             .library_page(&LibraryQuery::default())
             .unwrap()

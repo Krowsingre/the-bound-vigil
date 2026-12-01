@@ -4,11 +4,12 @@
 import type { BookPreview, ItemKind } from "../api/types";
 import type { LibraryView } from "../library/libraryView";
 
+/** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
-  | { kind: "edit"; books: BookPreview[] }
-  | { kind: "fetch"; book: BookPreview }
-  | { kind: "fetchMany"; books: BookPreview[] }
-  | { kind: "album"; books: BookPreview[]; ungroup: boolean };
+  | { kind: "edit"; books: BookPreview[]; onDone?: () => void }
+  | { kind: "fetch"; book: BookPreview; onDone?: () => void }
+  | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
+  | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
 let pageListener: ((bookId: string) => void) | null = null;
 let libraryListener: ((kind: ItemKind, change: Partial<LibraryView>) => void) | null = null;
@@ -24,24 +25,24 @@ export function showInLibrary(kind: ItemKind, change: Partial<LibraryView>) {
 }
 
 /** Edits one book's details, or the same details on many books at once. */
-export function askEditDetails(books: BookPreview[]) {
-  if (books.length) dialogListener?.({ kind: "edit", books });
+export function askEditDetails(books: BookPreview[], onDone?: () => void) {
+  if (books.length) dialogListener?.({ kind: "edit", books, onDone });
 }
 
 /** Looks a book up online and keeps what the person picks. */
-export function askFetchDetails(book: BookPreview) {
-  dialogListener?.({ kind: "fetch", book });
+export function askFetchDetails(book: BookPreview, onDone?: () => void) {
+  dialogListener?.({ kind: "fetch", book, onDone });
 }
 
 /** Looks chosen books up online one after another, each kept or skipped in turn. */
-export function askFetchManyDetails(books: BookPreview[]) {
-  if (books.length === 1) askFetchDetails(books[0]);
-  else if (books.length) dialogListener?.({ kind: "fetchMany", books });
+export function askFetchManyDetails(books: BookPreview[], onDone?: () => void) {
+  if (books.length === 1) askFetchDetails(books[0], onDone);
+  else if (books.length) dialogListener?.({ kind: "fetchMany", books, onDone });
 }
 
 /** Keeps chosen songs together as an album, or takes them out of theirs. */
-export function askAlbum(books: BookPreview[], ungroup: boolean) {
-  if (books.length) dialogListener?.({ kind: "album", books, ungroup });
+export function askAlbum(books: BookPreview[], ungroup: boolean, onDone?: () => void) {
+  if (books.length) dialogListener?.({ kind: "album", books, ungroup, onDone });
 }
 
 export function onShowBookDetails(listen: (bookId: string) => void) {

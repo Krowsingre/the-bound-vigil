@@ -1,4 +1,7 @@
 import { downloadable, useBatchDownloads } from "./BatchDownloads";
+import { askOathkin } from "./SendToOathkin";
+import { counted, failedNote } from "../lib/counted";
+import { formatBytes } from "../settings/controls";
 import { kindOf, sameShelf } from "../lib/queryBooks";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -37,6 +40,17 @@ const WORDS = {
   documents: { title: "Archive", one: "document", many: "documents", total: "Total" },
   audiobooks: { title: "Resonance", one: "audiobook", many: "audiobooks", total: "Total" },
 } as const;
+
+/** What removing downloads does, in a few words: the space it frees, and what stays. */
+export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string, number>; kept: number } | null): string {
+  if (!plan) return "";
+  const bytes = plan.books.reduce((sum, b) => sum + (plan.sizes[b.id] ?? 0), 0);
+  return [
+    bytes ? `Frees ${formatBytes(bytes)} on this device.` : "",
+    "They stay in the cloud.",
+    plan.kept ? `${plan.kept.toLocaleString()} not in the cloud yet ${plan.kept === 1 ? "stays" : "stay"} here.` : "",
+  ].filter(Boolean).join(" ");
+}
 
 /** The switch at the top right of the Archive and Resonance: Books or Documents, Paired or Audiobooks only. */
 export function PageSwitch<T extends string>({
@@ -130,6 +144,8 @@ export function Library({
   const [tagging, setTagging] = useState(false);
   const [asking, setAsking] = useState<"remove" | "delete" | "download" | null>(null);
   const [seriesRemoval, setSeriesRemoval] = useState<{ name: string; books: BookPreview[] } | null>(null);
+  /** Remove download: only the books really downloaded here and in the cloud, and what each frees. */
+  const [downloadPlan, setDownloadPlan] = useState<{ books: BookPreview[]; sizes: Record<string, number>; kept: number } | null>(null);
   const [bulkBusy, setBusy] = useState<string | null>(null);
   const downloads = useBatchDownloads(() => setReload((n) => n + 1));
   const busy = bulkBusy || downloads.progress || null;
@@ -140,16 +156,28 @@ export function Library({
   const downloadSeries = (name: string) => downloads.download(() => seriesBooks(name));
   /** The search and filters everything was last chosen for. */
   const toast = useToast();
+  /**
+   * Remove download counts only the books really downloaded here (and in the
+   * cloud, so nothing is lost), and says the space it frees (embre, 1 December).
+   */
+  async function planDownloads(books: BookPreview[]) {
+    const here = books.filter((book) => book.availability === "local");
+    const list = here.filter((book) => book.inCloud);
+    if (!list.length) {
+      setSeriesRemoval(null);
+      toast(here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
+      return;
+    }
+    const sizes = await (api.downloadSizes?.(list.map((b) => b.id)) ?? Promise.resolve({})).catch(() => ({}));
+    setDownloadPlan({ books: list, sizes, kept: here.length - list.length });
+    setAsking("download");
+  }
   const askRemoveSeriesDownloads = async (name: string) => {
     setBusy("Checking downloads…");
     try {
-      const books = (await seriesBooks(name)).filter((book) => book.availability === "local");
-      if (!books.some((book) => book.inCloud)) {
-        toast(books.length ? "The downloaded files are the only copies and will stay on this device." : `This ${albums ? "album" : "series"} has no downloads on this device.`);
-        return;
-      }
+      const books = await seriesBooks(name);
       setSeriesRemoval({ name, books });
-      setAsking("download");
+      await planDownloads(books);
     } catch (error) {
       toast(String(error));
     } finally {
@@ -258,7 +286,7 @@ export function Library({
       heading: (
         <span className="menu-rating">
           Rate every {albums ? "song" : "book"}
-          <StarRating value={null} size={18} onChange={(r) => withBooks(each((b) => api.setRating(b.id, r)))()} />
+          <StarRating value={null} size={18} onChange={(r) => withBooks((books) => void rateAll(r)(books))()} />
         </span>
       ),
     };
@@ -874,30 +902,67 @@ export function Library({
     can?: (books: BookPreview[]) => boolean;
     run: (books: BookPreview[], stack?: string) => void;
   };
-  /** Does the same to each book, then shows the change. */
-  const each = (work: (book: BookPreview) => Promise<unknown>) => (books: BookPreview[]) =>
-    void books.reduce<Promise<unknown>>((done, book) => done.then(() => work(book)), Promise.resolve()).then(
-      () => (setReload((n) => n + 1), favouritesChanged()),
-      (e: unknown) => (setReload((n) => n + 1), toast(String(e).replace(/^Error: /, ""))),
-    );
+  /**
+   * After an action on the chosen books, Select closes by itself (embre,
+   * 1 December). Books it failed for stay chosen, to try again.
+   */
+  const finishChosen = (failed: BookPreview[] = []) =>
+    setSelected((s) => (s === null ? s : failed.length ? new Map(failed.map((b) => [b.id, b])) : null));
+  /**
+   * Does the same to each book that isn't that way already, then closes the
+   * selection and says how many really changed, in a few words (embre,
+   * 1 December). Books already that way aren't written again, so they don't
+   * sync for nothing. `said` gets the count, like "10 books".
+   */
+  const each = (needs: (book: BookPreview) => boolean, work: (book: BookPreview) => Promise<unknown>, said: (count: string) => string) =>
+    async (books: BookPreview[]) => {
+      const todo = books.filter(needs);
+      const failed: BookPreview[] = [];
+      let problem = "";
+      for (const book of todo) {
+        try {
+          await work(book);
+        } catch (e) {
+          failed.push(book);
+          problem ||= String(e).replace(/^Error: /, "");
+        }
+      }
+      finishChosen(failed);
+      setReload((n) => n + 1);
+      favouritesChanged();
+      const done = todo.length - failed.length;
+      toast(!todo.length ? "Nothing to change." : done ? said(counted(todo, done)) + failedNote(failed.length) : problem);
+    };
+  const rateAll = (r: number | null) =>
+    each((b) => (b.rating ?? null) !== r, (b) => api.setRating(b.id, r), (n) => (r ? `Rated ${n}.` : `Cleared the rating of ${n}.`));
   const listening = kind === "audiobooks";
   const organize = { label: "Organize", icon: "collections" as const };
   const statusGroup = { label: listening ? "Listening status" : "Reading status", icon: "checkCircle" as const };
   const audioGroup = { label: "Audio type", icon: "headphones" as const };
   // Everything a book's own menu offers, for many books at once (embre, 20 November).
   const bookOptions: GroupAction[] = [
-    { label: "Add to favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => !b.favorite), run: each((b) => (b.favorite ? Promise.resolve() : api.setFavorite(b.id, true))) },
-    { label: "Remove from favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => b.favorite), run: each((b) => (b.favorite ? api.setFavorite(b.id, false) : Promise.resolve())) },
-    { label: "Add to Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => !b.wantToRead), run: each((b) => (b.wantToRead ? Promise.resolve() : api.setWantToRead(b.id, true))) },
-    { label: "Remove from Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => b.wantToRead), run: each((b) => (b.wantToRead ? api.setWantToRead(b.id, false) : Promise.resolve())) },
+    { label: "Add to favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => !b.favorite),
+      run: each((b) => !b.favorite, (b) => api.setFavorite(b.id, true), (n) => `Added ${n} to favourites.`) },
+    { label: "Remove from favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => b.favorite),
+      run: each((b) => b.favorite, (b) => api.setFavorite(b.id, false), (n) => `Took ${n} out of favourites.`) },
+    { label: "Add to Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => !b.wantToRead),
+      run: each((b) => !b.wantToRead, (b) => api.setWantToRead(b.id, true), (n) => `Added ${n} to Up next.`) },
+    { label: "Remove from Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => b.wantToRead),
+      run: each((b) => b.wantToRead, (b) => api.setWantToRead(b.id, false), (n) => `Took ${n} out of Up next.`) },
     ...(listening && api.setAudioType
       ? ([["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]] as const).map(
-          ([type, label]): GroupAction => ({ label, group: audioGroup, run: each((b) => api.setAudioType!(b.id, type)) }),
+          ([type, label]): GroupAction => ({
+            label, group: audioGroup, can: (books) => books.some((b) => (b.audioType ?? "audiobook") !== type),
+            run: each((b) => (b.audioType ?? "audiobook") !== type, (b) => api.setAudioType!(b.id, type), (n) => `Changed ${n} to ${label}.`),
+          }),
         )
       : []),
-    { label: listening ? "Mark as listened" : "Mark as read", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"), run: each((b) => api.setBookStatus(b.id, "read")) },
-    { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"), run: each((b) => api.setBookStatus(b.id, "unread")) },
-    { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"), run: each((b) => api.setBookStatus(b.id, "dropped")) },
+    { label: listening ? "Mark as listened" : "Mark as read", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
+      run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "read"}.`) },
+    { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"),
+      run: each((b) => b.status !== "unread", (b) => api.setBookStatus(b.id, "unread"), (n) => `Marked ${n} as ${listening ? "unplayed" : "unread"}.`) },
+    { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),
+      run: each((b) => b.status !== "dropped", (b) => api.setBookStatus(b.id, "dropped"), (n) => `Marked ${n} as dropped.`) },
   ];
   /** Puts grouped actions into their submenus, where the first of each group stood. */
   const withSubmenus = (entries: (MenuEntry & { group?: GroupAction["group"] })[]): MenuEntry[] => {
@@ -918,31 +983,33 @@ export function Library({
   };
   const ask = (what: "remove" | "delete" | "download") => (books: BookPreview[], stack?: string) => {
     setSeriesRemoval(stack ? { name: stack, books } : null);
-    setAsking(what);
+    if (what === "download") void planDownloads(books);
+    else setAsking(what);
   };
   const groupActions: (GroupAction | "divider")[] = [
-    { label: "Edit details", icon: "edit", run: (books) => askEditDetails(books) },
-    { label: "Find details online", icon: "search", run: (books) => askFetchManyDetails(books) },
+    { label: "Edit details", icon: "edit", run: (books) => askEditDetails(books, finishChosen) },
+    { label: "Find details online", icon: "search", run: (books) => askFetchManyDetails(books, finishChosen) },
     ...bookOptions,
     // Music albums: songs kept together, each still its own item (embre, 19 November).
     ...(kind === "audiobooks"
       ? [
-          { label: "Group as album", icon: "layers", can: (books) => books.length > 1, run: (books) => askAlbum(books, false) } as GroupAction,
-          { label: "Ungroup", icon: "close", can: (books) => books.some((b) => b.series), run: (books) => askAlbum(books.filter((b) => b.series), true) } as GroupAction,
+          { label: "Group as album", icon: "layers", can: (books) => books.length > 1, run: (books) => askAlbum(books, false, finishChosen) } as GroupAction,
+          { label: "Ungroup", icon: "close", can: (books) => books.some((b) => b.series), run: (books) => askAlbum(books.filter((b) => b.series), true, finishChosen) } as GroupAction,
         ]
       : []),
     { label: "Tags", icon: "tag", run: (books, stack) => { setSeriesRemoval(stack ? { name: stack, books } : null); setTagging(true); } },
-    { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books) },
-    ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", run: (books) => askSendToEreader(books) } as GroupAction] : []),
-    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books) } as GroupAction] : []),
-    ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", run: (books) => actions.sendToFriend?.(books) } as GroupAction] : []),
+    { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books, finishChosen) },
+    ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", run: (books) => askSendToEreader(books, finishChosen) } as GroupAction] : []),
+    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
+    ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", run: (books) => askOathkin(books, undefined, finishChosen) } as GroupAction] : []),
     ...(!isWeb && phoneChoiceShown()
       ? [
           { label: "Share to device", icon: "upload", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
           { label: "Stop sharing to device", icon: "cloudOff", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
         ]
       : []),
-    { label: "Download", icon: "download", can: (books) => books.some(downloadable), run: (books) => void downloads.download(async () => books) },
+    { label: "Download", icon: "download", can: (books) => books.some(downloadable),
+      run: (books) => void downloads.download(async () => books).then((failed) => failed && finishChosen(failed)) },
     {
       label: "Remove download",
       icon: "cloudOff",
@@ -950,7 +1017,7 @@ export function Library({
       can: (books) => books.some((b) => b.availability === "local" && b.inCloud),
       run: ask("download"),
     },
-    { label: "Hide", icon: "eyeOff", run: (books) => askHide(books, () => { setSelected(null); setReload((n) => n + 1); }) },
+    { label: "Hide", icon: "eyeOff", run: (books) => askHide(books, () => { finishChosen(); setReload((n) => n + 1); }) },
     "divider",
     { label: "Remove from library", icon: "close", run: ask("remove") },
     { label: "Delete", icon: "trash", danger: true, run: ask("delete") },
@@ -960,7 +1027,7 @@ export function Library({
       heading: (
         <span className="menu-rating">
           Rate the chosen ones
-          <StarRating value={null} size={18} onChange={(r) => each((b) => api.setRating(b.id, r))(chosen)} />
+          <StarRating value={null} size={18} onChange={(r) => void rateAll(r)(chosen)} />
         </span>
       ),
     } as MenuEntry]),
@@ -979,36 +1046,34 @@ export function Library({
 
   /** Removes downloads, removes from the library, or deletes, one book at a time. */
   const changeChosen = async (what: "remove" | "delete" | "download") => {
-    const targets = seriesRemoval?.books ?? chosen;
+    const plan = downloadPlan;
+    const list = what === "download" ? plan?.books ?? [] : seriesRemoval?.books ?? chosen;
     setAsking(null);
     setSeriesRemoval(null);
-    const local = what === "download" ? targets.filter((book) => book.availability === "local") : targets;
-    const list = what === "download" ? local.filter((book) => book.inCloud) : targets;
+    setDownloadPlan(null);
     const verb = { remove: "Removing", delete: "Deleting", download: "Removing downloads" }[what];
     const work = { remove: api.removeFromLibrary, delete: api.deleteBook, download: api.removeDownload }[what];
-    let failed = 0;
+    const failed: BookPreview[] = [];
+    let freed = 0;
     for (let i = 0; i < list.length; i++) {
       setBusy(`${verb}: ${i + 1} of ${list.length}…`);
       try {
         await work(list[i].id);
+        freed += plan?.sizes[list[i].id] ?? 0;
       } catch {
-        failed++;
+        failed.push(list[i]);
       }
     }
     setBusy(null);
-    if (what !== "download") setSelected(new Map());
+    finishChosen(failed);
     setReload((n) => n + 1);
-    const done = list.length - failed;
-    const count = (n: number) => (n === 1 ? `1 ${words.one}` : `${n} ${words.many}`);
-    const skipped = local.length - list.length;
+    // Only what really changed, in a few words (embre, 1 December).
+    const done = list.length - failed.length;
+    const n = counted(list, done);
     toast(
       what === "download"
-        ? `Removed the downloads of ${count(done)}. They're still in the cloud.` +
-            (skipped ? ` ${count(skipped)} ${skipped === 1 ? "isn't" : "aren't"} in the cloud yet, so ${skipped === 1 ? "it was" : "they were"} kept here.` : "") +
-            (failed ? ` ${count(failed)} couldn't be removed.` : "")
-        : failed
-          ? `${what === "remove" ? "Removed" : "Deleted"} ${done} of ${list.length}. ${failed} couldn't be changed.`
-          : `${what === "remove" ? "Removed" : "Deleted"} ${count(done)}.`,
+        ? `Removed ${done === 1 ? "1 download" : `${done.toLocaleString()} downloads`}.${freed ? ` Freed ${formatBytes(freed)}.` : ""}${failedNote(failed.length)}`
+        : `${what === "remove" ? "Removed" : "Deleted"} ${n}.${failedNote(failed.length)}`,
     );
   };
 
@@ -1315,22 +1380,23 @@ export function Library({
         <ConfirmDialog
           title={
             {
-              download: seriesRemoval ? `Remove downloads for “${seriesRemoval.name}”?` :
-                `Remove the downloads of ${chosen.length === 1 ? `“${chosen[0].title}”` : `${chosen.length} ${words.many}`}?`,
-              remove: seriesRemoval ? `Remove “${seriesRemoval.name}” (${seriesRemoval.books.length} ${seriesRemoval.books.length === 1 ? words.one : words.many}) from your library?` :
-                `Remove ${chosen.length === 1 ? `“${chosen[0].title}”` : `${chosen.length} ${words.many}`} from your library?`,
-              delete: seriesRemoval ? `Delete “${seriesRemoval.name}” (${seriesRemoval.books.length} ${seriesRemoval.books.length === 1 ? words.one : words.many})?` :
-                `Delete ${chosen.length === 1 ? `“${chosen[0].title}”` : `${chosen.length} ${words.many}`}?`,
+              // Only the downloads really here are counted (embre, 1 December).
+              download: !downloadPlan ? "" : downloadPlan.books.length === 1 ? `Remove the download of “${downloadPlan.books[0].title}”?`
+                : `Remove ${downloadPlan.books.length.toLocaleString()} downloads?`,
+              remove: seriesRemoval ? `Remove “${seriesRemoval.name}” (${counted(seriesRemoval.books)}) from your library?` :
+                `Remove ${chosen.length === 1 ? `“${chosen[0].title}”` : counted(chosen)} from your library?`,
+              delete: seriesRemoval ? `Delete “${seriesRemoval.name}” (${counted(seriesRemoval.books)})?` :
+                `Delete ${chosen.length === 1 ? `“${chosen[0].title}”` : counted(chosen)}?`,
             }[asking]
           }
           body={
             asking === "download"
-              ? "This frees up space on this device. The books stay in your library and in the cloud, and download again when you open them. Books that aren't in the cloud yet are kept here."
+              ? downloadBody(downloadPlan)
               : (asking === "remove" ? removeWarning : deleteWarning)((seriesRemoval?.books ?? chosen).length > 1)
           }
           confirm={{ download: "Remove downloads", remove: "Remove from library", delete: "Delete" }[asking]}
           danger={asking !== "download"}
-          onCancel={() => { setAsking(null); setSeriesRemoval(null); }}
+          onCancel={() => { setAsking(null); setSeriesRemoval(null); setDownloadPlan(null); }}
           onConfirm={() => void changeChosen(asking)}
         />
       )}
@@ -1340,7 +1406,10 @@ export function Library({
           onClose={(changed) => {
             setTagging(false);
             setSeriesRemoval(null);
-            if (changed) setReload((n) => n + 1);
+            if (changed) {
+              setReload((n) => n + 1);
+              finishChosen();
+            }
           }}
         />
       )}

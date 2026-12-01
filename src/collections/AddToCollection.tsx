@@ -6,13 +6,15 @@ import { useToast } from "../components/Toast";
 import { Badge } from "./badges";
 import { CollectionEditor } from "./CollectionEditor";
 import { bookCount } from "./collectionInfo";
+import { counted } from "../lib/counted";
 
 // Any book's "…" menu, or a choice of books, can ask for this dialog; the
 // one host in App shows it.
-let listener: ((books: BookPreview[]) => void) | null = null;
+let listener: ((ask: { books: BookPreview[]; onDone?: () => void }) => void) | null = null;
 
-export function askAddToCollection(books: BookPreview | BookPreview[]) {
-  listener?.(Array.isArray(books) ? books : [books]);
+/** `onDone` runs when the dialog closes having changed something (a selection closes then). */
+export function askAddToCollection(books: BookPreview | BookPreview[], onDone?: () => void) {
+  listener?.({ books: Array.isArray(books) ? books : [books], onDone });
 }
 
 /** How many of the books each collection was checked for at once. */
@@ -20,21 +22,24 @@ const AT_ONCE = 20;
 
 /** Shows "Add to collection" whenever a book menu asks for it. */
 export function AddToCollectionHost({ onChanged }: { onChanged: () => void }) {
-  const [books, setBooks] = useState<BookPreview[] | null>(null);
+  const [ask, setAsk] = useState<{ books: BookPreview[]; onDone?: () => void } | null>(null);
   useEffect(() => {
-    listener = setBooks;
+    listener = setAsk;
     return () => {
       listener = null;
     };
   }, []);
-  if (!books?.length) return null;
+  if (!ask?.books.length) return null;
   return (
     <AddToCollectionDialog
-      key={books.map((b) => b.id).join()}
-      books={books}
+      key={ask.books.map((b) => b.id).join()}
+      books={ask.books}
       onClose={(changed) => {
-        setBooks(null);
-        if (changed) onChanged();
+        setAsk(null);
+        if (changed) {
+          onChanged();
+          ask.onDone?.();
+        }
       }}
     />
   );
@@ -59,7 +64,7 @@ function AddToCollectionDialog({ books, onClose }: { books: BookPreview[]; onClo
   const [working, setWorking] = useState<string | null>(null);
   const toast = useToast();
   const one = books.length === 1;
-  const named = one ? `“${books[0].title}”` : `${books.length.toLocaleString()} books`;
+  const named = one ? `“${books[0].title}”` : counted(books);
 
   useEffect(() => {
     Promise.all([api.getCollectionsOverview(), membership(books)]).then(
@@ -82,25 +87,32 @@ function AddToCollectionDialog({ books, onClose }: { books: BookPreview[]; onClo
   const tickRange = useTickRange();
   const changeFrom = async (c: CollectionSummary, add: boolean, shift: boolean) => {
     const ids = tickRange(collections?.map((x) => x.id) ?? [], c.id, shift);
-    if (ids.length === 1) return change(c, add);
+    if (ids.length === 1) return void change(c, add);
+    // Only collections that really changed are counted (embre, 1 December).
+    let changedHere = 0;
     for (const id of ids) {
       const target = collections?.find((x) => x.id === id);
-      if (target && (member.get(id)?.size ?? 0) !== (add ? books.length : 0)) await change(target, add, true);
+      if (target && (member.get(id)?.size ?? 0) !== (add ? books.length : 0) && (await change(target, add, true))) changedHere++;
     }
-    if (!one) toast(add ? `Added ${named} to ${ids.length} collections.` : `Took ${named} out of ${ids.length} collections.`);
+    if (!one && changedHere) toast(add ? `Added to ${changedHere} collections.` : `Took out of ${changedHere} collections.`);
   };
 
-  const change = async (c: CollectionSummary, add: boolean, quiet = false) => {
+  /** Adds the books not in it yet, or takes out the ones in it. True when something changed. */
+  const change = async (c: CollectionSummary, add: boolean, quiet = false): Promise<boolean> => {
     const inIt = member.get(c.id) ?? new Set<string>();
+    const moving = add ? books.filter((b) => !inIt.has(b.id)) : books.filter((b) => inIt.has(b.id));
+    if (!moving.length) return false;
     setWorking(c.id);
     try {
-      if (add) await api.addToCollection(c.id, books.filter((b) => !inIt.has(b.id)).map((b) => b.id));
-      else for (const b of books.filter((b) => inIt.has(b.id))) await api.removeFromCollection(c.id, b.id);
+      if (add) await api.addToCollection(c.id, moving.map((b) => b.id));
+      else for (const b of moving) await api.removeFromCollection(c.id, b.id);
       setMember((m) => new Map(m).set(c.id, add ? new Set(books.map((b) => b.id)) : new Set()));
       setChanged(true);
-      if (!one && !quiet) toast(add ? `Added ${named} to ${c.name}.` : `Took ${named} out of ${c.name}.`);
+      if (!one && !quiet) toast(add ? `Added ${counted(moving)} to ${c.name}.` : `Took ${counted(moving)} out of ${c.name}.`);
+      return true;
     } catch (e) {
       toast(String(e));
+      return false;
     } finally {
       setWorking(null);
     }

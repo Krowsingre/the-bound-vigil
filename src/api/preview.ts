@@ -1211,7 +1211,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.189.0", version: "0.189.0", notes: "The Bound Vigil 0.189.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.190.0", version: "0.190.0", notes: "The Bound Vigil 0.190.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1326,6 +1326,12 @@ export function previewApi(): Api {
       if (!find(bookId).inCloud) throw new Error("This book isn't in the cloud yet, so this is its only copy.");
       update(bookId, { availability: "cloud" });
     },
+    // Made-up sizes, about what an ebook or an audiobook weighs.
+    downloadSizes: async (bookIds) =>
+      Object.fromEntries(bookIds.map((id) => {
+        const b = find(id);
+        return [id, b.availability !== "local" ? 0 : isAudio(b.format) ? 180_000_000 : 1_400_000];
+      })),
     // Find alike, roughly: an author's books, when some are in a series and some aren't.
     findAlike: async (kind, options) => {
       const only = (options?.only ?? []).filter((f) => f.value.trim());

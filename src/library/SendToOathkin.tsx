@@ -19,9 +19,12 @@ export const OATHKIN_CHANGED = "tbv:oathkin-changed";
 
 /** Opens the Oathkin to choose from, for these books. From a collection, its
  * name: they're sent as that collection. */
-export function askOathkin(books: BookPreview[], collection?: string) {
+export function askOathkin(books: BookPreview[], collection?: string, onDone?: () => void) {
+  whenSent = onDone ?? null;
   listener?.(books, collection);
 }
+/** Runs once sending starts (a selection closes then), never on Cancel. */
+let whenSent: (() => void) | null = null;
 
 /** The name of a collection made by hand that holds every one of these books, if any. */
 async function sharedCollection(books: BookPreview[]): Promise<string | null> {
@@ -139,12 +142,17 @@ export function SendToOathkinHost() {
     const who = friend.name || friend.code;
     const collection = asCollection ? collectionName.trim() : "";
     close();
+    const done = whenSent;
+    whenSent = null;
+    done?.();
     toast(collection ? `Sending ${collection} to ${who}…` : books.length === 1 ? `Sending “${books[0].title}” to ${who}…` : `Sending ${books.length} books to ${who}…`);
     void api.sendToFriend!(books.map((b) => b.id), friend.code, collection || undefined).then(
       ({ shared, skipped }) => {
         const title = (id: string) => books.find((b) => b.id === id)?.title ?? "a book";
-        if (skipped.length) toast(skipped.length === 1 ? `Couldn't send “${title(skipped[0][0])}”: ${skipped[0][1]}` : `Couldn't send ${skipped.length} of the books.`);
-        else if (shared) toast(collection ? `Sent ${collection} to ${who}.` : `Sent to ${who}.`);
+        // Only what really went is counted (embre, 1 December).
+        const sent = shared === 1 ? "1 book" : `${shared} books`;
+        if (skipped.length) toast(shared ? `Sent ${sent} to ${who}. ${skipped.length} failed.` : skipped.length === 1 ? `Couldn't send “${title(skipped[0][0])}”: ${skipped[0][1]}` : `Couldn't send ${skipped.length} books.`);
+        else if (shared) toast(collection ? `Sent ${collection} to ${who}.` : `Sent ${sent} to ${who}.`);
       },
       (e: unknown) => toast(`Couldn't send to ${who}: ${String(e)}`),
     );
