@@ -450,13 +450,19 @@ function GroupView({ group, onBack, onNotHere, onKeepOut, onChanged, onIgnore }:
     let moved = 0;
     for (const b of chosenBooks) {
       const number = numbers.get(b.book.id)?.trim() ?? "";
-      if (b.book.series?.trim() === series_ && numberText(b.book.seriesIndex) === number) continue;
-      moved++;
-      changes.push({ id: b.book.id, number, before: b.book });
+      const there = (x: BookPreview | null) => !!x && x.series?.trim() === series_ && numberText(x.seriesIndex) === number;
+      const own = !there(b.book);
+      if (own) changes.push({ id: b.book.id, number, before: b.book });
+      // Its paired audiobook is checked on its own, so the pair comes into agreement.
+      let pair = false;
       if (withAudio && b.pairedAudio) {
         const audio = await api.bookDetails(b.pairedAudio).then((d) => d.book, () => null);
-        changes.push({ id: b.pairedAudio, number, before: audio });
+        if (!there(audio)) {
+          changes.push({ id: b.pairedAudio, number, before: audio });
+          pair = true;
+        }
       }
+      if (own || pair) moved++;
     }
     const set = (id: string, series: string | null, number: string | null): Promise<void> => {
       const edit: DetailChange[] = [

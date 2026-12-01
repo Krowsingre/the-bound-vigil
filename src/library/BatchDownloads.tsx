@@ -17,7 +17,7 @@ export function useBatchDownloads(onChanged: () => void) {
   const [progress, setProgress] = useState("");
   const [failed, setFailed] = useState<BookPreview[]>([]);
 
-  /** Downloads the books not here yet. Resolves with the ones that failed, or null when it didn't run. */
+  /** Downloads the books not here yet. Resolves with the ones not downloaded (failed, stopped or never started), or null when it didn't run. */
   const download = async (load: () => Promise<BookPreview[]>): Promise<BookPreview[] | null> => {
     if (running.current) return null;
     running.current = true;
@@ -26,9 +26,13 @@ export function useBatchDownloads(onChanged: () => void) {
     try {
       const books = (await load()).filter(downloadable);
       const errors: BookPreview[] = [];
+      const unfinished: BookPreview[] = [];
       let completed = 0;
       for (const [index, book] of books.entries()) {
-        if (stopping.current) break;
+        if (stopping.current) {
+          unfinished.push(book);
+          continue;
+        }
         setProgress(`Downloading ${index + 1} of ${books.length}…`);
         current.current = book.id;
         try {
@@ -36,6 +40,7 @@ export function useBatchDownloads(onChanged: () => void) {
           completed++;
         } catch (error) {
           if (!wasStopped(error)) errors.push(book);
+          unfinished.push(book);
         }
       }
       current.current = null;
@@ -46,7 +51,7 @@ export function useBatchDownloads(onChanged: () => void) {
         !books.length ? "There are no files to download."
           : `${stopping.current ? "Stopped. " : ""}Downloaded ${counted(books, completed)}.${failedNote(errors.length)}`,
       );
-      return errors;
+      return unfinished;
     } catch (error) {
       toast(String(error));
       return null;
