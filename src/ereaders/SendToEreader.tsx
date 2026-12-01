@@ -10,9 +10,13 @@ import { useToast } from "../components/Toast";
 import { destination, DESKTOP_ONLY, problemFor, summary, targetNote, type SendResult, type SendTarget } from "./ereaders";
 
 let listener: ((books: BookPreview[]) => void) | null = null;
+/** Runs once sending starts (a selection closes then), never on Cancel. */
+let whenSent: (() => void) | null = null;
 
-export function askSendToEreader(books: BookPreview[]) {
-  if (books.length) listener?.(books);
+export function askSendToEreader(books: BookPreview[], onDone?: () => void) {
+  if (!books.length) return;
+  whenSent = onDone ?? null;
+  listener?.(books);
 }
 
 /** Sends each book that can go, one after another, and sums it up. */
@@ -60,7 +64,12 @@ export function SendToEreaderHost({ onSetUp }: { onSetUp: () => void }) {
       onSend={(target) => {
         setBooks(null);
         if (!isApp) return toast(DESKTOP_ONLY);
-        const what = books.length === 1 ? `“${books[0].title}”` : `${books.length} books`;
+        const done = whenSent;
+        whenSent = null;
+        done?.();
+        // Only the books that can go are counted (embre, 1 December).
+        const going = books.filter((b) => !problemFor(target, b)).length;
+        const what = books.length === 1 ? `“${books[0].title}”` : `${going} ${going === 1 ? "book" : "books"}`;
         toast(`Sending ${what} to ${destination(target)}…`);
         void sendAll(target, books).then((results) => toast(summary(target, results)));
       }}

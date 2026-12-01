@@ -22,7 +22,10 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
   if (!ask) return null;
   const close = (changed: boolean) => {
     setAsk(null);
-    if (changed || changedAny.current) onChanged();
+    if (changed || changedAny.current) {
+      onChanged();
+      ask.onDone?.();
+    }
     changedAny.current = false;
   };
   if (ask.kind === "edit") return <DetailsEditor key={ask.books.map((b) => b.id).join()} books={ask.books} onClose={close} />;

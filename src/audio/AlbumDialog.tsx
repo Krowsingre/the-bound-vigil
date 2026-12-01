@@ -67,11 +67,16 @@ export function AlbumDialog({ books, ungroup, onClose }: { books: BookPreview[];
     setBusy(true);
     setError(null);
     try {
+      // Songs already in this album at this track are left as they are and not counted (embre, 1 December).
+      let changed = 0;
       for (const { book, track } of trackOrder(books)) {
+        const already = book.series?.trim() === album && (book.seriesIndex ?? null) === (track ?? null) && book.audioType === "music";
+        if (already) continue;
         await api.editDetails([book.id], placeChanges([{ name: album, number: track }]));
         if (book.audioType !== "music") await api.setAudioType(book.id, "music");
+        changed++;
       }
-      toast(`Grouped ${books.length} songs as “${album}”.`);
+      toast(changed ? `Added ${changed === 1 ? "1 song" : `${changed} songs`} to “${album}”.` : `They're already in “${album}”.`);
       onClose(true);
     } catch (e) {
       setBusy(false);

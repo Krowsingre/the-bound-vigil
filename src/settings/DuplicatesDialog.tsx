@@ -108,11 +108,13 @@ export function DuplicatesDialog({ groups: start, onClose }: { groups: Duplicate
   };
 
   const shareCovers = async (list: DuplicateGroup[]) => {
+    // Only sets whose covers really changed are counted (embre, 1 December).
+    let fixed = 0;
     const { failed } = await run(
       "Giving every copy the sharpest cover",
-      list.map((g) => () => api.shareBestCover(g.books.map((b) => b.id))),
+      list.map((g) => () => api.shareBestCover(g.books.map((b) => b.id)).then((n) => { if (n > 0) fixed++; })),
     );
-    toast(failed ? `Done, but ${sets(failed)} couldn't be changed.` : `Every copy in ${sets(list.length)} now has the sharpest cover.`);
+    toast(fixed ? `Fixed covers in ${sets(fixed)}.${failed ? ` ${failed} failed.` : ""}` : failed ? `${sets(failed)} failed.` : "Their covers already match.");
   };
 
   const removeOne = async (book: DuplicateBook) => {

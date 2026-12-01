@@ -340,12 +340,19 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
     "divider",
     { label: "Delete folder", icon: "trash", danger: true, onSelect: () => setDeleting(f) },
   ];
+  /** Moves the chosen bookmarks not in that folder yet, counts only those, and closes Select (embre, 1 December). */
+  const moveChosen = (folderId: string | null) => {
+    const moving = marks.filter((m) => chosen.has(m.id) && (m.folderId ?? null) !== folderId).map((m) => m.id);
+    stopChoosing();
+    if (!moving.length) return toast("They're already there.");
+    undoable(moving.length === 1 ? "Moved 1 bookmark." : `Moved ${moving.length.toLocaleString()} bookmarks.`, () => api.moveBookmarks(moving, folderId, null));
+  };
   const moveChosenMenu: MenuEntry[] = [
-    { label: "Bookmarks (no folder)", icon: "bookmark", onSelect: () => undoable("Moved.", () => api.moveBookmarks([...chosen], null, null)) },
+    { label: "Bookmarks (no folder)", icon: "bookmark", onSelect: () => moveChosen(null) },
     ...folderTree(folders).map(({ folder, depth }) => ({
       label: "  ".repeat(depth) + folder.name,
       icon: "folder" as const,
-      onSelect: () => undoable(`Moved to ${folder.name}.`, () => api.moveBookmarks([...chosen], folder.id, null)),
+      onSelect: () => moveChosen(folder.id),
     })),
   ];
 
@@ -466,7 +473,7 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
       <button type="button" className="btn btn-danger btn-small" disabled={!chosen.size || busy}
         onClick={() => undoable(chosen.size === 1 ? "Bookmark removed." : `${chosen.size} bookmarks removed.`, async () => {
           const undo = await api.removeBookmarks([...chosen]);
-          setChosen(new Set());
+          stopChoosing();
           return undo;
         })}>Delete</button>
       <button type="button" className="btn btn-quiet btn-small" onClick={stopChoosing}>Done</button>

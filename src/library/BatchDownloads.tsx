@@ -3,6 +3,7 @@ import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { useToast } from "../components/Toast";
 import { bookDownload, tracked, wasStopped } from "./cloudDownloads";
+import { counted, failedNote } from "../lib/counted";
 
 export const downloadable = (book: BookPreview) =>
   !book.fileUnavailable && (book.availability === "cloud" || book.availability === "missing");
@@ -16,8 +17,9 @@ export function useBatchDownloads(onChanged: () => void) {
   const [progress, setProgress] = useState("");
   const [failed, setFailed] = useState<BookPreview[]>([]);
 
-  const download = async (load: () => Promise<BookPreview[]>) => {
-    if (running.current) return;
+  /** Downloads the books not here yet. Resolves with the ones that failed, or null when it didn't run. */
+  const download = async (load: () => Promise<BookPreview[]>): Promise<BookPreview[] | null> => {
+    if (running.current) return null;
     running.current = true;
     stopping.current = false;
     setProgress("Finding downloads…");
@@ -39,13 +41,15 @@ export function useBatchDownloads(onChanged: () => void) {
       current.current = null;
       setFailed(errors);
       if (books.length) onChanged();
+      // Short, and only what really came down (embre, 1 December).
       toast(
         !books.length ? "There are no files to download."
-          : stopping.current ? `Stopped. Downloaded ${completed} of ${books.length} to this device.`
-          : `Downloaded ${completed} of ${books.length} to this device.`,
+          : `${stopping.current ? "Stopped. " : ""}Downloaded ${counted(books, completed)}.${failedNote(errors.length)}`,
       );
+      return errors;
     } catch (error) {
       toast(String(error));
+      return null;
     } finally {
       running.current = false;
       setProgress("");

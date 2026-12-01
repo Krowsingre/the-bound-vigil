@@ -446,8 +446,12 @@ function GroupView({ group, onBack, onNotHere, onKeepOut, onChanged, onIgnore }:
     if (wrong) return toast(`The number for “${wrong.book.title}” should be a number, like 2 or 2.5.`);
     setBusy(true);
     const changes: { id: string; number: string; before: BookPreview | null }[] = [];
+    // Books already in this series at this number aren't changed or counted (embre, 1 December).
+    let moved = 0;
     for (const b of chosenBooks) {
       const number = numbers.get(b.book.id)?.trim() ?? "";
+      if (b.book.series?.trim() === series_ && numberText(b.book.seriesIndex) === number) continue;
+      moved++;
       changes.push({ id: b.book.id, number, before: b.book });
       if (withAudio && b.pairedAudio) {
         const audio = await api.bookDetails(b.pairedAudio).then((d) => d.book, () => null);
@@ -467,10 +471,9 @@ function GroupView({ group, onBack, onNotHere, onKeepOut, onChanged, onIgnore }:
         await set(c.id, series_, c.number);
         done.push(c);
       }
-      const count = chosenBooks.length;
       setChosen(new Set());
       onChanged();
-      toast(`${books(count)} ${count === 1 ? "is" : "are"} now in “${series_}”.`, {
+      toast(moved ? `Put ${books(moved)} in “${series_}”.` : `They're already in “${series_}”.`, {
         label: "Undo",
         run: () => {
           void (async () => {

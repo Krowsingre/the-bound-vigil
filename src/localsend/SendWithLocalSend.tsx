@@ -16,8 +16,13 @@ let listener: ((books: BookPreview[]) => void) | null = null;
 /** The web version and the at-home phone page can't reach devices nearby. */
 export const canSendWithLocalSend = !isWeb && !isHome;
 
-export function askSendWithLocalSend(books: BookPreview[]) {
-  if (books.length) listener?.(books);
+/** Runs once sending starts (a selection closes then), never on Cancel. */
+let whenSent: (() => void) | null = null;
+
+export function askSendWithLocalSend(books: BookPreview[], onDone?: () => void) {
+  if (!books.length) return;
+  whenSent = onDone ?? null;
+  listener?.(books);
 }
 
 type Stage = { at: "choosing" } | { at: "sending"; to: NearbyDevice; progress: LocalSendSending | null };
@@ -45,6 +50,9 @@ export function SendWithLocalSendHost() {
   const send = (to: NearbyDevice) => {
     if (!books) return;
     setStage({ at: "sending", to, progress: null });
+    const done = whenSent;
+    whenSent = null;
+    done?.();
     api.sendWithLocalSend(to, books.map((b) => b.id)).then(
       ({ sent, skipped }) => {
         const word = wordFor(books);

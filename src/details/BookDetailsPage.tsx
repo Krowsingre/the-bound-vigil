@@ -222,18 +222,19 @@ export function BookDetailsPage({
             <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book)}>
               <Icon name="search" size={16} /> Find details online
             </button>
-            {/* The book's other options (embre, 29 November): what the page already shows is left out. */}
+            {changed && (
+              <button type="button" className="btn btn-quiet" onClick={() => setResetting(true)}>
+                <Icon name="restore" size={16} /> Reset to the file's details
+              </button>
+            )}
+            {/* The book's other options (embre, 29 November): what the page already shows is left out.
+                Always the last button here (embre, 1 December). */}
             <Menu
               label={`More options for ${book.title}`}
               className="btn btn-quiet details-more"
               trigger={<><Icon name="more" size={16} /> More options</>}
               items={pageMenu}
             />
-            {changed && (
-              <button type="button" className="btn btn-quiet" onClick={() => setResetting(true)}>
-                <Icon name="restore" size={16} /> Reset to the file's details
-              </button>
-            )}
           </div>
         </aside>
 
