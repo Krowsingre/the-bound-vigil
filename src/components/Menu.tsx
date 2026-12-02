@@ -73,8 +73,8 @@ export function Menu({
   const search = useRef<HTMLInputElement>(null);
   const [section, setSection] = useState<number | null>(null);
   const build = typeof given === "function" ? given : null;
-  const [built, setBuilt] = useState<MenuEntry[] | null>(null);
-  const items: MenuEntry[] = build ? (open ? built ?? [] : []) : (given as MenuEntry[]);
+  // Built only while open, and again on each change then, so a tick that leaves it open shows the new choice.
+  const items: MenuEntry[] = build ? (open ? build() : []) : (given as MenuEntry[]);
   const hasSubmenus = items.some((item) => typeof item === "object" && "submenu" in item && item.submenu?.length);
   const group = section === null ? undefined : items[section];
   const submenu = group && typeof group === "object" && "label" in group ? group.submenu : undefined;
@@ -87,7 +87,7 @@ export function Menu({
   const results = term ? visible.filter((item): item is MenuItem =>
     typeof item === "object" && "label" in item && !!item.id &&
     [item.label, item.hint, item.description].some((text) => text?.toLowerCase().includes(term))) : visible;
-  const closeMenu = () => { setOpen(false); setSection(null); setQuery(""); setBuilt(null); };
+  const closeMenu = () => { setOpen(false); setSection(null); setQuery(""); };
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -189,7 +189,6 @@ export function Menu({
               return;
             }
           }
-          if (build) setBuilt(build());
           setOpen(true);
         }}
       >
