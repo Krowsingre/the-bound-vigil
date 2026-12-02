@@ -46,6 +46,10 @@ import { LicenseProvider } from "./license/License";
 import { PublisherProvider } from "./license/Publisher";
 import { restorePrivacy } from "./settings/appSettings";
 import { keepKept, restoreKept } from "./lib/keptStore";
+import { logError, logScreenError, recordErrors } from "./lib/errorLog";
+
+// What goes wrong is written to TBV's error log (embre, 2 December).
+recordErrors();
 
 // Covers stay hidden from the very first moment if privacy mode was on.
 restorePrivacy();
@@ -55,6 +59,7 @@ restorePrivacy();
 if (isApp && !workspaceFrame) {
   void import("@tauri-apps/api/event").then(({ listen }) =>
     listen("tbv://quit-requested", async () => {
+      logError("close", `the page is saving before TBV closes (showing ${location.pathname}${location.search}${location.hash})`);
       await Promise.allSettled([runBeforeQuit(), workspaceHost.tbvWorkspace?.flush?.()]);
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("quit_app");
@@ -90,7 +95,18 @@ if (isWeb && import.meta.env.PROD && "serviceWorker" in navigator) {
 }
 
 sendOutsideLinksOut();
-const root = createRoot(document.getElementById("root")!);
+const root = createRoot(document.getElementById("root")!, {
+  // An error that empties the window is written down before anything else happens.
+  onUncaughtError: (error, info) => {
+    logScreenError("screen error", error, info);
+    console.error(error);
+  },
+  onCaughtError: (error, info) => {
+    logScreenError("caught screen error", error, info);
+    console.error(error);
+  },
+  onRecoverableError: (error, info) => logScreenError("recovered screen error", error, info),
+});
 if (workspaceFrame && workspaceHost.tbvWorkspace) workspaceHost.tbvWorkspace.dispose = () => {
   root.unmount();
   if (workspaceHost.tbvWorkspace) delete workspaceHost.tbvWorkspace.dispose;
