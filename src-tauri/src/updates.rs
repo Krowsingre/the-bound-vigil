@@ -87,6 +87,7 @@ mod desktop {
         // again.
         let card = crate::splash::show_for_update(&app);
         let version = update.version.clone();
+        let installed = update.version.clone();
         let mut downloaded = 0u64;
         let progress = app.clone();
         let installing = app.clone();
@@ -113,6 +114,7 @@ mod desktop {
             }
             return Err(format!("The update couldn't be installed ({e})."));
         }
+        crate::errlog::write("close", &format!("restarting after installing {installed}"));
         app.restart();
     }
 }

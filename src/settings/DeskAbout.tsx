@@ -12,7 +12,7 @@ import { useAppSettings } from "./appSettings";
 import { AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
 import { Icon } from "../components/Icon";
 import { AtWindow } from "./AtWindow";
-import { PlanTab, ShortcutsTab, useLibraryInfo } from "./OtherTabs";
+import { PlanTab, ShortcutsTab, ShowButton, useLibraryInfo } from "./OtherTabs";
 import { canSelfUpdate, useUpdater } from "./updates";
 
 export function DeskAccessibility({ keys }: { keys: boolean }) {
@@ -151,6 +151,16 @@ function publisherPlan(license: LicenseView): string {
   return "Included";
 }
 
+/** Where TBV's error log is, on a computer (src-tauri errlog.rs). */
+function useLogFile() {
+  const [file, setFile] = useState<string | null>(null);
+  useEffect(() => {
+    if (!isApp) return;
+    void import("@tauri-apps/api/core").then(({ invoke }) => invoke<string | null>("log_file").then(setFile, () => undefined));
+  }, []);
+  return file;
+}
+
 function useVersion() {
   const [version, setVersion] = useState("0.199.0");
   useEffect(() => {
@@ -164,6 +174,7 @@ function useVersion() {
 export function DeskAbout({ onOpenPlan }: { onOpenPlan?: () => void } = {}) {
   const phone = usePhone();
   const version = useVersion();
+  const logFile = useLogFile();
   const { license } = useLicense();
   const info = useLibraryInfo();
   const { reset } = useAppSettings();
@@ -191,6 +202,12 @@ export function DeskAbout({ onOpenPlan }: { onOpenPlan?: () => void } = {}) {
             Show…
           </button>
         </AtRow>
+        {/* What went wrong, and how TBV closed each time (embre, 2 December). */}
+        {logFile && !phone && (
+          <AtRow label="Error log">
+            <ShowButton path={logFile} />
+          </AtRow>
+        )}
       </AtRows>
     </AtSection>
   );

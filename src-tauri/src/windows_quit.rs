@@ -22,6 +22,7 @@ pub(super) fn request(window: &Window) {
         return;
     }
     let app = window.app_handle().clone();
+    crate::errlog::write("close", &format!("window \"{}\" asked to close (close button, Alt+F4, the taskbar or Windows)", window.label()));
     hide(&app);
     let _ = window.emit("tbv://quit-requested", ());
     // The page normally acknowledges after flushing. If it hasn't loaded
@@ -48,6 +49,7 @@ pub(super) fn finish(app: AppHandle) {
         if let Some(ratings) = ratings {
             let _ = ratings.join();
         }
+        crate::errlog::write("close", "quitting");
         app.exit(0);
     });
 }
