@@ -124,7 +124,7 @@ export function SeriesRow({
                   </span>
                   <span className="muted">
                     {item.missing.position !== null ? `Book ${item.missing.position}` : "No number"}
-                    {item.missing.read ? " · Read" : ""}
+                    {item.missing.read ? " · Finished" : ""}
                   </span>
                 </li>
               );

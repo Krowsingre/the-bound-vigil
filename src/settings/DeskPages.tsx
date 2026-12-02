@@ -2,6 +2,7 @@
 // Library and Management, built from the framework in attune.tsx to the approved pictures
 // in tbv-next/0.168 (mock3, library5). Phones keep their own pages for now.
 
+import { useHeldDraft } from "../lib/heldDraft";
 import { TranslateSection } from "./AiSection";
 import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
@@ -480,11 +481,12 @@ function WatchedAuthorRow({ author, books }: { author: WatchedAuthor | WatchedSe
 function Watching() {
   const phone = usePhone();
   const { list } = useWatch();
-  const [adding, setAdding] = useState<"author" | "book" | "series" | null>(null);
-  const [seriesName, setSeriesName] = useState("");
-  const [author, setAuthor] = useState("");
-  const [title, setTitle] = useState("");
-  const [by, setBy] = useState("");
+  // What's half typed stays while you look elsewhere, until Add or Cancel (or TBV closes).
+  const [adding, setAdding] = useHeldDraft<"author" | "book" | "series" | null>("watch.adding", null);
+  const [seriesName, setSeriesName] = useHeldDraft("watch.series", "");
+  const [author, setAuthor] = useHeldDraft("watch.author", "");
+  const [title, setTitle] = useHeldDraft("watch.title", "");
+  const [by, setBy] = useHeldDraft("watch.by", "");
   if (!canWatch()) return null;
   const authors = list.flatMap((w) => (w.kind === "author" ? [w] : []));
   const books = list.flatMap((w) => (w.kind === "book" && !w.auto ? [w] : []));

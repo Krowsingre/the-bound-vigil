@@ -8,7 +8,7 @@ import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
 import { openContextMenu } from "../components/ContextMenu";
 import { missingMenu, openSource } from "./missingMenu";
-import { useSeriesNews, type SeriesNews } from "./seriesCheck";
+import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
@@ -114,7 +114,11 @@ export function SeriesPanel({
     void run(async () => {
       await api.editDetails([book.id], placeChanges(bulkPlaces(book, name, position, true)));
       return api.seriesReview(name);
-    }, true).then(() => setAdding(null));
+    }, true).then(() => {
+      setAdding(null);
+      // It's in the library now: off New in your series.
+      void settleSeriesNews();
+    });
   // Books the series check found (New in your series), marked New here until
   // they're in the library or ignored (embre, 2 December).
   const toast = useToast();
@@ -385,7 +389,7 @@ function MissingCard({
           </div>
         )}
         <span className={`missing-badge${isNew && !book.read && !book.removed ? " is-new" : ""}`}>
-          {book.removed ? "Not in series" : book.read ? "Read" : isNew ? "New" : "Missing"}
+          {book.removed ? "Not in series" : book.read ? "Finished" : isNew ? "New" : "Missing"}
         </span>
       </button>
       <span className="missing-title" title={book.title}>
@@ -399,8 +403,8 @@ function MissingCard({
             className={`icon-btn${book.read ? " is-on" : ""}`}
             disabled={busy}
             aria-pressed={book.read}
-            title={book.read ? "Not read after all" : "Mark as read (read somewhere else)"}
-            aria-label={book.read ? `${book.title} isn't read` : `Mark ${book.title} as read`}
+            title={book.read ? "Not finished after all" : "Mark as finished (read somewhere else)"}
+            aria-label={book.read ? `${book.title} isn't finished` : `Mark ${book.title} as finished`}
             onClick={() => onRead(!book.read)}
           >
             <Icon name="check" size={14} />

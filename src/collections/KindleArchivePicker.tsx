@@ -108,7 +108,7 @@ export function KindleArchivePicker({ purchase, onClose }: {
             <Pagination page={results.page} pageSize={results.pageSize} total={results.total} onPage={setPage} />
           </>
         )}
-        {purchase.read && <label><input type="checkbox" checked={markRead} onChange={(event) => setMarkRead(event.target.checked)} /> Mark selected unread books Read</label>}
+        {purchase.read && <label><input type="checkbox" checked={markRead} onChange={(event) => setMarkRead(event.target.checked)} /> Mark selected unread books Finished</label>}
         {error && <p role="alert">{error}</p>}
         <div className="dialog-actions">
           <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => onClose(false)}>Cancel</button>

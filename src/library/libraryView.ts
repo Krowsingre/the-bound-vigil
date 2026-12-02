@@ -37,7 +37,10 @@ export interface LibraryView {
 
 export const PAGE_SIZE = 24;
 
-export const NO_EXCLUDE: LibraryExclude = { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [] };
+/** The shelves a book can be on (Filter's Shelf group). */
+export const SHELVES: Shelf[] = ["favorites", "want_to_read", "send_to_device", "in_progress", "read", "unread"];
+
+export const NO_EXCLUDE: LibraryExclude = { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [], shelves: [] };
 
 /** How many things are left out. */
 export const excludeCount = (x: LibraryExclude) => Object.values(x).reduce((n, list) => n + list.length, 0);
@@ -63,7 +66,7 @@ export const TABS: { tab: LibraryTab; label: string }[] = [
   { tab: "want_to_read", label: "Up next" },
   { tab: "send_to_device", label: "Sent to device" },
   { tab: "in_progress", label: "In progress" },
-  { tab: "read", label: "Read" },
+  { tab: "read", label: "Finished" },
   { tab: "unread", label: "Unread" },
   { tab: "collections", label: "Collections" },
 ];
@@ -117,6 +120,7 @@ export function initialView(kind: ItemKind = "books"): LibraryView {
       narrators: strings(x.narrators),
       series: strings(x.series),
       languages: strings(x.languages),
+      shelves: strings(x.shelves).filter((s): s is Shelf => SHELVES.includes(s as Shelf)),
     };
   } catch {
     /* fall back to defaults */

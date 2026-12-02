@@ -240,7 +240,7 @@ export function BooksInside({ book, covers, onChanged, hidePictures }: { book: B
           const fixed = p.doneBy === "own copy" || p.doneBy === "whole book";
           return (
             <li key={p.part} className={`omnibus-part${covers.current === p.part ? " is-current" : ""}`}>
-              <label className="omnibus-tick" title={fixed ? (p.doneBy === "own copy" ? "Read as its own book" : "The whole omnibus is read") : undefined}>
+              <label className="omnibus-tick" title={fixed ? (p.doneBy === "own copy" ? "Finished as its own book" : "The whole omnibus is finished") : undefined}>
                 <input
                   type="checkbox"
                   checked={p.done}
@@ -259,7 +259,7 @@ export function BooksInside({ book, covers, onChanged, hidePictures }: { book: B
                   {p.title ? <span className="muted"> · {p.title}</span> : null}
                 </span>
                 <span className="omnibus-note muted">
-                  {covers.current === p.part ? "Reading now" : p.doneBy === "own copy" ? "Read as its own book" : p.doneBy === "whole book" ? "Read" : p.done ? "Read" : "Not read yet"}
+                  {covers.current === p.part ? "Reading now" : p.doneBy === "own copy" ? "Finished as its own book" : p.doneBy === "whole book" ? "Finished" : p.done ? "Finished" : "Not finished yet"}
                 </span>
               </span>
               <span className="omnibus-start">

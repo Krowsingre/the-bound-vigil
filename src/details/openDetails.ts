@@ -7,7 +7,7 @@ import type { LibraryView } from "../library/libraryView";
 /** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
   | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: BookPreview[] }
-  | { kind: "fetch"; book: BookPreview; onDone?: () => void }
+  | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: BookPreview[] }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
@@ -33,9 +33,9 @@ export function askEditDetails(books: BookPreview[], onDone?: () => void, around
   if (books.length) dialogListener?.({ kind: "edit", books, onDone, around: books.length === 1 && around && around.length > 1 ? around : undefined });
 }
 
-/** Looks a book up online and keeps what the person picks. */
-export function askFetchDetails(book: BookPreview, onDone?: () => void) {
-  dialogListener?.({ kind: "fetch", book, onDone });
+/** Looks a book up online and keeps what the person picks. `around`: as for Edit details, stepped through with Previous and Next. */
+export function askFetchDetails(book: BookPreview, onDone?: () => void, around?: BookPreview[]) {
+  dialogListener?.({ kind: "fetch", book, onDone, around: around && around.length > 1 ? around : undefined });
 }
 
 /** Looks chosen books up online one after another, each kept or skipped in turn. */

@@ -113,7 +113,7 @@ test("shows the shelf counts, the page of books and where it is in the list", as
   expect(screen.getByText("Showing 1–24 of 30 books")).toBeInTheDocument();
   // The shelves, with their counts, are in Filter under Shelf.
   openShelves();
-  expect(screen.getByRole("menuitemcheckbox", { name: /Read\s*3/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Finished\s*3/ })).toBeInTheDocument();
   expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ shelf: "all", page: 0, pageSize: 24, search: null }));
 });
 
@@ -122,10 +122,25 @@ test("choosing a shelf and a page reports the change", async () => {
   const onChange = renderLibrary();
   await screen.findAllByText("Book 1");
   openShelves();
-  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Favourites/ }));
-  expect(onChange).toHaveBeenCalledWith({ tab: "favorites" });
+  fireEvent.click(screen.getByRole("button", { name: /Favourites/ }));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ tab: "favorites", page: 0 }));
   fireEvent.click(screen.getAllByRole("button", { name: "Page 2" })[0]);
   expect(onChange).toHaveBeenCalledWith({ page: 1 });
+});
+
+test("each filter takes three clicks: only it, then hidden, then off; Filter opens as a side panel", async () => {
+  getLibrary.mockResolvedValue({ books: [book(1)], total: 1, page: 0, pageSize: 24, counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [] });
+  const onChange = renderLibrary({ view: { ...view, tab: "favorites" } });
+  await screen.findAllByText("Book 1");
+  openShelves();
+  expect(screen.getByRole("complementary", { name: "Filters" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Include" })).toBeNull();
+  // Favourites is on: the second click hides its books.
+  fireEvent.click(screen.getByRole("button", { name: /Favourites/, pressed: true }));
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tab: "all", exclude: expect.objectContaining({ shelves: ["favorites"] }) }));
+  expect(screen.getByRole("button", { name: "Hide not on device" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.queryByRole("complementary", { name: "Filters" })).toBeNull();
 });
 
 test("pinned books are the first stack, opened like a series", async () => {
@@ -403,7 +418,7 @@ test("Undo restores reading status after dismissing the download prompt", async 
   renderLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "More for Book 4" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Reading status" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as finished" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep on device" }));
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
   expect(setBookStatus.mock.calls).toEqual([[reading.id, "read"], [reading.id, "in_progress"]]);
@@ -449,8 +464,8 @@ test("marking chosen books read changes only the unread ones, says how many, and
   expect(await screen.findByText("2 chosen")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Do something with the chosen/ }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Reading status" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
-  expect(await screen.findByText("Marked 1 book as read.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as finished" }));
+  expect(await screen.findByText("Marked 1 book as finished.")).toBeInTheDocument();
   expect(setBookStatus.mock.calls).toEqual([[unread.id, "read"]]);
   expect(screen.queryByText(/chosen/)).toBeNull();
   expect(screen.getByRole("button", { name: "Select", pressed: false })).toBeInTheDocument();

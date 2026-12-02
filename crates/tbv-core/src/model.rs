@@ -432,6 +432,8 @@ pub struct LibraryExclude {
     pub narrators: Vec<String>,
     pub series: Vec<String>,
     pub languages: Vec<String>,
+    /// Shelves whose books are left out (Filter, a shelf's second click).
+    pub shelves: Vec<Shelf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

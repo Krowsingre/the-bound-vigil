@@ -610,6 +610,8 @@ export interface LibraryExclude {
   narrators: string[];
   series: string[];
   languages: string[];
+  /** Shelves whose books are left out (a shelf's second click in Filter). */
+  shelves?: Shelf[];
 }
 
 export interface ShelfCounts {

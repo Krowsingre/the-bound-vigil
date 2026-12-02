@@ -207,7 +207,7 @@ export function CollectionView({
             label="Which books"
             value={ended}
             options={[
-              { value: "read", label: "Read" },
+              { value: "read", label: "Finished" },
               { value: "dropped", label: "Dropped" },
             ]}
             onChange={setEnded}
@@ -303,7 +303,7 @@ export function CollectionView({
               </button>
               <span className="reading-status">
                 {b.status === "read" || b.status === "dropped" ? (
-                  <span className="muted">{b.status === "read" ? "Read" : "Dropped"}</span>
+                  <span className="muted">{b.status === "read" ? "Finished" : "Dropped"}</span>
                 ) : b.status === "in_progress" ? (
                   <span className="progress-line">
                     <ProgressBar value={b.totalProgression} />

@@ -2,7 +2,7 @@ import { RememberedDetails } from "../components/RememberedDetails";
 // The review after choosing a list of Kindle books in Import books (a .json
 // file): the books found in the library, the close ones to tick, and how
 // many aren't in it. Nothing changes until Tag is pressed: then the books
-// get the tag Kindle and, if wanted, the ones read on Kindle are marked Read.
+// get the tag Kindle and, if wanted, the ones read on Kindle are marked Finished.
 // The rest wait in the Compendium as "Kindle, not in library".
 
 import { useEffect, useRef, useState } from "react";
@@ -41,7 +41,7 @@ export function KindleReviewDialog({ review, imported, onClose }: { review: Kind
       const done = await api.applyKindle([...yes], markRead);
       const parts = [
         done.tagged > 0 ? `Tagged ${books(done.tagged)} Kindle.` : "No new books to tag.",
-        done.markedRead > 0 && `${books(done.markedRead)} marked Read.`,
+        done.markedRead > 0 && `${books(done.markedRead)} marked Finished.`,
         done.missing > 0 && `${books(done.missing)} are in Kindle, not in library.`,
       ].filter(Boolean);
       toast(parts.join(" "));
@@ -114,7 +114,7 @@ export function KindleReviewDialog({ review, imported, onClose }: { review: Kind
               <label className="kindle-mark-read">
                 <input type="checkbox" checked={markRead} onChange={(e) => setMarkRead(e.target.checked)} />
                 <span>
-                  Mark the {books(review.readToMark)} you've read on Kindle as Read
+                  Mark the {books(review.readToMark)} you've read on Kindle as Finished
                   <span className="muted"> Books you've already started or finished in TBV stay as they are.</span>
                 </span>
               </label>

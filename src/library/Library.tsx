@@ -979,8 +979,8 @@ export function Library({
           }),
         )
       : []),
-    { label: listening ? "Mark as listened" : "Mark as read", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
-      run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "read"}.`) },
+    { label: listening ? "Mark as listened" : "Mark as finished", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
+      run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "finished"}.`) },
     { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"),
       run: each((b) => b.status !== "unread", (b) => api.setBookStatus(b.id, "unread"), (n) => `Marked ${n} as ${listening ? "unplayed" : "unread"}.`) },
     { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),

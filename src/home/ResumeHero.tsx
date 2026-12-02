@@ -264,7 +264,7 @@ function Slide({
                 <Icon name="play" size={16} /> Continue
               </button>
             )}
-            <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round" trigger={<Icon name="more" />} items={bookMenu(book, actions)} align="start" />
+            <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round" trigger={<Icon name="more" />} items={() => bookMenu(book, actions)} align="start" />
           </div>
         </div>
       </div>

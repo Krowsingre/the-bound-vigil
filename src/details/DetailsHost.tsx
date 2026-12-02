@@ -51,6 +51,24 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
   }
   if (ask.kind === "edit") return <DetailsEditor key={ask.books.map((b) => b.id).join()} books={ask.books} onClose={close} />;
   if (ask.kind === "album") return <AlbumDialog key={ask.books.map((b) => b.id).join()} books={ask.books} ungroup={ask.ungroup} onClose={close} />;
+  if (ask.kind === "fetch" && ask.around) {
+    // Found online the same way (embre, 2 December): Previous and Next step through the books around it.
+    const list = ask.around;
+    const start = Math.max(0, list.findIndex((b) => b.id === ask.book.id));
+    const here = Math.min(list.length - 1, start + at);
+    const go = (dir: 1 | -1, changed: boolean) => {
+      if (changed) changedAny.current = true;
+      setAt(here + dir - start);
+    };
+    return (
+      <FetchDetails
+        key={list[here].id}
+        book={list[here]}
+        step={{ at: here, of: list.length, onMove: go, onSkip: () => (here + 1 < list.length ? go(1, false) : close(false)) }}
+        onClose={close}
+      />
+    );
+  }
   if (ask.kind === "fetch") return <FetchDetails key={ask.book.id} book={ask.book} onClose={close} />;
   const { books } = ask;
   const next = () => {
@@ -61,7 +79,15 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
     <FetchDetails
       key={books[at].id}
       book={books[at]}
-      step={{ at, of: books.length, onSkip: next }}
+      step={{
+        at,
+        of: books.length,
+        onSkip: next,
+        onMove: (dir, changed) => {
+          if (changed) changedAny.current = true;
+          setAt(at + dir);
+        },
+      }}
       // Kept: on to the next book. Closed or stopped: the rest are left as they are.
       onClose={(changed) => {
         if (!changed) return close(false);

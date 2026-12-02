@@ -1,7 +1,7 @@
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSeriesSchedule } from "./library/seriesCheck";
+import { settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
@@ -386,6 +386,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       if (wasRunning.current && !running) {
         toast(importSummary(view));
         setRefreshKey((k) => k + 1);
+        // Books just added come off New in your series (embre, 2 December).
+        if (view.added > 0) void settleSeriesNews();
       }
       wasRunning.current = running;
     };

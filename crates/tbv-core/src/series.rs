@@ -765,9 +765,26 @@ impl Library {
     /// The series as TBV sees it now: what's missing, and what in the
     /// library probably belongs to it.
     pub fn series_review(&self, name: &str) -> Result<SeriesReview> {
+        self.review(name, false)
+    }
+
+    /// For New in your series: each series' listed books still missing,
+    /// reading only that series' own books (no look through the rest of the
+    /// library for books that may belong). None for a series that failed.
+    pub fn series_news_review(&self, names: &[String]) -> Vec<Option<SeriesReview>> {
+        names.iter().map(|name| self.review(name, true).ok()).collect()
+    }
+
+    /// `own_only`: just the series' books, so no matches from outside it.
+    fn review(&self, name: &str, own_only: bool) -> Result<SeriesReview> {
         let saved = self.saved_series(name)?;
         let id = series_id(name);
-        let mut statement = self.conn.prepare(&format!("{BOOK_COLUMNS} {BOOK_FROM}"))?;
+        let sql = if own_only {
+            format!("{BOOK_COLUMNS} {BOOK_FROM} AND {}", in_series_sql(&quoted(name)))
+        } else {
+            format!("{BOOK_COLUMNS} {BOOK_FROM}")
+        };
+        let mut statement = self.conn.prepare(&sql)?;
         let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
         let (inside, outside): (Vec<BookPreview>, Vec<BookPreview>) = books.into_iter().partition(|b| place_in(b, &id).is_some());
         let place = |b: &BookPreview| place_in(b, &id).unwrap_or_default();
@@ -904,6 +921,12 @@ mod tests {
 
         let review = library.save_series_found("Discworld", list).unwrap();
         assert_eq!((review.listed, review.owned), (4, 1));
+        // New in your series' lighter look: the same missing books, from the series' own books only.
+        let light = library.series_news_review(&["discworld".into(), "Nowhere".into()]);
+        let light_missing: Vec<&str> = light[0].as_ref().unwrap().missing.iter().map(|m| m.entry.title.as_str()).collect();
+        assert_eq!(light_missing, ["The Light Fantastic", "Equal Rites", "Mort"]);
+        assert!(light[0].as_ref().unwrap().matches.is_empty());
+        assert_eq!(light[1].as_ref().unwrap().checked_at, None);
         let missing: Vec<&str> = review.missing.iter().map(|m| m.entry.title.as_str()).collect();
         assert_eq!(missing, ["The Light Fantastic", "Equal Rites", "Mort"]);
         let offered: Vec<(&str, Option<f64>)> = review.matches.iter().map(|m| (m.book.title.as_str(), m.position)).collect();

@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { phoneChoiceShown } from "../home/bookActions";
-import type { ShelfCounts } from "../api/types";
+import type { Shelf, ShelfCounts } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { formatLabel } from "../lib/queryBooks";
 import { languageName } from "../lib/language";
 import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
+import { pageScroller } from "../lib/pageScroller";
 import { createPortal } from "react-dom";
 import { PageNumbers } from "./Pagination";
-import { excludeCount, NO_FILTERS, SORTS, TABS, type Layout, type SeriesGrouping, type LibraryTab, type LibraryView } from "./libraryView";
+import { excludeCount, NO_FILTERS, SHELVES, SORTS, TABS, type Layout, type SeriesGrouping, type LibraryTab, type LibraryView } from "./libraryView";
 
 type FilterList = "formats" | "tags" | "genres" | "languages" | "authors" | "series" | "narrators";
 
@@ -94,7 +95,8 @@ export function LibraryToolbar({
   const tabName = (tab: LibraryTab) => (tab === "all" && allLabel ? allLabel : (TABS.find((t) => t.tab === tab)?.label ?? ""));
   // Filter's groups start folded; the ones opened stay open next time.
   const [opened, setOpened] = useState(readOpened);
-  const [mode, setMode] = useState<"include" | "exclude">("include");
+  // Filter opens a panel at the right, like Compendium's, and the books beside it change as you choose (embre, 2 December).
+  const [panel, setPanel] = useState(false);
   // iPhone, portrait iPad and a Duo that's closed or upright: Covers is one on/off button.
   const phoneList = useNarrow(PHONE_LIST);
   const narrow = useNarrow();
@@ -145,13 +147,17 @@ export function LibraryToolbar({
     (view.hideRead ? 1 : 0) +
     (paired === null ? 0 : 1) +
     excludeCount(view.exclude);
+  // Each option takes three clicks (embre, 2 December): only books with it, then books
+  // without it, then off again.
   const toggleValue = (list: FilterList, value: string) => {
     const included = view[list];
     const excluded = view.exclude[list];
     const without = (values: string[]) => values.filter((item) => item !== value);
+    const on = included.includes(value);
+    const off = excluded.includes(value);
     onChange({
-      [list]: mode === "include" && !included.includes(value) ? [...included, value] : without(included),
-      exclude: { ...view.exclude, [list]: mode === "exclude" && !excluded.includes(value) ? [...excluded, value] : without(excluded) },
+      [list]: on ? without(included) : off ? included : [...included, value],
+      exclude: { ...view.exclude, [list]: on ? [...without(excluded), value] : without(excluded) },
       page: 0,
     });
   };
@@ -161,6 +167,13 @@ export function LibraryToolbar({
     excluded: view.exclude[list].includes(value),
     onSelect: () => toggleValue(list, value),
   });
+  const leftOut = view.exclude.shelves ?? [];
+  const cycleShelf = (shelf: Shelf) => {
+    const others = leftOut.filter((s) => s !== shelf);
+    if (view.tab === shelf) onChange({ tab: "all", exclude: { ...view.exclude, shelves: [...others, shelf] }, page: 0 });
+    else if (leftOut.includes(shelf)) onChange({ exclude: { ...view.exclude, shelves: others }, page: 0 });
+    else onChange({ tab: shelf, exclude: { ...view.exclude, shelves: others }, page: 0 });
+  };
   const all = (list: FilterList, known: string[]) => [...new Set([...known, ...view[list], ...view.exclude[list]])];
   const names = (list: "authors" | "narrators", heading: string, known: string[]): MenuEntry[] =>
     group(heading, onIn(list), all(list, known).map((name) => item(list, name, name)));
@@ -184,42 +197,38 @@ export function LibraryToolbar({
   };
 
   // Put quick filters first, then shelves and metadata filters.
+  // The two Hide options are plain on/off; every other option takes three clicks.
   const filterItems: MenuEntry[] = [
     { label: "Hide finished books", checked: view.hideRead, onSelect: () => onChange({ hideRead: !view.hideRead, page: 0 }) },
-    { label: "On this device", checked: view.location === "on_device", onSelect: () => onChange({ location: view.location === "on_device" ? null : "on_device" }) },
+    { label: "Hide not on device", checked: view.location === "on_device", onSelect: () => onChange({ location: view.location === "on_device" ? null : "on_device", page: 0 }) },
     ...(onPairing ? ([
-      { label: "Pairing", hint: paired === null ? "All" : paired ? "Paired" : "Unpaired", submenu: [
-        { label: "All", checked: paired === null, onSelect: () => onPairing(null) },
-        { label: "Paired", checked: paired === true, onSelect: () => onPairing(true) },
-        { label: "Unpaired", checked: paired === false, onSelect: () => onPairing(false) },
-      ] },
+      { label: "Paired", checked: paired === true, excluded: paired === false,
+        onSelect: () => onPairing(paired === null ? true : paired ? false : null) },
     ] as MenuEntry[]) : []),
     "divider",
     ...(filterBadge ? [{ label: "Clear filters", icon: "close", onSelect: clearFilters } as MenuEntry] : []),
     ...(filterBadge ? [{ heading: <span className="menu-tip">
-      {[view.tab !== "all" ? tabName(view.tab) : "", view.hideRead ? "Hide finished" : "",
-        view.location ? "On this device" : "", paired !== null ? paired ? "Paired" : "Unpaired" : "",
+      {[view.tab !== "all" ? tabName(view.tab) : "", ...leftOut.map((shelf) => `Not ${tabName(shelf)}`),
+        view.hideRead ? "Hide finished" : "", view.location ? "Hide not on device" : "",
+        paired !== null ? paired ? "Paired" : "Not paired" : "",
         ...(["series", "tags", "genres", "formats", "languages", "authors", "narrators"] as const)
-          .flatMap((key) => [...view[key], ...view.exclude[key].map((value) => `Exclude ${value}`)])].filter(Boolean).join(" · ")}
+          .flatMap((key) => [...view[key], ...view.exclude[key].map((value) => `Not ${value}`)])].filter(Boolean).join(" · ")}
     </span> } as MenuEntry] : []),
     ...group(
       "Shelf",
-      view.tab === "all" ? 0 : 1,
-      TABS.filter(({ tab }) => tab !== "send_to_device" || phoneChoiceShown()).map(({ tab }) => ({
-        label: tabName(tab),
-        hint: counts?.[COUNT_OF[tab]] !== undefined ? String(counts[COUNT_OF[tab]]) : undefined,
-        checked: view.tab === tab,
-        onSelect: () => onChange({ tab }),
-      })),
+      (view.tab === "all" ? 0 : 1) + leftOut.length,
+      TABS.filter(({ tab }) => tab !== "send_to_device" || phoneChoiceShown()).map(({ tab }): MenuEntry => {
+        const hint = counts?.[COUNT_OF[tab]] !== undefined ? String(counts[COUNT_OF[tab]]) : undefined;
+        const shelf = SHELVES.find((s) => s === tab);
+        // All books and Collections are places to go; each shelf takes three clicks like the rest.
+        if (!shelf) return { label: tabName(tab), hint, checked: view.tab === tab && (tab !== "all" || !leftOut.length),
+          onSelect: () => onChange({ tab, exclude: { ...view.exclude, shelves: [] }, page: 0 }) };
+        return { label: tabName(tab), hint, checked: view.tab === tab, excluded: leftOut.includes(shelf), onSelect: () => cycleShelf(shelf) };
+      }),
     ),
-    "divider",
-    { heading: <div className="menu-tip" role="group" aria-label="Filter selection">
-      <button type="button" className="btn btn-quiet btn-small" aria-pressed={mode === "include"} onClick={() => setMode("include")}>Include</button>
-      <button type="button" className="btn btn-quiet btn-small" aria-pressed={mode === "exclude"} onClick={() => setMode("exclude")}>Exclude</button>
-    </div> },
     ...searchable("series", "Series", seriesNames),
-    ...searchable("tags", "Tags", tags),
-    ...group("More filters", onIn("genres") + onIn("languages") + onIn("formats") + onIn("authors") + onIn("narrators"), [
+    ...group("More filters", onIn("tags") + onIn("genres") + onIn("languages") + onIn("formats") + onIn("authors") + onIn("narrators"), [
+      ...searchable("tags", "Tags", tags),
       ...group("Genres", onIn("genres"), all("genres", genres).map((g) => item("genres", g, g))),
       ...group("Language", onIn("languages"), all("languages", languages)
         .map((code) => ({ code, name: languageName(code) })).sort((a, b) => a.name.localeCompare(b.name))
@@ -284,18 +293,18 @@ export function LibraryToolbar({
             ]}
           />
         )}
-        <Menu
-          label="Filter"
-          className={`toolbar-button${filterBadge ? " is-on" : ""}`}
-          trigger={
-            <>
-              <Icon name="filter" size={16} />
-              {filterBadge > 0 && <span className="tab-count num">{filterBadge}</span>}
-              <Icon name="chevronDown" size={12} className="toolbar-chevron" />
-            </>
-          }
-          items={filterItems}
-        />
+        <button
+          type="button"
+          className={`toolbar-button${filterBadge ? " is-on" : ""}${panel ? " is-lit" : ""}`}
+          aria-label="Filter"
+          title="Filter"
+          aria-pressed={panel}
+          onClick={() => setPanel(!panel)}
+        >
+          <Icon name="filter" size={16} />
+          {filterBadge > 0 && <span className="tab-count num">{filterBadge}</span>}
+        </button>
+        {panel && <FilterPanel entries={filterItems} side={!narrow} onClose={() => setPanel(false)} />}
         {view.tab !== "collections" && !headerSlot && selectButton("toolbar-button")}
         {view.tab !== "collections" && phoneList && (
           // Covers on shows the covers; off shows the plain list.
@@ -411,5 +420,77 @@ export function SeriesSwitch({ grouping, onChange }: { grouping: SeriesGrouping;
         <span className="series-first-track" aria-hidden><span /></span> Series first
       </button>
     </div>
+  );
+}
+
+/**
+ * Filter, as a panel down the right of the page like Compendium's (embre, 2
+ * December). The books stay in view beside it and change with each click; ✕
+ * closes it. On a computer the page makes room for it; on a phone it lies over
+ * the books.
+ */
+function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: boolean; onClose: () => void }) {
+  const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
+  const self = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const page = document.querySelector(".library");
+    const update = () => {
+      const box = pageScroller(page)?.getBoundingClientRect();
+      if (!box) return setPlace({});
+      setPlace({ top: box.top + 12, bottom: Math.max(12, window.innerHeight - box.bottom + 12), right: Math.max(12, window.innerWidth - box.right + 16) });
+    };
+    update();
+    // The page makes room for the panel, so no book is hidden under it.
+    if (side) page?.classList.add("has-filter-panel");
+    window.addEventListener("resize", update);
+    return () => {
+      page?.classList.remove("has-filter-panel");
+      window.removeEventListener("resize", update);
+    };
+  }, [side]);
+  useEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && self.current?.contains(document.activeElement)) onClose();
+    };
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  return createPortal(
+    <aside ref={self} className={`filter-panel${side ? "" : " is-over"}`} aria-label="Filters" style={place}>
+      <div className="filter-panel-head">
+        <h2>Filters</h2>
+        <button type="button" className="icon-btn" aria-label="Close filters" title="Close" onClick={onClose}>
+          <Icon name="close" size={16} />
+        </button>
+      </div>
+      <div className="filter-panel-body">
+        {entries.map((entry, i) => {
+          if (entry === "divider") return <div key={i} className="menu-divider" role="separator" />;
+          if (!("label" in entry)) return <div key={i} className="menu-heading">{entry.heading}</div>;
+          const three = entry.checked !== undefined;
+          return (
+            <button
+              key={i}
+              type="button"
+              className={`menu-item${entry.excluded ? " menu-item-excluded" : ""}`}
+              aria-pressed={three ? (entry.excluded ? "mixed" : entry.checked) : undefined}
+              disabled={entry.disabled}
+              onClick={() => entry.onSelect?.()}
+            >
+              {three ? (
+                <span className="menu-check">
+                  {entry.excluded ? <Icon name="close" size={16} /> : entry.checked && <Icon name="check" size={16} />}
+                </span>
+              ) : (
+                entry.icon && <Icon name={entry.icon} size={16} />
+              )}
+              <span className="menu-label">{entry.label}</span>
+              {(entry.excluded ? "Hidden" : entry.hint) && <span className="menu-hint">{entry.excluded ? "Hidden" : entry.hint}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </aside>,
+    document.body,
   );
 }

@@ -231,6 +231,19 @@ impl Filters<'_> {
     }
 }
 
+/// The books on a shelf, as a condition (None: every book).
+fn shelf_condition(shelf: Shelf) -> Option<&'static str> {
+    match shelf {
+        Shelf::All => None,
+        Shelf::Favorites => Some("b.favorite = 1"),
+        Shelf::WantToRead => Some("b.want_to_read = 1"),
+        Shelf::SendToDevice => Some("b.phone_wanted = 1"),
+        Shelf::InProgress => Some("b.status = 'in_progress'"),
+        Shelf::Read => Some("b.status IN ('read', 'dropped')"),
+        Shelf::Unread => Some("b.status = 'unread'"),
+    }
+}
+
 impl Library {
     pub fn library_page(&self, query: &LibraryQuery) -> Result<LibraryPage> {
         // The Hidden collection shows only hidden books; every other list leaves them out.
@@ -239,14 +252,13 @@ impl Library {
         let mut values: Vec<Value> = Vec::new();
         let mut search_rank: Option<String> = None;
 
-        match query.shelf {
-            Shelf::All => {}
-            Shelf::Favorites => conditions.push("b.favorite = 1".into()),
-            Shelf::WantToRead => conditions.push("b.want_to_read = 1".into()),
-            Shelf::SendToDevice => conditions.push("b.phone_wanted = 1".into()),
-            Shelf::InProgress => conditions.push("b.status = 'in_progress'".into()),
-            Shelf::Read => conditions.push("b.status IN ('read', 'dropped')".into()),
-            Shelf::Unread => conditions.push("b.status = 'unread'".into()),
+        if let Some(condition) = shelf_condition(query.shelf) {
+            conditions.push(condition.into());
+        }
+        for shelf in &query.exclude.shelves {
+            if let Some(condition) = shelf_condition(*shelf) {
+                conditions.push(format!("NOT ({condition})"));
+            }
         }
 
         if let Some(search) = query
@@ -997,6 +1009,8 @@ mod tests {
         assert_eq!(sorted(&|q| q.exclude.series = vec!["Discworld".into()]).len(), 3);
         assert_eq!(sorted(&|q| q.exclude.languages = vec!["fr".into()]).len(), 3);
         assert_eq!(sorted(&|q| q.hide_read = true), ["Carmilla", "Emma"]);
+        // A shelf left out: the same, by its second click in Filter.
+        assert_eq!(sorted(&|q| q.exclude.shelves = vec![Shelf::Read]), ["Carmilla", "Emma"]);
     }
 
     #[test]

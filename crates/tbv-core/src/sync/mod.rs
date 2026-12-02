@@ -2872,7 +2872,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "book_progress" => {
             let pct = data.get("total_progression").and_then(Value::as_f64).map(|p| format!(", {:.0}% through", p * 100.0));
             let status = match text("status").as_str() {
-                "read" => "Read",
+                "read" => "Finished",
                 "in_progress" => "In progress",
                 _ => "Unread",
             };
@@ -2928,7 +2928,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "quick_link" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Quick Link removed".into() } else { short(text("url")) },
         "sanctum_link" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Sanctum link removed".into() } else { short(text("target")) },
         "book_cover" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Cover removed".into() } else if text("chosen_at").is_empty() { short(text("label")) } else { format!("Showing {}", short(text("label"))) },
-        "omnibus_part" => if text("done_at").is_empty() { "Not read yet".into() } else { "Read".into() },
+        "omnibus_part" => if text("done_at").is_empty() { "Not finished yet".into() } else { "Finished".into() },
         "custom_theme" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Theme removed".into() } else { short(text("name")) },
         "alike_ignored" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Brought back".into() } else { short(text("name")) },
         "book_translation" => "Translated part".into(),
