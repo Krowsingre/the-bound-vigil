@@ -152,7 +152,10 @@ export function BookDetailsPage({
   };
   const genres = listOf(value("genres"));
   const synopsis = value("synopsis");
-  const changed = fields.some((f) => f.edited !== null || (f.fetched !== null && f.fetchedFrom !== "file"));
+  // Any change to the book's information shows the reset (embre, 2 December): its details, and a
+  // cover other than its own showing (or its own removed). Translations are kept apart and don't count.
+  const coverChanged = !!covers?.groups[0]?.covers.some((c) => c.chosen && !c.original);
+  const changed = coverChanged || fields.some((f) => f.edited !== null || (f.fetched !== null && f.fetchedFrom !== "file"));
   const started = book.status === "in_progress" && book.totalProgression;
   // Songs, podcasts and other audio show details of their own (embre, 19 November).
   const kind = detailsKindOf([book]);
@@ -380,7 +383,7 @@ export function BookDetailsPage({
       {resetting && (
         <ConfirmDialog
           title="Reset to the file's details?"
-          body={`This takes away your edits and the details found online for this ${kind === "music" ? "song" : kind === "spoken" ? "recording" : "book"}, on every device, and brings back the cover it came with. The file was never changed, so its details come back as they were.`}
+          body={`This takes away your edits and the details found online for this ${kind === "music" ? "song" : kind === "spoken" ? "recording" : "book"}, on every device, and brings back the cover it came with. Covers you added stay under Covers, and translations are kept. The file was never changed, so its details come back as they were.`}
           confirm="Reset"
           onCancel={() => setResetting(false)}
           onConfirm={() => {

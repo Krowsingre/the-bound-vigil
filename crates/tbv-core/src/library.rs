@@ -1238,15 +1238,20 @@ impl Library {
             }
         }
         let cover = if known.is_some() { self.cover_of(&book_id)? } else { None };
-        Ok(ImportPlan::Prepare(ImportJob { source: source.to_path_buf(), format: format.to_string(), book_id, known, cover }))
+        // "Add anyway" lets one book by a blocked author in, once.
+        let blocked = if known.is_some() || self.take_allowed_once(&book_id)? { Vec::new() } else { self.blocked_authors()? };
+        Ok(ImportPlan::Prepare(ImportJob { source: source.to_path_buf(), format: format.to_string(), book_id, known, cover, blocked }))
     }
 
     /// Records a book whose file has been copied in. Quick: the library is
     /// only needed for this part.
     pub fn finish_import(&mut self, done: PreparedImport) -> Result<ImportResult> {
-        let PreparedImport { job, title, metadata, stored, cover } = done;
+        let PreparedImport { job, title, metadata, stored, cover, blocked_by } = done;
         let path = job.source.display().to_string();
         let book_id = job.book_id;
+        if let Some(author) = blocked_by {
+            return Ok(ImportResult::SkippedBlocked { path, book_id, title, author });
+        }
         let stored_path = stored.display().to_string();
         // Known already (maybe synced from elsewhere, or the same file twice
         // in one import): adopt this copy if there's none here.
@@ -1389,6 +1394,35 @@ impl Library {
         }
         let saved = self.setting(crate::sync::APP_SETTINGS)?;
         Ok(saved.and_then(|s| serde_json::from_str::<App>(&s).ok()).unwrap_or_default().skip_deleted_imports)
+    }
+
+    /// The authors whose new books imports leave out, as `author_block_key`s
+    /// (Attune › Management › Blocked authors, a synced kept list).
+    pub fn blocked_authors(&self) -> Result<Vec<String>> {
+        let items: Option<String> = self
+            .conn
+            .query_row("SELECT items FROM kept_lists WHERE name = 'blocked_authors'", [], |r| r.get(0))
+            .optional()?;
+        let all: serde_json::Value = items.and_then(|i| serde_json::from_str(&i).ok()).unwrap_or_default();
+        let Some(list) = all.get(BLOCKED_AUTHORS_STORE).and_then(|l| l.as_object()) else {
+            return Ok(Vec::new());
+        };
+        Ok(list
+            .values()
+            .filter_map(|item| item.get("v").and_then(|v| v.as_str()))
+            .map(author_block_key)
+            .filter(|k| !k.is_empty())
+            .collect())
+    }
+
+    /// "Add anyway" on a book left out for its author: the next import of
+    /// that file lets it in (this device only, and only once).
+    pub fn allow_blocked_once(&self, book_id: &str) -> Result<()> {
+        self.set_setting(&format!("imports.allow.{book_id}"), "1")
+    }
+
+    fn take_allowed_once(&self, book_id: &BookId) -> Result<bool> {
+        Ok(self.conn.execute("DELETE FROM device_settings WHERE key = ?1", params![format!("imports.allow.{book_id}")])? > 0)
     }
 
     fn added_on_phone(&self, book_id: &BookId) -> Result<bool> {
@@ -1711,6 +1745,9 @@ pub struct ImportJob {
     known: Option<String>,
     /// The cover this device already has for it.
     cover: Option<String>,
+    /// Blocked authors (as `author_block_key`): a new book by one of them is
+    /// left out (embre, 2 December).
+    blocked: Vec<String>,
 }
 
 pub enum ImportPlan {
@@ -1724,6 +1761,8 @@ pub struct PreparedImport {
     metadata: crate::epub::BookMetadata,
     stored: PathBuf,
     cover: Option<String>,
+    /// The blocked author it's by, when it was left out.
+    blocked_by: Option<String>,
 }
 
 impl ImportJob {
@@ -1741,13 +1780,36 @@ impl ImportJob {
             metadata
         };
         let title = self.known.clone().or_else(|| metadata.title.clone()).unwrap_or_else(|| title_from_file_name(&self.source));
+        // By a blocked author: nothing is copied in.
+        if self.known.is_none() {
+            let blocked_by = metadata.authors.iter().find(|a| self.blocked.contains(&author_block_key(a))).cloned();
+            if blocked_by.is_some() {
+                let stored = self.source.clone();
+                return Ok(PreparedImport { job: self, title, metadata, stored, cover: None, blocked_by });
+            }
+        }
         let stored = copy_into_library(paths, &self.source, &title, &self.book_id, &self.format)?;
         let cover = match &self.cover {
             Some(cover) => Some(cover.clone()),
             None => save_cover(paths, &self.book_id, &metadata)?,
         };
-        Ok(PreparedImport { job: self, title, metadata, stored, cover })
+        Ok(PreparedImport { job: self, title, metadata, stored, cover, blocked_by: None })
     }
+}
+
+/// The kept list's stored value holding blocked authors (see src/lib/keptStore.ts).
+const BLOCKED_AUTHORS_STORE: &str = "tbv.blocked.authors";
+
+/// An author's name for blocking: case, punctuation and word order don't
+/// matter, so "Stoker, Bram" and "bram stoker" are one author.
+pub fn author_block_key(name: &str) -> String {
+    let mut words: Vec<String> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    words.sort();
+    words.join(" ")
 }
 
 /// A picture as a cover file: a JPEG no taller than covers are shown.
@@ -1849,6 +1911,37 @@ pub(crate) mod tests {
         let paths = LibraryPaths::new(&dir.path().join("data"), &dir.path().join("cache"));
         let library = Library::open(paths).unwrap();
         (dir, library)
+    }
+
+    #[test]
+    fn books_by_a_blocked_author_are_left_out_until_added_anyway() {
+        let (dir, mut library) = open_temp_library();
+        library
+            .set_kept_list(
+                "blocked_authors",
+                &serde_json::json!({ "tbv.blocked.authors": { "bram stoker": { "at": 1, "v": "Stoker, Bram" } } }).to_string(),
+            )
+            .unwrap();
+        assert_eq!(author_block_key("Bram  STOKER."), author_block_key("Stoker, Bram"));
+        let blocked = dir.path().join("dracula.epub");
+        write_test_epub(&blocked, "Dracula", "Bram Stoker", false);
+        let other = dir.path().join("carmilla.epub");
+        write_test_epub(&other, "Carmilla", "Sheridan Le Fanu", false);
+        let results = library.import_files(&[blocked.clone(), other]);
+        let ImportResult::SkippedBlocked { book_id, author, .. } = &results[0] else { panic!("{:?}", results[0]) };
+        assert_eq!(author, "Bram Stoker");
+        assert!(library.title_of(book_id).unwrap().is_none(), "nothing added");
+        assert!(matches!(results[1], ImportResult::Imported { .. }), "{:?}", results[1]);
+        // Nothing copied into the library's folder for it.
+        assert!(!fs::read_dir(&library.paths().books_dir).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("Dracula")));
+
+        library.allow_blocked_once(book_id).unwrap();
+        let again = library.import_files(std::slice::from_ref(&blocked)).remove(0);
+        assert!(matches!(again, ImportResult::Imported { .. }), "{again:?}");
+        // Once only: the author stays blocked.
+        let next = dir.path().join("guest.epub");
+        write_test_epub(&next, "Dracula's Guest", "Bram Stoker", false);
+        assert!(matches!(library.import_files(&[next]).remove(0), ImportResult::SkippedBlocked { .. }));
     }
 
     #[test]

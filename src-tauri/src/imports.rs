@@ -53,6 +53,8 @@ pub struct ImportsView {
     pub already: usize,
     /// Deleted before, and left out (Attune › Library › Deleted books).
     pub skipped_deleted: usize,
+    /// Left out because their author is blocked.
+    pub skipped_blocked: usize,
     /// Deleted before, and brought back into Previously deleted.
     pub returned: usize,
     pub unsupported: usize,
@@ -202,6 +204,7 @@ impl Imports {
                         }
                         Some(ImportResult::AlreadyInLibrary { .. }) => view.already += 1,
                         Some(ImportResult::SkippedDeleted { .. }) => view.skipped_deleted += 1,
+                        Some(ImportResult::SkippedBlocked { .. }) => view.skipped_blocked += 1,
                         Some(ImportResult::Unsupported { .. }) => view.unsupported += 1,
                         Some(ImportResult::Failed { reason, .. }) => {
                             view.failed += 1;
@@ -432,13 +435,14 @@ impl Imports {
         self.tell(app, true);
     }
 
-    /// "Add anyway" on a book skipped because it was deleted before: queues the
-    /// same file again, handing over the hold that kept it (embre, 21 November).
-    /// The caller forgets the deletion first. False when that book isn't listed.
+    /// "Add anyway" on a book skipped because it was deleted before, or for a
+    /// blocked author: queues the same file again, handing over the hold that
+    /// kept it (embre, 21 November). The caller forgets the deletion, or lets
+    /// the author in once, first. False when that book isn't listed.
     pub fn import_again(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, id: u64) -> bool {
         let source = self.queue.lock().ok().and_then(|mut queue| {
             let path = queue.items.iter()
-                .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. })))
+                .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. })))
                 .map(|i| PathBuf::from(&i.path))?;
             // It still goes in the collection its import was for.
             Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id)))
@@ -481,7 +485,7 @@ impl Imports {
                     }
                 }
                 // Kept for "Add anyway", which brings it into the same collection.
-                (Some(collection), ImportResult::SkippedDeleted { .. }) => {
+                (Some(collection), ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) => {
                     if let Ok(mut queue) = self.queue.lock() {
                         queue.collections.insert(id, collection);
                     }
@@ -511,6 +515,7 @@ impl Imports {
                     ImportResult::Failed { reason, .. } => (None, Some(reason.clone())),
                     ImportResult::Unsupported { .. } => (None, Some("That file format isn't supported.".into())),
                     ImportResult::SkippedDeleted { .. } => (None, Some("This book was previously deleted.".into())),
+                    ImportResult::SkippedBlocked { author, .. } => (None, Some(format!("Imports from {author} are blocked."))),
                 };
                 crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id, error });
             }
@@ -523,7 +528,7 @@ impl Imports {
             }
             // A book skipped as deleted before keeps its file until the list is
             // cleared, so "Add anyway" can still bring it in.
-            let keep = matches!(result, ImportResult::SkippedDeleted { .. });
+            let keep = matches!(result, ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. });
             self.update(id, |item| {
                 item.stage = Stage::Done;
                 item.bytes_read = item.bytes;

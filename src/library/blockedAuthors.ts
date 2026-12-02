@@ -1,0 +1,82 @@
+// Blocked authors (embre, 2 December): imports leave out new books by them.
+// A synced kept list (src/lib/keptStore.ts); the import itself reads it from
+// the library (tbv-core library.rs blocked_authors), so a change is sent
+// there straight away.
+import { useEffect, useState } from "react";
+import { keptNow } from "../lib/keptStore";
+import type { MenuEntry } from "../components/Menu";
+
+const KEY = "tbv.blocked.authors";
+const EVENT = "tbv:blocked-authors";
+
+/** Case, punctuation and word order don't matter: "Stoker, Bram" is "bram stoker". */
+export function authorBlockKey(name: string): string {
+  return name
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .sort()
+    .join(" ");
+}
+
+export function blockedAuthors(): string[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((a): a is string => typeof a === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function save(list: string[]) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(list));
+  } catch {
+    // Unavailable: nothing kept.
+  }
+  window.dispatchEvent(new Event(EVENT));
+  void keptNow().catch(() => undefined);
+}
+
+export function isAuthorBlocked(name: string): boolean {
+  const key = authorBlockKey(name);
+  return !!key && blockedAuthors().some((a) => authorBlockKey(a) === key);
+}
+
+/** Adds an author; false when the name is empty or already there. */
+export function blockAuthor(name: string): boolean {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!authorBlockKey(clean) || isAuthorBlocked(clean)) return false;
+  save([...blockedAuthors(), clean].sort((a, b) => a.localeCompare(b)));
+  return true;
+}
+
+export function unblockAuthor(name: string) {
+  const key = authorBlockKey(name);
+  save(blockedAuthors().filter((a) => authorBlockKey(a) !== key));
+}
+
+export function useBlockedAuthors(): string[] {
+  const [list, setList] = useState(blockedAuthors);
+  useEffect(() => {
+    const again = () => setList(blockedAuthors());
+    window.addEventListener(EVENT, again);
+    window.addEventListener("storage", again);
+    return () => {
+      window.removeEventListener(EVENT, again);
+      window.removeEventListener("storage", again);
+    };
+  }, []);
+  return list;
+}
+
+/** A book's menu: block (or unblock) imports from its author, or each of its first three. */
+export function blockMenu(book: { authors: string[] }): MenuEntry | null {
+  const authors = book.authors.filter((a) => authorBlockKey(a)).slice(0, 3);
+  if (!authors.length) return null;
+  const entry = (name: string, many: boolean): MenuEntry =>
+    isAuthorBlocked(name)
+      ? { label: many ? `Unblock ${name}` : "Unblock author's imports", icon: "shield", hint: many ? undefined : name, onSelect: () => unblockAuthor(name) }
+      : { label: many ? `Block ${name}` : "Block author's imports", icon: "shield", hint: many ? "Imports leave out new books by them" : name, onSelect: () => blockAuthor(name) };
+  return authors.length === 1 ? entry(authors[0], false) : { label: "Block author's imports", icon: "shield", submenu: authors.map((a) => entry(a, true)) };
+}

@@ -525,6 +525,13 @@ pub enum ImportResult {
         book_id: BookId,
         title: String,
     },
+    /// By an author on the Blocked authors list (embre, 2 December).
+    SkippedBlocked {
+        path: String,
+        book_id: BookId,
+        title: String,
+        author: String,
+    },
     Unsupported {
         path: String,
     },
@@ -541,6 +548,7 @@ impl ImportResult {
             Self::Imported { book_id, title, returned, .. } => Self::Imported { path, book_id, title, returned },
             Self::SkippedDeleted { book_id, title, .. } => Self::SkippedDeleted { path, book_id, title },
             Self::AlreadyInLibrary { book_id, title, .. } => Self::AlreadyInLibrary { path, book_id, title },
+            Self::SkippedBlocked { book_id, title, author, .. } => Self::SkippedBlocked { path, book_id, title, author },
             Self::Unsupported { .. } => Self::Unsupported { path },
             Self::Failed { reason, .. } => Self::Failed { path, reason },
         }
