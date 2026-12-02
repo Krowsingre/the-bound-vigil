@@ -134,7 +134,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
       ? { label: "Not dropped after all", hint: "Marks it unread", onSelect: () => actions.setStatus(book, "unread") }
       : { label: "Mark as dropped", hint: "Stopped, not going back", onSelect: () => actions.setStatus(book, "dropped") },
     ...(book.status === "in_progress"
-      ? [{ label: "Stop reading (mark unread)", onSelect: () => actions.setStatus(book, "unread") }]
+      ? [{ label: "Mark unread", onSelect: () => actions.setStatus(book, "unread") }]
       : []),
     ] },
     { label: "Find related", icon: "search", submenu: [

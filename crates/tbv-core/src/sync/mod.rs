@@ -54,6 +54,33 @@ pub enum Category {
     History,
 }
 
+impl Category {
+    const ALL: [Category; 6] =
+        [Category::Library, Category::Progress, Category::Collections, Category::Metadata, Category::Notes, Category::History];
+
+    /// As the sync cursor names it.
+    fn key(self) -> &'static str {
+        match self {
+            Category::Library => "library",
+            Category::Progress => "progress",
+            Category::Collections => "collections",
+            Category::Metadata => "metadata",
+            Category::Notes => "notes",
+            Category::History => "history",
+        }
+    }
+
+    /// As Attune › Sync names its switch.
+    fn words(self) -> &'static str {
+        match self {
+            Category::Library => "your library",
+            Category::Progress | Category::Collections | Category::Notes => "Sync reading",
+            Category::Metadata => "Sync library details",
+            Category::History => "Sync Nexus history",
+        }
+    }
+}
+
 /// One kind of record: some columns of one table.
 pub(crate) struct Kind {
     pub name: &'static str,
@@ -681,10 +708,12 @@ impl SyncOptions {
         }
     }
 
-    /// Which kinds are synced, as one string. When it changes, everything is
-    /// pulled again so newly included kinds catch up.
+    /// Which groups are synced, as one string. Only a group turned on since
+    /// the cursor was saved makes everything be read again (see
+    /// `Library::cursor`); an update that adds or drops a kind doesn't
+    /// (embre, 2 December: that read every change file again).
     fn scope(&self) -> String {
-        KINDS.iter().filter(|k| self.includes(k.category)).map(|k| k.name).collect::<Vec<_>>().join(",")
+        format!("{CATEGORY_SCOPE}{}", Category::ALL.iter().filter(|c| self.includes(**c)).map(|c| c.key()).collect::<Vec<_>>().join(","))
     }
 
     /// The choices as they apply to one place: the second has its own file switches.
@@ -1229,6 +1258,22 @@ const COVER_REV: &str = "cover_rev";
 pub(crate) const PROVIDER: &str = "sync.provider";
 pub(crate) const APP_SETTINGS: &str = "app.settings";
 
+/// How a cursor's scope starts when it lists groups. Before 0.194 it listed
+/// every kind by name, so each update that added or dropped one started the
+/// reading over.
+const CATEGORY_SCOPE: &str = "groups:";
+
+/// The groups a saved scope covers, in either form.
+fn scope_categories(scope: &str) -> Vec<Category> {
+    match scope.strip_prefix(CATEGORY_SCOPE) {
+        Some(keys) => Category::ALL.into_iter().filter(|c| keys.split(',').any(|k| k == c.key())).collect(),
+        None => {
+            let names: Vec<&str> = scope.split(',').collect();
+            Category::ALL.into_iter().filter(|c| KINDS.iter().any(|k| k.category == *c && names.contains(&k.name))).collect()
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Cursor {
     scope: String,
@@ -1654,7 +1699,8 @@ impl Library {
         self.sync_epoch += 1;
         self.conn.execute_batch(
             "UPDATE sync_clock SET pushed = 0;
-             DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files;",
+             DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files;
+             DELETE FROM sync_parked WHERE lane = 'main';",
         )?;
         for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key()] {
             self.put_setting(key, None)?;
@@ -1706,7 +1752,8 @@ impl Library {
         self.sync_epoch += 1;
         self.conn.execute_batch(
             "DELETE FROM sync_clock_also; DELETE FROM sync_files_also;
-             DELETE FROM sync_waiting WHERE lane = 'also'; DELETE FROM sync_conflicts WHERE lane = 'also';",
+             DELETE FROM sync_waiting WHERE lane = 'also'; DELETE FROM sync_conflicts WHERE lane = 'also';
+             DELETE FROM sync_parked WHERE lane = 'also';",
         )?;
         for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key()] {
             self.put_setting(key, None)?;
@@ -1716,10 +1763,48 @@ impl Library {
 
     fn cursor(&self, options: &SyncOptions, lane: Lane) -> Result<String> {
         let saved: Cursor = self.setting(lane.cursor_key())?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
-        if saved.scope != options.scope() {
+        let at = saved.at.clone().unwrap_or_else(|| if saved.seq > 0 { saved.seq.to_string() } else { String::new() });
+        if at.is_empty() {
+            return Ok(at);
+        }
+        // A group turned on since: its older changes were passed over, so
+        // everything is read again, and Sync activity says why. A group
+        // turned off, or an update that adds or drops a kind, reads on.
+        let before = scope_categories(&saved.scope);
+        let turned_on: Vec<&str> =
+            Category::ALL.into_iter().filter(|c| options.includes(*c) && !before.contains(c)).map(Category::words).collect();
+        if !turned_on.is_empty() {
+            let mut words: Vec<&str> = Vec::new();
+            for w in turned_on {
+                if !words.contains(&w) {
+                    words.push(w);
+                }
+            }
+            self.note_restart(lane, &format!("You turned on {}", words.join(" and ")))?;
+            self.put_setting(lane.cursor_key(), None)?;
+            self.conn.execute("DELETE FROM sync_parked WHERE lane = ?1", params![lane.name()])?;
             return Ok(String::new());
         }
-        Ok(saved.at.unwrap_or_else(|| if saved.seq > 0 { saved.seq.to_string() } else { String::new() }))
+        Ok(at)
+    }
+
+    /// Takes in changes set aside because an older TBV didn't know their
+    /// kind, now that it does. Returns how many changed something here.
+    pub(crate) fn apply_parked(&self, options: &SyncOptions, lane: Lane) -> Result<u32> {
+        let known = KINDS.iter().map(|k| format!("'{}'", k.name)).collect::<Vec<_>>().join(",");
+        let records: Vec<Record> = self
+            .conn
+            .prepare(&format!("SELECT record FROM sync_parked WHERE lane = ?1 AND kind IN ({known}) ORDER BY changed_at"))?
+            .query_map(params![lane.name()], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .filter_map(|json| serde_json::from_str(json).ok())
+            .collect();
+        let applied = if records.is_empty() { 0 } else { self.lane_apply(&records, options, lane)?.0 };
+        // Taken in, or a kind TBV has since dropped: either way, done with.
+        let done = KINDS.iter().map(|k| k.name).chain(RETIRED_KINDS.iter().copied()).map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
+        self.conn.execute(&format!("DELETE FROM sync_parked WHERE lane = ?1 AND kind IN ({done})"), params![lane.name()])?;
+        Ok(applied)
     }
 
     fn save_cursor(&self, options: &SyncOptions, at: &str, lane: Lane) -> Result<()> {
@@ -1927,7 +2012,18 @@ impl Library {
 
     fn merge(&self, record: &Record, options: &SyncOptions, lane: Lane) -> Result<Merge> {
         let Some(kind) = kind_named(&record.kind) else {
-            return Ok(Merge::Kept); // From a newer TBV.
+            // From a newer TBV: set aside (the latest of each) and taken in
+            // once this one is updated (`apply_parked`), so updating never
+            // means reading every change again. A kind TBV dropped is let go.
+            if !RETIRED_KINDS.contains(&record.kind.as_str()) {
+                self.conn.execute(
+                    "INSERT INTO sync_parked (lane, kind, key, changed_at, record) VALUES (?1, ?2, ?3, ?4, ?5)
+                     ON CONFLICT (lane, kind, key) DO UPDATE SET changed_at = excluded.changed_at, record = excluded.record
+                     WHERE excluded.changed_at >= sync_parked.changed_at",
+                    params![lane.name(), record.kind, record.key, record.changed_at, serde_json::to_string(record)?],
+                )?;
+            }
+            return Ok(Merge::Kept);
         };
         if !options.includes(kind.category) {
             return Ok(Merge::Kept);
@@ -3209,6 +3305,8 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
 
 fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
     tell(SyncEvent::Step { lane, step: SyncStep::Receiving });
+    // Changes an older TBV set aside, now known: taken in without reading again.
+    report.received += lock()?.apply_parked(options, lane)?;
     let mut cursor = lock()?.cursor(options, lane)?;
     // Change files read in earlier pages, so the count runs on across them.
     let mut files_read = 0u32;

@@ -919,6 +919,19 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v59: changes from a newer TBV, of a kind this one doesn't know yet,
+    // set aside (the latest of each) and taken in once TBV is updated, so an
+    // update never has to read every change file again (embre, 2 December).
+    r#"
+    CREATE TABLE sync_parked (
+        lane TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        changed_at TEXT NOT NULL,
+        record TEXT NOT NULL,
+        PRIMARY KEY (lane, kind, key)
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
