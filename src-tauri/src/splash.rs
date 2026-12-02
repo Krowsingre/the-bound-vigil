@@ -259,7 +259,7 @@ fn reveal(app: &AppHandle, still: bool, pop: bool) {
 /// embre 28 November): it goes through the splash, then waits minimized.
 #[cfg(desktop)]
 pub fn started_minimized() -> bool {
-    std::env::args().any(|a| a == crate::tray::MINIMIZED_ARG)
+    std::env::args().any(|a| a == crate::tray::MINIMIZED_ARG) && !crate::tray::opened_by_hand()
 }
 
 /// The longest the card waits for its pages to finish falling.

@@ -2360,7 +2360,12 @@ pub fn run() {
     // iOS wants background tasks booked before the app has opened.
     #[cfg(target_os = "ios")]
     tauri_plugin_tbv_ios::register_background_tasks();
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First, so a second copy stops before doing anything (embre, 2 December):
+    // opening TBV again brings the running one forward instead.
+    #[cfg(windows)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| tray::opened_again(app, &args)));
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         // Its own click catcher is off: it ran in Discover's pages too, where the
         // opener isn't allowed, so every link that opens a new tab did nothing.

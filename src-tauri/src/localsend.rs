@@ -34,6 +34,22 @@ pub struct LocalSendStatus {
     /// The port Grimoire listens on while running (a backup one when another
     /// app has LocalSend's usual port).
     pub port: Option<u16>,
+    /// Where other devices can reach it while running, to type in when it isn't
+    /// listed: this device's address, with the port when it isn't the usual one.
+    pub address: Option<String>,
+}
+
+impl LocalSendStatus {
+    /// Fills in where other devices can reach it, while it's receiving.
+    fn with_address(mut self) -> Self {
+        if let (true, Some(ip)) = (self.running, tbv_core::localsend::local_address()) {
+            self.address = Some(match self.port {
+                Some(port) if port != tbv_core::localsend::PORT => format!("{ip}:{port}"),
+                _ => ip.to_string(),
+            });
+        }
+        self
+    }
 }
 
 /// The most rows the Imports page keeps for LocalSend.
@@ -168,7 +184,9 @@ impl LocalSend {
             alias: alias(library),
             problem: self.problem.lock().ok().and_then(|p| p.clone()),
             port: self.receiver.lock().ok().and_then(|r| r.as_ref().map(Receiver::port)),
+            address: None,
         }
+        .with_address()
     }
 
     /// Starts or stops receiving, and remembers the choice.

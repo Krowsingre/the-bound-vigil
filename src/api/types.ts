@@ -1440,6 +1440,8 @@ export interface LocalSendStatus {
   problem: string | null;
   /** The port it listens on while running: 53317, or a backup one when another app (often LocalSend) has that. */
   port?: number | null;
+  /** Where other devices can reach it while receiving, e.g. 192.168.1.20 (with :port when not the usual one). */
+  address?: string | null;
 }
 
 /** Files someone wants to send with LocalSend, waiting for an answer. */
