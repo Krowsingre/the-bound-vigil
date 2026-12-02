@@ -23,6 +23,10 @@ export interface WatchedAuthor {
   known: string[];
   /** Looked up at least once. */
   primed: boolean;
+  /** When the last lookup answered. */
+  checkedAt?: string;
+  /** The last lookup couldn't reach any source. */
+  failed?: boolean;
 }
 
 export interface WatchedTitle {
@@ -37,6 +41,8 @@ export interface WatchedTitle {
   released: boolean;
   /** Followed for a watched author until it's out, then let go. */
   auto?: boolean;
+  /** The last lookup couldn't reach any source. */
+  failed?: boolean;
 }
 
 export type Watched = WatchedAuthor | WatchedTitle;
@@ -102,19 +108,19 @@ export function authorUpdate(author: WatchedAuthor, found: WatchedBook[], now = 
     else if (author.primed) items.push(news("released", b, at));
   }
   return {
-    author: { ...author, primed: true, known: [...author.known, ...fresh.map((b) => b.key)] },
+    author: { ...author, primed: true, checkedAt: at, failed: false, known: [...author.known, ...fresh.map((b) => b.key)] },
     news: items,
     follow,
   };
 }
 
 /** A watched book against what's known of it now (`found` is null offline or when it can't be found). */
-export function bookUpdate(book: WatchedTitle, found: WatchedBook | null, now = Date.now()) {
+export function bookUpdate(book: WatchedTitle, found: WatchedBook | null, now = Date.now(), failed = false) {
   const at = new Date(now).toISOString();
   const was = book.date;
   const next: WatchedTitle = found
-    ? { ...book, date: found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link }
-    : book;
+    ? { ...book, date: found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link, failed: false }
+    : { ...book, failed };
   const items: WatchNews[] = [];
   const asFound: WatchedBook = { key: next.key, title: next.title, authors: [next.author], date: next.date, coverUrl: next.coverUrl, link: next.link };
   if (!next.released && isOut(next.date, now)) {
@@ -212,10 +218,19 @@ export function checkWatched(): Promise<number> {
         // What each author's lookup just said about their books, so books
         // followed for them pick up a newly set or moved release date.
         const latest = new Map<string, WatchedBook>();
+        const failedAuthors = new Set<string>();
         for (const item of watchList()) {
           try {
             if (item.kind === "author") {
-              const books = await api.watchAuthorBooks!(item.name);
+              let books: WatchedBook[];
+              try {
+                books = await api.watchAuthorBooks!(item.name);
+              } catch {
+                // No source could be asked: said as "Couldn't check", and its books keep what they had.
+                failedAuthors.add(fold(item.name));
+                write(LIST_KEY, watchList().map((w) => (w.kind === "author" && fold(w.name) === fold(item.name) ? { ...w, failed: true } : w)));
+                continue;
+              }
               for (const b of books) latest.set(b.key, b);
               // Stopped watching while the lookup ran: nothing of it is kept.
               if (!isWatchingAuthor(item.name)) continue;
@@ -234,10 +249,16 @@ export function checkWatched(): Promise<number> {
               await rest();
             } else {
               // Followed for an author: their lookup just above says what's new, so no lookup of its own.
-              const online = item.auto ? latest.get(item.key) ?? null : await api.watchFindBook!(item.title, item.author).catch(() => null);
+              let failed = item.auto ? failedAuthors.has(fold(item.author)) : false;
+              const online = item.auto
+                ? latest.get(item.key) ?? null
+                : await api.watchFindBook!(item.title, item.author).catch(() => {
+                    failed = true;
+                    return null;
+                  });
               // Stopped watching (it, or its author) while it was looked up: nothing of it is kept.
               if (!watchList().some((w) => w.kind === "book" && w.key === item.key)) continue;
-              const update = bookUpdate(item, online);
+              const update = bookUpdate(item, online, Date.now(), failed);
               write(LIST_KEY, watchList().flatMap((w) => {
                 if (w.kind !== "book" || w.key !== item.key) return [w];
                 return update.book.auto && update.book.released ? [] : [update.book];
@@ -301,6 +322,26 @@ export function useWatch() {
     };
   }, []);
   return state;
+}
+
+/** A date as words: "25 November 2026", "March 2027" or "2027". */
+export function dateWords(date: string): string {
+  const parts = date.split("-");
+  const opts: Intl.DateTimeFormatOptions =
+    parts.length === 3 ? { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }
+      : parts.length === 2 ? { month: "long", year: "numeric", timeZone: "UTC" } : { year: "numeric", timeZone: "UTC" };
+  return new Date(dateStart(date)).toLocaleDateString(undefined, opts);
+}
+
+/**
+ * A watched book's state in a few words (embre, 2 December): "Out 25 November 2026",
+ * "Coming 4 March 2027", "No date found" (nothing online gives one) or
+ * "Couldn't check" (no source could be asked).
+ */
+export function watchStatus(b: WatchedTitle, now = Date.now()): string {
+  if (b.released || isOut(b.date, now)) return b.date ? `Out ${dateWords(b.date)}` : "Out now";
+  if (b.date) return `Coming ${dateWords(b.date)}`;
+  return b.failed ? "Couldn't check" : "No date found";
 }
 
 /** "Out now", "Coming 4 March 2027", "Coming March 2027" or "Coming 2027". */

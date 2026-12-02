@@ -180,6 +180,11 @@ pub fn series(library: &Mutex<Library>, name: &str) -> tbv_core::Result<Option<V
     tbv_core::series::search_hardcover_series(&Http, &token, name).map(Some)
 }
 
+/// The Hardcover sign-in for Watching, when there's a usable one; Watching goes on without it.
+pub fn watch_token(library: &Mutex<Library>) -> Option<String> {
+    token(library).ok().flatten()
+}
+
 /// A usable Hardcover sign-in, refreshed and kept when it had run out.
 fn token(library: &Mutex<Library>) -> tbv_core::Result<Option<String>> {
     let Some(saved) = lock(library)?.hardcover_account()? else { return Ok(None) };

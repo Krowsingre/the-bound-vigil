@@ -1999,7 +1999,8 @@ async fn search_details_more(
 async fn watch_author_books(state: State<'_, AppLibrary>, author: String) -> CommandResult<Vec<tbv_core::watch::WatchedBook>> {
     let library = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let found = tbv_core::watch::author_books(&author)?;
+        let token = hardcover::watch_token(&library);
+        let found = tbv_core::watch::author_books(&author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)))?;
         let owned = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?.title_keys()?;
         Ok(found.into_iter().filter(|b| !owned.contains(&b.key)).collect())
     })
@@ -2008,10 +2009,14 @@ async fn watch_author_books(state: State<'_, AppLibrary>, author: String) -> Com
     .map_err(|e: tbv_core::Error| e.to_string())
 }
 
-/// A watched book as Google Books knows it, with its release date.
+/// A watched book as Google Books, Audible and Hardcover know it, with its release date.
 #[tauri::command]
-async fn watch_find_book(title: String, author: String) -> CommandResult<Option<tbv_core::watch::WatchedBook>> {
-    tauri::async_runtime::spawn_blocking(move || tbv_core::watch::find_book(&title, &author))
+async fn watch_find_book(state: State<'_, AppLibrary>, title: String, author: String) -> CommandResult<Option<tbv_core::watch::WatchedBook>> {
+    let library = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let token = hardcover::watch_token(&library);
+        tbv_core::watch::find_book(&title, &author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)))
+    })
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())

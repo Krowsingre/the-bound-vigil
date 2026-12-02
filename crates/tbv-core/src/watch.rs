@@ -1,7 +1,9 @@
 //! Watching authors and single books (embre, 19 November): the books an
 //! author has out or coming, and a book's release date, looked up on Google
-//! Books (free, no account). The app keeps the watch list and decides what
-//! counts as news: a book newly announced, or one whose release date has come.
+//! Books (free, no account), Audible, and Hardcover when it's connected
+//! (embre, 2 December: new releases reach those first). The app keeps the
+//! watch list and decides what counts as news: a book newly announced, or one
+//! whose release date has come.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -10,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::error::{Error, Result};
+use crate::hardcover::{graphql, Transport};
 use crate::library::Library;
 use crate::manage::{author_key, title_key};
 
@@ -24,7 +27,7 @@ pub struct WatchedBook {
     /// When it comes out (or came out): "2027-03-04", "2027-03" or "2027".
     pub date: Option<String>,
     pub cover_url: Option<String>,
-    /// Its Google Books page.
+    /// Its page on the site that knew it first (Google Books, Hardcover or Audible).
     pub link: Option<String>,
 }
 
@@ -48,38 +51,79 @@ fn date_of(v: &Value) -> Option<String> {
 /// The books in a Google Books answer by `author`, one per title: the
 /// edition with the most exact date, then the earliest.
 pub fn books_from_google(data: &Value, author: &str) -> Vec<WatchedBook> {
-    let mut found: Vec<WatchedBook> = Vec::new();
-    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut found = Vec::new();
     for item in data["items"].as_array().into_iter().flatten() {
         let info = &item["volumeInfo"];
         let Some(title) = text(&info["title"]) else { continue };
         let authors: Vec<String> = info["authors"].as_array().map(|a| a.iter().filter_map(text).collect()).unwrap_or_default();
-        if authors.is_empty() || !by(&authors, author) {
-            continue;
-        }
-        let key = title_key(&title);
-        if key.is_empty() {
-            continue;
-        }
-        let book = WatchedBook {
-            key: key.clone(),
+        found.push(WatchedBook {
+            key: title_key(&title),
             title,
             authors,
             date: date_of(&info["publishedDate"]),
             cover_url: text(&info["imageLinks"]["thumbnail"]).map(|c| c.replace("http://", "https://")),
             link: text(&info["infoLink"]).or_else(|| text(&info["canonicalVolumeLink"])),
-        };
-        match at.get(&key) {
+        });
+    }
+    one_per_title(vec![found], author)
+}
+
+/// Audible's answer as books by `author`, one per title.
+pub fn books_from_audible(data: &Value, author: &str) -> Vec<WatchedBook> {
+    let mut found = Vec::new();
+    for p in data["products"].as_array().into_iter().flatten() {
+        let Some(title) = text(&p["title"]) else { continue };
+        let authors: Vec<String> = p["authors"].as_array().map(|a| a.iter().filter_map(|x| text(&x["name"])).collect()).unwrap_or_default();
+        let cover = p["product_images"].as_object().and_then(|images| ["500", "1024", "252"].iter().find_map(|size| images.get(*size)).and_then(text));
+        found.push(WatchedBook {
+            key: title_key(&title),
+            title,
+            authors,
+            date: date_of(&p["release_date"]),
+            cover_url: cover.map(|c| c.replace("http://", "https://")),
+            link: text(&p["asin"]).map(|asin| format!("https://www.audible.com/pd/{asin}")),
+        });
+    }
+    one_per_title(vec![found], author)
+}
+
+/// Hardcover's answer (a list of books) as books by `author`, one per title.
+pub fn books_from_hardcover(data: &Value, author: &str) -> Vec<WatchedBook> {
+    let mut found = Vec::new();
+    for b in data["books"].as_array().into_iter().flatten() {
+        let Some(title) = text(&b["title"]) else { continue };
+        let authors: Vec<String> = b["contributions"].as_array().map(|c| c.iter().filter_map(|x| text(&x["author"]["name"])).collect()).unwrap_or_default();
+        found.push(WatchedBook {
+            key: title_key(&title),
+            title,
+            authors,
+            date: date_of(&b["release_date"]),
+            cover_url: text(&b["image"]["url"]),
+            link: text(&b["slug"]).map(|slug| format!("https://hardcover.app/books/{slug}")),
+        });
+    }
+    one_per_title(vec![found], author)
+}
+
+/// Books from every source as one list by `author`: one per title, with the
+/// earliest date any source gives (then the most exact), so a reprint or a
+/// later audiobook never makes an old book look unreleased.
+fn one_per_title(lists: Vec<Vec<WatchedBook>>, author: &str) -> Vec<WatchedBook> {
+    let mut found: Vec<WatchedBook> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for book in lists.into_iter().flatten() {
+        if book.key.is_empty() || book.authors.is_empty() || !by(&book.authors, author) {
+            continue;
+        }
+        match at.get(&book.key) {
             None => {
-                at.insert(key, found.len());
+                at.insert(book.key.clone(), found.len());
                 found.push(book);
             }
             Some(&i) => {
                 let kept = &mut found[i];
                 let better = match (&book.date, &kept.date) {
                     (Some(_), None) => true,
-                    // Earliest first, then the more exact: a reprint's exact
-                    // date never makes an old book look unreleased.
                     (Some(new), Some(old)) => {
                         let common = new.len().min(old.len());
                         new[..common] < old[..common] || (new[..common] == old[..common] && new.len() > old.len())
@@ -92,11 +136,41 @@ pub fn books_from_google(data: &Value, author: &str) -> Vec<WatchedBook> {
                 if kept.cover_url.is_none() {
                     kept.cover_url = book.cover_url;
                 }
+                if kept.link.is_none() {
+                    kept.link = book.link;
+                }
             }
         }
     }
     found
 }
+
+/// The answers of every source asked, as one list: an error only when none of them answered.
+fn combine(answers: Vec<Result<Vec<WatchedBook>>>, author: &str) -> Result<Vec<WatchedBook>> {
+    if answers.iter().all(Result::is_err) {
+        return Err(answers.into_iter().find_map(Result::err).unwrap_or_else(|| Error::Offline("No source could be reached.".into())));
+    }
+    Ok(one_per_title(answers.into_iter().filter_map(Result::ok).collect(), author))
+}
+
+fn audible(params: &[(&str, &str)]) -> Result<Value> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .user_agent(concat!("The Bound Vigil/", env!("CARGO_PKG_VERSION"), " (desktop eBook reader)"))
+        .build()
+        .into();
+    let mut request = agent
+        .get("https://api.audible.com/1.0/catalog/products")
+        .query("num_results", "50")
+        .query("response_groups", "contributors,media,product_attrs");
+    for (k, v) in params {
+        request = request.query(*k, *v);
+    }
+    let mut response = request.call().map_err(|e| Error::Offline(format!("Audible couldn't be reached: {e}")))?;
+    response.body_mut().read_json().map_err(|e| Error::Offline(format!("Audible's answer couldn't be read: {e}")))
+}
+
+const HARDCOVER_BOOK: &str = "title release_date slug image { url } contributions(limit: 3) { author { name } }";
 
 fn ask(q: &str, newest: bool) -> Result<Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
@@ -108,32 +182,88 @@ fn ask(q: &str, newest: bool) -> Result<Value> {
     response.body_mut().read_json().map_err(|e| Error::Offline(format!("Google Books' answer couldn't be read: {e}")))
 }
 
-/// An author's books, newest first as Google has them.
-pub fn author_books(author: &str) -> Result<Vec<WatchedBook>> {
+/// An author's books, out or coming, from every source at once. `hardcover`
+/// is the person's Hardcover connection, when there is one.
+pub fn author_books(author: &str, hardcover: Option<(&dyn Transport, &str)>) -> Result<Vec<WatchedBook>> {
     let author = author.trim();
     if author.is_empty() {
         return Ok(Vec::new());
     }
-    let q = format!("inauthor:\"{author}\"");
-    // The newest for what's coming, and the usual order too, so an old book
-    // in a new edition is seen with its first date and isn't taken for new.
-    let newest = ask(&q, true)?;
-    let usual = ask(&q, false).unwrap_or_default();
-    let items: Vec<Value> = [&newest, &usual].iter().flat_map(|d| d["items"].as_array().cloned().unwrap_or_default()).collect();
-    Ok(books_from_google(&serde_json::json!({ "items": items }), author))
+    let answers: Vec<Result<Vec<WatchedBook>>> = std::thread::scope(|scope| {
+        let google = scope.spawn(|| {
+            let q = format!("inauthor:\"{author}\"");
+            // The newest for what's coming, and the usual order too, so an old book
+            // in a new edition is seen with its first date and isn't taken for new.
+            let newest = ask(&q, true)?;
+            let usual = ask(&q, false).unwrap_or_default();
+            let items: Vec<Value> = [&newest, &usual].iter().flat_map(|d| d["items"].as_array().cloned().unwrap_or_default()).collect();
+            Ok(books_from_google(&serde_json::json!({ "items": items }), author))
+        });
+        let audible_books = scope.spawn(|| audible(&[("author", author), ("products_sort_by", "-ReleaseDate")]).map(|d| books_from_audible(&d, author)));
+        let mut answers = vec![
+            google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+            audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+        ];
+        if let Some((net, token)) = hardcover {
+            answers.push(
+                graphql(
+                    net,
+                    token,
+                    &format!(
+                        "query ($name: String!) {{ books(where: {{contributions: {{author: {{name: {{_eq: $name}}}}}}}}, \
+                         order_by: {{release_date: desc_nulls_last}}, limit: 60) {{ {HARDCOVER_BOOK} }} }}"
+                    ),
+                    serde_json::json!({ "name": author }),
+                )
+                .map(|d| books_from_hardcover(&d, author)),
+            );
+        }
+        answers
+    });
+    combine(answers, author)
 }
 
-/// One book, by its title and author, if Google knows it.
-pub fn find_book(title: &str, author: &str) -> Result<Option<WatchedBook>> {
+/// One book, by its title and author, from every source at once: None when
+/// none of them knows it, an error when none of them could be asked.
+pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &str)>) -> Result<Option<WatchedBook>> {
     let key = title_key(title);
     if key.is_empty() {
         return Ok(None);
     }
-    let mut q = format!("intitle:\"{}\"", title.trim());
-    if !author.trim().is_empty() {
-        q.push_str(&format!(" inauthor:\"{}\"", author.trim()));
-    }
-    Ok(books_from_google(&ask(&q, false)?, author).into_iter().find(|b| b.key == key))
+    let (title, author) = (title.trim(), author.trim());
+    let answers: Vec<Result<Vec<WatchedBook>>> = std::thread::scope(|scope| {
+        let google = scope.spawn(|| {
+            let mut q = format!("intitle:\"{title}\"");
+            if !author.is_empty() {
+                q.push_str(&format!(" inauthor:\"{author}\""));
+            }
+            ask(&q, false).map(|d| books_from_google(&d, author))
+        });
+        let audible_books = scope.spawn(|| {
+            let mut params = vec![("title", title)];
+            if !author.is_empty() {
+                params.push(("author", author));
+            }
+            audible(&params).map(|d| books_from_audible(&d, author))
+        });
+        let mut answers = vec![
+            google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+            audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+        ];
+        if let Some((net, token)) = hardcover {
+            answers.push(
+                graphql(
+                    net,
+                    token,
+                    &format!("query ($title: String!) {{ books(where: {{title: {{_ilike: $title}}}}, limit: 20) {{ {HARDCOVER_BOOK} }} }}"),
+                    serde_json::json!({ "title": title }),
+                )
+                .map(|d| books_from_hardcover(&d, author)),
+            );
+        }
+        answers
+    });
+    Ok(combine(answers, author)?.into_iter().find(|b| b.key == key))
 }
 
 impl Library {
@@ -186,6 +316,49 @@ mod tests {
         ]});
         let found = books_from_google(&data, "A. Writer");
         assert_eq!(found[0].date.as_deref(), Some("2001-05-06"));
+    }
+
+    #[test]
+    fn audible_and_hardcover_answers_become_books() {
+        let audible = json!({ "products": [
+            { "asin": "B0NEW", "title": "Ember Crown (Book 3)", "authors": [{ "name": "Kaz Velveto" }], "release_date": "2026-11-25",
+              "product_images": { "500": "http://m.media-amazon.com/x.jpg" } },
+            { "asin": "B0OTHER", "title": "Someone's Book", "authors": [{ "name": "Other Person" }], "release_date": "2026-11-25" }
+        ]});
+        let found = books_from_audible(&audible, "Kaz Velveto");
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].date.as_deref(), Some("2026-11-25"));
+        assert_eq!(found[0].link.as_deref(), Some("https://www.audible.com/pd/B0NEW"));
+        assert_eq!(found[0].cover_url.as_deref(), Some("https://m.media-amazon.com/x.jpg"));
+        let hardcover = json!({ "books": [
+            { "title": "Ember Crown", "release_date": "2026-11-25", "slug": "ember-crown", "image": { "url": "https://h/c.jpg" },
+              "contributions": [{ "author": { "name": "Velveto, Kaz" } }] }
+        ]});
+        let found = books_from_hardcover(&hardcover, "Kaz Velveto");
+        assert_eq!(found[0].key, title_key("Ember Crown"));
+        assert_eq!(found[0].link.as_deref(), Some("https://hardcover.app/books/ember-crown"));
+    }
+
+    #[test]
+    fn sources_combine_and_only_all_failing_is_an_error() {
+        let book = |title: &str, date: Option<&str>| WatchedBook {
+            key: title_key(title),
+            title: title.into(),
+            authors: vec!["A. Writer".into()],
+            date: date.map(Into::into),
+            cover_url: None,
+            link: Some(title.into()),
+        };
+        // Google doesn't know the new book's date yet; Audible does.
+        let found = combine(
+            vec![Ok(vec![book("New One", None)]), Err(Error::Offline("x".into())), Ok(vec![book("New One", Some("2026-11-25"))])],
+            "A. Writer",
+        )
+        .unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].date.as_deref(), Some("2026-11-25"));
+        assert!(combine(vec![Err(Error::Offline("a".into())), Err(Error::Offline("b".into()))], "A. Writer").is_err());
+        assert!(combine(vec![Err(Error::Offline("a".into())), Ok(vec![])], "A. Writer").unwrap().is_empty());
     }
 
     #[test]

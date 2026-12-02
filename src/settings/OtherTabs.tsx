@@ -14,7 +14,7 @@ import { TextSettings } from "../reader/ReaderPopovers";
 import { PAGE_COLORS, resolveTheme } from "../reader/settings";
 import { readLocal, useAppDark, useAppSettings, writeLocal, type SeriesCheckEvery } from "./appSettings";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
-import { canWatch, unwatch, useWatch, watchAuthor, watchBook, whenLine } from "../library/watchList";
+import { canWatch, unwatch, useWatch, watchAuthor, watchBook, watchStatus } from "../library/watchList";
 import { relativeTime } from "../lib/format";
 import { useReaderSettings } from "./AppearanceTab";
 import { ActionTile, Columns, formatBytes, RadioList, Row, Section, SectionGroup, Segmented, Select, Toggle, useDeskPrefs } from "./controls";
@@ -1012,7 +1012,7 @@ function WatchSection() {
             <li key={b.key}>
               <span className="tag-chip">
                 {b.title}
-                <span className="muted">{b.released ? "Out now" : b.date ? whenLine({ kind: "announced", date: b.date }) : "No date yet"}</span>
+                <span className="muted">{watchStatus(b)}</span>
                 <button type="button" aria-label={`Stop watching ${b.title}`} title="Stop watching" onClick={() => unwatch(b)}>
                   <Icon name="close" size={12} />
                 </button>
