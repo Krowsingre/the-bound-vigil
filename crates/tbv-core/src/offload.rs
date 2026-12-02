@@ -72,8 +72,11 @@ impl Library {
         }
         let of_kind = kinds.iter().map(|k| format!("({})", kind_condition(*k))).collect::<Vec<_>>().join(" OR ");
         let sql = format!(
-            "SELECT b.id, b.last_opened_at, b.added_at FROM books b JOIN local_files lf ON lf.book_id = b.id
-             WHERE b.deleted_at IS NULL AND b.pinned_at IS NULL AND lf.path IS NOT NULL AND ({of_kind})"
+            // A file kept together with another (same_as) follows its main book: opened and
+            // pinned as that one is.
+            "SELECT b.id, MAX(COALESCE(b.last_opened_at, ''), COALESCE(m.last_opened_at, '')), b.added_at
+             FROM books b JOIN local_files lf ON lf.book_id = b.id LEFT JOIN books m ON m.id = b.same_as
+             WHERE b.deleted_at IS NULL AND b.pinned_at IS NULL AND m.pinned_at IS NULL AND lf.path IS NOT NULL AND ({of_kind})"
         );
         let rows: Vec<(String, Option<String>, Option<String>)> = self
             .conn
@@ -89,7 +92,7 @@ impl Library {
                 // copy made on import can keep the original's older date, so the day it
                 // was added counts too.
                 let arrived = meta.modified().ok().map(chrono::DateTime::<chrono::Utc>::from);
-                let time = |t: Option<&str>| t.and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc));
+                let time = |t: Option<&str>| t.filter(|t| !t.is_empty()).and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map(|t| t.with_timezone(&chrono::Utc));
                 let active = [arrived, time(last_opened.as_deref()), time(added.as_deref())].into_iter().flatten().max();
                 if active.is_some_and(|t| t >= cutoff) {
                     continue;
@@ -174,8 +177,18 @@ mod tests {
         }
         // The background pass follows the switch and the days chosen.
         assert_eq!(library.offload_if_on().unwrap().count, 0, "off to start with");
+        // A file kept together with a pinned book, or one read lately, follows that book.
+        let other = add(&mut library, dir.path(), "f", "Carmilla again");
+        in_cloud(&library, &other);
+        age(&library, &other, 30);
+        library.conn.execute("UPDATE books SET same_as = ?2, added_at = '2020-01-01T00:00:00.000Z' WHERE id = ?1", params![other, pinned]).unwrap();
+        assert_eq!(library.offload_inactive(None, &books, true).unwrap().count, 2, "not the pinned book's other file");
+        library.conn.execute("UPDATE books SET same_as = ?2 WHERE id = ?1", params![other, opened]).unwrap();
+        assert_eq!(library.offload_inactive(Some(14), &books, true).unwrap().count, 0, "read lately as the main book");
+        library.conn.execute("UPDATE books SET same_as = NULL WHERE id = ?1", params![other]).unwrap();
+        library.offload_inactive(None, &books, false).unwrap();
         // Free up now: every synced, unpinned download, whatever its age.
-        assert_eq!(library.offload_inactive(None, &books, false).unwrap().count, 2);
+        assert!(!library.has_local_file(&opened).unwrap());
         assert!(library.has_local_file(&pinned).unwrap());
         assert!(library.has_local_file(&only_here).unwrap(), "this device has the only copy");
     }
