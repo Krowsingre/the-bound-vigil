@@ -1233,7 +1233,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.200.0", version: "0.200.0", notes: "The Bound Vigil 0.200.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.201.0", version: "0.201.0", notes: "The Bound Vigil 0.201.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1347,6 +1347,13 @@ export function previewApi(): Api {
     removeDownload: async (bookId) => {
       if (!find(bookId).inCloud) throw new Error("This book isn't in the cloud yet, so this is its only copy.");
       update(bookId, { availability: "cloud" });
+    },
+    // Free up now in the preview: every downloaded book the cloud holds, made-up sizes.
+    offloadInactive: async (days, kinds, dryRun) => {
+      const kindOf = (b: BookPreview) => (isAudio(b.format) ? "audiobooks" : ["pdf", "doc", "docx", "txt"].includes(b.format) ? "documents" : "books");
+      const going = days === null ? books.filter((b) => b.availability === "local" && b.inCloud && !b.pinnedAt && kinds.includes(kindOf(b))) : [];
+      if (!dryRun) for (const b of going) update(b.id, { availability: "cloud" });
+      return { count: going.length, bytes: going.reduce((n, b) => n + (isAudio(b.format) ? 180_000_000 : 1_400_000), 0) };
     },
     // Made-up sizes, about what an ebook or an audiobook weighs.
     downloadSizes: async (bookIds) =>

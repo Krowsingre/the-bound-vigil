@@ -588,6 +588,8 @@ export interface Api {
   shareBookFiles?(bookIds: string[]): Promise<{ shared: number; /** Book id, and why it wasn't shared. */ skipped: [string, string][] }>;
   /** Removes the copy on this device, keeping the one in the cloud. */
   removeDownload(bookId: string): Promise<void>;
+  /** Offload inactive: idle downloads of these kinds (or, with no days, every one) leave this device. `dryRun` only counts them. */
+  offloadInactive?(days: number | null, kinds: ItemKind[], dryRun: boolean): Promise<{ count: number; bytes: number }>;
   /** What removing each book's download would free here, in bytes (0 when nothing would go). */
   downloadSizes?(bookIds: string[]): Promise<Record<string, number>>;
   findDuplicates(): Promise<DuplicateGroup[]>;
@@ -1535,6 +1537,7 @@ function appApi(): Api {
     scanCode: isIOS ? async () => (await core).invoke<string | null>("ios_scan_code") : undefined,
     answerOath: isIOS || isMac ? async (oath, accept) => (await core).invoke<Friend[]>("answer_oath", { code: oath.code, moniker: oath.moniker, key: oath.key, accept }) : undefined,
     removeDownload: async (bookId) => (await core).invoke("remove_download", { bookId }),
+    offloadInactive: async (days, kinds, dryRun) => (await core).invoke("offload_inactive", { days, kinds, dryRun }),
     downloadSizes: async (bookIds) => (await core).invoke<Record<string, number>>("download_sizes", { bookIds }),
     findDuplicates: async () => (await core).invoke<DuplicateGroup[]>("find_duplicates"),
     dismissDuplicates: async (key) => (await core).invoke("dismiss_duplicates", { key }),

@@ -109,7 +109,26 @@ export interface AppSettings {
   /** Installs a newer version found when TBV opens, then starts again. */
   autoInstallUpdates: boolean;
   privacy: PrivacySettings;
+  /** Offload inactive (Attunement › Management): read by the core's background pass too. */
+  offload: OffloadSettings;
   sync: SyncSettings;
+}
+
+/** The days Offload inactive can wait (embre, 2 December). */
+export const OFFLOAD_DAYS = [3, 5, 7, 9, 14, 30] as const;
+export type OffloadDays = (typeof OFFLOAD_DAYS)[number];
+
+/**
+ * Offload inactive (embre, 2 December): downloads not read or listened to (or, never
+ * opened, not touched since they came down) for `days` leave this device; pinned ones
+ * stay, and only ones the cloud holds. The days can change while it's on.
+ */
+export interface OffloadSettings {
+  on: boolean;
+  days: OffloadDays;
+  ebooks: boolean;
+  documents: boolean;
+  audiobooks: boolean;
 }
 
 export type SplashStyle = "disintegrate" | "pop" | "fade";
@@ -168,6 +187,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   checkUpdates: true,
   autoInstallUpdates: false,
   privacy: { on: false, hideAvatar: false, hideActivity: false },
+  offload: { on: false, days: 14, ebooks: true, documents: true, audiobooks: true },
   sync: {
     progress: true,
     notes: true,
@@ -214,6 +234,7 @@ export function parseAppSettings(json: string | null): AppSettings {
   const d = DEFAULT_APP_SETTINGS;
   const s = (raw.sync && typeof raw.sync === "object" ? raw.sync : {}) as Record<string, unknown>;
   const p = (raw.privacy && typeof raw.privacy === "object" ? raw.privacy : {}) as Record<string, unknown>;
+  const o = (raw.offload && typeof raw.offload === "object" ? raw.offload : {}) as Record<string, unknown>;
   return {
     theme: oneOf(raw.theme, ["light", "dark", "system", "adaptive", "custom"], d.theme),
     adaptiveBase: oneOf(raw.adaptiveBase, ["system", "light", "dark"], d.adaptiveBase),
@@ -243,6 +264,13 @@ export function parseAppSettings(json: string | null): AppSettings {
     seriesCheckDays: typeof raw.seriesCheckDays === "number" && raw.seriesCheckDays >= 1 ? Math.min(365, Math.round(raw.seriesCheckDays)) : d.seriesCheckDays,
     checkUpdates: flag(raw.checkUpdates, d.checkUpdates),
     autoInstallUpdates: flag(raw.autoInstallUpdates, d.autoInstallUpdates),
+    offload: {
+      on: flag(o.on, d.offload.on),
+      days: OFFLOAD_DAYS.includes(o.days as OffloadDays) ? (o.days as OffloadDays) : d.offload.days,
+      ebooks: flag(o.ebooks, d.offload.ebooks),
+      documents: flag(o.documents, d.offload.documents),
+      audiobooks: flag(o.audiobooks, d.offload.audiobooks),
+    },
     privacy: {
       on: flag(p.on, d.privacy.on),
       // Before 27 November the picture was hidden only with the covers ("avatar"), so a

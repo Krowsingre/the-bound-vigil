@@ -45,6 +45,7 @@ pub mod dictionary;
 pub mod manage;
 pub mod model;
 pub mod notes;
+pub mod offload;
 pub mod oauth;
 pub mod people;
 pub mod opds;
