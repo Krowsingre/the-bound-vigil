@@ -2086,8 +2086,8 @@ fn an_update_that_adds_or_drops_a_kind_reads_on_from_where_it_was() {
     let (_dir, library) = open_temp_library();
     let options = SyncOptions::default();
     library.put_setting(LAST_SUCCESS, Some("2026-12-01T05:30:00.000Z")).unwrap();
-    // A cursor saved by 0.193, whose scope listed every kind by name, one since dropped.
-    let old_scope = KINDS.iter().filter(|k| options.includes(k.category) && k.name != "kept_list").map(|k| k.name).chain(["book_translation"]).collect::<Vec<_>>().join(",");
+    // A cursor saved by 0.193, whose scope listed every kind by name (one since dropped).
+    let old_scope = KINDS.iter().filter(|k| options.includes(k.category)).map(|k| k.name).chain(["book_translation"]).collect::<Vec<_>>().join(",");
     let saved = json!({ "scope": old_scope, "at": r#"{"device-a":5972}"# }).to_string();
     library.put_setting(CURSOR, Some(&saved)).unwrap();
     assert_eq!(library.cursor(&options, Lane::Main).unwrap(), r#"{"device-a":5972}"#);
@@ -2104,6 +2104,13 @@ fn an_update_that_adds_or_drops_a_kind_reads_on_from_where_it_was() {
     let restarts = library.sync_restarts().unwrap();
     assert_eq!(restarts.len(), 1);
     assert_eq!(restarts[0].reason, "You turned on Sync Nexus history");
+
+    // A cursor from a TBV that didn't know a kind yet (0.191, before kept
+    // lists) let that kind's changes go by: read again, once.
+    let before_kept = KINDS.iter().filter(|k| options.includes(k.category) && k.name != "kept_list").map(|k| k.name).collect::<Vec<_>>().join(",");
+    library.put_setting(CURSOR, Some(&json!({ "scope": before_kept, "at": r#"{"device-a":10}"# }).to_string())).unwrap();
+    assert_eq!(library.cursor(&options, Lane::Main).unwrap(), "");
+    assert_eq!(library.sync_restarts().unwrap()[0].reason, "TBV was updated and syncs more than before");
 }
 
 #[test]
