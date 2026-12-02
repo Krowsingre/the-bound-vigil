@@ -268,7 +268,7 @@ export function ListeningSheet({ docked = false, mode, onMode, onClose, readAlou
               <span className="switch-knob" aria-hidden />
             </button>
           </div>
-          {settings.followVoice && !canGlide && <p className="listen-note">Works when the book is read by scrolling. Choose Scroll under "Moving through the book" in Aa.</p>}
+          {settings.followVoice && !canGlide && <p className="listen-note">Works when the book is read by scrolling. Choose Scroll under Reading mode in Aa.</p>}
         </div>
       </>
     );

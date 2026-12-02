@@ -162,6 +162,24 @@ export const Header = forwardRef<
           autoCapitalize={address === undefined ? undefined : "off"}
           spellCheck={false}
         />
+        {/* TBV's own X, there whenever the box holds something typed (embre, 2 December):
+            the WebView's own only shows while the pointer is over the box. */}
+        {!!search && (
+          <button
+            type="button"
+            className="search-clear"
+            aria-label="Clear search"
+            title="Clear search"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              stopHint();
+              onSearchChange("");
+              if (address === undefined) (document.getElementById("global-search") as HTMLInputElement | null)?.focus();
+            }}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        )}
         {searchEnd}
         {typing && typingPanel?.(search, done)}
       </form>}

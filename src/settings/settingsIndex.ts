@@ -182,8 +182,8 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     tab: "reading",
     section: "read-along",
-    label: "Read-along",
-    words: "read along listen along confluence converging lining up align alignment audiobook narrator speech model whisper accuracy background charging processor",
+    label: "Text to Speech & Audio Sync",
+    words: "text to speech tts read aloud voice voices speed rate scroll with the voice narration audio sync read along listen along confluence converging lining up align alignment audiobook narrator speech model whisper accuracy background charging processor",
   },
   {
     tab: "appearance",

@@ -4318,3 +4318,15 @@ kbd {
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
+
+/* A section title with its ⓘ beside it. */
+.at-head-title,
+.at-ios-head:has(.info-tip) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.at-section .at-voice-select {
+  max-width: min(340px, 100%);
+}
