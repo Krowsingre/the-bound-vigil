@@ -1813,6 +1813,22 @@ async fn book_files(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
     with_library(state, move |library| library.book_files(&book_id)).await
 }
 
+/// Offload inactive (Attunement): idle downloads, or with no `days` every one (Free up now).
+#[tauri::command]
+async fn offload_inactive(
+    app: tauri::AppHandle,
+    state: State<'_, AppLibrary>,
+    days: Option<u32>,
+    kinds: Vec<tbv_core::model::ItemKind>,
+    dry_run: bool,
+) -> CommandResult<tbv_core::offload::OffloadReport> {
+    let report = with_library(state, move |library| library.offload_inactive(days, &kinds, dry_run)).await?;
+    if !dry_run && report.count > 0 {
+        let _ = app.emit("library-changed", ());
+    }
+    Ok(report)
+}
+
 #[tauri::command]
 async fn remove_download(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
     with_library(state, move |library| library.remove_download(&book_id)).await
@@ -2599,6 +2615,22 @@ pub fn run() {
                     }
                 });
             }
+            // Offload inactive (embre, 2 December): a little after opening, then every
+            // few hours, idle downloads go when the switch is on. Each pass is short.
+            {
+                let offloading = library.clone();
+                let telling = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(120));
+                    loop {
+                        let done = offloading.lock().ok().and_then(|library| library.offload_if_on().ok());
+                        if done.is_some_and(|d| d.count > 0) {
+                            let _ = telling.emit("library-changed", ());
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(6 * 60 * 60));
+                    }
+                });
+            }
             let worker = Arc::new(sync::SyncWorker::start(app.handle().clone(), library.clone()));
             #[cfg(desktop)]
             folder_watch::start(library.clone(), worker.clone());
@@ -2812,6 +2844,7 @@ pub fn run() {
             set_book_tags,
             delete_book,
             remove_download,
+            offload_inactive,
             download_sizes,
             remove_from_library,
             deleted_books,

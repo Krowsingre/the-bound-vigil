@@ -2,7 +2,7 @@
 // formatting an EPUB can carry. Words are saved a moment after typing stops,
 // and straight away when the chapter is left.
 
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
+import { EditorContent, getHTMLFromFragment, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
@@ -374,6 +374,7 @@ export function ChapterEditor({
   onSaveState,
   flushRef,
   insertRef,
+  splitRef,
   poem = null,
   book,
   sources,
@@ -405,6 +406,12 @@ export function ChapterEditor({
   flushRef?: MutableRefObject<(() => Promise<void>) | null>;
   /** Set to a function that puts HTML in where the cursor is (a quote from your notes). */
   insertRef?: MutableRefObject<((html: string) => void) | null>;
+  /**
+   * Set to a function that cuts the page at the cursor (Split page): this page keeps
+   * what's before it, and the rest is handed back for a new page. Null with the cursor
+   * at the very start or end, where there's nothing to cut.
+   */
+  splitRef?: MutableRefObject<(() => string | null) | null>;
 }) {
   const [title, setTitle] = useState(chapter.title);
   const [warnings, setWarnings] = useState<string[]>(() => (poem ? poemWarnings(chapter.body) : []));
@@ -491,6 +498,20 @@ export function ChapterEditor({
     if (editor) editor.view.dispatch(editor.state.tr);
   }, [editor, numbering]);
   if (insertRef) insertRef.current = editor ? (html) => void editor.chain().focus().insertContent(html).run() : null;
+  if (splitRef)
+    splitRef.current = editor
+      ? () => {
+          const { doc, selection } = editor.state;
+          const at = selection.from;
+          const before = doc.cut(0, at);
+          const after = doc.cut(at);
+          if (!before.textContent.trim() || !after.textContent.trim()) return null;
+          const rest = getHTMLFromFragment(after.content, editor.schema);
+          // This page keeps the first part; the change saves like any other.
+          editor.commands.setContent(getHTMLFromFragment(before.content, editor.schema), { emitUpdate: true });
+          return rest;
+        }
+      : null;
 
   // Leaving the chapter saves what's waiting. Quitting the app waits for it;
   // a browser tab asks before closing while words are unsaved.

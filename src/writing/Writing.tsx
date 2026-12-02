@@ -1,6 +1,7 @@
 // Scribe (the Writing page): books you write in TBV (open one to write its
 // chapters, change its details and export an EPUB), and your notes from reading.
 
+import { ImportIntoBook, type ImportedPage, type ImportPlace } from "./ImportIntoBook";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNarrow } from "../lib/useNarrow";
 import { useSideBySide } from "../lib/useSideBySide";
@@ -411,7 +412,7 @@ function ProjectView({
   const [chapterId, setChapterId] = useState<string | null>(null);
   const [save, setSave] = useState<{ state: SaveState; words: number }>({ state: "saved", words: 0 });
   const [restoreDraft, setRestoreDraft] = useState<WritingDraft>();
-  const [dialog, setDialog] = useState<"details" | "export" | "drafts" | "delete" | "sources" | "cover" | "preflight" | "copies" | "editions" | "previews" | "importDraft" | "link" | null>(null);
+  const [dialog, setDialog] = useState<"details" | "export" | "drafts" | "delete" | "sources" | "cover" | "preflight" | "copies" | "editions" | "previews" | "importDraft" | "link" | "importInto" | null>(null);
   const publisher = usePublisher();
   const [deletingChapter, setDeletingChapter] = useState<WritingChapter | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -485,6 +486,7 @@ function ProjectView({
   const saving = useRef<Promise<void>>(Promise.resolve());
   const flushEditor = useRef<(() => Promise<void>) | null>(null);
   const insertInEditor = useRef<((html: string) => void) | null>(null);
+  const splitInEditor = useRef<(() => string | null) | null>(null);
   // Beside the chapter, quotes from your notes; or, in its place, the whole book as it will be exported.
   const [side, setSide] = useState<"quotes" | "preview" | null>(null);
   // Counts picks in the list, so picking the page already open still takes the preview to it.
@@ -677,6 +679,49 @@ function ProjectView({
     } catch (e) {
       toast(String(e));
     }
+  };
+
+  /**
+   * Split page (embre, 2 December): the page is cut at the cursor, and what comes after
+   * it becomes a new page of the same kind just below. Another page asked for is opened
+   * first, to click where the cut goes.
+   */
+  const splitPage = async (c: WritingChapter) => {
+    if (chapter?.id !== c.id || !splitInEditor.current) {
+      setChapterId(c.id);
+      if (narrow) setListOpen(false);
+      toast("Click where the new page should start, then choose Split page again.");
+      return;
+    }
+    const rest = splitInEditor.current();
+    if (rest === null) return void toast("Put the cursor inside the text, where the new page should start.");
+    try {
+      await flushEditor.current?.();
+      await saving.current;
+      const added = await api.addWritingSection(id, {
+        title: "",
+        body: rest,
+        role: c.role,
+        part: partOf(c),
+        page: JSON.stringify({ kind: readPage(c.page, c.role).kind }),
+        after: c.id,
+      });
+      await load();
+      setChapterId(added.id);
+    } catch (e) {
+      toast(String(e));
+    }
+  };
+
+  /** Import into this book: the whole document as one body page, where it was put. */
+  const importInto = async (page: ImportedPage, place: ImportPlace) => {
+    await flushEditor.current?.();
+    await saving.current;
+    const added = await api.addWritingSection(id, { title: page.title, body: page.body, role: "chapter", part: place.part, page: JSON.stringify({ kind: "chapter" }), after: place.after });
+    await load();
+    setChapterId(added.id);
+    setDialog(null);
+    toast(`Imported "${page.title}" as a new page.`);
   };
 
   /** Ctrl+Shift+N: a new, empty page of the same kind as this one, in the same place, just after it. */
@@ -929,6 +974,7 @@ function ProjectView({
           : []),
       ]),
       "divider",
+      { label: "Split page", icon: "pageBreak", onSelect: () => void splitPage(c) },
       { label: "Delete page…", icon: "trash", danger: true, disabled: sections.length === 1, onSelect: () => setDeletingChapter(c) },
     ];
   };
@@ -1142,6 +1188,16 @@ function ProjectView({
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === "importInto" && (
+        <ImportIntoBook
+          chapters={chapters}
+          freeOrder={settings.freeOrder ?? false}
+          labels={labels}
+          current={chapter?.id ?? null}
+          onImport={importInto}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === "link" && (
         <LinkBookDialog
           project={project}
@@ -1325,6 +1381,7 @@ function ProjectView({
               onSaveState={(state, w) => setSave({ state, words: w })}
               flushRef={flushEditor}
               insertRef={insertInEditor}
+              splitRef={splitInEditor}
               poem={current && isPoem(current) ? (current.centred ? "centred" : "left") : null}
               book={{
                 font: settings.font === "lora" ? "Lora, serif" : settings.font === "crimson" ? "Crimson Pro, serif" : settings.font === "echolume" ? "Echolume, serif" : null,
@@ -1437,6 +1494,7 @@ function ProjectView({
                   { label: "Notes", icon: "notes", checked: side === "quotes", onSelect: () => setSide((s) => (s === "quotes" ? null : "quotes")) },
                   ...(!isWeb ? [{ label: "Drafts…", icon: "drafts" as const, onSelect: () => setDialog("drafts") }] : []),
                   { label: "Export…", icon: "upload", onSelect: () => setDialog("export") },
+                  { label: "Import…", icon: "importFile", onSelect: () => setDialog("importInto") },
                   "divider",
                   ...moreItems,
                 ]}

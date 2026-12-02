@@ -26,6 +26,7 @@ import { BlockedAuthorsSection } from "./BlockedAuthors";
 import { BookFilesList, BookFormatsList, DeletedBooksList, DeskReadAlong, ShowButton, TagChips, useLibraryInfo } from "./OtherTabs";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { ReadingHistorySection } from "./ReadingHistory";
+import { OffloadSection } from "./OffloadSection";
 import type { DuplicateGroup } from "../api/types";
 
 const SCALE_STEPS: InterfaceScale[] = ["small", "medium", "large"];
@@ -899,6 +900,7 @@ export function DeskManagement() {
             <BookFormatsList />
           </AtMore>
         </AtSection>
+        <OffloadSection />
         <AtSection id="tags" title="Tags">
           <TagChips />
         </AtSection>
@@ -932,6 +934,7 @@ export function DeskManagement() {
           <BookFormatsList />
         </AtMore>
       </AtSection>
+      <OffloadSection />
       <AtSection id="tags" title="Tags">
         <TagChips after={<span className="at-row-hint">Add them from any book's menu, right-click a book, or filter the Archive by them.</span>} />
       </AtSection>

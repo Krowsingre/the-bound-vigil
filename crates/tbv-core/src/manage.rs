@@ -290,7 +290,7 @@ impl Library {
     }
 
     /// The file TBV keeps for a book, if it's in TBV's own Library folder.
-    fn own_copy(&self, book_id: &str) -> Result<Option<String>> {
+    pub(crate) fn own_copy(&self, book_id: &str) -> Result<Option<String>> {
         let path: Option<String> = self
             .conn
             .query_row(
@@ -515,18 +515,22 @@ impl Library {
         Ok(sizes)
     }
 
-    /// Removes the book's file from this device and keeps it in the library,
-    /// to download again when it's next opened. Only when the cloud has it.
-    pub fn remove_download(&self, book_id: &str) -> Result<()> {
-        let in_cloud: bool = self.conn.query_row(
+    /// Whether a sync place is known to hold the book's file.
+    pub(crate) fn file_in_cloud(&self, book_id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM books b JOIN (SELECT path, uploaded_at FROM sync_files
                   UNION ALL SELECT path, uploaded_at FROM sync_files_also) sf
                 ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format AND sf.uploaded_at IS NOT NULL
               WHERE b.id = ?1)",
             params![book_id],
             |r| r.get(0),
-        )?;
-        if !in_cloud {
+        )?)
+    }
+
+    /// Removes the book's file from this device and keeps it in the library,
+    /// to download again when it's next opened. Only when the cloud has it.
+    pub fn remove_download(&self, book_id: &str) -> Result<()> {
+        if !self.file_in_cloud(book_id)? {
             return Err(Error::Unsuitable(
                 "This book's file isn't in the cloud yet, so this device's copy is the only one. Turn on Sync book files and sync first.".into(),
             ));
