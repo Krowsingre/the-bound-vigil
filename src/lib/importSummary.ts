@@ -2,7 +2,7 @@ import type { ImportsView } from "../api/types";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-type Tally = Pick<ImportsView, "done" | "added" | "already" | "returned" | "skippedDeleted" | "unsupported" | "failed" | "onlyAdded" | "onlyFailure">;
+type Tally = Pick<ImportsView, "done" | "added" | "already" | "returned" | "skippedDeleted" | "skippedBlocked" | "unsupported" | "failed" | "onlyAdded" | "onlyFailure">;
 
 /** One plain sentence describing what an import did. */
 export function importSummary(t: Tally): string {
@@ -13,6 +13,7 @@ export function importSummary(t: Tally): string {
   if (t.returned) parts.push(`${plural(t.returned, "of them was", "of them were")} deleted before, so ${t.returned === 1 ? "it's" : "they're"} in Previously deleted.`);
   if (t.already) parts.push(`${plural(t.already, "book was", "books were")} already in your library.`);
   if (t.skippedDeleted) parts.push(`${plural(t.skippedDeleted, "book was", "books were")} skipped because you'd deleted ${t.skippedDeleted === 1 ? "it" : "them"}.`);
+  if (t.skippedBlocked) parts.push(`${plural(t.skippedBlocked, "book was", "books were")} skipped because ${t.skippedBlocked === 1 ? "its author is" : "their authors are"} blocked.`);
   if (t.unsupported) parts.push(`${plural(t.unsupported, "file isn't a", "files aren't")} supported book format${t.unsupported === 1 ? "" : "s"}.`);
   if (t.failed === 1) parts.push(`One file couldn't be read: ${t.onlyFailure}.`);
   else if (t.failed > 1) parts.push(`${t.failed} files couldn't be read.`);

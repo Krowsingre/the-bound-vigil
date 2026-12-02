@@ -611,7 +611,7 @@ impl Library {
             "SELECT 1 FROM collections WHERE picture = ?1 AND deleted_at IS NULL
              UNION ALL SELECT 1 FROM writing_projects WHERE cover = ?1 AND deleted_at IS NULL
              UNION ALL SELECT 1 FROM sanctum_links WHERE picture = ?1 AND deleted_at IS NULL
-             UNION ALL SELECT 1 FROM book_covers WHERE picture = ?1 AND deleted_at IS NULL LIMIT 1",
+             UNION ALL SELECT 1 FROM book_covers WHERE picture = ?1 AND (deleted_at IS NULL OR id LIKE 'orig:%') LIMIT 1",
         )?;
         let small = self.paths.pictures_dir.join(crate::writing::SMALL_COVERS);
         for entry in entries.flatten() {

@@ -284,6 +284,15 @@ pub fn match_contents(parts: &[(f64, String)], contents: &[ContentsEntry]) -> Ve
 }
 
 impl Library {
+    /// Whether the book's own cover was removed from its covers.
+    fn original_hidden(&self, book_id: &str) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM book_covers WHERE id = ?1 AND deleted_at IS NOT NULL)",
+            params![original_id(book_id)],
+            |r| r.get(0),
+        )?)
+    }
+
     fn cover_rows(&self, book_id: &str) -> Result<Vec<Row>> {
         let mut statement = self.conn.prepare(
             "SELECT id, part, label, picture, chosen_at FROM book_covers WHERE book_id = ?1 AND deleted_at IS NULL ORDER BY created_at, id",
@@ -483,10 +492,20 @@ impl Library {
         Ok(())
     }
 
-    /// Takes one of a book's covers away (never the book's own).
+    /// Takes one of a book's covers away. The book's own can go too while it
+    /// has another (embre, 2 December): it's only hidden, its picture is kept,
+    /// and Reset to the file's details brings it back.
     pub fn remove_book_cover(&self, book_id: &str, cover_id: &str) -> Result<()> {
         if cover_id == original_id(book_id) {
-            return Err(Error::Unsuitable("The book's own cover stays.".into()));
+            self.keep_original(book_id)?;
+            let others: i64 = self.conn.query_row(
+                "SELECT COUNT(*) FROM book_covers WHERE book_id = ?1 AND part = '' AND id != ?2 AND deleted_at IS NULL",
+                params![book_id, cover_id],
+                |r| r.get(0),
+            )?;
+            if others == 0 {
+                return Err(Error::Unsuitable("It's the only cover this book has. Add another first.".into()));
+            }
         }
         self.conn.execute(
             "UPDATE book_covers SET deleted_at = ?3, updated_at = ?3, chosen_at = NULL WHERE id = ?1 AND book_id = ?2",
@@ -499,6 +518,11 @@ impl Library {
     /// A reset brings back the book's own cover: nothing else is chosen for
     /// the book itself any more (its other covers stay in the list).
     pub(crate) fn covers_back_to_original(&self, book_id: &str) -> Result<()> {
+        // A removed original is back in the list too.
+        self.conn.execute(
+            "UPDATE book_covers SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL",
+            params![original_id(book_id), now_utc()],
+        )?;
         self.conn.execute(
             "UPDATE book_covers SET chosen_at = NULL, updated_at = ?2 WHERE book_id = ?1 AND part = '' AND chosen_at IS NOT NULL",
             params![book_id, now_utc()],
@@ -508,7 +532,9 @@ impl Library {
 
     /// The cover chosen in a group: the last one picked, else the first one
     /// there. For the book itself, its own cover when nothing was picked.
-    fn chosen_in<'a>(rows: &'a [Row], part: &str) -> Option<&'a Row> {
+    /// `own_hidden`: the book's own cover was removed, so the first one left
+    /// stands in for it.
+    fn chosen_in<'a>(rows: &'a [Row], part: &str, own_hidden: bool) -> Option<&'a Row> {
         let group: Vec<&Row> = rows.iter().filter(|r| r.part == part).collect();
         let picked = group
             .iter()
@@ -516,7 +542,7 @@ impl Library {
             .max_by(|a, b| a.chosen_at.cmp(&b.chosen_at))
             .copied();
         if part.is_empty() {
-            picked
+            picked.or(if own_hidden { group.first().copied() } else { None })
         } else {
             picked.or(group.first().copied())
         }
@@ -547,11 +573,12 @@ impl Library {
         let rows = self.cover_rows(book_id)?;
         let parts = self.omnibus_parts_of(&book, false)?;
         let current = self.current_part(&book, &parts);
-        let chosen = Self::chosen_in(&rows, &current).or_else(|| {
+        let hidden = self.original_hidden(book_id)?;
+        let chosen = Self::chosen_in(&rows, &current, hidden).or_else(|| {
             if current.is_empty() {
                 None
             } else {
-                Self::chosen_in(&rows, "")
+                Self::chosen_in(&rows, "", hidden)
             }
         });
         let want = chosen
@@ -599,10 +626,11 @@ impl Library {
                 "The omnibus".into()
             },
             covers: {
-                let chosen = Self::chosen_in(&rows, "").map(|r| r.id.clone());
+                let hidden = self.original_hidden(book_id)?;
+                let chosen = Self::chosen_in(&rows, "", hidden).map(|r| r.id.clone());
                 let mut covers = Vec::new();
                 // The book's own, before it was kept as a synced picture.
-                if !rows.iter().any(|r| r.id == original_id(book_id)) {
+                if !hidden && !rows.iter().any(|r| r.id == original_id(book_id)) {
                     if let Some(file) = self.own_cover_file(book_id)? {
                         covers.push(BookCoverChoice {
                             id: original_id(book_id),
@@ -631,7 +659,7 @@ impl Library {
         };
         groups.push(own);
         for part in &parts {
-            let chosen = Self::chosen_in(&rows, &part.part).map(|r| r.id.clone());
+            let chosen = Self::chosen_in(&rows, &part.part, false).map(|r| r.id.clone());
             groups.push(BookCoverGroup {
                 part: part.part.clone(),
                 label: format!("Book {}", part.part),
@@ -1173,7 +1201,27 @@ mod tests {
             fs::read(library.cover_of(&id).unwrap().unwrap()).unwrap(),
             own
         );
+        // The original can't go while it's the only cover.
         assert!(library.remove_book_cover(&id, &original_id(&id)).is_err());
+
+        // With another, it can: the other shows, and a reset brings it back.
+        library.add_book_cover(&id, "", "Variant C", &picture(90), false).unwrap();
+        library.remove_book_cover(&id, &original_id(&id)).unwrap();
+        let labels = |library: &Library| {
+            library.book_covers(&id).unwrap().groups[0]
+                .covers
+                .iter()
+                .map(|c| (c.label.clone(), c.chosen))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(labels(&library), [("Variant C".to_string(), true)]);
+        assert_ne!(fs::read(library.cover_of(&id).unwrap().unwrap()).unwrap(), own);
+        library.reset_details(&id, true).unwrap();
+        assert_eq!(
+            labels(&library),
+            [("Original cover".to_string(), true), ("Variant C".to_string(), false)]
+        );
+        assert_eq!(fs::read(library.cover_of(&id).unwrap().unwrap()).unwrap(), own);
     }
 
     #[test]

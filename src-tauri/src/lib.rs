@@ -1755,6 +1755,12 @@ async fn forget_deleted(state: State<'_, AppLibrary>, book_id: String) -> Comman
     with_library(state, move |library| library.forget_deleted(&book_id)).await
 }
 
+/// "Add anyway" on a book left out for its blocked author: lets it in once.
+#[tauri::command]
+async fn allow_blocked_once(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
+    with_library(state, move |library| library.allow_blocked_once(&book_id)).await
+}
+
 #[tauri::command]
 async fn forget_deleted_many(state: State<'_, AppLibrary>, book_ids: Vec<String>) -> CommandResult<usize> {
     with_library(state, move |library| library.forget_deleted_many(&book_ids)).await
@@ -2802,6 +2808,7 @@ pub fn run() {
             restore_deleted,
             delete_now,
             forget_deleted,
+            allow_blocked_once,
             forget_deleted_many,
             hidden::set_hidden,
             hidden::hidden_count,

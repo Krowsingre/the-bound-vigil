@@ -27,6 +27,8 @@ function outcome(result: ImportResult | null): { text: string; tone: "ok" | "sam
       return result.returned ? { text: "Deleted before, added to Previously deleted", tone: "same" } : { text: "Added", tone: "ok" };
     case "skippedDeleted":
       return { text: "Deleted before, skipped", tone: "same" };
+    case "skippedBlocked":
+      return { text: `Skipped: ${result.author} is blocked`, tone: "same" };
     case "alreadyInLibrary":
       return { text: "Already in your library", tone: "same" };
     case "unsupported":
@@ -67,10 +69,12 @@ export function Imports({
   // Skipped because it was deleted before: "Add anyway" forgets that deletion and
   // imports the same file again (embre, 21 November).
   const [overridden, setOverridden] = useState<Set<number>>(new Set());
-  const addAnyway = async (id: number, bookId: string, path: string) => {
+  // By a blocked author: lets that one book in, and the author stays blocked (embre, 2 December).
+  const addAnyway = async (id: number, bookId: string, path: string, blocked = false) => {
     setOverridden((s) => new Set(s).add(id));
     try {
-      await api.forgetDeleted(bookId);
+      if (blocked) await api.allowBlockedOnce?.(bookId);
+      else await api.forgetDeleted(bookId);
       const queued = api.importAgain ? await api.importAgain(id) : (await api.queueImports([path])) > 0;
       if (!queued) throw new Error("the file is no longer there");
     } catch (e) {
@@ -124,6 +128,7 @@ export function Imports({
                 {view.returned > 0 && ` (${view.returned} previously deleted, in the Previously deleted collection)`}
                 {view.already > 0 && `, ${view.already} already in your library`}
                 {view.skippedDeleted > 0 && `, ${view.skippedDeleted} previously deleted and skipped`}
+                {view.skippedBlocked > 0 && `, ${view.skippedBlocked} by blocked authors and skipped`}
                 {problems > 0 && `, ${problems} couldn't be added`}
                 {running && ". You can keep using TBV meanwhile."}
               </p>
@@ -200,9 +205,9 @@ export function Imports({
                         <span className="import-name">{i.result && "title" in i.result ? i.result.title : i.name}</span>
                         <span className="import-detail">{o.text}</span>
                       </div>
-                      {i.result?.outcome === "skippedDeleted" ? (
+                      {i.result?.outcome === "skippedDeleted" || i.result?.outcome === "skippedBlocked" ? (
                         <button type="button" className="btn btn-quiet" disabled={overridden.has(i.id)}
-                          onClick={() => i.result?.outcome === "skippedDeleted" && void addAnyway(i.id, i.result.bookId, i.result.path)}>
+                          onClick={() => (i.result?.outcome === "skippedDeleted" || i.result?.outcome === "skippedBlocked") && void addAnyway(i.id, i.result.bookId, i.result.path, i.result.outcome === "skippedBlocked")}>
                           {overridden.has(i.id) ? "Adding…" : "Add anyway"}
                         </button>
                       ) : bookId && (

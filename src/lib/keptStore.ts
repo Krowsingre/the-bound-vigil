@@ -71,6 +71,12 @@ export const KEPT_LISTS: Record<string, Record<string, Shape>> = {
     "tbv.translate.into": "whole",
     "tbv.bible.translation": "whole",
   },
+  // Read by imports too (tbv-core library.rs blocked_authors).
+  blocked_authors: {
+    "tbv.blocked.authors": {
+      list: (a) => (typeof a === "string" ? a.trim().toLowerCase() : null),
+    },
+  },
 };
 
 /** Sent so open pages read their lists again (alongside a storage event). */
@@ -80,6 +86,7 @@ const CHANGE_EVENTS: Record<string, string> = {
   "tbv.series.news": "tbv:series-news",
   "tbv.series.lastCheck": "tbv:series-news",
   "tbv.browser.reading": "tbv:browser-reading",
+  "tbv.blocked.authors": "tbv:blocked-authors",
 };
 
 /** What each synced value held when last matched with the library: item id → its JSON. */
@@ -323,6 +330,13 @@ function round(): Promise<void> {
     () => undefined,
   );
   return chain;
+}
+
+/** Sends this device's changes now, for a list something else reads straight away (blocked authors and imports). */
+export function keptNow(): Promise<void> {
+  if (!isApp) return Promise.resolve();
+  lastLook = "";
+  return round();
 }
 
 /**
