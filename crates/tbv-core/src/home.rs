@@ -11,6 +11,29 @@ use crate::model::*;
 use crate::time::now_utc;
 
 const RECENTLY_ADDED_LIMIT: u32 = 5;
+/** How many newest books are looked at to fill Recently added's cards. */
+const RECENTLY_ADDED_LOOK: u32 = 200;
+
+/// The newest books for `cards` cards, a series' books stacked into one card
+/// as Sanctum shows them (embre, 2 December): every book of a series that
+/// has a card comes along, so the stack is whole, and counts once.
+fn first_cards(books: Vec<BookPreview>, cards: usize) -> Vec<BookPreview> {
+    let key = |b: &BookPreview| b.series.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_lowercase);
+    let mut chosen: Vec<Option<String>> = Vec::new();
+    let mut out = Vec::new();
+    for book in books {
+        let k = key(&book);
+        let has_card = k.is_some() && chosen.contains(&k);
+        if !has_card {
+            if chosen.len() >= cards {
+                continue;
+            }
+            chosen.push(k);
+        }
+        out.push(book);
+    }
+    out
+}
 /// How long a book counts as recently added (embre, 2026-10-23).
 pub(crate) const RECENT_DAYS: i64 = 7;
 
@@ -145,7 +168,10 @@ impl Library {
         )?;
         Ok(HomeViewModel {
             resume_book: in_progress.first().cloned(),
-            recently_added: self.books(&format!("AND b.format NOT IN ({audio}) AND b.added_at >= '{}' AND {NEWEST_COPY} ORDER BY b.added_at DESC", recent_since()), RECENTLY_ADDED_LIMIT)?,
+            recently_added: first_cards(
+                self.books(&format!("AND b.format NOT IN ({audio}) AND b.added_at >= '{}' AND {NEWEST_COPY} ORDER BY b.added_at DESC", recent_since()), RECENTLY_ADDED_LOOK)?,
+                RECENTLY_ADDED_LIMIT as usize,
+            ),
             in_progress,
             collections: self.collection_previews()?,
             annotations: self.annotation_previews()?,
@@ -482,6 +508,23 @@ mod tests {
         assert_eq!(home.library_counts.unread, 7);
         assert!(home.recently_added[0].cover_path.is_some());
         assert_eq!(home.recently_added[0].availability, Availability::Local);
+    }
+
+    #[test]
+    fn a_series_stack_counts_once_in_recently_added() {
+        let (dir, mut library) = open_temp_library();
+        let mut ids = Vec::new();
+        for i in 0..8 {
+            ids.push(import(&mut library, dir.path(), &format!("Book {i}")));
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        // Books 7, 6, 5 and 1 are one series: one card, so the five cards are Saga, 4, 3, 2 and 0.
+        let series = crate::details::DetailChange { field: "series".into(), value: Some("Saga".into()) };
+        for id in [&ids[7], &ids[6], &ids[5], &ids[1]] {
+            library.edit_details(std::slice::from_ref(id), std::slice::from_ref(&series)).unwrap();
+        }
+        let titles: Vec<String> = library.home().unwrap().recently_added.into_iter().map(|b| b.title).collect();
+        assert_eq!(titles, ["Book 7", "Book 6", "Book 5", "Book 4", "Book 3", "Book 2", "Book 1", "Book 0"]);
     }
 
     #[test]
