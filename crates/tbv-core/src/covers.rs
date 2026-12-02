@@ -697,11 +697,9 @@ impl Library {
                 ))
             })?
             .collect::<std::result::Result<_, _>>()?;
-        let review = if look {
-            self.series_review(&place.name).ok()
-        } else {
-            None
-        };
+        // The whole list found online: the books an omnibus holds are left
+        // out of a review's missing ones, as the omnibus stands for them.
+        let listed_books = if look { self.series_list(&place.name)? } else { Vec::new() };
         // The person's own copies of the books inside: by their number in the series.
         let own: Vec<BookPreview> = {
             let mut statement = self.conn.prepare(&format!(
@@ -726,16 +724,12 @@ impl Library {
                         .iter()
                         .any(|p| p.end.is_none() && p.holds(number))
                 });
-                let listed = review.as_ref().and_then(|r| {
-                    r.missing
-                        .iter()
-                        .find(|m| m.entry.position.is_some_and(|p| (p - number).abs() < 1e-6))
-                });
+                let listed = listed_books.iter().find(|e| e.position.is_some_and(|p| (p - number).abs() < 1e-6));
                 let title = kept
                     .map(|k| k.title.clone())
                     .filter(|t| !t.is_empty())
                     .or_else(|| copy.map(|b| b.title.clone()))
-                    .or_else(|| listed.map(|m| m.entry.title.clone()))
+                    .or_else(|| listed.map(|e| e.title.clone()))
                     .unwrap_or_default();
                 let done_by = if kept.is_some_and(|k| k.done_at.is_some()) {
                     Some("ticked")
@@ -877,7 +871,7 @@ impl Library {
         };
         let parts = self.omnibus_parts_of(&book, false)?;
         let rows = self.cover_rows(book_id)?;
-        let review = self.series_review(&place.name).ok();
+        let listed_books = self.series_list(&place.name)?;
         let mut out = Vec::new();
         for part in parts {
             let own = part
@@ -900,16 +894,10 @@ impl Library {
             if rows.iter().any(|r| r.part == part.part) {
                 continue;
             }
-            let online = review.as_ref().and_then(|r| {
-                r.missing
-                    .iter()
-                    .find(|m| {
-                        m.entry
-                            .position
-                            .is_some_and(|p| (p - part.number).abs() < 1e-6)
-                    })
-                    .and_then(|m| m.entry.cover_url.clone())
-            });
+            let online = listed_books
+                .iter()
+                .find(|e| e.position.is_some_and(|p| (p - part.number).abs() < 1e-6))
+                .and_then(|e| e.cover_url.clone());
             if let Some(url) = online {
                 out.push(CoverToCopy {
                     part: part.part.clone(),
@@ -1221,5 +1209,26 @@ mod tests {
         assert_eq!(parts[1].title, "");
         // Copying twice adds nothing.
         assert_eq!(library.copy_own_omnibus_covers(&id).unwrap(), 0);
+    }
+
+    #[test]
+    fn the_series_list_found_online_names_the_books_inside_and_lends_covers() {
+        let (dir, mut library) = open_temp_library();
+        let id = omnibus(&mut library, dir.path());
+        let entry = |title: &str, n: f64| crate::series::SeriesEntry {
+            title: title.into(),
+            position: Some(n),
+            authors: vec!["Austin Beck".into()],
+            cover_url: Some(format!("https://covers.example/{n}.jpg")),
+            source: "test".into(),
+            published: None,
+            ..Default::default()
+        };
+        library.save_series_found("Wild Wastes", vec![entry("Eleven", 1.0), entry("Twelve", 2.0), entry("Thirteen", 3.0)]).unwrap();
+        let parts = library.book_covers(&id).unwrap().omnibus.unwrap().parts;
+        assert_eq!(parts.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), ["Eleven", "Twelve", "Thirteen"]);
+        let copies = library.omnibus_covers_to_copy(&id).unwrap();
+        assert_eq!(copies.len(), 3);
+        assert_eq!(copies[1].source, CoverSource::Online("https://covers.example/2.jpg".into()));
     }
 }

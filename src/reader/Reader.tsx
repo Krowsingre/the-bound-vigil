@@ -491,9 +491,15 @@ export function Reader({
   useEffect(() => {
     if (!isOmnibus || !engine.ready || !engine.sectionStarts.length) return;
     let cancelled = false;
-    const contents = entries.filter((e) => e.page !== null || engine.sectionOf(e.href) !== null).map((e) => {
+    // Only where a file of the book begins is a place known exactly. A heading
+    // partway into a file is left out, so a book starting there is never
+    // given the file's start (which would tick the book before it too soon).
+    const seen = new Set<number>();
+    const contents = entries.flatMap((e) => {
       const index = engine.sectionOf(e.href);
-      return { label: e.label, fraction: index === null ? 0 : (engine.sectionStarts[index] ?? 0) };
+      if (index === null || seen.has(index) || engine.sectionStarts[index] == null) return [];
+      seen.add(index);
+      return [{ label: e.label, fraction: engine.sectionStarts[index] }];
     });
     api.omnibusContents(bookId, contents).then(
       (parts) => !cancelled && setOmnibusParts(parts),

@@ -220,7 +220,7 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
 }
 
 /** For an omnibus: the books inside, ticked off as they're read, with where each starts. */
-export function BooksInside({ book, covers, onChanged }: { book: BookPreview; covers: BookCovers; onChanged: () => void }) {
+export function BooksInside({ book, covers, onChanged, hidePictures }: { book: BookPreview; covers: BookCovers; onChanged: () => void; /** Hide covers is on. */ hidePictures: boolean }) {
   const toast = useToast();
   const omnibus = covers.omnibus;
   if (!omnibus) return null;
@@ -249,7 +249,7 @@ export function BooksInside({ book, covers, onChanged }: { book: BookPreview; co
                 />
               </label>
               <span className="omnibus-thumb">
-                {picture ? <img src={api.coverUrl(picture)} alt="" draggable={false} /> : <Icon name="bookClosed" size={18} />}
+                {picture && !hidePictures ? <img src={api.coverUrl(picture)} alt="" draggable={false} /> : <Icon name="bookClosed" size={18} />}
               </span>
               <span className="omnibus-name">
                 <span>
