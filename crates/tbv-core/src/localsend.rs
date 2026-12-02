@@ -783,7 +783,7 @@ pub fn find_nearby(me: &Identity, wait: Duration) -> Vec<Nearby> {
 }
 
 /// This device's address on the local network, if it has a private one.
-fn local_address() -> Option<Ipv4Addr> {
+pub fn local_address() -> Option<Ipv4Addr> {
     // Connecting a UDP socket sends nothing; it only picks the way out.
     let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     socket.connect((Ipv4Addr::new(1, 1, 1, 1), 53)).ok()?;

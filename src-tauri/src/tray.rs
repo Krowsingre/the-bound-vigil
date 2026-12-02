@@ -68,6 +68,23 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// TBV was opened again while running (Windows): the running one comes
+/// forward, from the tray or minimized. Windows starting it at sign-in while
+/// it's already running does nothing. During the splash, the splash comes
+/// forward and TBV opens as usual when it's done.
+#[cfg(windows)]
+pub fn opened_again(app: &AppHandle, args: &[String]) {
+    if args.iter().any(|a| a == MINIMIZED_ARG) {
+        return;
+    }
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.unminimize();
+        let _ = splash.set_focus();
+        return;
+    }
+    show(app);
+}
+
 /// Brings the main window back from the tray (or from minimized).
 #[cfg(desktop)]
 fn show(app: &AppHandle) {

@@ -200,51 +200,79 @@ final class TbvFriendShare: NSObject {
         done(.failure(error))
         return
       }
-      var saved: CKShare?
-      let save = CKModifyRecordsOperation(recordsToSave: [share] + records, recordIDsToDelete: nil)
-      save.qualityOfService = .userInitiated
-      save.perRecordSaveBlock = { _, result in
-        if case .success(let record) = result, let record = record as? CKShare { saved = record }
+      // As Apple's sharing guide does (embre, 2 December): the books first,
+      // then the share on its own. Saving both at once could report success
+      // while iCloud never kept the share, so no link ever came.
+      var bookTrouble: Error?
+      let saveBooks = CKModifyRecordsOperation(recordsToSave: records, recordIDsToDelete: nil)
+      saveBooks.qualityOfService = .userInitiated
+      saveBooks.perRecordSaveBlock = { _, result in
+        if case .failure(let error) = result, bookTrouble == nil { bookTrouble = error }
       }
-      save.modifyRecordsResultBlock = { result in
+      saveBooks.modifyRecordsResultBlock = { result in
         if case .failure(let error) = result {
           undo()
-          done(.failure(error))
+          done(.failure(Self.problem("iCloud didn't keep the books: " + Self.exactly(bookTrouble ?? error))))
           return
         }
-        let deliver = { (url: URL) in
-          let delivery = CKRecord(recordType: self.deliveryType, recordID: Self.deliveryID(zone.zoneID.zoneName))
-          delivery["to"] = owner as CKRecordValue
-          delivery["from"] = from as CKRecordValue
-          delivery["link"] = url.absoluteString as CKRecordValue
-          self.container.publicCloudDatabase.save(delivery) { _, error in
-            if let error = error {
-              undo()
-              done(.failure(error))
-            } else {
-              done(.success(()))
-              self.clearOld()
-            }
+        if let error = bookTrouble {
+          undo()
+          done(.failure(Self.problem("iCloud didn't keep the books: " + Self.exactly(error))))
+          return
+        }
+        var saved: CKShare?
+        var shareTrouble: Error?
+        let saveShare = CKModifyRecordsOperation(recordsToSave: [share], recordIDsToDelete: nil)
+        saveShare.qualityOfService = .userInitiated
+        saveShare.perRecordSaveBlock = { _, result in
+          switch result {
+          case .success(let record): saved = record as? CKShare
+          case .failure(let error): shareTrouble = error
           }
         }
-        if let url = saved?.url ?? share.url {
-          deliver(url)
-          return
-        }
-        // The share that came back had no link: iCloud's own copy is asked
-        // for it. Still none, and what iCloud said about the share is told,
-        // so the Sync activity page shows why.
-        db.fetch(withRecordID: share.recordID) { record, error in
-          let stored = record as? CKShare
-          if let url = stored?.url {
+        saveShare.modifyRecordsResultBlock = { result in
+          var failure = shareTrouble
+          if failure == nil, case .failure(let error) = result { failure = error }
+          if let error = failure {
+            undo()
+            done(.failure(Self.problem("iCloud didn't keep the share: " + Self.exactly(error))))
+            return
+          }
+          let deliver = { (url: URL) in
+            let delivery = CKRecord(recordType: self.deliveryType, recordID: Self.deliveryID(zone.zoneID.zoneName))
+            delivery["to"] = owner as CKRecordValue
+            delivery["from"] = from as CKRecordValue
+            delivery["link"] = url.absoluteString as CKRecordValue
+            self.container.publicCloudDatabase.save(delivery) { _, error in
+              if let error = error {
+                undo()
+                done(.failure(Self.problem("iCloud didn't keep the note telling them: " + Self.exactly(error))))
+              } else {
+                done(.success(()))
+                self.clearOld()
+              }
+            }
+          }
+          if let url = saved?.url {
             deliver(url)
             return
           }
-          undo()
-          done(.failure(Self.problem("iCloud didn't give a link for the books. " + Self.describe(stored ?? saved ?? share, error: error))))
+          // Kept, but no link on what came back: iCloud's own copy is asked.
+          db.fetch(withRecordID: share.recordID) { record, error in
+            let stored = record as? CKShare
+            if let url = stored?.url {
+              deliver(url)
+              return
+            }
+            undo()
+            var text = "iCloud kept the share but gave no link. " + Self.describe(stored ?? saved ?? share, error: nil)
+            if let error = error { text += " Asking iCloud again: " + Self.exactly(error) }
+            done(.failure(Self.problem(text)))
+          }
         }
+        db.add(saveShare)
       }
-      db.add(save)
+      db.add(saveBooks)
     }
     db.add(makeZone)
   }
@@ -674,6 +702,16 @@ final class TbvFriendShare: NSObject {
   }
 
   /// What went wrong, in words.
+  /// iCloud's own words for what went wrong, with its error number, for the
+  /// Sync activity page (embre, 2 December): never a guess at what it means.
+  static func exactly(_ error: Error) -> String {
+    guard let ck = error as? CKError else { return error.localizedDescription }
+    if ck.code == .partialFailure, let first = ck.partialErrorsByItemID?.values.first { return exactly(first) }
+    var text = "\(ck.localizedDescription) (CloudKit error \(ck.code.rawValue))"
+    if let server = ck.userInfo[NSLocalizedFailureReasonErrorKey] as? String, !server.isEmpty, server != ck.localizedDescription { text += ": \(server)" }
+    return text
+  }
+
   static func words(_ error: Error) -> String {
     guard let ck = error as? CKError else { return error.localizedDescription }
     switch ck.code {

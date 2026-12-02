@@ -45,7 +45,7 @@ export function LocationsRow({ bookId, refreshKey, fallback }: { bookId: string;
   const days = settings.sync.phoneKeepDays;
   return (
     <div>
-      <dt>Where it is</dt>
+      <dt>Saved on</dt>
       <dd>
         {places === null || places.length === 0 ? (
           fallback

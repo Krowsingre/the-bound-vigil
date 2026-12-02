@@ -4312,3 +4312,9 @@ kbd {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+
+/* Grimoire's receiving address (embre, 2 December): easy to read out and type. */
+.grimoire-address {
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}

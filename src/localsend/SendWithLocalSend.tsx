@@ -186,7 +186,7 @@ function Devices({ onSend, onClose }: { onSend: (to: NearbyDevice) => void; onCl
         </>
       )}
       <form className="localsend-address" onSubmit={typed}>
-        <label htmlFor="localsend-address">Not listed? Type the address the other device shows for receiving.</label>
+        <label htmlFor="localsend-address">Not listed? Type the address shown under Receive with Grimoire on the other device.</label>
         <span className="localsend-address-row">
           <input id="localsend-address" className="input" value={address} placeholder="192.168.1.20" inputMode="decimal" onChange={(e) => setAddress(e.target.value)} />
           <button type="submit" className="btn btn-quiet" disabled={!address.trim()}>

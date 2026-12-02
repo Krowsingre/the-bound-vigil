@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, isApp } from "../api";
 import type { LocalSendStatus } from "../api/types";
 import { DiscoverCard } from "../browse/DiscoverPage";
-import { AtSection, AtSwitch, usePhone } from "./attune";
+import { AtRow, AtSection, AtSwitch, usePhone } from "./attune";
 import { Toggle } from "./controls";
 
 export function LocalSendSection() {
@@ -30,6 +30,11 @@ export function LocalSendSection() {
           disabled={!isApp && status === null}
           onChange={set}
         />
+        {status?.running && status.address && (
+          <AtRow label="Receiving at">
+            <span className="grimoire-address">{status.address}</span>
+          </AtRow>
+        )}
         {(problem || error) && (
           <div className="at-row">
             <p className="form-error">{problem || error}</p>
@@ -56,6 +61,11 @@ export function LocalSendSection() {
         disabled={!isApp && status === null}
         onChange={set}
       />
+      {status?.running && status.address && (
+        <p className="settings-row-hint">
+          Receiving at <strong className="grimoire-address">{status.address}</strong>. If this device isn't listed on the other one, type this address there.
+        </p>
+      )}
       {status?.running && status.port && status.port !== 53317 && (
         <p className="settings-row-hint">
           Another app on this computer (often LocalSend) is using Grimoire's usual port, so Grimoire is using port {status.port} instead. Nearby devices still
