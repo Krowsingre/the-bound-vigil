@@ -561,6 +561,7 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
                             <label className="series-numbering-order">
                               <span>Order</span>
                               <select
+                                className="series-edit-kind series-numbering-select"
                                 value={numberOrder}
                                 onChange={(e) => {
                                   setNumberOrder(e.target.value as NumberOrder);

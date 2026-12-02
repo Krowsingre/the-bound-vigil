@@ -793,3 +793,8 @@
   width: 26px;
   height: 26px;
 }
+
+.series-numbering-select {
+  width: auto;
+  padding: 6px 10px;
+}
