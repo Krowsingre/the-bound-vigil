@@ -775,6 +775,53 @@ export interface AlikeGroup {
   books: AlikeBook[];
 }
 
+/** One of a book's covers (covers.rs). */
+export interface BookCoverChoice {
+  id: string;
+  label: string;
+  /** The picture on this device; null while it's still on its way. */
+  path: string | null;
+  /** The one showing for its group. */
+  chosen: boolean;
+  /** The book's own cover, which can't be removed. */
+  original: boolean;
+}
+
+/** The covers of the book itself (`part` "") or of one book inside an omnibus (`part` "4"). */
+export interface BookCoverGroup {
+  part: string;
+  label: string;
+  covers: BookCoverChoice[];
+}
+
+/** One book inside an omnibus. */
+export interface OmnibusPart {
+  part: string;
+  number: number;
+  title: string;
+  /** Where it starts, as a fraction of the omnibus, and the chapter there. */
+  start: number | null;
+  startLabel: string;
+  done: boolean;
+  /** Why it counts as read. */
+  doneBy: "ticked" | "own copy" | "whole book" | null;
+  /** The person's own copy of it, if the library has one. */
+  ownBookId: string | null;
+}
+
+/** A chapter of an omnibus, for choosing where a book inside starts. */
+export interface ContentsEntry {
+  label: string;
+  fraction: number;
+}
+
+export interface BookCovers {
+  groups: BookCoverGroup[];
+  /** The group showing now: the book inside the omnibus being read, or "". */
+  current: string;
+  omnibus: { series: string; parts: OmnibusPart[]; contents: ContentsEntry[] } | null;
+}
+
 export interface BookDetails {
   book: BookPreview;
   fields: DetailField[];
@@ -811,6 +858,17 @@ export interface SeriesEntry {
   authors: string[];
   coverUrl: string | null;
   source: string;
+  /** When it's out: "2027-03-04", "2027-03" or "2027". */
+  published?: string | null;
+  /** The pages the book was found on, one per source. */
+  links?: SourceLink[];
+}
+
+/** A page a source has for a book. */
+export interface SourceLink {
+  /** The source's name in words ("Audible"). */
+  site: string;
+  url: string;
 }
 
 /** A book found online for a watched author or book (watch.rs). */
@@ -1193,6 +1251,10 @@ export type CollectionRef =
   | { kind: "collection"; id: string }
   | { kind: "series"; name: string }
   | { kind: "smart"; smart: SmartKind };
+
+/** What the Compendium page can open: a collection, or New in your series (books
+ *  found online that aren't in the library, seriesCheck.ts), which lives in the app. */
+export type CompendiumRef = CollectionRef | { kind: "series_news" };
 
 export interface CollectionDetail {
   collection: CollectionSummary | null;

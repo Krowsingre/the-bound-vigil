@@ -815,3 +815,306 @@
   padding: 4px;
   margin: -4px;
 }
+
+/* A book's covers (BookCovers.tsx): arrows beside the big cover through the
+   covers of the group showing, and the Covers and Books inside sections. */
+.cover-switch {
+  position: relative;
+  min-width: 0;
+}
+
+.details-side .cover-switch .cover-l {
+  width: 100%;
+}
+
+.cover-arrow {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-top: -16px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(18 20 22 / 0.55);
+  color: #f1efeb;
+  cursor: pointer;
+  opacity: 0.85;
+  z-index: 2;
+}
+
+.cover-arrow:hover,
+.cover-arrow:focus-visible {
+  opacity: 1;
+  background: rgb(18 20 22 / 0.75);
+}
+
+.cover-arrow-prev {
+  left: 6px;
+}
+
+.cover-arrow-next {
+  right: 6px;
+}
+
+.cover-count,
+.cover-part-badge {
+  position: absolute;
+  z-index: 2;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(18 20 22 / 0.6);
+  color: #f1efeb;
+  font: 500 11px var(--font-sans);
+  pointer-events: none;
+}
+
+.cover-count {
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.cover-part-badge {
+  top: 8px;
+  left: 8px;
+}
+
+.covers-lede {
+  margin: -4px 0 12px;
+  font-size: 14px;
+  max-width: 68ch;
+}
+
+.covers-fill {
+  margin-bottom: 8px;
+}
+
+.covers-group + .covers-group {
+  margin-top: 16px;
+}
+
+.covers-group h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 8px;
+  font: 600 13px var(--font-sans);
+}
+
+.covers-group h3 .muted {
+  font-weight: 400;
+}
+
+.covers-reading {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font: 500 11px var(--font-sans);
+}
+
+.covers-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.cover-tile,
+.cover-tile-add {
+  width: 104px;
+}
+
+.cover-tile-pick {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--surface-sunk);
+  cursor: pointer;
+}
+
+.cover-tile-pick img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cover-tile.is-chosen .cover-tile-pick {
+  border-color: var(--focus);
+}
+
+.cover-tile-wait {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.cover-tile-tick {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--focus);
+  color: #fff;
+}
+
+.cover-tile-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+}
+
+.cover-tile-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cover-tile-more {
+  width: 24px;
+  height: 24px;
+}
+
+.cover-tile-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  align-self: flex-start;
+  aspect-ratio: 2 / 3;
+  border: 1.5px dashed var(--border);
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cover-tile-add:hover {
+  color: var(--text);
+  border-color: var(--text-muted);
+}
+
+.covers-none {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.omnibus-parts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.omnibus-part {
+  display: grid;
+  grid-template-columns: auto 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-s);
+}
+
+.omnibus-part.is-current {
+  background: var(--surface-sunk);
+}
+
+.omnibus-tick input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.omnibus-thumb {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  aspect-ratio: 2 / 3;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+}
+
+.omnibus-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.omnibus-name {
+  display: grid;
+  min-width: 0;
+  font-size: 15px;
+}
+
+.omnibus-name > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.omnibus-note {
+  font-size: 12px;
+}
+
+.omnibus-start select {
+  max-width: 220px;
+  font-size: 13px;
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+  .details-side .cover-switch {
+    grid-row: span 3;
+  }
+
+  .details-side .cover-switch .cover-l {
+    grid-row: auto;
+  }
+
+  .cover-arrow {
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+  }
+
+  .cover-part-badge {
+    top: 5px;
+    left: 5px;
+    padding: 1px 6px;
+    font-size: 10px;
+  }
+
+  .omnibus-part {
+    grid-template-columns: auto 32px minmax(0, 1fr);
+  }
+
+  .omnibus-start {
+    grid-column: 3;
+  }
+
+  .omnibus-start select {
+    max-width: 100%;
+  }
+}

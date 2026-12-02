@@ -12,7 +12,7 @@ const clamp = (n: number) => Math.min(MAX, Math.max(MIN, n));
  * demagnify with the buttons, a pinch, Ctrl + wheel or the + and − keys, and drag
  * to move around. Closing it leaves the reader exactly as it was, focus mode included.
  */
-export function PictureViewer({ picture, onClose }: { picture: { src: string; alt: string }; onClose: () => void }) {
+export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { src: string; alt: string }; onClose: () => void; /** Keeps the picture among the book's covers. */ onUseAsCover?: () => void }) {
   const keys = useShortcuts();
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -140,6 +140,11 @@ export function PictureViewer({ picture, onClose }: { picture: { src: string; al
         <button type="button" className="icon-btn" aria-label="Make bigger" title={zoomIn} disabled={scale >= MAX} onClick={() => zoomTo(scale * STEP)}>
           <Icon name="plus" size={18} />
         </button>
+        {onUseAsCover && (
+          <button type="button" className="picture-viewer-size" title="Keep this picture among the book's covers" onClick={onUseAsCover}>
+            <Icon name="image" size={16} /> Use as a cover
+          </button>
+        )}
       </div>
       <button ref={closeBtn} type="button" className="icon-btn picture-viewer-close" aria-label="Close picture" title={`Close${keyHint(keys, " (Esc)") ?? ""}`} onClick={onClose}>
         <Icon name="close" size={20} />

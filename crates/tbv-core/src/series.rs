@@ -33,6 +33,24 @@ pub struct SeriesEntry {
     pub source: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published: Option<String>,
+    /// The pages the book was found on, one per source (embre, 2 December):
+    /// opened in Nexus from a missing book.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<SourceLink>,
+}
+
+/// A page a source has for a book, with the source's name in words.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SourceLink {
+    pub site: String,
+    pub url: String,
+}
+
+impl SourceLink {
+    pub fn new(site: &str, url: String) -> Vec<SourceLink> {
+        vec![SourceLink { site: site.into(), url }]
+    }
 }
 
 impl SeriesEntry {
@@ -336,7 +354,7 @@ pub struct Approval {
 }
 
 /// "3" rather than "3.0", "2.5" as it is.
-fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n.fract() == 0.0 {
         format!("{}", n as i64)
     } else {
@@ -415,7 +433,7 @@ pub fn audible_series_from(data: &Value, name: &str) -> Vec<SeriesEntry> {
         let cover = p["product_images"].as_object().and_then(|images| ["500", "1024", "252"].iter().find_map(|size| images.get(*size)).and_then(text));
         let authors = p["authors"].as_array().map(|a| a.iter().filter_map(|x| text(&x["name"])).collect()).unwrap_or_default();
         found.push((
-            SeriesEntry { title, position: number(sequence), authors, cover_url: cover.map(|c| c.replace("http://", "https://")), source: "audible".into(), published: text(&p["release_date"]) },
+            SeriesEntry { title, position: number(sequence), authors, cover_url: cover.map(|c| c.replace("http://", "https://")), source: "audible".into(), published: text(&p["release_date"]), links: text(&p["asin"]).map(|a| SourceLink::new("Audible", format!("https://www.audible.com/pd/{a}"))).unwrap_or_default() },
             text(&p["language"]).map(|l| l.to_lowercase()),
         ));
     }
@@ -486,6 +504,7 @@ pub fn hardcover_series_from(data: &Value) -> Vec<SeriesEntry> {
                 cover_url: text(&book["image"]["url"]),
                 source: "hardcover".into(),
                 published: text(&book["release_date"]),
+                links: text(&book["slug"]).map(|s| SourceLink::new("Hardcover", format!("https://hardcover.app/books/{s}"))).unwrap_or_default(),
             })
         })
         .collect()
@@ -498,7 +517,7 @@ pub fn search_hardcover_series(net: &dyn Transport, token: &str, name: &str) -> 
         token,
         "query ($name: String!) { series(where: {name: {_eq: $name}}, limit: 5) { name \
          book_series(order_by: {position: asc}) { position compilation \
-         book { title release_date image { url } contributions(limit: 3) { author { name } } } } } }",
+         book { title slug release_date image { url } contributions(limit: 3) { author { name } } } } } }",
         json!({ "name": name.trim() }),
     )?;
     Ok(hardcover_series_from(&data))
@@ -523,6 +542,11 @@ pub fn merge(lists: Vec<Vec<SeriesEntry>>) -> Vec<SeriesEntry> {
             }
             if kept.authors.is_empty() {
                 kept.authors = entry.authors;
+            }
+            for link in entry.links {
+                if !kept.links.iter().any(|l| l.url == link.url) {
+                    kept.links.push(link);
+                }
             }
             continue;
         }
@@ -556,6 +580,12 @@ fn toggle(list: &mut Vec<String>, key: &str, on: bool) {
 }
 
 impl Library {
+    /// Every book of the series list found online (none when it was never
+    /// looked up), whether or not the library has it.
+    pub(crate) fn series_list(&self, name: &str) -> Result<Vec<SeriesEntry>> {
+        Ok(self.saved_series(name)?.map(|s| s.books).unwrap_or_default())
+    }
+
     fn saved_series(&self, name: &str) -> Result<Option<Saved>> {
         let row = self
             .conn
@@ -656,7 +686,7 @@ impl Library {
         }
         let mut saved = self.saved_series(name)?.unwrap_or_default();
         saved.name = name.trim().to_string();
-        let entry = SeriesEntry { title: title.to_string(), position, authors, cover_url: None, source: BY_HAND.into(), published: None };
+        let entry = SeriesEntry { title: title.to_string(), position, authors, cover_url: None, source: BY_HAND.into(), published: None, links: Vec::new() };
         // Takes the place of a listed book with the same number.
         let key = entry.key();
         saved.books.retain(|b| b.key() != key);
@@ -850,7 +880,7 @@ mod tests {
     use crate::library::tests::open_temp_library;
 
     fn entry(title: &str, n: f64) -> SeriesEntry {
-        SeriesEntry { title: title.into(), position: Some(n), authors: vec!["Terry Pratchett".into()], cover_url: None, source: "test".into(), published: None }
+        SeriesEntry { title: title.into(), position: Some(n), authors: vec!["Terry Pratchett".into()], cover_url: None, source: "test".into(), published: None, links: Vec::new() }
     }
 
     fn add(library: &mut Library, dir: &std::path::Path, title: &str, series: Option<(&str, u32)>) -> String {
@@ -947,17 +977,22 @@ mod tests {
         let hardcover = vec![entry("Mort", 4.0), entry("Sourcery", 5.0)];
         let mut audible = vec![entry("Mort (Discworld 4)", 4.0), entry("Wyrd Sisters", 6.0), entry("Sourcery", 5.0)];
         audible[1].cover_url = Some("https://x/6.jpg".into());
+        audible[0].links = SourceLink::new("Audible", "https://a/4".into());
+        let mut hardcover = hardcover;
+        hardcover[0].links = SourceLink::new("Hardcover", "https://h/4".into());
         audible.push(SeriesEntry { position: None, ..entry("Sourcery", 0.0) });
         let merged = merge(vec![hardcover, audible]);
         let titles: Vec<(&str, Option<f64>)> = merged.iter().map(|e| (e.title.as_str(), e.position)).collect();
         assert_eq!(titles, [("Mort", Some(4.0)), ("Sourcery", Some(5.0)), ("Wyrd Sisters", Some(6.0))]);
         assert_eq!(merged[2].cover_url.as_deref(), Some("https://x/6.jpg"));
+        // Every source's page is kept, the first source's first.
+        assert_eq!(merged[0].links.iter().map(|l| l.site.as_str()).collect::<Vec<_>>(), ["Hardcover", "Audible"]);
     }
 
     #[test]
     fn audible_answer_keeps_the_series_only_in_its_main_language() {
         let data = json!({ "products": [
-            { "title": "Mort", "language": "english", "authors": [{ "name": "Terry Pratchett" }],
+            { "title": "Mort", "asin": "B0M", "language": "english", "authors": [{ "name": "Terry Pratchett" }],
               "series": [{ "title": "Discworld", "sequence": "4" }], "product_images": { "500": "http://m/4.jpg" } },
             { "title": "Sourcery", "language": "english", "series": [{ "title": "Discworld", "sequence": "5" }] },
             { "title": "Gevatter Tod", "language": "german", "series": [{ "title": "Discworld", "sequence": "4" }] },
@@ -968,6 +1003,7 @@ mod tests {
         assert_eq!(found.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Mort", "Sourcery"]);
         assert_eq!(found[0].position, Some(4.0));
         assert_eq!(found[0].cover_url.as_deref(), Some("https://m/4.jpg"));
+        assert_eq!(found[0].links, SourceLink::new("Audible", "https://www.audible.com/pd/B0M".into()));
     }
 
     #[test]
@@ -976,13 +1012,14 @@ mod tests {
             { "name": "Discworld", "book_series": [{ "position": 1, "book": { "title": "Small" } }] },
             { "name": "Discworld", "book_series": [
                 { "position": 1, "book": { "title": "The Colour of Magic", "contributions": [{ "author": { "name": "Terry Pratchett" } }] } },
-                { "position": 2.5, "book": { "title": "Troll Bridge" } },
+                { "position": 2.5, "book": { "title": "Troll Bridge", "slug": "troll-bridge" } },
                 { "position": 1, "compilation": true, "book": { "title": "The Colour of Magic / The Light Fantastic" } }
             ]}
         ]});
         let found = hardcover_series_from(&data);
         assert_eq!(found.iter().map(|e| (e.title.as_str(), e.position)).collect::<Vec<_>>(), [("The Colour of Magic", Some(1.0)), ("Troll Bridge", Some(2.5))]);
         assert_eq!(found[0].authors, ["Terry Pratchett"]);
+        assert_eq!(found[1].links, SourceLink::new("Hardcover", "https://hardcover.app/books/troll-bridge".into()));
         assert_eq!(number_text(2.5), "2.5");
         assert_eq!(number_text(3.0), "3");
     }

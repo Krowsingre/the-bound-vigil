@@ -565,6 +565,125 @@ async fn fetch_cover(state: State<'_, AppLibrary>, book_id: String, url: String)
     with_library(state, move |library| library.replace_cover(&book_id, &picture)).await
 }
 
+/// A book's covers in their groups, and the books inside it if it's an omnibus.
+#[tauri::command]
+async fn book_covers(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<tbv_core::covers::BookCovers> {
+    with_library(state, move |library| library.book_covers(&book_id)).await
+}
+
+/// A picture from this device as one more cover (shown straight away).
+#[tauri::command]
+async fn add_book_cover_file(state: State<'_, AppLibrary>, book_id: String, part: String, path: String) -> CommandResult<String> {
+    with_library(state, move |library| library.add_book_cover_file(&book_id, &part, std::path::Path::new(&path))).await
+}
+
+/// A picture sent as bytes (a page of the book, say) as one more cover.
+#[tauri::command]
+async fn add_book_cover_picture(state: State<'_, AppLibrary>, request: tauri::ipc::Request<'_>) -> CommandResult<String> {
+    let tauri::ipc::InvokeBody::Raw(picture) = request.body() else {
+        return Err("expected a picture".into());
+    };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(|v| v.to_string());
+    let book_id = header("book-id").ok_or("which book?")?;
+    let part = header("part").unwrap_or_default();
+    let label = header("label").map(|l| percent_decode(&l)).unwrap_or_default();
+    let picture = picture.clone();
+    with_library(state, move |library| library.add_book_cover(&book_id, &part, &label, &picture, true)).await
+}
+
+/// A header's text, sent percent-encoded (headers are plain ASCII).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        match (bytes[i], bytes.get(i + 1).and_then(|b| hex(*b)), bytes.get(i + 2).and_then(|b| hex(*b))) {
+            (b'%', Some(high), Some(low)) => {
+                out.push((high * 16 + low) as u8);
+                i += 3;
+            }
+            (b, _, _) => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tauri::command]
+async fn choose_book_cover(state: State<'_, AppLibrary>, book_id: String, cover_id: String) -> CommandResult<()> {
+    with_library(state, move |library| library.choose_book_cover(&book_id, &cover_id)).await
+}
+
+#[tauri::command]
+async fn rename_book_cover(state: State<'_, AppLibrary>, cover_id: String, label: String) -> CommandResult<()> {
+    with_library(state, move |library| library.rename_book_cover(&cover_id, &label)).await
+}
+
+#[tauri::command]
+async fn remove_book_cover(state: State<'_, AppLibrary>, book_id: String, cover_id: String) -> CommandResult<()> {
+    with_library(state, move |library| library.remove_book_cover(&book_id, &cover_id)).await
+}
+
+#[tauri::command]
+async fn set_omnibus_part_done(state: State<'_, AppLibrary>, book_id: String, part: String, done: bool) -> CommandResult<()> {
+    with_library(state, move |library| library.set_omnibus_part_done(&book_id, &part, done)).await
+}
+
+#[tauri::command]
+async fn set_omnibus_part_start(state: State<'_, AppLibrary>, book_id: String, part: String, start: Option<f64>, label: String) -> CommandResult<()> {
+    with_library(state, move |library| library.set_omnibus_part_start(&book_id, &part, start, &label)).await
+}
+
+/// The reader opened an omnibus: its chapters, for finding where each book inside starts.
+#[tauri::command]
+async fn omnibus_contents(state: State<'_, AppLibrary>, book_id: String, contents: Vec<tbv_core::covers::ContentsEntry>) -> CommandResult<Vec<tbv_core::covers::OmnibusPart>> {
+    with_library(state, move |library| library.omnibus_contents(&book_id, contents)).await
+}
+
+/// The reader reached a place in an omnibus: the books before it are ticked off.
+#[tauri::command]
+async fn omnibus_reached(state: State<'_, AppLibrary>, book_id: String, fraction: f64) -> CommandResult<bool> {
+    with_library(state, move |library| library.omnibus_reached(&book_id, fraction)).await
+}
+
+/// Copies covers in for the books inside an omnibus: from the person's own
+/// copies, else from the series list found online. Gives how many.
+#[tauri::command]
+async fn fill_omnibus_covers(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<usize> {
+    let id = book_id.clone();
+    let (own, online) = with_library(state.clone(), move |library| {
+        let own = library.copy_own_omnibus_covers(&id)?;
+        let online: Vec<(String, String, String)> = library
+            .omnibus_covers_to_copy(&id)?
+            .into_iter()
+            .filter_map(|c| match c.source {
+                tbv_core::covers::CoverSource::Online(url) => Some((c.part, c.label, url)),
+                tbv_core::covers::CoverSource::File(_) => None,
+            })
+            .collect();
+        Ok((own, online))
+    })
+    .await?;
+    let pictures = tauri::async_runtime::spawn_blocking(move || {
+        online.into_iter().filter_map(|(part, label, url)| tbv_core::details::download_cover(&url).ok().map(|bytes| (part, label, bytes))).collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let fetched = pictures.len();
+    with_library(state, move |library| {
+        for (part, label, bytes) in pictures {
+            // One that isn't a picture is skipped; the rest still come in.
+            let _ = library.add_book_cover(&book_id, &part, &label, &bytes, false);
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(own + fetched)
+}
+
 #[tauri::command]
 async fn import_goodreads(
     state: State<'_, AppLibrary>,
@@ -2798,6 +2917,17 @@ pub fn run() {
             book_text,
             fill_cover,
             fetch_cover,
+            book_covers,
+            add_book_cover_file,
+            add_book_cover_picture,
+            choose_book_cover,
+            rename_book_cover,
+            remove_book_cover,
+            set_omnibus_part_done,
+            set_omnibus_part_start,
+            omnibus_contents,
+            omnibus_reached,
+            fill_omnibus_covers,
             audiobook,
             save_listening,
             add_time,
