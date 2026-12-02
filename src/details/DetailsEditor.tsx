@@ -439,35 +439,18 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   // grip drag, by the page's drag and drop, which phones don't have. Now with pointer events: a
   // mouse drags a row from anywhere but its buttons; a finger from the grip, so the list still scrolls.
   const numberList = useRef<HTMLOListElement>(null);
-  const numberDrag = useRef<{ ids: string[]; at: number; startY: number; moved: boolean } | null>(null);
-  const startNumberDrag = (e: React.PointerEvent<HTMLLIElement>, i: number) => {
-    const target = e.target as HTMLElement;
-    if (e.button !== 0 || target.closest("button")) return;
-    if (e.pointerType !== "mouse" && !target.closest("[data-drag-handle]")) return;
-    e.preventDefault();
-    // Held by the list, not the row: a row moved to its new place would let go of the pointer.
-    numberList.current?.setPointerCapture(e.pointerId);
-    numberDrag.current = { ids: numbered.map((b) => b.id), at: i, startY: e.clientY, moved: false };
-  };
-  const moveNumberDrag = (e: React.PointerEvent<HTMLOListElement>) => {
+  const numberDrag = useRef<{ ids: string[]; at: number; startY: number; y: number; moved: boolean; frame: number } | null>(null);
+  /** Moves the dragged book to where the pointer is now. */
+  const placeNumberDrag = () => {
     const drag = numberDrag.current;
     const list = numberList.current;
-    if (!drag || !list) return;
-    if (!drag.moved) {
-      if (Math.abs(e.clientY - drag.startY) < 4) return;
-      drag.moved = true;
-      setDraggingAt(drag.at);
-    }
-    // Near the list's top or bottom edge, it scrolls along.
-    const box = list.getBoundingClientRect();
-    if (e.clientY < box.top + 24) list.scrollTop -= 8;
-    else if (e.clientY > box.bottom - 24) list.scrollTop += 8;
+    if (!drag?.moved || !list) return;
     const rows = [...list.children] as HTMLElement[];
     let to = 0;
     rows.forEach((row, i) => {
       if (i === drag.at) return;
       const r = row.getBoundingClientRect();
-      if (e.clientY > r.top + r.height / 2) to++;
+      if (drag.y > r.top + r.height / 2) to++;
     });
     if (to === drag.at) return;
     const ids = [...drag.ids];
@@ -479,10 +462,48 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
     setNumberOrder("hand");
     setDraggingAt(to);
   };
+  // Held near the list's top or bottom edge, it keeps scrolling, even while the pointer stays still.
+  const edgeScroll = () => {
+    const drag = numberDrag.current;
+    const list = numberList.current;
+    if (!drag || !list) return;
+    const box = list.getBoundingClientRect();
+    const before = list.scrollTop;
+    if (drag.y < box.top + 24) list.scrollTop -= 8;
+    else if (drag.y > box.bottom - 24) list.scrollTop += 8;
+    if (list.scrollTop !== before) placeNumberDrag();
+    drag.frame = requestAnimationFrame(edgeScroll);
+  };
+  const startNumberDrag = (e: React.PointerEvent<HTMLLIElement>, i: number) => {
+    const target = e.target as HTMLElement;
+    if (e.button !== 0 || target.closest("button")) return;
+    if (e.pointerType !== "mouse" && !target.closest("[data-drag-handle]")) return;
+    e.preventDefault();
+    // Held by the list, not the row: a row moved to its new place would let go of the pointer.
+    numberList.current?.setPointerCapture(e.pointerId);
+    numberDrag.current = { ids: numbered.map((b) => b.id), at: i, startY: e.clientY, y: e.clientY, moved: false, frame: 0 };
+  };
+  const moveNumberDrag = (e: React.PointerEvent<HTMLOListElement>) => {
+    const drag = numberDrag.current;
+    if (!drag) return;
+    drag.y = e.clientY;
+    if (!drag.moved) {
+      if (Math.abs(e.clientY - drag.startY) < 4) return;
+      drag.moved = true;
+      setDraggingAt(drag.at);
+      drag.frame = requestAnimationFrame(edgeScroll);
+    }
+    placeNumberDrag();
+  };
   const endNumberDrag = () => {
+    if (numberDrag.current) cancelAnimationFrame(numberDrag.current.frame);
     numberDrag.current = null;
     setDraggingAt(null);
   };
+  // Closing the editor mid-drag stops the scrolling.
+  useEffect(() => () => {
+    if (numberDrag.current) cancelAnimationFrame(numberDrag.current.frame);
+  }, []);
   const keys = useShortcuts();
   /** Saves this book, then goes on to the one before or after (embre, 2 December). */
   const move = (dir: 1 | -1) => {
