@@ -435,9 +435,9 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
     }
   };
 
-  // Dragging a book in the starting number's list (embre, 2 December). Pointer events, not the
-  // page's drag and drop: Windows' web view hands that to TBV's file drop, so it never moved.
-  // A mouse drags a row from anywhere but its buttons; a finger from the handle, so the list still scrolls.
+  // Dragging a book in the starting number's list (embre, 2 December). 0.194 only let the small
+  // grip drag, by the page's drag and drop, which phones don't have. Now with pointer events: a
+  // mouse drags a row from anywhere but its buttons; a finger from the grip, so the list still scrolls.
   const numberList = useRef<HTMLOListElement>(null);
   const numberDrag = useRef<{ ids: string[]; at: number; startY: number; moved: boolean } | null>(null);
   const startNumberDrag = (e: React.PointerEvent<HTMLLIElement>, i: number) => {
