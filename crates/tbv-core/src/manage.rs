@@ -1089,6 +1089,34 @@ mod tests {
     }
 
     #[test]
+    fn add_anyway_brings_a_book_back_into_the_archive_not_previously_deleted() {
+        use crate::collections::PREVIOUSLY_DELETED;
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "a", "Carmilla", "Le Fanu", "");
+        let in_previously_deleted = |l: &Library| -> bool {
+            l.collection_detail(&CollectionRef::Collection { id: PREVIOUSLY_DELETED.into() })
+                .map(|d| d.books.iter().any(|b| b.id == a))
+                .unwrap_or(false)
+        };
+        // Deleted, then brought back by an import: it waits in Previously deleted.
+        library.delete_book(&a).unwrap();
+        library.import_files(&[dir.path().join("a.epub")]);
+        assert!(in_previously_deleted(&library));
+        // Put in the bin from there, and skipped by the next import.
+        library.bin_book(&a).unwrap();
+        library.set_setting(crate::sync::APP_SETTINGS, r#"{"skipDeletedImports":true}"#).unwrap();
+        let skipped = library.import_files(&[dir.path().join("a.epub")]).remove(0);
+        assert!(matches!(skipped, ImportResult::SkippedDeleted { .. }), "{skipped:?}");
+        // "Add anyway": straight into the Archive, out of Previously deleted.
+        library.forget_deleted(&a).unwrap();
+        let again = library.import_files(&[dir.path().join("a.epub")]).remove(0);
+        assert!(matches!(again, ImportResult::Imported { returned: false, .. }), "{again:?}");
+        assert!(!in_previously_deleted(&library), "not left in Previously deleted");
+        let archive = library.library_page(&LibraryQuery::default()).unwrap();
+        assert!(archive.books.iter().any(|b| b.id == a), "in the Archive");
+    }
+
+    #[test]
     fn a_deleted_book_imported_again_goes_into_previously_deleted_or_is_skipped() {
         use crate::collections::PREVIOUSLY_DELETED;
         let (dir, mut library) = open_temp_library();
