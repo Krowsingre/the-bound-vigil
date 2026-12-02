@@ -209,7 +209,7 @@ export function TextSettings({ settings, onChange, direction }: { settings: Read
         </div>
       </fieldset>
       <Choice<ReadingFlow>
-        label="Moving through the book"
+        label="Reading mode"
         value={settings.flow}
         options={[
           { value: "paginated", label: "Turn pages" },
@@ -525,7 +525,7 @@ export function PageSettings({
         <p className="settings-hint">Scrolling shows one page under another.</p>
       )}
       <Choice<PageFlow>
-        label="Moving through the book"
+        label="Reading mode"
         value={settings.pageFlow}
         options={[
           { value: "paginated", label: "Swipe" },

@@ -46,7 +46,7 @@ const SETTLE_MS = 350;
 export const NO_SPEECH = "Reading aloud isn't available in this browser.";
 export const FIXED_PAGES = "Comics and other books made only of pictures can't be read aloud.";
 
-function useVoices(): SpeechSynthesisVoice[] {
+export function useVoices(): SpeechSynthesisVoice[] {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => synth?.getVoices() ?? []);
   useEffect(() => {
     if (!synth) return;

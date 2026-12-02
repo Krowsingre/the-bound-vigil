@@ -2079,3 +2079,79 @@ fn a_folder_place_counts_its_change_files_through_the_cloud_wrapper() {
     assert_eq!(page.records.len(), 2);
     assert_eq!(heard, [(1, 2), (2, 2)], "the count reaches the sync through Cloud");
 }
+
+#[test]
+fn an_update_that_adds_or_drops_a_kind_reads_on_from_where_it_was() {
+    // embre, 2 December: each such update read every change file again.
+    let (_dir, library) = open_temp_library();
+    let options = SyncOptions::default();
+    library.put_setting(LAST_SUCCESS, Some("2026-12-01T05:30:00.000Z")).unwrap();
+    // A cursor saved by 0.193, whose scope listed every kind by name (one since dropped).
+    let old_scope = KINDS.iter().filter(|k| options.includes(k.category)).map(|k| k.name).chain(["book_translation"]).collect::<Vec<_>>().join(",");
+    let saved = json!({ "scope": old_scope, "at": r#"{"device-a":5972}"# }).to_string();
+    library.put_setting(CURSOR, Some(&saved)).unwrap();
+    assert_eq!(library.cursor(&options, Lane::Main).unwrap(), r#"{"device-a":5972}"#);
+    assert!(library.sync_restarts().unwrap().is_empty(), "nothing started over");
+
+    // Saved in the new form, it still reads on; turning a group off does too.
+    library.save_cursor(&options, r#"{"device-a":5973}"#, Lane::Main).unwrap();
+    let fewer = SyncOptions { browser_history: false, ..options.clone() };
+    assert_eq!(library.cursor(&fewer, Lane::Main).unwrap(), r#"{"device-a":5973}"#);
+    library.save_cursor(&fewer, r#"{"device-a":5974}"#, Lane::Main).unwrap();
+
+    // Turning one on reads everything again, and says why.
+    assert_eq!(library.cursor(&options, Lane::Main).unwrap(), "");
+    let restarts = library.sync_restarts().unwrap();
+    assert_eq!(restarts.len(), 1);
+    assert_eq!(restarts[0].reason, "You turned on Sync Nexus history");
+
+    // A cursor from a TBV that didn't know a kind yet (0.191, before kept
+    // lists) let that kind's changes go by: read again, once.
+    let before_kept = KINDS.iter().filter(|k| options.includes(k.category) && k.name != "kept_list").map(|k| k.name).collect::<Vec<_>>().join(",");
+    library.put_setting(CURSOR, Some(&json!({ "scope": before_kept, "at": r#"{"device-a":10}"# }).to_string())).unwrap();
+    assert_eq!(library.cursor(&options, Lane::Main).unwrap(), "");
+    assert_eq!(library.sync_restarts().unwrap()[0].reason, "TBV was updated and syncs more than before");
+}
+
+#[test]
+fn changes_from_a_newer_tbv_are_kept_and_taken_in_after_updating() {
+    let (_dir, library) = open_temp_library();
+    let options = SyncOptions::default();
+    let unknown = Record { kind: "from_the_future".into(), key: r#"["x"]"#.into(), data: Some(Map::new()), changed_at: "2026-12-02T01:00:00.000Z".into() };
+    let older = Record { changed_at: "2026-12-01T01:00:00.000Z".into(), ..unknown.clone() };
+    let retired = Record { kind: "book_translation".into(), ..unknown.clone() };
+    library.sync_apply(&[unknown.clone(), older, retired], &options).unwrap();
+    let parked: Vec<(String, String)> = library
+        .conn
+        .prepare("SELECT kind, changed_at FROM sync_parked")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(parked, [("from_the_future".to_string(), unknown.changed_at.clone())], "the latest only; a dropped kind is let go");
+    // Still unknown: kept for later.
+    assert_eq!(library.apply_parked(&options, Lane::Main).unwrap(), 0);
+    let left: i64 = library.conn.query_row("SELECT COUNT(*) FROM sync_parked", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 1);
+
+    // After updating, a kind TBV knows is taken in from what was kept.
+    let goal = Record {
+        kind: "reading_goal".into(),
+        key: r#"["goal"]"#.into(),
+        data: Some(json!({ "id": "goal", "books": 30, "period": "year", "updated_at": "2026-12-02T01:00:00.000Z" }).as_object().unwrap().clone()),
+        changed_at: "2026-12-02T01:00:00.000Z".into(),
+    };
+    library
+        .conn
+        .execute(
+            "INSERT INTO sync_parked (lane, kind, key, changed_at, record) VALUES ('main', ?1, ?2, ?3, ?4)",
+            params![goal.kind, goal.key, goal.changed_at, serde_json::to_string(&goal).unwrap()],
+        )
+        .unwrap();
+    assert_eq!(library.apply_parked(&options, Lane::Main).unwrap(), 1);
+    let books: i64 = library.conn.query_row("SELECT books FROM reading_goal", [], |r| r.get(0)).unwrap();
+    assert_eq!(books, 30);
+    let left: Vec<String> = library.conn.prepare("SELECT kind FROM sync_parked").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+    assert_eq!(left, ["from_the_future"]);
+}

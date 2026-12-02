@@ -5,13 +5,14 @@
 import { TranslateSection } from "./AiSection";
 import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
-import { api, isApp } from "../api";
+import { api, isApp, openExternal } from "../api";
 import { useToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import type { AuthorStyle } from "../lib/authorNames";
 import { relativeTime } from "../lib/format";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
-import { canWatch, unwatch, useWatch, watchAuthor, watchBook, whenLine } from "../library/watchList";
+import { canWatch, checkWatched, unwatch, useWatch, watchAuthor, watchBook, watchStatus, type Watched, type WatchedAuthor, type WatchedTitle } from "../library/watchList";
+import { Menu, type MenuEntry } from "../components/Menu";
 import { PAGE_THEME_OPTIONS, widthShown } from "../reader/ReaderPopovers";
 import { FADE_RANGE, fadeShown, FONTS, LINE_HEIGHT_RANGE, PAGE_COLORS, resolveTheme, SIZE_RANGE, WIDTH_RANGE, type ReadingTheme, type TextSpread } from "../reader/settings";
 import { AppearanceTab, useReaderSettings } from "./AppearanceTab";
@@ -397,6 +398,78 @@ function Discovery() {
   );
 }
 
+/** An author's line: when they were last looked up and how many books are coming. */
+function authorLine(a: WatchedAuthor, list: Watched[]): string {
+  if (a.failed) return "Couldn't check";
+  if (!a.primed) return "Not checked yet";
+  const coming = list.filter((w) => w.kind === "book" && w.auto && w.author.toLowerCase() === a.name.toLowerCase() && !w.released).length;
+  const checked = a.checkedAt ? `Checked ${relativeTime(a.checkedAt)}` : "Checked";
+  return coming ? `${checked} · ${coming} coming` : `${checked} · nothing coming`;
+}
+
+/** A book's small cover, or a plain stand-in. */
+function WatchCover({ url }: { url: string | null }) {
+  return url ? <img className="watch-cover" src={url} alt="" loading="lazy" /> : <span className="watch-cover is-blank" aria-hidden><Icon name="bookClosed" size={16} /></span>;
+}
+
+/** One watched book as a row (embre, 2 December): cover, title, author, where it stands, and a ••• menu. */
+function WatchedBookRow({ book, followed }: { book: WatchedTitle; followed?: boolean }) {
+  const items: MenuEntry[] = [
+    ...(book.link ? [{ label: "Open its page", icon: "external" as const, onSelect: () => void openExternal(book.link!) }] : []),
+    { label: "Check now", icon: "sync", onSelect: () => void checkWatched() },
+    ...(followed ? [] : ["divider" as const, { label: "Stop watching", icon: "close" as const, danger: true, onSelect: () => unwatch(book) }]),
+  ];
+  return (
+    <li className={`watch-row${followed ? " is-followed" : ""}`}>
+      <WatchCover url={book.coverUrl} />
+      <span className="watch-text">
+        <span className="watch-title">{book.title}</span>
+        <span className="watch-sub">{[followed ? null : book.author, watchStatus(book)].filter(Boolean).join(" · ")}</span>
+      </span>
+      <Menu trigger={<Icon name="more" size={18} />} label={`${book.title}: more`} items={items} />
+    </li>
+  );
+}
+
+/** One watched author as a row, opening to the books followed for them. */
+function WatchedAuthorRow({ author, books }: { author: WatchedAuthor; books: WatchedTitle[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li className="watch-author">
+      <div className="watch-row">
+        <span className="watch-initial" aria-hidden>
+          {author.name.trim().charAt(0).toUpperCase()}
+        </span>
+        <span className="watch-text">
+          <span className="watch-title">{author.name}</span>
+          <span className="watch-sub">{authorLine(author, [...books])}</span>
+        </span>
+        {books.length > 0 && (
+          <button type="button" className="icon-btn" aria-expanded={open} aria-label={open ? `Hide ${author.name}'s coming books` : `Show ${author.name}'s coming books`} onClick={() => setOpen(!open)}>
+            <Icon name={open ? "chevronUp" : "chevronDown"} size={16} />
+          </button>
+        )}
+        <Menu
+          trigger={<Icon name="more" size={18} />}
+          label={`${author.name}: more`}
+          items={[
+            { label: "Check now", icon: "sync", onSelect: () => void checkWatched() },
+            "divider",
+            { label: "Stop watching", icon: "close", danger: true, onSelect: () => unwatch(author) },
+          ]}
+        />
+      </div>
+      {open && books.length > 0 && (
+        <ul className="watch-rows is-nested">
+          {books.map((b) => (
+            <WatchedBookRow key={b.key} book={b} followed />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 /** Watching: authors and books followed for new books. */
 function Watching() {
   const phone = usePhone();
@@ -423,7 +496,7 @@ function Watching() {
               <span className="at-count">{authors.length}</span>
             </AtRow>
             {authors.map((a) => (
-              <AtRow key={a.name} label={a.name}>
+              <AtRow key={a.name} label={a.name} hint={authorLine(a, list)}>
                 <button type="button" className="at-ios-text-btn is-danger" onClick={() => unwatch(a)}>
                   Remove
                 </button>
@@ -465,7 +538,7 @@ function Watching() {
               <span className="at-count">{books.length}</span>
             </AtRow>
             {books.map((b) => (
-              <AtRow key={b.key} label={b.title} hint={b.author || undefined}>
+              <AtRow key={b.key} label={b.title} hint={[b.author, watchStatus(b)].filter(Boolean).join(" · ")}>
                 <button type="button" className="at-ios-text-btn is-danger" onClick={() => unwatch(b)}>
                   Remove
                 </button>
@@ -532,16 +605,9 @@ function Watching() {
           )}
         </AtRow>
         {authors.length > 0 && (
-          <ul className="tag-manage">
+          <ul className="watch-rows">
             {authors.map((a) => (
-              <li key={a.name}>
-                <span className="tag-chip">
-                  {a.name}
-                  <button type="button" aria-label={`Stop watching ${a.name}`} title="Stop watching" onClick={() => unwatch(a)}>
-                    <Icon name="close" size={12} />
-                  </button>
-                </span>
-              </li>
+              <WatchedAuthorRow key={a.name} author={a} books={list.flatMap((w) => (w.kind === "book" && w.auto && w.author.toLowerCase() === a.name.toLowerCase() ? [w] : []))} />
             ))}
           </ul>
         )}
@@ -571,17 +637,9 @@ function Watching() {
           )}
         </AtRow>
         {books.length > 0 && (
-          <ul className="tag-manage">
+          <ul className="watch-rows">
             {books.map((b) => (
-              <li key={b.key}>
-                <span className="tag-chip">
-                  {b.title}
-                  <span className="muted">{b.released ? "Out now" : b.date ? whenLine({ kind: "announced", date: b.date }) : "No date yet"}</span>
-                  <button type="button" aria-label={`Stop watching ${b.title}`} title="Stop watching" onClick={() => unwatch(b)}>
-                    <Icon name="close" size={12} />
-                  </button>
-                </span>
-              </li>
+              <WatchedBookRow key={b.key} book={b} />
             ))}
           </ul>
         )}

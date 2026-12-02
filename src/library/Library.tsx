@@ -317,9 +317,31 @@ export function Library({
   const end = useRef<HTMLDivElement>(null);
   // Find alike (embre, 21 November): books and audiobooks, not documents or music.
   const canFindAlike = !!api.findAlike && !(kind === "audiobooks" && view.audioType === "music");
+  // Edit details on one book among others steps through them (embre, 2 December): the
+  // chosen books when it's one of them, in the order they show; else its open stack, or
+  // the series page it's on, in series order.
+  const editAround = useRef<(book: BookPreview) => BookPreview[] | undefined>(() => undefined);
+  editAround.current = (book) => {
+    const shown = [...(load.state === "ready" ? load.data.books : []), ...later.flatMap((page) => page.books)];
+    const stacks = Object.values(fanned).filter((books): books is BookPreview[] => !!books);
+    if (selected && selected.size > 1 && selected.has(book.id)) {
+      const order = new Map<string, number>();
+      for (const b of [...shown, ...stacks.flat()]) if (!order.has(b.id)) order.set(b.id, order.size);
+      const chosenNow = [...selected.values()];
+      return chosenNow
+        .map((b, i) => [b, order.get(b.id) ?? order.size + i] as const)
+        .sort((a, b) => a[1] - b[1])
+        .map(([b]) => b);
+    }
+    const stack = stacks.find((books) => books.length > 1 && books.some((b) => b.id === book.id));
+    if (stack) return stack;
+    if (seriesBack && shown.length > 1 && shown.some((b) => b.id === book.id)) return shown;
+    return undefined;
+  };
   const actions = useMemo(
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
+      editAround: (book: BookPreview) => editAround.current(book),
       // Start choosing from the book itself, wherever it is on the page (embre, 21 November).
       select: (book: BookPreview) => setSelected((s) => new Map(s ?? []).set(book.id, book)),
       ...(canFindAlike && !narrow ? { findAlike: (book: BookPreview) => setFindingAlike([book]) } : {}),

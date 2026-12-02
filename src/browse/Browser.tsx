@@ -315,6 +315,16 @@ function startingTabs(): TabsState {
   return freshTabs(home);
 }
 
+/** Scrolls a web page back to its top, smoothly unless the person asked for less motion; says nothing back. */
+const TO_TOP = `(function () {
+  var el = document.scrollingElement || document.documentElement;
+  if (el && el.scrollTop > 0) {
+    var still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+  }
+  return JSON.stringify(null);
+})()`;
+const reducedMotion = () => document.documentElement.hasAttribute("data-reduce-motion") || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const titleOf = (title: string | null, url: string, privately = false) => (isStartPage(url) ? (privately ? "Private tab" : "Start page") : title?.trim() || siteOf(url) || url);
 
 /** Pauses every video and sound on a page, for leaving Discover. */
@@ -982,6 +992,16 @@ export function Browser({
     setTabs((s) => ({ ...s, active: id }));
   };
   activate.current = switchTo;
+  /** Its tab clicked again while it's in front: the page goes back to its top, if it isn't there (embre, 2 December). */
+  const backToTop = (id: string) => {
+    const own = area.current?.querySelector<HTMLElement>(".start-page, .browser-reader");
+    if (own) {
+      if (own.scrollTop > 0) own.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+      return;
+    }
+    void api.browserRead(id, TO_TOP).catch(() => undefined);
+  };
+  const clickTab = (id: string) => (id === tabsRef.current.active ? backToTop(id) : switchTo(id));
   const tabQuery = tabSearch.trim().toLowerCase();
   const matchingTabs = tabs.tabs.filter((tab) =>
     !tabQuery || [titleOf(tab.title, tab.url, tab.private), siteOf(tab.url), tab.url]
@@ -1559,7 +1579,7 @@ export function Browser({
       {...drag(t.id)}
       onContextMenu={(e) => openContextMenu(e, `${titleOf(t.title, t.url, t.private)}: tab`, tabMenu(t.id))}
     >
-      <button type="button" role="tab" aria-selected={t.id === tabs.active} aria-busy={!!loading[t.id]} className="browser-tab-name" title={t.pinned ? `${titleOf(t.title, t.url)} (pinned)` : t.url} onClick={() => switchTo(t.id)}>
+      <button type="button" role="tab" aria-selected={t.id === tabs.active} aria-busy={!!loading[t.id]} className="browser-tab-name" title={t.pinned ? `${titleOf(t.title, t.url)} (pinned)` : t.url} onClick={() => clickTab(t.id)}>
         {loading[t.id] ? <span className="browser-tab-busy" aria-hidden /> : <Icon name={t.private ? "eyeOff" : isStartPage(t.url) ? "compass" : "globe"} size={14} />}
         {!t.pinned && <span>{titleOf(t.title, t.url, t.private)}</span>}
       </button>

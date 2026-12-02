@@ -5,6 +5,7 @@
 // Spacing comes from the shared .attune tokens in settings.css.
 
 import { createContext, useContext, useEffect, useId, useState } from "react";
+import { InfoTip } from "../components/InfoTip";
 import { Icon } from "../components/Icon";
 
 const FOLDED_KEY = "tbv.attune.folded";
@@ -85,10 +86,13 @@ export function AtSection({
   startFolded = false,
   foldable = true,
   className = "",
+  info,
   children,
 }: {
   id: string;
   title?: string;
+  /** What the section is for, in an ⓘ beside its title (sections have no intro lines). */
+  info?: React.ReactNode;
   also?: string[];
   startFolded?: boolean;
   /** The reading sample has no header to fold from. */
@@ -126,6 +130,7 @@ export function AtSection({
         {title && (
           <h2 id={head} className="at-ios-head">
             {title}
+            {info && <InfoTip label={`What ${title} is for`} title={title}>{info}</InfoTip>}
           </h2>
         )}
         <div className="at-ios-card">{children}</div>
@@ -138,7 +143,10 @@ export function AtSection({
       ))}
       {title && (
         <header className="at-head">
-          <h2 id={head}>{title}</h2>
+          <h2 id={head} className={info ? "at-head-title" : undefined}>
+            {title}
+            {info && <InfoTip label={`What ${title} is for`} title={title}>{info}</InfoTip>}
+          </h2>
           {foldable && (
             <button type="button" className="at-fold" aria-expanded={!folded} aria-label={folded ? `Open ${title}` : `Fold ${title}`} onClick={toggle}>
               <Icon name="chevronDown" size={16} />

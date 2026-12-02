@@ -14,14 +14,17 @@ import { TextSettings } from "../reader/ReaderPopovers";
 import { PAGE_COLORS, resolveTheme } from "../reader/settings";
 import { readLocal, useAppDark, useAppSettings, writeLocal, type SeriesCheckEvery } from "./appSettings";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
-import { canWatch, unwatch, useWatch, watchAuthor, watchBook, whenLine } from "../library/watchList";
+import { canWatch, unwatch, useWatch, watchAuthor, watchBook, watchStatus } from "../library/watchList";
 import { relativeTime } from "../lib/format";
 import { useReaderSettings } from "./AppearanceTab";
 import { ActionTile, Columns, formatBytes, RadioList, Row, Section, SectionGroup, Segmented, Select, Toggle, useDeskPrefs } from "./controls";
 import { HardcoverSection } from "./HardcoverSection";
 import { CanvaSection, canvaHere } from "./CanvaSection";
 import { ReadingHistorySection } from "./ReadingHistory";
-import { AtChoice, AtMore, AtRow, AtRows, AtSection, AtSwitch, useAttuneFrame, usePhone } from "./attune";
+import { AtChoice, AtMore, AtRow, AtRows, AtSection, AtSlider, AtSwitch, useAttuneFrame, usePhone } from "./attune";
+import { useVoices } from "../reader/useReadAloud";
+import { groupVoices, pickVoice, primaryLang, RATE_RANGE } from "../reader/readAloud";
+import { languageName } from "../lib/language";
 import { useShortcuts } from "../lib/shortcuts";
 
 const READING_FONTS = {
@@ -220,6 +223,10 @@ function ReadAlongSection() {
 export function DeskReadAlong() {
   const [set, setSet] = useState<LineUpSettings | null>(null);
   const [models, setModels] = useState<[string, number][]>([]);
+  const [reader, changeReader] = useReaderSettings();
+  const voices = useVoices();
+  const [bookLangs, setBookLangs] = useState<string[]>([]);
+  const [asking, setAsking] = useState(false);
   const toast = useToast();
   useEffect(() => {
     api.getSetting(LINE_UP_KEY).then(
@@ -235,45 +242,135 @@ export function DeskReadAlong() {
       () => setSet(LINE_UP_DEFAULTS),
     );
     api.speechModels().then(setModels, () => setModels([]));
+    // The languages of the books here, so each has its own voice row.
+    void api
+      .getLibrary({ kind: "books", shelf: "all", sort: "recently_added", search: null, formats: [], location: null, page: 0, pageSize: 1 })
+      .then((page) => setBookLangs(page.languages ?? []), () => undefined);
   }, []);
-  if (!set || !isApp) return null;
+  if (!set || !reader || !isApp) return null;
   const change = (patch: Partial<LineUpSettings>) => {
     const next = { ...set, ...patch };
     setSet(next);
     void api.setSetting(LINE_UP_KEY, JSON.stringify(next)).then(() => api.wakeLiningUp());
   };
   const size = models.reduce((sum, [, bytes]) => sum + bytes, 0);
+  // One voice row for each language: the ones a voice was chosen for, the books' own, and this device's.
+  const langs = [...new Set([...Object.keys(reader.voices), ...bookLangs.map(primaryLang), primaryLang(navigator.language)].filter(Boolean))]
+    .sort((a, b) => languageName(a).localeCompare(languageName(b)));
+  const on = set.auto && (!isIOS || !!set.agreed);
   return (
-    <AtSection id="read-along" title="Read-along">
+    <AtSection
+      id="read-along"
+      title="Text to Speech & Audio Sync"
+      info={
+        <>
+          <p>
+            <strong>Text to Speech</strong> reads any book aloud with this device's own voices, from the listening button in the reader. Its voice, speed and
+            scrolling are set here and in the reader.
+          </p>
+          <p>
+            <strong>Audio Sync</strong> pairs a book with its audiobook. Confluence lines the two up word by word on this device, so the words light up as
+            the narrator reads them. Until a pair is lined up, it follows along by chapter. Activity shows how far each pair has got.
+          </p>
+        </>
+      }
+    >
       <AtRows>
+        {voices.length > 0 &&
+          langs.map((lang) => {
+            const { matching, other } = groupVoices(voices, lang);
+            const chosen = reader.voices[lang] ?? "";
+            const automatic = pickVoice(voices, {}, lang);
+            const option = (v: SpeechSynthesisVoice) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name}
+                {v.lang ? ` (${v.lang})` : ""}
+              </option>
+            );
+            return (
+              <AtRow key={lang} label={langs.length > 1 ? `Voice: ${languageName(lang)}` : "Voice"}>
+                <select
+                  className="settings-select at-voice-select"
+                  aria-label={`Voice for ${languageName(lang)}`}
+                  value={chosen}
+                  onChange={(e) => {
+                    const next = { ...reader.voices };
+                    if (e.target.value) next[lang] = e.target.value;
+                    else delete next[lang];
+                    changeReader({ voices: next });
+                  }}
+                >
+                  <option value="">{automatic ? `Automatic: ${automatic.name}` : "Automatic"}</option>
+                  {matching.length > 0 && <optgroup label={languageName(lang)}>{matching.map(option)}</optgroup>}
+                  {other.length > 0 && (matching.length > 0 ? <optgroup label="Other languages">{other.map(option)}</optgroup> : other.map(option))}
+                </select>
+              </AtRow>
+            );
+          })}
+        <AtRow label="Speed" wide>
+          <AtSlider
+            label="Speed"
+            value={reader.rate}
+            min={RATE_RANGE.min}
+            max={RATE_RANGE.max}
+            step={RATE_RANGE.step}
+            shown={`${Math.round(reader.rate * 100)}%`}
+            low="Slower"
+            high="Faster"
+            onChange={(rate) => changeReader({ rate: Math.round(rate * 10) / 10 })}
+          />
+        </AtRow>
+        <AtSwitch
+          label="Scroll with the voice"
+          hint={reader.flow === "scrolled" ? undefined : "Works when Reading mode is Scroll."}
+          checked={reader.followVoice}
+          onChange={(followVoice) => changeReader({ followVoice })}
+        />
         <AtSwitch
           label="Run Confluence by itself"
-          hint="When it's off, nothing converges on this device. Pairs still follow along by chapter."
-          checked={set.auto}
-          onChange={(auto) => change({ auto })}
+          hint={isIOS ? `Off unless you turn it on. ${PHONE_LINE_UP_WARNING}` : "When it's off, nothing converges on this device. Pairs still follow along by chapter."}
+          checked={on}
+          onChange={(auto) => (auto && isIOS ? setAsking(true) : change({ auto }))}
         />
-        <AtRow label="Accuracy" hint="Applies to what converges from now on." wide>
-          <AtChoice<LineUpSettings["model"]>
-            label="Accuracy"
-            value={set.model}
-            options={[
-              { value: "standard", label: "Standard" },
-              { value: "faster", label: "Faster" },
-            ]}
-            onChange={(model) => change({ model })}
+        {asking && (
+          <ConfirmDialog
+            title="Run Confluence on this phone?"
+            body={PHONE_LINE_UP_WARNING}
+            confirm="Turn on"
+            onConfirm={() => {
+              setAsking(false);
+              change({ auto: true, agreed: true });
+            }}
+            onCancel={() => setAsking(false)}
           />
-        </AtRow>
-        <AtRow label="Speed" hint="Gently uses half the processor, so everything else stays quick." wide>
-          <AtChoice<LineUpSettings["effort"]>
-            label="Speed"
-            value={set.effort}
-            options={[
-              { value: "gentle", label: "Gently" },
-              { value: "full", label: "As fast as possible" },
-            ]}
-            onChange={(effort) => change({ effort })}
-          />
-        </AtRow>
+        )}
+        {/* Confluence's own choices fold away while it's off (embre, 2 December). */}
+        {on && (
+          <AtRow label="Accuracy" hint="Applies to what converges from now on." wide>
+            <AtChoice<LineUpSettings["model"]>
+              label="Accuracy"
+              value={set.model}
+              options={[
+                { value: "standard", label: "Standard" },
+                { value: "faster", label: "Faster" },
+              ]}
+              onChange={(model) => change({ model })}
+            />
+          </AtRow>
+        )}
+        {on && (
+          <AtRow label="Confluence speed" hint="Gently uses half the processor, so everything else stays quick." wide>
+            <AtChoice<LineUpSettings["effort"]>
+              label="Confluence speed"
+              value={set.effort}
+              options={[
+                { value: "gentle", label: "Gently" },
+                { value: "full", label: "As fast as possible" },
+              ]}
+              onChange={(effort) => change({ effort })}
+            />
+          </AtRow>
+        )}
         <AtRow label="Speech model" hint={size ? `${formatBytes(size)} on this device.` : "Not downloaded yet. It's fetched the first time a pair converges."}>
           {size > 0 && (
             <button
@@ -915,7 +1012,7 @@ function WatchSection() {
             <li key={b.key}>
               <span className="tag-chip">
                 {b.title}
-                <span className="muted">{b.released ? "Out now" : b.date ? whenLine({ kind: "announced", date: b.date }) : "No date yet"}</span>
+                <span className="muted">{watchStatus(b)}</span>
                 <button type="button" aria-label={`Stop watching ${b.title}`} title="Stop watching" onClick={() => unwatch(b)}>
                   <Icon name="close" size={12} />
                 </button>
@@ -1617,7 +1714,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.193.0");
+  const [version, setVersion] = useState("0.194.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

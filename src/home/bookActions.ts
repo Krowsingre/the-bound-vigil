@@ -53,6 +53,11 @@ export interface BookActions {
   select?: (book: BookPreview) => void;
   /** Archive and Resonance on a computer: Find alike, starting from this book (embre, 21 November). */
   findAlike?: (book: BookPreview) => void;
+  /**
+   * The books this one is edited among, when it's one of several chosen or in an
+   * open series stack: Edit details then steps through them (embre, 2 December).
+   */
+  editAround?: (book: BookPreview) => BookPreview[] | undefined;
   /** Hides the book: out of every list and count, into the locked Hidden collection. */
   hide?: (book: BookPreview) => void;
   /** Set inside the Hidden collection: brings the book back. */
@@ -79,7 +84,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
       : { label: "Open", icon: "bookOpen" as const, onSelect: () => actions.open(book) },
     { label: detailsLabel(book), icon: "info", onSelect: () => showBookDetails(book.id) },
     ...(actions.select ? [{ label: "Select", icon: "check" as const, onSelect: () => actions.select?.(book) }] : []),
-    { label: "Edit details…", icon: "edit", onSelect: () => askEditDetails([book]) },
+    { label: "Edit details…", icon: "edit", onSelect: () => askEditDetails([book], undefined, actions.editAround?.(book)) },
     // Everything the selection's Actions menu offers is here too (embre, 20 November).
     { label: "Find details online…", icon: "search", onSelect: () => askFetchDetails(book) },
     // Download sits under Find details online (embre, 29 November).
@@ -134,7 +139,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
       ? { label: "Not dropped after all", hint: "Marks it unread", onSelect: () => actions.setStatus(book, "unread") }
       : { label: "Mark as dropped", hint: "Stopped, not going back", onSelect: () => actions.setStatus(book, "dropped") },
     ...(book.status === "in_progress"
-      ? [{ label: "Stop reading (mark unread)", onSelect: () => actions.setStatus(book, "unread") }]
+      ? [{ label: "Mark unread", onSelect: () => actions.setStatus(book, "unread") }]
       : []),
     ] },
     { label: "Find related", icon: "search", submenu: [
