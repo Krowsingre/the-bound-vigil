@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::manage::author_key;
-use crate::series::SeriesEntry;
+use crate::series::{SeriesEntry, SourceLink};
 
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
@@ -83,7 +83,8 @@ pub fn wikidata_series_from(data: &Value, author: &str) -> Vec<SeriesEntry> {
         let entry = match books.iter_mut().find(|(b, _)| *b == book) {
             Some((_, entry)) => entry,
             None => {
-                books.push((book, SeriesEntry { title, source: "wikidata".into(), ..Default::default() }));
+                let links = book.rsplit('/').next().filter(|q| q.starts_with('Q')).map(|q| SourceLink::new("Wikidata", format!("https://www.wikidata.org/wiki/{q}"))).unwrap_or_default();
+                books.push((book, SeriesEntry { title, source: "wikidata".into(), links, ..Default::default() }));
                 &mut books.last_mut().expect("just pushed").1
             }
         };
@@ -182,6 +183,7 @@ pub fn isfdb_series_from(html: &str, author: &str) -> Vec<SeriesEntry> {
         let Some(position) = before.split_whitespace().next().and_then(|n| n.trim_end_matches(['-', '–', '.']).parse::<f64>().ok()) else {
             continue;
         };
+        let id: String = item[link + "title.cgi?".len()..].chars().take_while(char::is_ascii_digit).collect();
         let Some((title, end)) = link_text(item, link) else { continue };
         if title.is_empty() {
             continue;
@@ -197,7 +199,8 @@ pub fn isfdb_series_from(html: &str, author: &str) -> Vec<SeriesEntry> {
         if !same_author(&authors, author) {
             continue;
         }
-        out.push(SeriesEntry { title, position: Some(position), authors, cover_url: None, source: "isfdb".into(), published: None });
+        let links = if id.is_empty() { Vec::new() } else { SourceLink::new("ISFDB", format!("{ISFDB}title.cgi?{id}")) };
+        out.push(SeriesEntry { title, position: Some(position), authors, cover_url: None, source: "isfdb".into(), published: None, links });
     }
     out
 }
@@ -263,7 +266,8 @@ pub fn google_series_from(volumes: &[Value], series_id: &str, author: &str) -> V
             let position = text(&info["seriesInfo"]["bookDisplayNumber"]).and_then(|n| number_in(&n)).or_else(|| series["orderNumber"].as_f64());
             let authors: Vec<String> = info["authors"].as_array().map(|a| a.iter().filter_map(text).collect()).unwrap_or_default();
             let cover_url = text(&info["imageLinks"]["thumbnail"]).map(|c| c.replace("http://", "https://"));
-            Some(SeriesEntry { title, position, authors, cover_url, source: "google".into(), published: text(&info["publishedDate"]) })
+            let links = text(&item["id"]).map(|id| SourceLink::new("Google Books", format!("https://books.google.com/books?id={id}"))).unwrap_or_default();
+            Some(SeriesEntry { title, position, authors, cover_url, source: "google".into(), published: text(&info["publishedDate"]), links })
         })
         .filter(|e| same_author(&e.authors, author))
         .collect()
@@ -313,13 +317,15 @@ mod tests {
         let data = json!({ "results": { "bindings": [
             row("s1", "b1", "The Colour of Magic", Some("1"), "Terry Pratchett"),
             row("s1", "b1", "The Colour of Magic", Some("1"), "Someone Else"),
-            row("s1", "b2", "Mort", Some("4"), "Terry Pratchett"),
+            row("s1", "http://www.wikidata.org/entity/Q42", "Mort", Some("4"), "Terry Pratchett"),
             row("s1", "b3", "Q12345", Some("5"), "Terry Pratchett"),
             row("s2", "b9", "Discworld Noir", None, "A Studio"),
         ]}});
         let found = wikidata_series_from(&data, "Terry Pratchett");
         assert_eq!(found.iter().map(|e| (e.title.as_str(), e.position)).collect::<Vec<_>>(), [("The Colour of Magic", Some(1.0)), ("Mort", Some(4.0))]);
         assert_eq!(found[0].authors, ["Terry Pratchett", "Someone Else"]);
+        assert_eq!(found[1].links, SourceLink::new("Wikidata", "https://www.wikidata.org/wiki/Q42".into()));
+        assert!(found[0].links.is_empty());
         assert!(wikidata_query("Say \"hi\"").contains(r#""Say \"hi\""@en"#));
     }
 
@@ -334,6 +340,7 @@ mod tests {
         let found = isfdb_series_from(page, "Terry Pratchett");
         assert_eq!(found.iter().map(|e| (e.title.as_str(), e.position)).collect::<Vec<_>>(), [("The Colour of Magic", Some(1.0)), ("Troll Bridge", Some(2.5))]);
         assert_eq!(isfdb_series_from(page, "")[2].title, "Mort & More");
+        assert_eq!(found[1].links, SourceLink::new("ISFDB", "https://www.isfdb.org/cgi-bin/title.cgi?2".into()));
         let search = r#"<tr><td><a href="https://www.isfdb.org/cgi-bin/pe.cgi?45" dir="ltr">Discworld</a></td></tr>
 <tr><td><a href="https://www.isfdb.org/cgi-bin/pe.cgi?46" dir="ltr">Discworld Maps</a></td></tr>"#;
         assert_eq!(isfdb_series_links(search), [("45".to_string(), "Discworld".to_string()), ("46".to_string(), "Discworld Maps".to_string())]);
@@ -343,7 +350,7 @@ mod tests {
     #[test]
     fn google_books_series_by_id_and_number() {
         let volume = |title: &str, id: &str, number: Option<&str>, order: Option<u32>| {
-            json!({ "volumeInfo": {
+            json!({ "id": format!("v-{title}"), "volumeInfo": {
                 "title": title, "authors": ["Michael Dalton"],
                 "imageLinks": { "thumbnail": format!("http://books.google.com/{title}.jpg") },
                 "seriesInfo": { "bookDisplayNumber": number, "volumeSeries": [{ "seriesId": id, "orderNumber": order }] }
@@ -358,6 +365,7 @@ mod tests {
         let found = google_series_from(search["items"].as_array().unwrap(), "S1", "Michael Dalton");
         assert_eq!(found.iter().map(|e| (e.title.as_str(), e.position)).collect::<Vec<_>>(), [("Breeder Mage", Some(1.0)), ("Breeder Mage 2", Some(2.0))]);
         assert_eq!(found[0].cover_url.as_deref(), Some("https://books.google.com/Breeder Mage.jpg"));
+        assert_eq!(found[0].links, SourceLink::new("Google Books", "https://books.google.com/books?id=v-Breeder Mage".into()));
         assert_eq!(number_in("Book 3"), Some(3.0));
     }
 }

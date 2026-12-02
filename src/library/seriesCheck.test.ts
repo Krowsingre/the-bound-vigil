@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { MissingBook } from "../api/types";
-import { checkDue, checkEveryDays, newlyListed } from "./seriesCheck";
+import type { MissingBook, SeriesReview } from "../api/types";
+import { checkDue, checkEveryDays, ignoreSeriesNews, newlyListed, newsAgainst, newsId, seriesNews, type SeriesNews } from "./seriesCheck";
 
 const DAY = 24 * 60 * 60_000;
 const book = (key: string, hidden = false): MissingBook => ({ key, title: key, position: Number(key), authors: [], coverUrl: null, source: "audible", hidden, read: false });
@@ -19,5 +19,30 @@ describe("the series check", () => {
 
   it("counts only books that weren't on the list before, and not hidden ones", () => {
     expect(newlyListed([book("1"), book("2")], [book("1"), book("2"), book("3"), book("4", true)]).map((b) => b.key)).toEqual(["3"]);
+  });
+
+  it("keeps a found book until it's in the library, and gives older finds their pages", () => {
+    const found = (key: string): SeriesNews => ({ series: "Mystic Knight", key, title: `Book ${key}`, position: Number(key), authors: [], coverUrl: null, foundAt: "2026-12-01T00:00:00Z" });
+    const review = (missing: MissingBook[], checkedAt: string | null = "2026-12-01"): SeriesReview => ({ name: "Mystic Knight", checkedAt, listed: 4, owned: 2, missing, matches: [], ownedBooks: [] });
+    const three = { ...book("3"), links: [{ site: "Audible", url: "https://www.audible.com/pd/B03" }] };
+    const four = { ...book("4", true) };
+    const news = [found("3"), found("4"), found("5")];
+    // 5 is now in the library (not missing), 4 is hidden on the series page but stays.
+    const { kept, gone } = newsAgainst(news, new Map([["Mystic Knight", review([three, four])]]));
+    expect(kept.map((n) => n.key)).toEqual(["3", "4"]);
+    expect(kept[0].links?.[0].site).toBe("Audible");
+    expect(kept[1]).toBe(news[1]);
+    expect(gone).toEqual(["Mystic Knight|5"]);
+    // A series never looked up here says nothing.
+    expect(newsAgainst(news, new Map([["Mystic Knight", review([], null)]])).gone).toEqual([]);
+  });
+
+  it("ignores books and stops ignoring them", () => {
+    const n: SeriesNews = { series: "S", key: "2", title: "Two", position: 2, authors: [], coverUrl: null, foundAt: "2026-12-01T00:00:00Z" };
+    localStorage.setItem("tbv.series.news", JSON.stringify([n]));
+    ignoreSeriesNews([newsId(n)], true);
+    expect(seriesNews()[0].ignored).toBe(true);
+    ignoreSeriesNews([newsId(n)], false);
+    expect(seriesNews()[0]).toEqual(n);
   });
 });

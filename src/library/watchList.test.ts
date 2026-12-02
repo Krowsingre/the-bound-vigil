@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookUpdate, isOut, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookUpdate, isOut, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -66,5 +66,24 @@ describe("watching", () => {
     expect(titleKey("Monte-Cristo (Vol. 1)")).toBe("monte cristo");
     expect(titleKey("A")).toBe("a");
     expect(titleKey("Él & Ñu")).toBe("él ñu");
+  });
+
+  it("watches a series as it does an author, and its followed books go with it", () => {
+    const series: WatchedSeries = { kind: "series", name: "Mystic Knight", author: "Ryan Jackson", addedAt: "", known: [], primed: false };
+    const books = seriesBooks([
+      { title: "Mystic Knight: Fallout", authors: ["Ryan Jackson"], published: "2025-05-01", coverUrl: null, links: [{ url: "https://x/3" }] },
+      { title: "Mystic Knight: Unforgotten", authors: ["Ryan Jackson"], published: "2027-02", coverUrl: null },
+    ]);
+    const first = seriesUpdate(series, books, now);
+    expect(first.news.map((n) => n.kind)).toEqual(["announced"]);
+    expect(first.follow[0]).toMatchObject({ series: "Mystic Knight", auto: true, author: "Ryan Jackson" });
+    expect(first.series).toMatchObject({ primed: true, known: books.map((b) => b.key) });
+    expect(books[0].link).toBe("https://x/3");
+    localStorage.setItem("tbv.watch.list", JSON.stringify([first.series, ...first.follow, { ...author, name: "Ryan Jackson" }]));
+    // Letting the author go keeps the series' books; letting the series go takes them.
+    unwatch({ ...author, name: "Ryan Jackson" });
+    expect(watchList().map((w) => w.kind)).toEqual(["series", "book"]);
+    unwatch(first.series);
+    expect(watchList()).toEqual([]);
   });
 });
