@@ -21,6 +21,7 @@ import { AtChoice, AtMore, AtPage, AtPair, AtRow, AtRows, AtSection, AtSlider, A
 import { useShortcuts } from "../lib/shortcuts";
 import { thisDevice } from "./thisDevice";
 import { formatBytes, Select } from "./controls";
+import { BlockedAuthorsSection } from "./BlockedAuthors";
 import { BookFilesList, BookFormatsList, DeletedBooksList, DeskReadAlong, ShowButton, TagChips, useLibraryInfo } from "./OtherTabs";
 import { DuplicatesDialog } from "./DuplicatesDialog";
 import { ReadingHistorySection } from "./ReadingHistory";
@@ -862,7 +863,7 @@ function Duplicates() {
   );
 }
 
-/** Management: Archive folder, Tags, Duplicates | Scribe, Deleted books, Reading history. */
+/** Management: Archive folder, Tags, Duplicates | Scribe, Deleted books, Blocked authors, Reading history. */
 export function DeskManagement() {
   const info = useLibraryInfo();
   const { settings, change } = useAppSettings();
@@ -903,6 +904,7 @@ export function DeskManagement() {
         <SuggestionsSection />
         <ScribeExport />
         {deleted}
+        <BlockedAuthorsSection />
         <ReadingHistorySection />
       </AtPage>
     );
@@ -937,6 +939,7 @@ export function DeskManagement() {
       </AtPair>
       <ScribeExport />
       {deleted}
+      <BlockedAuthorsSection />
       <ReadingHistorySection />
     </AtPage>
   );

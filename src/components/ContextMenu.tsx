@@ -163,7 +163,7 @@ export function ContextMenuHost() {
   const group = section === null ? undefined : request.items[section];
   const submenu = group && typeof group === "object" && "label" in group ? group.submenu : undefined;
   const items: MenuEntry[] = submenu
-    ? [{ label: "Back to book menu", icon: "arrowLeft", onSelect: () => setSection(null) }, "divider", ...submenu]
+    ? [{ label: "Back", icon: "arrowLeft", onSelect: () => setSection(null) }, "divider", ...submenu]
     : request.items;
   return createPortal(
     <MenuList ref={menu} label={request.label} items={items} back={!!submenu} onSubmenu={submenu ? undefined : setSection} style={place} onClose={() => setRequest(null)} />,

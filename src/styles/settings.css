@@ -4408,3 +4408,21 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Attune › Management › Blocked authors (BlockedAuthors.tsx). */
+.blocked-authors-add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.blocked-authors-add .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.blocked-authors-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

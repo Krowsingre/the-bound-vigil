@@ -21,6 +21,7 @@ import { NO_FILTERS } from "../library/libraryView";
 import { isWeb } from "../api";
 import { bookDownload, isDownloading, tracked, wasStopped } from "../library/cloudDownloads";
 import { watchMenu } from "../library/watchList";
+import { blockMenu } from "../library/blockedAuthors";
 import { askHide } from "../library/hidden";
 
 /** The PWA transfer controls are hidden while the PWA is disabled. */
@@ -169,6 +170,8 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ] },
     // Watch: the book, its author and its series (embre, 2 December).
     ...[watchMenu(book)].filter((w): w is MenuEntry => w !== null),
+    // Leave out new books by its author when importing (embre, 2 December).
+    ...(isWeb ? [] : [blockMenu(book)].filter((b): b is MenuEntry => b !== null)),
     { label: "Share", icon: "share", submenu: [
     ...(isAudio(book.format) ? [] : [{ label: "Send to e-reader…", icon: "ereader" as const, onSelect: () => askSendToEreader([book]) }]),
     ...(canSendWithLocalSend ? [{ label: "Share with Grimoire…", icon: "upload" as const, onSelect: () => askSendWithLocalSend([book]) }] : []),

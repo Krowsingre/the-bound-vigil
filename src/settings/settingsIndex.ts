@@ -289,6 +289,12 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     tab: "library",
+    section: "blocked",
+    label: "Blocked authors",
+    words: "block blocked authors writer import skip leave out ban hide",
+  },
+  {
+    tab: "library",
     section: "history",
     label: "Reading history",
     words: "reading history finished dropped rated ratings stars books read past deleted record forget remove privacy",

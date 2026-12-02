@@ -494,6 +494,8 @@ export type ImportResult =
   | { outcome: "imported"; path: string; bookId: BookId; title: string; /** Deleted before, now in Previously deleted. */ returned?: boolean }
   | { outcome: "alreadyInLibrary"; path: string; bookId: BookId; title: string }
   | { outcome: "skippedDeleted"; path: string; bookId: BookId; title: string }
+  /** By an author on the Blocked authors list. */
+  | { outcome: "skippedBlocked"; path: string; bookId: BookId; title: string; author: string }
   | { outcome: "unsupported"; path: string }
   | { outcome: "failed"; path: string; reason: string };
 
@@ -521,6 +523,8 @@ export interface ImportsView {
   already: number;
   /** Deleted before and left out. */
   skippedDeleted: number;
+  /** Left out because their author is blocked. */
+  skippedBlocked: number;
   /** Deleted before and brought back into Previously deleted. */
   returned: number;
   unsupported: number;

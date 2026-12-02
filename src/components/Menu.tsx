@@ -75,7 +75,7 @@ export function Menu({
   const group = section === null ? undefined : items[section];
   const submenu = group && typeof group === "object" && "label" in group ? group.submenu : undefined;
   const visible: MenuEntry[] = submenu ? [
-    { label: "Back to " + label, icon: "arrowLeft", onSelect: () => setSection(null) },
+    { label: "Back", icon: "arrowLeft", onSelect: () => setSection(null) },
     "divider",
     ...submenu,
   ] : items;

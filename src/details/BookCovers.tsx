@@ -83,7 +83,7 @@ export function CoverWithArrows({
   );
 }
 
-function CoverTile({ bookId, cover, onChanged, onRename }: { bookId: string; cover: BookCoverChoice; onChanged: () => void; onRename: (c: BookCoverChoice) => void }) {
+function CoverTile({ bookId, cover, alone, onChanged, onRename }: { bookId: string; cover: BookCoverChoice; /** The only cover in its group. */ alone: boolean; onChanged: () => void; onRename: (c: BookCoverChoice) => void }) {
   const toast = useToast();
   const choose = () => api.chooseBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't change the cover: ${String(e)}`));
   return (
@@ -100,18 +100,20 @@ function CoverTile({ bookId, cover, onChanged, onRename }: { bookId: string; cov
         <span className="cover-tile-label" title={cover.label}>
           {cover.label || "Cover"}
         </span>
-        {!cover.original && (
+        {/* The original can be removed too, while there's another (embre, 2 December). */}
+        {(!cover.original || !alone) && (
           <Menu
             label={`Options for ${cover.label || "this cover"}`}
             className="icon-btn cover-tile-more"
             trigger={<Icon name="more" size={14} />}
             items={[
               { label: "Show this cover", icon: "check", disabled: cover.chosen, onSelect: () => void choose() },
-              { label: "Rename…", icon: "edit", onSelect: () => onRename(cover) },
+              ...(cover.original ? [] : [{ label: "Rename…", icon: "edit" as const, onSelect: () => onRename(cover) }]),
               "divider",
               {
                 label: "Remove",
                 icon: "trash",
+                hint: cover.original ? "Reset to the file's details brings it back" : undefined,
                 danger: true,
                 onSelect: () => api.removeBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't remove it: ${String(e)}`)),
               },
@@ -174,7 +176,7 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
             )}
             <div className="covers-row">
               {group.covers.map((c) => (
-                <CoverTile key={c.id} bookId={book.id} cover={c} onChanged={onChanged} onRename={(cover) => setRenaming({ cover, name: cover.label })} />
+                <CoverTile key={c.id} bookId={book.id} cover={c} alone={group.covers.length === 1} onChanged={onChanged} onRename={(cover) => setRenaming({ cover, name: cover.label })} />
               ))}
               <button type="button" className="cover-tile-add" onClick={() => void add(group.part)}>
                 <Icon name="plus" size={18} />

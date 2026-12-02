@@ -195,6 +195,8 @@ export interface Api {
   seriesListOnline?(name: string, author: string): Promise<SeriesEntry[]>;
   /** "Add anyway" for a book the import skipped as deleted before: the same file, queued again. */
   importAgain?(id: number): Promise<boolean>;
+  /** "Add anyway" for a book left out for its blocked author: its next import lets it in, once. */
+  allowBlockedOnce?(bookId: string): Promise<void>;
   importQueue(): Promise<ImportsView>;
   /** Added PDFs still needing a cover drawn, handed over once. */
   takePdfCovers(): Promise<string[]>;
@@ -1104,6 +1106,7 @@ function appApi(): Api {
     bookTranslations: async (bookId) => (await core).invoke<TranslationState[]>("book_translations", { bookId }),
     seriesListOnline: async (name, author) => (await core).invoke<SeriesEntry[]>("series_list_online", { name, author }),
     importAgain: async (id) => (await core).invoke<boolean>("import_again", { id }),
+    allowBlockedOnce: async (bookId) => (await core).invoke("allow_blocked_once", { bookId }),
     importQueue: async () => (await core).invoke<ImportsView>("import_queue"),
     takePdfCovers: async () => (await core).invoke<string[]>("take_pdf_covers"),
     cancelImports: async () => (await core).invoke<void>("cancel_imports"),
