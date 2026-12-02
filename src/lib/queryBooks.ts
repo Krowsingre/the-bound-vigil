@@ -1,6 +1,6 @@
 // The Library page's filtering, sorting and paging, done in the page itself.
 
-import type { BookPreview, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, TagCount } from "../api/types";
+import type { BookPreview, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, Shelf, TagCount } from "../api/types";
 import { placeIn, placesOf } from "./details";
 
 /** Where a place sorts: its number, or just after the book a side story follows. */
@@ -47,6 +47,18 @@ export function seriesCover(books: BookPreview[], chosen?: string) {
 }
 
 /** Whether a book has any of the things chosen to leave out. */
+/** Whether a book is on a shelf ("all": every book), as the core decides. */
+function onShelf(b: BookPreview, shelf: Shelf): boolean {
+  switch (shelf) {
+    case "favorites": return !!b.favorite;
+    case "want_to_read": return !!b.wantToRead;
+    case "send_to_device": return !!b.phoneWanted;
+    case "read": return b.status === "read" || b.status === "dropped";
+    case "in_progress": case "unread": return b.status === shelf;
+    default: return true;
+  }
+}
+
 function excluded(b: BookPreview, x: LibraryExclude): boolean {
   const any = (has: (string | null | undefined)[], out: string[]) => {
     const o = out.map((v) => v.toLowerCase());
@@ -59,7 +71,8 @@ function excluded(b: BookPreview, x: LibraryExclude): boolean {
     any(b.authors, x.authors) ||
     any(b.narrators ?? [], x.narrators) ||
     any([b.series], x.series) ||
-    any([b.language], x.languages)
+    any([b.language], x.languages) ||
+    (x.shelves ?? []).some((shelf) => onShelf(b, shelf))
   );
 }
 
@@ -86,10 +99,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
   const only = q.ids && new Set(q.ids);
   let list = pool.filter((b) => {
     if (only && !only.has(b.id)) return false;
-    if (q.shelf === "favorites" && !b.favorite) return false;
-    if (q.shelf === "want_to_read" && !b.wantToRead) return false;
-    if (q.shelf === "send_to_device" && !b.phoneWanted) return false;
-    if ((q.shelf === "in_progress" || q.shelf === "read" || q.shelf === "unread") && b.status !== q.shelf) return false;
+    if (!onShelf(b, q.shelf)) return false;
     if (q.formats.length && !q.formats.includes(b.format)) return false;
     if (q.location === "on_device" && b.availability !== "local") return false;
     if (q.location === "cloud_only" && b.availability !== "cloud") return false;

@@ -31,7 +31,7 @@ export function InProgress({ books, actions, onViewAll, list = false }: { books:
                   </span>
                 </span>
               </button>
-              <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round book-more" trigger={<Icon name="more" size={16} />} items={bookMenu(book, actions)} />
+              <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round book-more" trigger={<Icon name="more" size={16} />} items={() => bookMenu(book, actions)} />
             </li>
           ))}
         </ul>

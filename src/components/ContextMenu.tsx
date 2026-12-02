@@ -109,7 +109,8 @@ export function ContextMenuHost() {
       const roots = [...owner.querySelectorAll(".menu-root")].filter((root) => root.closest(ownerSelector) === owner);
       const target = event.target.closest(".menu-root");
       const root = target && roots.includes(target) ? target : roots.length === 1 ? roots[0] : null;
-      const request = root && itemMenus.get(root);
+      const found = root && itemMenus.get(root);
+      const request = found && { label: found.label, items: found.items() };
       if (!request?.items.length) return;
       event.preventDefault();
       letGo();

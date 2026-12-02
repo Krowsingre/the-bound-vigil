@@ -38,9 +38,19 @@ function save(list: string[]) {
   void keptNow().catch(() => undefined);
 }
 
+/** The blocked list as keys, read again only when the saved list changes (book menus ask per card). */
+let blockedKeys: { raw: string | null; keys: Set<string> } | null = null;
 export function isAuthorBlocked(name: string): boolean {
   const key = authorBlockKey(name);
-  return !!key && blockedAuthors().some((a) => authorBlockKey(a) === key);
+  if (!key) return false;
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(KEY);
+  } catch {
+    // Unavailable: nothing blocked.
+  }
+  if (blockedKeys?.raw !== raw) blockedKeys = { raw, keys: new Set(blockedAuthors().map(authorBlockKey)) };
+  return blockedKeys.keys.has(key);
 }
 
 /** Adds an author; false when the name is empty or already there. */

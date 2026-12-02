@@ -55,7 +55,7 @@ export function EndOfBook({
             </div>
             <div className="end-of-book-actions">
               <button type="button" className="btn btn-primary" disabled={busy} onClick={markRead}>
-                <Icon name="check" size={16} /> Mark as read
+                <Icon name="check" size={16} /> Mark as finished
               </button>
               <button type="button" className="btn" onClick={onDismiss}>
                 Not now

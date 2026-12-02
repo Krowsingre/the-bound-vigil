@@ -110,7 +110,7 @@ export function PersonalActivity({
             name="Archive"
             icon="bookOpen"
             counts={archive}
-            words={["Read", "In Progress", "Unread", "Time Read"]}
+            words={["Finished", "In Progress", "Unread", "Time Read"]}
             time={inPeriod ? <Spent seconds={inPeriod.read} /> : "—"}
           />
           <Part

@@ -195,13 +195,33 @@ export const watchNews = (): WatchNews[] => read<WatchNews[]>(NEWS_KEY, []);
 /** Watching here: the app's own lookups. */
 export const canWatch = () => !!api.watchAuthorBooks && !!api.watchFindBook;
 
-export const isWatchingAuthor = (name: string) => watchList().some((w) => w.kind === "author" && fold(w.name) === fold(name));
+/** What's watched, as quick lookups; read again only when the saved list changes (book menus ask per card). */
+let watchedKeys: { raw: string | null; authors: Set<string>; books: Set<string>; series: Set<string> } | null = null;
+function watched() {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(LIST_KEY);
+  } catch {
+    // Unavailable: nothing watched.
+  }
+  if (watchedKeys?.raw === raw) return watchedKeys;
+  const list = watchList();
+  watchedKeys = {
+    raw,
+    authors: new Set(list.flatMap((w) => (w.kind === "author" ? [fold(w.name)] : []))),
+    books: new Set(list.flatMap((w) => (w.kind === "book" && !w.auto ? [titleKey(w.title)] : []))),
+    series: new Set(list.flatMap((w) => (w.kind === "series" ? [fold(w.name)] : []))),
+  };
+  return watchedKeys;
+}
 
-export const isWatchingBook = (title: string) => watchList().some((w) => w.kind === "book" && !w.auto && titleKey(w.title) === titleKey(title));
+export const isWatchingAuthor = (name: string) => watched().authors.has(fold(name));
+
+export const isWatchingBook = (title: string) => watched().books.has(titleKey(title));
 
 const sameSeries = (w: Watched, name: string) => w.kind === "series" && fold(w.name) === fold(name);
 
-export const isWatchingSeries = (name: string) => watchList().some((w) => sameSeries(w, name));
+export const isWatchingSeries = (name: string) => watched().series.has(fold(name));
 
 export function watchSeries(name: string, author: string) {
   if (!name.trim() || isWatchingSeries(name)) return;

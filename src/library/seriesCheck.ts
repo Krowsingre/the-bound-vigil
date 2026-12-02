@@ -229,27 +229,41 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
  * books now in the library are taken off (for good) and older finds get
  * their pages. `shown` leaves out ignored books; `ignored` is only those.
  */
-export function useLiveSeriesNews(refreshKey = 0) {
+export function useLiveSeriesNews(_refreshKey = 0) {
+  // Opening a page only shows the saved list (embre, 2 December): books come
+  // off it when they're added to the library (settleSeriesNews), never here.
   const { news } = useSeriesNews();
-  const [reviews, setReviews] = useState<Map<string, SeriesReview>>(new Map());
-  const names = [...new Set(news.map((n) => n.series))].sort().join("\u0000");
-  useEffect(() => {
-    let current = true;
-    const list = names ? names.split("\u0000") : [];
-    void Promise.all(list.map((name) => api.seriesReview(name).then((r) => [name, r] as const, () => null))).then((found) => {
-      if (!current) return;
-      setReviews(new Map(found.filter((f): f is readonly [string, SeriesReview] => f !== null)));
-    });
-    return () => {
-      current = false;
-    };
-  }, [names, refreshKey]);
-  const { kept, gone } = newsAgainst(news, reviews);
-  useEffect(() => {
-    if (gone.length) dropSeriesNews(gone);
-  }, [gone.join("\u0000")]);
-  const newest = [...kept].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
+  const newest = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
   return { shown: newest.filter((n) => !n.ignored), ignored: newest.filter((n) => n.ignored), all: newest };
+}
+
+let settling: Promise<void> | null = null;
+/**
+ * After books are added (an import finishing): takes the ones now in the
+ * library off New in your series. Only the series on the list are looked at,
+ * each reading just its own books (embre, 2 December: 0.195 read the whole
+ * library once per series every time Sanctum or Compendium opened).
+ */
+export function settleSeriesNews(): Promise<void> {
+  if (settling) return settling;
+  settling = (async () => {
+    const names = [...new Set(seriesNews().map((n) => n.series))];
+    if (!names.length || !api.seriesNewsReview) return;
+    const reviews = await api.seriesNewsReview(names);
+    const byName = new Map(names.map((name, i) => [name, reviews[i]] as const).filter((e): e is readonly [string, SeriesReview] => !!e[1]));
+    const now = seriesNews();
+    const { kept, gone } = newsAgainst(now, byName);
+    const links = new Map(kept.filter((n) => n.links?.length).map((n) => [newsId(n), n.links]));
+    const goneIds = new Set(gone);
+    const left = now.filter((n) => !goneIds.has(newsId(n)));
+    const next = left.map((n) => (n.links?.length || !links.get(newsId(n)) ? n : { ...n, links: links.get(newsId(n)) }));
+    if (gone.length || next.some((n, i) => n !== left[i])) write(NEWS_KEY, next);
+  })()
+    .catch(() => undefined)
+    .finally(() => {
+      settling = null;
+    });
+  return settling;
 }
 
 /** The news, the last check and how far a running one is, kept up to date. */

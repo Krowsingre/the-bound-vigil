@@ -272,8 +272,8 @@ export function SuggestedReading({
       },
       "divider",
       status === "read"
-        ? { label: "Read", icon: "check" as const, disabled: true, onSelect: () => undefined }
-        : { label: "Mark as read", icon: "check" as const, hint: "Read it somewhere else", onSelect: () => mark(s, { status: "read" }) },
+        ? { label: "Finished", icon: "check" as const, disabled: true, onSelect: () => undefined }
+        : { label: "Mark as finished", icon: "check" as const, hint: "Read it somewhere else", onSelect: () => mark(s, { status: "read" }) },
       status === "dropped"
         ? { label: "Dropped", disabled: true, onSelect: () => undefined }
         : { label: "Mark as dropped", hint: "Started, not going back", onSelect: () => mark(s, { status: "dropped" }) },
@@ -353,7 +353,7 @@ function SuggestionCard({ s, onOpen, menu, mark }: { s: Suggestion; onOpen: () =
         <span className="book-author">{authorLine(s.authors)}</span>
         {mark && (
           <span className="suggested-mark muted">
-            {mark.status === "read" ? "Read" : mark.status === "dropped" ? "Dropped" : null}
+            {mark.status === "read" ? "Finished" : mark.status === "dropped" ? "Dropped" : null}
             <Stars value={mark.stars} size={11} />
           </span>
         )}
@@ -433,7 +433,7 @@ function SuggestionDialog({
             <span className="muted">Read it already?</span>
             <StarRating value={now.stars} size={20} onChange={(r) => change({ stars: r })} />
             <button type="button" className={`btn btn-small${now.status === "read" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "read" })}>
-              <Icon name="check" size={14} /> Read
+              <Icon name="check" size={14} /> Finished
             </button>
             <button type="button" className={`btn btn-small${now.status === "dropped" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "dropped" })}>
               Dropped

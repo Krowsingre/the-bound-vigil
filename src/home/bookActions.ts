@@ -87,7 +87,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ...(actions.select ? [{ label: "Select", icon: "check" as const, onSelect: () => actions.select?.(book) }] : []),
     { label: "Edit details…", icon: "edit", onSelect: () => askEditDetails([book], undefined, actions.editAround?.(book)) },
     // Everything the selection's Actions menu offers is here too (embre, 20 November).
-    { label: "Find details online…", icon: "search", onSelect: () => askFetchDetails(book) },
+    { label: "Find details online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, actions.editAround?.(book)) },
     // Download sits under Find details online (embre, 29 November).
     downloadItem(book, actions),
     ...(actions.findAlike ? [{ label: "Find alike…", icon: "search" as const, onSelect: () => actions.findAlike?.(book) }] : []),
@@ -135,7 +135,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     { label: audio ? "Listening status" : "Reading status", icon: "checkCircle", submenu: [
     book.status === "read"
       ? { label: audio ? "Mark as unplayed" : "Mark as unread", onSelect: () => actions.setStatus(book, "unread") }
-      : { label: audio ? "Mark as listened" : "Mark as read", onSelect: () => actions.setStatus(book, "read") },
+      : { label: audio ? "Mark as listened" : "Mark as finished", onSelect: () => actions.setStatus(book, "read") },
     book.status === "dropped"
       ? { label: "Not dropped after all", hint: "Marks it unread", onSelect: () => actions.setStatus(book, "unread") }
       : { label: "Mark as dropped", hint: "Stopped, not going back", onSelect: () => actions.setStatus(book, "dropped") },
@@ -289,7 +289,7 @@ export function makeBookActions(
     },
     setStatus: (book, status) => void run(book, api.setBookStatus(book.id, status).then(() => {
       if (status !== book.status && (status === "read" || status === "dropped")) {
-        const undo = () => toast(status === "read" ? "Marked as Read." : "Marked as Dropped.", {
+        const undo = () => toast(status === "read" ? "Marked as Finished." : "Marked as Dropped.", {
           label: "Undo",
           run: () => void run(book, api.setBookStatus(book.id, book.status)),
         });

@@ -12,6 +12,7 @@ import type { BookDetails, BookPreview, DetailFieldName } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
+import { useShortcuts } from "../lib/shortcuts";
 import { AUDIO_ONLY, DETAIL_FIELDS, cleanValue, detailsKindOf, effective, groupPlaces, isList, labelFor, LISTENING_ONLY, listOf, MUSIC_FIELDS, numbersText } from "../lib/details";
 import { foundValues, openLibraryDescription, searchMusic, searchOnline, SOURCE_NAME, type Found } from "../lib/onlineDetails";
 import { isAudio } from "../lib/queryBooks";
@@ -37,6 +38,8 @@ export interface FetchStep {
   at: number;
   of: number;
   onSkip: () => void;
+  /** Previous and Next, as in Edit details: keeps what's ticked (if a match is open), then goes on. */
+  onMove?: (dir: 1 | -1, changed: boolean) => void;
 }
 
 export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep }) {
@@ -142,7 +145,8 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     setCover(Boolean(found.coverUrl && !book.coverPath && isApp));
   };
 
-  const save = async () => {
+  /** Keeps the ticked details; `then` goes on somewhere else instead of closing. */
+  const save = async (then?: (changed: boolean) => void) => {
     if (!chosen) return;
     setSaving(true);
     setError(null);
@@ -162,7 +166,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       if (seriesKept) await api.editDetails([book.id], placeChanges(places));
       if (cover && chosen.coverUrl) await api.fetchCover(book.id, chosen.coverUrl);
       toast(`Kept ${Object.keys(picked).length + (seriesKept ? 1 : 0) + (cover ? 1 : 0)} details from ${SOURCE_NAME[chosen.source]}.`);
-      onClose(true);
+      (then ?? onClose)(true);
     } catch (e) {
       setSaving(false);
       setError(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
@@ -182,16 +186,48 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     setKeep(next);
   };
 
+  const keys = useShortcuts();
+  const canMove = (dir: 1 | -1) => !!step?.onMove && !saving && step.at + dir >= 0 && step.at + dir < step.of;
+  /** The book before or after, as in Edit details (embre, 2 December). With a match open, its ticked details are kept first. */
+  const move = (dir: 1 | -1) => {
+    if (!step?.onMove || !canMove(dir)) return;
+    const go = step.onMove;
+    if (chosen && (keep.size || cover)) void save((changed) => go(dir, changed));
+    else go(dir, false);
+  };
+
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
       <div
         className="dialog fetch-dialog"
         role="dialog"
         aria-label="Find details online"
-        onKeyDown={(e) => e.key === "Escape" && onClose(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") return onClose(false);
+          // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
+          if (step?.onMove && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            e.preventDefault();
+            move(e.key === "ArrowLeft" ? -1 : 1);
+          }
+        }}
       >
-        <h2>Find details online</h2>
-        {step && (
+        <div className="details-head">
+          <h2>Find details online</h2>
+          {step?.onMove && (
+            <span className="details-step" role="group" aria-label="Books being looked up">
+              <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
+                <Icon name="chevronLeft" size={16} />
+              </button>
+              <span className="details-step-count">
+                {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
+              </span>
+              <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            </span>
+          )}
+        </div>
+        {step && !step.onMove && (
           <p className="fetch-step">
             Book {step.at + 1} of {step.of}
           </p>
@@ -268,7 +304,16 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
               <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
                 {step ? "Stop" : "Cancel"}
               </button>
-              {step && (
+              {step?.onMove ? (
+                <>
+                  <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
+                    Previous
+                  </button>
+                  <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
+                    Next
+                  </button>
+                </>
+              ) : step && (
                 <button type="button" className="btn btn-quiet" onClick={step.onSkip}>
                   {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
                 </button>
@@ -354,7 +399,16 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
               <button type="button" className="btn btn-quiet" onClick={() => setChosen(null)}>
                 Back to results
               </button>
-              {step && (
+              {step?.onMove ? (
+                <>
+                  <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
+                    Previous
+                  </button>
+                  <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
+                    Next
+                  </button>
+                </>
+              ) : step && (
                 <button type="button" className="btn btn-quiet" disabled={saving} onClick={step.onSkip}>
                   {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
                 </button>
@@ -363,7 +417,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
                 type="button"
                 className="btn btn-primary"
                 disabled={saving || (!keep.size && !cover)}
-                onClick={() => void save()}
+                onClick={() => void save(step?.onMove && step.at + 1 < step.of ? (changed) => step.onMove?.(1, changed) : undefined)}
               >
                 {step && step.at + 1 < step.of ? "Keep and go to next" : "Keep ticked details"}
               </button>

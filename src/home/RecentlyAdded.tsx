@@ -66,7 +66,7 @@ export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus =
                 <span className="book-title">{book.title}</span>
                 <span className="book-author">{authorLine(book.authors)}</span>
               </button>
-              {menus && <Menu label={`More for ${book.title}`} className="icon-btn book-more" trigger={<Icon name="more" size={14} />} items={bookMenu(book, actions)} />}
+              {menus && <Menu label={`More for ${book.title}`} className="icon-btn book-more" trigger={<Icon name="more" size={14} />} items={() => bookMenu(book, actions)} />}
             </li>
             );
           })}

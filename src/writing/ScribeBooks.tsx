@@ -320,7 +320,7 @@ export function ScribeBooks({
     onContextMenu: (e: React.MouseEvent) => openContextMenu(e, `${p.title}: book`, cardMenu(p, linked)),
   });
   const more = (p: WritingProject, linked: Extract<Shelf, { kind: "linked" }> | null = null) => (
-    <Menu label={`More for ${p.title}`} className="icon-btn scribe-book-more" trigger={<Icon name="more" size={18} />} items={cardMenu(p, linked)} />
+    <Menu label={`More for ${p.title}`} className="icon-btn scribe-book-more" trigger={<Icon name="more" size={18} />} items={() => cardMenu(p, linked)} />
   );
 
   let books: React.ReactNode;

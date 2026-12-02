@@ -144,7 +144,7 @@ function picked(book: BookPreview, selection?: Selection | null) {
   };
 }
 
-const STATUS = { unread: "Unread", in_progress: "In progress", read: "Read", dropped: "Dropped" } as const;
+const STATUS = { unread: "Unread", in_progress: "In progress", read: "Finished", dropped: "Dropped" } as const;
 
 /** "Series #3", "Series #1–3" or "Series, side story": its main series, or
  *  in a series' own view (`inSeries`), its place there. */
@@ -181,7 +181,7 @@ function Marks({ book }: { book: BookPreview }) {
 
 function MoreMenu({ book, actions }: { book: BookPreview; actions: BookActions }) {
   useDownloadsChanging();
-  return <Menu label={`More for ${book.title}`} trigger={<Icon name="more" />} items={bookMenu(book, actions)} />;
+  return <Menu label={`More for ${book.title}`} trigger={<Icon name="more" />} items={() => bookMenu(book, actions)} />;
 }
 
 function Progress({ book }: { book: BookPreview }) {
@@ -226,7 +226,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
                   <span className="book-title">{name}</span>
                   {seriesAuthors?.[book.id] && <span className="book-author">{seriesAuthors[book.id]}</span>}
                 </div>
-                {seriesMenu && <Menu label={"More for " + name} trigger={<Icon name="more" />} items={seriesMenu(name)} />}
+                {seriesMenu && <Menu label={"More for " + name} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
               </div>
             </li>
             {fanned && <li className="series-fan">{fanned}</li>}
@@ -291,7 +291,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
                 {seriesAuthors?.[book.id] && <span className="book-author">{seriesAuthors[book.id]}</span>}
               </span>
             </button>
-            {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={seriesMenu(name)} />}
+            {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
           </li>
           {fanned && <li className="series-fan">{fanned}</li>}
           </Fragment>;
@@ -351,7 +351,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
                 {seriesAuthors?.[book.id] && <span className="muted series-table-author">{seriesAuthors[book.id]}</span>}
               </button>
             </td>
-            <td>{seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={seriesMenu(name)} />}</td>
+            <td>{seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}</td>
           </tr>
           {fanned && <tr className="series-fan-row"><td colSpan={8}><div className="series-fan">{fanned}</div></td></tr>}
           </Fragment>;
@@ -426,7 +426,7 @@ export function PhoneList({ books, actions, selection, seriesCounts, onOpenSerie
             {pick?.mark}
             <span className="book-title">{name}</span>
           </button>
-          {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={seriesMenu(name)} />}
+          {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
         </li>
       );
     }

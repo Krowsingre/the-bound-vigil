@@ -1,3 +1,4 @@
+import { useHeldDraft } from "../lib/heldDraft";
 import { RememberedDetails } from "../components/RememberedDetails";
 import { useEffect, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, openExternal } from "../api";
@@ -952,9 +953,9 @@ function GoodreadsReport({ report, onClose }: { report: GoodreadsImport; onClose
 /** Authors and books watched for news: announced, then out (watchList.ts). */
 function WatchSection() {
   const { list } = useWatch();
-  const [author, setAuthor] = useState("");
-  const [title, setTitle] = useState("");
-  const [by, setBy] = useState("");
+  const [author, setAuthor] = useHeldDraft("watch.author", "");
+  const [title, setTitle] = useHeldDraft("watch.title", "");
+  const [by, setBy] = useHeldDraft("watch.by", "");
   if (!canWatch()) return null;
   const authors = list.flatMap((w) => (w.kind === "author" ? [w] : []));
   const books = list.flatMap((w) => (w.kind === "book" && !w.auto ? [w] : []));
@@ -1714,7 +1715,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.198.0");
+  const [version, setVersion] = useState("0.200.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

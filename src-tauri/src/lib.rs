@@ -2200,6 +2200,12 @@ async fn series_review(state: State<'_, AppLibrary>, name: String) -> CommandRes
     with_library(state, move |library| library.series_review(&name)).await
 }
 
+/// New in your series: several series at once, each reading only its own books.
+#[tauri::command]
+async fn series_news_review(state: State<'_, AppLibrary>, names: Vec<String>) -> CommandResult<Vec<Option<tbv_core::series::SeriesReview>>> {
+    with_library(state, move |library| Ok(library.series_news_review(&names))).await
+}
+
 #[tauri::command]
 async fn remove_listed_series_book(state: State<'_, AppLibrary>, name: String, key: String, removed: bool) -> CommandResult<tbv_core::series::SeriesReview> {
     with_library(state, move |library| library.remove_listed_series_book(&name, &key, removed)).await
@@ -2870,6 +2876,7 @@ pub fn run() {
             new_home_code,
             forget_home_phones,
             series_review,
+            series_news_review,
             hide_series_book,
             remove_listed_series_book,
             favourite_series,

@@ -107,14 +107,40 @@ it("goes through several chosen books one at a time, kept or skipped", async () 
   render(<DetailsHost onChanged={onChanged} />);
   const books = ["first", "second"].map((id) => ({ id, title: id, authors: [], format: "epub" }) as unknown as BookPreview);
   act(() => askFetchManyDetails(books));
-  expect(await screen.findByText("Book 1 of 2")).toBeTruthy();
+  expect(await screen.findByText("1 of 2")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /Catalogue title/ }));
   fireEvent.click(screen.getByRole("button", { name: "Keep and go to next" }));
-  expect(await screen.findByText("Book 2 of 2")).toBeTruthy();
+  expect(await screen.findByText("2 of 2")).toBeTruthy();
   expect(saveFetched).toHaveBeenCalledWith("first", "google", expect.objectContaining({ publisher: "Press" }));
   expect(onChanged).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Skip and finish" }));
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(saveFetched).toHaveBeenCalledTimes(1);
   expect(onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("steps through the books around one with Previous and Next, keeping what's ticked", async () => {
+  const { DetailsHost } = await import("./DetailsHost");
+  const { askFetchDetails } = await import("./openDetails");
+  const { act } = await import("@testing-library/react");
+  const found: Found = {
+    id: "one", source: "google", title: "Catalogue title", authors: ["Online Author"],
+    series: null, seriesIndex: null, synopsis: null, genres: [], publisher: "Press",
+    published: null, language: null, isbn: null, coverUrl: null,
+  };
+  searchOnline.mockResolvedValue([found]);
+  saveFetched.mockClear();
+  render(<DetailsHost onChanged={vi.fn()} />);
+  const books = ["first", "second", "third"].map((id) => ({ id, title: id, authors: [], format: "epub" }) as unknown as BookPreview);
+  act(() => askFetchDetails(books[1], undefined, books));
+  expect(await screen.findByText("2 of 3")).toBeTruthy();
+  // Nothing chosen yet: Previous only moves.
+  fireEvent.click(screen.getByRole("button", { name: "Previous book" }));
+  expect(await screen.findByText("1 of 3")).toBeTruthy();
+  expect(saveFetched).not.toHaveBeenCalled();
+  // A match open: Next keeps its ticked details first.
+  fireEvent.click(await screen.findByRole("button", { name: /Catalogue title/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("2 of 3")).toBeTruthy();
+  expect(saveFetched).toHaveBeenCalledWith("first", "google", expect.objectContaining({ publisher: "Press" }));
 });

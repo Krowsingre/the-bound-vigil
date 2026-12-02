@@ -13,7 +13,7 @@ export const SHOW_OPTIONS: { value: CompendiumShow; label: string }[] = [
   { value: "audiobooks", label: "Audiobooks" },
   { value: "unread", label: "Not started" },
   { value: "in_progress", label: "In progress" },
-  { value: "read", label: "Read" },
+  { value: "read", label: "Finished" },
 ];
 
 export const SORT_OPTIONS: { value: CompendiumSort; label: string }[] = [

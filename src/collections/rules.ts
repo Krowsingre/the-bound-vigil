@@ -70,7 +70,7 @@ export const FIELDS: FieldInfo[] = [
     choices: [
       { value: "unread", label: "Unread" },
       { value: "in_progress", label: "In progress" },
-      { value: "read", label: "Read" },
+      { value: "read", label: "Finished" },
     ],
   },
   { field: "favorite", label: "Favourite", ops: [{ op: "is", label: "is" }], choices: YES_NO },

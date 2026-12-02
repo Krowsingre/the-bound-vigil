@@ -999,7 +999,7 @@ export function Reader({
     },
     info?.book.status === "read"
       ? { label: "Mark as not finished", icon: "circle", onSelect: () => void markStatus("in_progress", "Marked as in progress.") }
-      : { label: "Mark as read", icon: "checkCircle", onSelect: () => void markStatus("read", "Marked as read.") },
+      : { label: "Mark as finished", icon: "checkCircle", onSelect: () => void markStatus("read", "Marked as finished.") },
     info?.book.status === "dropped"
       ? { label: "Not dropped after all", icon: "circle", onSelect: () => void markStatus("in_progress", "Marked as in progress.") }
       : { label: "Mark as dropped", icon: "close", onSelect: () => void markStatus("dropped", "Marked as dropped.") },

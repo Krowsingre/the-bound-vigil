@@ -185,7 +185,7 @@ function KindleBook({ book, removed, onChange, onMatch, onDiscover }: {
             <span className="cover-title">{book.title}</span>
           </div>
         )}
-        {book.read && <span className="missing-badge">Read</span>}
+        {book.read && <span className="missing-badge">Finished</span>}
       </div>
       <span className="missing-title" title={book.title}>
         {book.title}

@@ -37,7 +37,7 @@ export interface MenuItem {
 
 export type MenuEntry = MenuItem | "divider" | { heading: ReactNode };
 
-export const itemMenus = new WeakMap<Element, { label: string; items: MenuEntry[] }>();
+export const itemMenus = new WeakMap<Element, { label: string; items: () => MenuEntry[] }>();
 
 /**
  * A button that opens a small dropdown. Closes on outside click or Escape.
@@ -48,7 +48,7 @@ export const itemMenus = new WeakMap<Element, { label: string; items: MenuEntry[
 export function Menu({
   trigger,
   label,
-  items,
+  items: given,
   align = "end",
   className = "icon-btn",
   menuClassName = "",
@@ -57,7 +57,8 @@ export function Menu({
 }: {
   trigger: ReactNode;
   label: string;
-  items: MenuEntry[];
+  /** The entries, or a function that builds them only when the menu opens (cheap for long lists of cards). */
+  items: MenuEntry[] | (() => MenuEntry[]);
   align?: "start" | "end";
   className?: string;
   /** Extra classes for the dropdown itself. */
@@ -71,6 +72,9 @@ export function Menu({
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const [section, setSection] = useState<number | null>(null);
+  const build = typeof given === "function" ? given : null;
+  const [built, setBuilt] = useState<MenuEntry[] | null>(null);
+  const items: MenuEntry[] = build ? (open ? built ?? [] : []) : (given as MenuEntry[]);
   const hasSubmenus = items.some((item) => typeof item === "object" && "submenu" in item && item.submenu?.length);
   const group = section === null ? undefined : items[section];
   const submenu = group && typeof group === "object" && "label" in group ? group.submenu : undefined;
@@ -83,7 +87,7 @@ export function Menu({
   const results = term ? visible.filter((item): item is MenuItem =>
     typeof item === "object" && "label" in item && !!item.id &&
     [item.label, item.hint, item.description].some((text) => text?.toLowerCase().includes(term))) : visible;
-  const closeMenu = () => { setOpen(false); setSection(null); setQuery(""); };
+  const closeMenu = () => { setOpen(false); setSection(null); setQuery(""); setBuilt(null); };
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -91,9 +95,9 @@ export function Menu({
   useLayoutEffect(() => {
     const element = root.current;
     if (!element) return;
-    itemMenus.set(element, { label, items });
+    itemMenus.set(element, { label, items: build ?? (() => given as MenuEntry[]) });
     return () => { itemMenus.delete(element); };
-  }, [label, items]);
+  }, [label, given, build]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -181,10 +185,11 @@ export function Menu({
             const box = root.current?.getBoundingClientRect();
             if (box) {
               setFloating(true);
-              void openMenuPopup(label, items, { x: box.left, y: box.top, width: box.width, height: box.height }, align).finally(() => setFloating(false));
+              void openMenuPopup(label, build ? build() : items, { x: box.left, y: box.top, width: box.width, height: box.height }, align).finally(() => setFloating(false));
               return;
             }
           }
+          if (build) setBuilt(build());
           setOpen(true);
         }}
       >
