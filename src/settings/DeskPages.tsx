@@ -11,7 +11,7 @@ import { Icon } from "../components/Icon";
 import type { AuthorStyle } from "../lib/authorNames";
 import { relativeTime } from "../lib/format";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
-import { canWatch, checkWatched, unwatch, useWatch, watchAuthor, watchBook, watchStatus, type Watched, type WatchedAuthor, type WatchedTitle } from "../library/watchList";
+import { canWatch, checkWatched, unwatch, useWatch, watchAuthor, watchBook, watchStatus, type Watched, type WatchedAuthor, type WatchedSeries, type WatchedTitle, watchSeries } from "../library/watchList";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { PAGE_THEME_OPTIONS, widthShown } from "../reader/ReaderPopovers";
 import { FADE_RANGE, fadeShown, FONTS, LINE_HEIGHT_RANGE, PAGE_COLORS, resolveTheme, SIZE_RANGE, WIDTH_RANGE, type ReadingTheme, type TextSpread } from "../reader/settings";
@@ -399,10 +399,15 @@ function Discovery() {
 }
 
 /** An author's line: when they were last looked up and how many books are coming. */
-function authorLine(a: WatchedAuthor, list: Watched[]): string {
+function authorLine(a: WatchedAuthor | WatchedSeries, list: Watched[]): string {
   if (a.failed) return "Couldn't check";
   if (!a.primed) return "Not checked yet";
-  const coming = list.filter((w) => w.kind === "book" && w.auto && w.author.toLowerCase() === a.name.toLowerCase() && !w.released).length;
+  if (a.kind === "series") {
+    const soon = list.filter((w) => w.kind === "book" && w.auto && w.series?.toLowerCase() === a.name.toLowerCase() && !w.released).length;
+    const checked = a.checkedAt ? `Checked ${relativeTime(a.checkedAt)}` : "Checked";
+    return soon ? `${checked} · ${soon} coming` : `${checked} · nothing coming`;
+  }
+  const coming = list.filter((w) => w.kind === "book" && w.auto && !w.series && w.author.toLowerCase() === a.name.toLowerCase() && !w.released).length;
   const checked = a.checkedAt ? `Checked ${relativeTime(a.checkedAt)}` : "Checked";
   return coming ? `${checked} · ${coming} coming` : `${checked} · nothing coming`;
 }
@@ -431,8 +436,8 @@ function WatchedBookRow({ book, followed }: { book: WatchedTitle; followed?: boo
   );
 }
 
-/** One watched author as a row, opening to the books followed for them. */
-function WatchedAuthorRow({ author, books }: { author: WatchedAuthor; books: WatchedTitle[] }) {
+/** One watched author (or series) as a row, opening to the books followed for them. */
+function WatchedAuthorRow({ author, books }: { author: WatchedAuthor | WatchedSeries; books: WatchedTitle[] }) {
   const [open, setOpen] = useState(false);
   return (
     <li className="watch-author">
@@ -474,15 +479,19 @@ function WatchedAuthorRow({ author, books }: { author: WatchedAuthor; books: Wat
 function Watching() {
   const phone = usePhone();
   const { list } = useWatch();
-  const [adding, setAdding] = useState<"author" | "book" | null>(null);
+  const [adding, setAdding] = useState<"author" | "book" | "series" | null>(null);
+  const [seriesName, setSeriesName] = useState("");
   const [author, setAuthor] = useState("");
   const [title, setTitle] = useState("");
   const [by, setBy] = useState("");
   if (!canWatch()) return null;
   const authors = list.flatMap((w) => (w.kind === "author" ? [w] : []));
   const books = list.flatMap((w) => (w.kind === "book" && !w.auto ? [w] : []));
+  const series = list.flatMap((w) => (w.kind === "series" ? [w] : []));
+  const followedFor = (name: string) => list.flatMap((w) => (w.kind === "book" && w.auto && w.series?.toLowerCase() === name.toLowerCase() ? [w] : []));
   const done = () => {
     setAdding(null);
+    setSeriesName("");
     setAuthor("");
     setTitle("");
     setBy("");
@@ -575,12 +584,55 @@ function Watching() {
             )}
           </AtRows>
         </AtSection>
+        <AtSection id="watching-series">
+          <AtRows>
+            <AtRow label="Series">
+              <span className="at-count">{series.length}</span>
+            </AtRow>
+            {series.map((w) => (
+              <AtRow key={w.name} label={w.name} hint={authorLine(w, list)}>
+                <button type="button" className="at-ios-text-btn is-danger" onClick={() => unwatch(w)}>
+                  Remove
+                </button>
+              </AtRow>
+            ))}
+            {adding === "series" ? (
+              <form
+                className="at-ios-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  watchSeries(seriesName, by);
+                  done();
+                }}
+              >
+                <input className="attune-input" autoFocus aria-label="Series to watch" placeholder="Series name" value={seriesName} onChange={(e) => setSeriesName(e.target.value)} />
+                <input className="attune-input" aria-label="Its author" placeholder="Author (helps find it)" value={by} onChange={(e) => setBy(e.target.value)} />
+                <span className="at-buttons">
+                  <button type="button" className="btn btn-quiet" onClick={done}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-primary" disabled={!seriesName.trim()}>
+                    Watch
+                  </button>
+                </span>
+              </form>
+            ) : (
+              <AtRow
+                label={
+                  <button type="button" className="at-ios-text-btn" onClick={() => setAdding("series")}>
+                    Watch a series
+                  </button>
+                }
+              />
+            )}
+          </AtRows>
+        </AtSection>
       </>
     );
   return (
     <AtSection id="watching" title="Watching">
       <AtRows>
-        <AtRow label="Authors" hint={authors.length ? undefined : "No authors yet. You can also watch one from a book's menu, under Find related."}>
+        <AtRow label="Authors" hint={authors.length ? undefined : "No authors yet. You can also watch one from a book's menu, under Watch."}>
           {adding === "author" ? (
             <form
               className="at-form"
@@ -607,7 +659,7 @@ function Watching() {
         {authors.length > 0 && (
           <ul className="watch-rows">
             {authors.map((a) => (
-              <WatchedAuthorRow key={a.name} author={a} books={list.flatMap((w) => (w.kind === "book" && w.auto && w.author.toLowerCase() === a.name.toLowerCase() ? [w] : []))} />
+              <WatchedAuthorRow key={a.name} author={a} books={list.flatMap((w) => (w.kind === "book" && w.auto && !w.series && w.author.toLowerCase() === a.name.toLowerCase() ? [w] : []))} />
             ))}
           </ul>
         )}
@@ -640,6 +692,38 @@ function Watching() {
           <ul className="watch-rows">
             {books.map((b) => (
               <WatchedBookRow key={b.key} book={b} />
+            ))}
+          </ul>
+        )}
+        <AtRow label="Series" hint={series.length ? undefined : "No series yet. You can also watch one from a book's menu, under Watch."}>
+          {adding === "series" ? (
+            <form
+              className="at-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                watchSeries(seriesName, by);
+                done();
+              }}
+            >
+              <input className="attune-input" autoFocus aria-label="Series to watch" placeholder="Series name" value={seriesName} onChange={(e) => setSeriesName(e.target.value)} />
+              <input className="attune-input" aria-label="Its author" placeholder="Author (helps find it)" value={by} onChange={(e) => setBy(e.target.value)} />
+              <button type="button" className="btn btn-quiet" onClick={done}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={!seriesName.trim()}>
+                Watch
+              </button>
+            </form>
+          ) : (
+            <button type="button" className="btn btn-quiet" onClick={() => setAdding("series")}>
+              Watch series
+            </button>
+          )}
+        </AtRow>
+        {series.length > 0 && (
+          <ul className="watch-rows">
+            {series.map((w) => (
+              <WatchedAuthorRow key={w.name} author={w} books={followedFor(w.name)} />
             ))}
           </ul>
         )}

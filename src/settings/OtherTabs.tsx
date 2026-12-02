@@ -958,9 +958,10 @@ function WatchSection() {
   if (!canWatch()) return null;
   const authors = list.flatMap((w) => (w.kind === "author" ? [w] : []));
   const books = list.flatMap((w) => (w.kind === "book" && !w.auto ? [w] : []));
+  const series = list.flatMap((w) => (w.kind === "series" ? [w] : []));
   return (
-    <Section id="watching" title="Watching" lede="Authors and books you follow. When a new book is announced, and when it comes out, you get a message and it shows in Sanctum. They're looked up with the series check above, and straight away when you add one.">
-      <Row label="Authors" hint={authors.length ? undefined : "No authors yet. You can also watch one from a book's menu, under Find related."}>
+    <Section id="watching" title="Watching" lede="Authors, series and books you follow. When a new book is announced, and when it comes out, you get a message and it shows in Sanctum. They're looked up with the series check above, and straight away when you add one.">
+      <Row label="Authors" hint={authors.length ? undefined : "No authors yet. You can also watch one from a book's menu, under Watch."}>
         <form
           className="watch-add"
           onSubmit={(e) => {
@@ -1020,6 +1021,22 @@ function WatchSection() {
             </li>
           ))}
         </ul>
+      )}
+      {series.length > 0 && (
+        <Row label="Series" hint="Watched from a book's menu, under Watch.">
+          <ul className="tag-manage">
+            {series.map((w) => (
+              <li key={w.name}>
+                <span className="tag-chip">
+                  {w.name}
+                  <button type="button" aria-label={`Stop watching ${w.name}`} title="Stop watching" onClick={() => unwatch(w)}>
+                    <Icon name="close" size={12} />
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Row>
       )}
     </Section>
   );
@@ -1714,7 +1731,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.194.0");
+  const [version, setVersion] = useState("0.195.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

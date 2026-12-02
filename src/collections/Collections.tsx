@@ -3,6 +3,7 @@ import { api } from "../api";
 import type {
   CollectionDetail,
   CollectionRef,
+  CompendiumRef,
   CollectionSummary,
   CollectionsOverview,
   CoverRef,
@@ -15,9 +16,12 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { CollectionCard, PinnedCard, SeriesCard, SmartCard } from "./CollectionCards";
 import { CollectionEditor } from "./CollectionEditor";
-import { sameRef, SMART_INFO } from "./collectionInfo";
+import { bookCount, sameRef, SMART_INFO } from "./collectionInfo";
+import { Badge } from "./badges";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
+import { SERIES_NEWS_INFO, SeriesNewsView } from "./SeriesNewsView";
+import { useLiveSeriesNews } from "../library/seriesCheck";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
 import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
 import { AdobeCard, AdobeView, ADOBE_NAME, useAdobeLocked } from "./AdobeList";
@@ -123,9 +127,9 @@ export function Collections({
   setKindleOpen: (open: boolean) => void;
   kindleSearch: string;
   /** The collection shown full page, or null for the overview. */
-  open: CollectionRef | null;
+  open: CompendiumRef | null;
   refreshKey: number;
-  onOpen: (collection: CollectionRef | null) => void;
+  onOpen: (collection: CompendiumRef | null) => void;
   onOpenBook: (bookId: string) => void;
   onDiscover?: () => void;
   /** Something changed that other pages show (counts, Home's collections). */
@@ -135,6 +139,7 @@ export function Collections({
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<CollectionRef | null>(null);
+  const { shown: seriesNews } = useLiveSeriesNews(refreshKey);
   const [tab, setTab] = useState<Tab>("all");
   const [side, setSide] = useState<Side>(() => (readStored(SIDE_KEY) === "series" ? "series" : "compendiums"));
   const [smartFolded, setSmartFolded] = useState(() => readStored(SMART_FOLDED_KEY) !== "0");
@@ -480,6 +485,9 @@ export function Collections({
       />
     );
 
+  if (open?.kind === "series_news")
+    return <SeriesNewsView onBack={() => onOpen(null)} onOpenSeries={(name) => onOpen({ kind: "series", name })} />;
+
   if (open)
     return (
       <>
@@ -638,6 +646,18 @@ export function Collections({
                     />
                   );
                 })}
+                {/* Only while it holds books (embre, 2 December); it opens on one click. */}
+                {seriesNews.length > 0 && (
+                  <li>
+                    <button type="button" className="smart-card" onClick={() => onOpen({ kind: "series_news" })} title={SERIES_NEWS_INFO.description}>
+                      <Badge name={SERIES_NEWS_INFO.badge} size={20} />
+                      <span className="smart-text">
+                        <span className="smart-name">{SERIES_NEWS_INFO.name}</span>
+                        <span className="smart-count">{bookCount(seriesNews.length)}</span>
+                      </span>
+                    </button>
+                  </li>
+                )}
               </ul>}
             </section>
           )}

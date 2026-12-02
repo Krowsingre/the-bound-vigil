@@ -1259,10 +1259,91 @@ button.tag-chip-add:hover {
   flex: 0 1 120px;
 }
 
+/* Add book from Archive: find the book, give its number, click it. */
+.series-add-archive {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.series-add-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.series-add-archive .book-picker-list {
+  height: auto;
+  max-height: 280px;
+}
+
+/* The New in your series smart compendium: each series, then its books. */
+.series-news-group {
+  margin-top: 22px;
+}
+
+.series-news-name {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.series-news-name h2 {
+  margin: 0;
+}
+
+.series-news-name svg {
+  align-self: center;
+}
+
+.series-news-shelf {
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  margin-top: 10px;
+}
+
+.series-news-cover {
+  position: relative;
+  display: block;
+}
+
+.series-news-shelf > li.is-selected .missing-cover {
+  opacity: 1;
+  filter: none;
+}
+
 .missing-cover {
   position: relative;
   opacity: 0.55;
   filter: grayscale(0.7);
+}
+
+/* On the series page the cover is a button: it opens the page the book was found on. */
+button.missing-cover {
+  display: block;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  transition: opacity 160ms ease, filter 160ms ease;
+}
+
+button.missing-cover:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) {
+  button.missing-cover:not(:disabled):hover {
+    opacity: 0.85;
+    filter: none;
+  }
 }
 
 .missing-card.is-hidden {

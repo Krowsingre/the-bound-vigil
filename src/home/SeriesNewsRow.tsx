@@ -1,14 +1,22 @@
 // Sanctum's "New in your series": books the series check found that weren't
 // on their series' list before (seriesCheck.ts). Nothing here is in the
-// library; each opens its series, where it can be found or hidden.
+// library; each opens its series, where it can be found or added.
+//
+// On a computer (embre, 2 December): one row, a series' books stacked into
+// one card, and View all opens the New in your series smart compendium.
 
 import { useState } from "react";
 import { CLOTH } from "../components/BookCover";
+import { openContextMenu } from "../components/ContextMenu";
+import type { MenuEntry } from "../components/Menu";
+import { useToast } from "../components/Toast";
 import { authorLine, hashOf } from "../lib/format";
-import { clearSeriesNews, useSeriesNews, type SeriesNews } from "../library/seriesCheck";
+import { useNarrow } from "../lib/useNarrow";
+import { missingMenu } from "../library/missingMenu";
+import { ignoreSeriesNews, newsId, useLiveSeriesNews, type SeriesNews } from "../library/seriesCheck";
 import { Section } from "./Section";
 
-function NewsCover({ book }: { book: SeriesNews }) {
+export function NewsCover({ book, count }: { book: SeriesNews; count?: number }) {
   const [failed, setFailed] = useState(false);
   return (
     <div className="cover cover-m missing-cover">
@@ -20,38 +28,84 @@ function NewsCover({ book }: { book: SeriesNews }) {
           <span className="cover-author">{authorLine(book.authors)}</span>
         </div>
       )}
+      {count !== undefined && (
+        <span className="cover-series-count" title={`${count} new books in this series`} aria-label={`${count} new books`}>
+          {count}
+        </span>
+      )}
     </div>
   );
 }
 
-export function SeriesNewsRow({ onOpenSeries }: { onOpenSeries?: (name: string) => void }) {
-  const { news } = useSeriesNews();
-  if (!news.length) return null;
-  const shown = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt)).slice(0, 12);
+/** A book's place in its series, in words: "Book 3", or nothing. */
+export const bookNumber = (book: SeriesNews) => (book.position !== null ? `Book ${book.position}` : "");
+
+/** The news by series, the series with the newest find first, each series' books in order. */
+export function groupNews(news: SeriesNews[]): { series: string; books: SeriesNews[] }[] {
+  const groups = new Map<string, SeriesNews[]>();
+  for (const n of [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt))) {
+    const list = groups.get(n.series);
+    if (list) list.push(n);
+    else groups.set(n.series, [n]);
+  }
+  return [...groups].map(([series, books]) => ({
+    series,
+    books: books.sort((a, b) => (a.position ?? Number.MAX_VALUE) - (b.position ?? Number.MAX_VALUE) || a.title.localeCompare(b.title)),
+  }));
+}
+
+/** A series' stacked card's menu. */
+export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void): MenuEntry[] {
+  const items: MenuEntry[] = [];
+  if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries }, "divider");
+  items.push({
+    label: books.length === 1 ? "Ignore" : `Ignore all ${books.length}`,
+    icon: "eyeOff",
+    hint: "Off New in your series only",
+    onSelect: () => ignoreSeriesNews(books.map(newsId), true),
+  });
+  return items;
+}
+
+export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (name: string) => void; onViewAll?: () => void }) {
+  const narrow = useNarrow();
+  const toast = useToast();
+  const { shown } = useLiveSeriesNews();
+  if (!shown.length) return null;
+  const open = (series: string) => onOpenSeries?.(series);
+  const bookCard = (book: SeriesNews, caption: string) => (
+    <li key={newsId(book)} onContextMenu={(e) => openContextMenu(e, book.title, missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series) }))}>
+      <button type="button" className="shelf-book" title={`${book.title}, not in your library`} onClick={() => open(book.series)}>
+        <NewsCover book={book} />
+        <span className="book-title">{book.title}</span>
+        <span className="book-author">{caption}</span>
+      </button>
+    </li>
+  );
   return (
-    <Section
-      title="New in your series"
-      className="series-news"
-      action={
-        <button type="button" className="view-all" onClick={() => clearSeriesNews()}>
-          Clear
-        </button>
-      }
-    >
-      <ul className="shelf">
-        {shown.map((book) => (
-          <li key={`${book.series}-${book.key}`}>
-            <button type="button" className="shelf-book" title={`${book.title}, not in your library`} onClick={() => onOpenSeries?.(book.series)}>
-              <NewsCover book={book} />
-              <span className="book-title">{book.title}</span>
-              <span className="book-author">
-                {book.series}
-                {book.position !== null ? `, Book ${book.position}` : ""}
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
+    <Section title="New in your series" className="series-news" onViewAll={onViewAll}>
+      {narrow ? (
+        <ul className="shelf">{shown.slice(0, 12).map((book) => bookCard(book, [book.series, bookNumber(book)].filter(Boolean).join(", ")))}</ul>
+      ) : (
+        // One row; cards past the end of it are cut off (home.css), and View all shows the rest.
+        <ul className="shelf series-news-row">
+          {groupNews(shown)
+            .slice(0, 24)
+            .map(({ series, books }) =>
+              books.length === 1 ? (
+                bookCard(books[0], [series, bookNumber(books[0])].filter(Boolean).join(", "))
+              ) : (
+                <li key={series} className="series-stack" onContextMenu={(e) => openContextMenu(e, series, stackMenu(books, () => open(series)))}>
+                  <button type="button" className="shelf-book" aria-label={`Open series ${series}, ${books.length} new books`} onClick={() => open(series)}>
+                    <NewsCover book={books[0]} count={books.length} />
+                    <span className="book-title">{series}</span>
+                    <span className="book-author">{books.length} new books</span>
+                  </button>
+                </li>
+              ),
+            )}
+        </ul>
+      )}
     </Section>
   );
 }

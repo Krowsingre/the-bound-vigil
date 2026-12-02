@@ -38,7 +38,9 @@ export const KEPT_LISTS: Record<string, Record<string, Shape>> = {
       list: (w) =>
         field(w, "kind") === "author"
           ? `a:${(text(w, "name") ?? "").trim().toLowerCase()}`
-          : text(w, "key") && `b:${text(w, "key")}`,
+          : field(w, "kind") === "series"
+            ? `s:${(text(w, "name") ?? "").trim().toLowerCase()}`
+            : text(w, "key") && `b:${text(w, "key")}`,
     },
     "tbv.watch.news": {
       list: (n) => text(n, "key") && `${text(n, "kind")}:${text(n, "key")}`,
