@@ -1773,14 +1773,25 @@ impl Library {
         let before = scope_categories(&saved.scope);
         let turned_on: Vec<&str> =
             Category::ALL.into_iter().filter(|c| options.includes(*c) && !before.contains(c)).map(Category::words).collect();
-        if !turned_on.is_empty() {
+        // A cursor saved before 0.194 by a TBV that didn't know some kinds
+        // yet: it let their changes go by, so they're read again, this once.
+        let legacy_missing = !saved.scope.starts_with(CATEGORY_SCOPE) && {
+            let names: Vec<&str> = saved.scope.split(',').collect();
+            KINDS.iter().any(|k| options.includes(k.category) && before.contains(&k.category) && !names.contains(&k.name))
+        };
+        if !turned_on.is_empty() || legacy_missing {
             let mut words: Vec<&str> = Vec::new();
             for w in turned_on {
                 if !words.contains(&w) {
                     words.push(w);
                 }
             }
-            self.note_restart(lane, &format!("You turned on {}", words.join(" and ")))?;
+            let reason = if words.is_empty() {
+                "TBV was updated and syncs more than before".to_string()
+            } else {
+                format!("You turned on {}", words.join(" and "))
+            };
+            self.note_restart(lane, &reason)?;
             self.put_setting(lane.cursor_key(), None)?;
             self.conn.execute("DELETE FROM sync_parked WHERE lane = ?1", params![lane.name()])?;
             return Ok(String::new());
