@@ -1,0 +1,292 @@
+// A book's covers on its Book details page (embre, 2 December): variant
+// covers to switch between with the arrows beside the cover, and for an
+// omnibus, the books inside it, ticked off as they're read, each with covers
+// of its own. The cover shown follows the book inside being read. See
+// crates/tbv-core/src/covers.rs.
+
+import { useRef, useState } from "react";
+import { api } from "../api";
+import type { BookCoverChoice, BookCoverGroup, BookCovers, BookPreview } from "../api/types";
+import { BookCover } from "../components/BookCover";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Icon } from "../components/Icon";
+import { Menu } from "../components/Menu";
+import { useToast } from "../components/Toast";
+
+/** The group whose covers show now: the book inside being read, else the book itself. */
+export function shownGroup(covers: BookCovers): BookCoverGroup | undefined {
+  const current = covers.groups.find((g) => g.part === covers.current);
+  return current?.covers.length ? current : covers.groups.find((g) => g.part === "");
+}
+
+const chosenOf = (group: BookCoverGroup | undefined) => group?.covers.find((c) => c.chosen) ?? group?.covers[0];
+
+/** The big cover, with arrows (and a swipe on touch screens) through the covers of the group showing. */
+export function CoverWithArrows({
+  book,
+  covers,
+  onExpand,
+  onChanged,
+}: {
+  book: BookPreview;
+  covers: BookCovers | null;
+  onExpand?: (url: string) => void;
+  onChanged: () => void;
+}) {
+  const toast = useToast();
+  const group = covers ? shownGroup(covers) : undefined;
+  const list = group?.covers.filter((c) => c.path) ?? [];
+  const chosen = chosenOf(group);
+  const at = Math.max(0, list.findIndex((c) => c.id === chosen?.id));
+  const step = (by: number) => {
+    if (list.length < 2) return;
+    const next = list[(at + by + list.length) % list.length];
+    api.chooseBookCover(book.id, next.id).then(onChanged, (e: unknown) => toast(`Couldn't change the cover: ${String(e)}`));
+  };
+  const swipe = useRef<{ x: number; y: number } | null>(null);
+  const part = covers?.omnibus?.parts.find((p) => p.part === covers.current);
+  const shown = { ...book, coverPath: chosen?.path ?? book.coverPath };
+  return (
+    <div
+      className="cover-switch"
+      onPointerDown={(e) => {
+        if (e.pointerType !== "mouse") swipe.current = { x: e.clientX, y: e.clientY };
+      }}
+      onPointerUp={(e) => {
+        const from = swipe.current;
+        swipe.current = null;
+        if (!from) return;
+        const dx = e.clientX - from.x;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(e.clientY - from.y) * 1.5) step(dx < 0 ? 1 : -1);
+      }}
+    >
+      <BookCover book={shown} size="l" onExpand={onExpand} />
+      {part && covers?.omnibus && (
+        <span className="cover-part-badge">
+          Book {part.part} of {covers.omnibus.parts[covers.omnibus.parts.length - 1]?.part}
+        </span>
+      )}
+      {list.length > 1 && (
+        <>
+          <button type="button" className="cover-arrow cover-arrow-prev" aria-label="Previous cover" title={`Previous cover (${at + 1} of ${list.length})`} onClick={() => step(-1)}>
+            <Icon name="chevronLeft" size={18} />
+          </button>
+          <button type="button" className="cover-arrow cover-arrow-next" aria-label="Next cover" title={`Next cover (${at + 1} of ${list.length})`} onClick={() => step(1)}>
+            <Icon name="chevronRight" size={18} />
+          </button>
+          <span className="cover-count" aria-live="polite">
+            {at + 1} of {list.length}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function CoverTile({ bookId, cover, onChanged, onRename }: { bookId: string; cover: BookCoverChoice; onChanged: () => void; onRename: (c: BookCoverChoice) => void }) {
+  const toast = useToast();
+  const choose = () => api.chooseBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't change the cover: ${String(e)}`));
+  return (
+    <div className={`cover-tile${cover.chosen ? " is-chosen" : ""}`}>
+      <button type="button" className="cover-tile-pick" aria-pressed={cover.chosen} title={cover.chosen ? "Showing" : "Show this cover"} onClick={choose}>
+        {cover.path ? <img src={api.coverUrl(cover.path)} alt="" draggable={false} /> : <span className="cover-tile-wait">On its way</span>}
+        {cover.chosen && (
+          <span className="cover-tile-tick">
+            <Icon name="check" size={12} label="Showing" />
+          </span>
+        )}
+      </button>
+      <div className="cover-tile-foot">
+        <span className="cover-tile-label" title={cover.label}>
+          {cover.label || "Cover"}
+        </span>
+        {!cover.original && (
+          <Menu
+            label={`Options for ${cover.label || "this cover"}`}
+            className="icon-btn cover-tile-more"
+            trigger={<Icon name="more" size={14} />}
+            items={[
+              { label: "Show this cover", icon: "check", disabled: cover.chosen, onSelect: () => void choose() },
+              { label: "Rename…", icon: "edit", onSelect: () => onRename(cover) },
+              "divider",
+              {
+                label: "Remove",
+                icon: "trash",
+                danger: true,
+                onSelect: () => api.removeBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't remove it: ${String(e)}`)),
+              },
+            ]}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The Covers section: every group's covers, to show one, add more, rename or remove. */
+export function CoversSection({ book, covers, onChanged }: { book: BookPreview; covers: BookCovers; onChanged: () => void }) {
+  const toast = useToast();
+  const [renaming, setRenaming] = useState<{ cover: BookCoverChoice; name: string } | null>(null);
+  const [filling, setFilling] = useState(false);
+  const add = (part: string) =>
+    api.addBookCoverFromDevice(book.id, part).then(
+      (added) => added && onChanged(),
+      (e: unknown) => toast(`Couldn't add that picture: ${String(e)}`),
+    );
+  const fill = () => {
+    setFilling(true);
+    api.fillOmnibusCovers(book.id).then(
+      (n) => {
+        setFilling(false);
+        toast(n ? `${n} ${n === 1 ? "cover" : "covers"} copied in.` : "No more covers to copy in: none of your copies or the series list has one for the books still without.");
+        onChanged();
+      },
+      (e: unknown) => {
+        setFilling(false);
+        toast(`Couldn't copy the covers: ${String(e)}`);
+      },
+    );
+  };
+  const omnibus = covers.omnibus;
+  return (
+    <section className="details-section covers-section">
+      <h2>Covers</h2>
+      <p className="muted covers-lede">
+        {omnibus
+          ? "The omnibus shows the cover of the book you're reading. Each book inside can have covers of its own; the arrows beside the cover switch between them."
+          : "Keep variant covers here and switch between them with the arrows beside the cover."}
+      </p>
+      {omnibus && (
+        <button type="button" className="btn btn-quiet covers-fill" disabled={filling} onClick={fill}>
+          <Icon name="copy" size={16} /> {filling ? "Copying covers…" : "Copy covers from your books"}
+        </button>
+      )}
+      {covers.groups.map((group) => {
+        const part = omnibus?.parts.find((p) => p.part === group.part);
+        return (
+          <div key={group.part} className="covers-group">
+            {omnibus && (
+              <h3>
+                {group.label}
+                {part?.title ? <span className="muted"> · {part.title}</span> : null}
+                {covers.current === group.part && group.part !== "" ? <span className="covers-reading">Reading now</span> : null}
+              </h3>
+            )}
+            <div className="covers-row">
+              {group.covers.map((c) => (
+                <CoverTile key={c.id} bookId={book.id} cover={c} onChanged={onChanged} onRename={(cover) => setRenaming({ cover, name: cover.label })} />
+              ))}
+              <button type="button" className="cover-tile-add" onClick={() => void add(group.part)}>
+                <Icon name="plus" size={18} />
+                <span>Add a cover</span>
+              </button>
+            </div>
+            {group.part !== "" && !group.covers.length && <p className="muted covers-none">No cover yet. The omnibus's own shows while you read it.</p>}
+          </div>
+        );
+      })}
+      {renaming && (
+        <ConfirmDialog
+          title="Rename cover"
+          body={
+            <input
+              className="input"
+              autoFocus
+              value={renaming.name}
+              maxLength={60}
+              aria-label="Cover name"
+              placeholder="Variant B, 1:25 incentive…"
+              onChange={(e) => setRenaming({ ...renaming, name: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  const { cover, name } = renaming;
+                  setRenaming(null);
+                  void api.renameBookCover(cover.id, name).then(onChanged);
+                }
+              }}
+            />
+          }
+          confirm="Rename"
+          onCancel={() => setRenaming(null)}
+          onConfirm={() => {
+            const { cover, name } = renaming;
+            setRenaming(null);
+            api.renameBookCover(cover.id, name).then(onChanged, (e: unknown) => toast(`Couldn't rename it: ${String(e)}`));
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** For an omnibus: the books inside, ticked off as they're read, with where each starts. */
+export function BooksInside({ book, covers, onChanged }: { book: BookPreview; covers: BookCovers; onChanged: () => void }) {
+  const toast = useToast();
+  const omnibus = covers.omnibus;
+  if (!omnibus) return null;
+  const read = omnibus.parts.filter((p) => p.done).length;
+  return (
+    <section className="details-section omnibus-section">
+      <h2>
+        Books inside <span className="details-origin">{read} of {omnibus.parts.length} read</span>
+      </h2>
+      <p className="muted covers-lede">Tick each book off as you finish it. TBV ticks them too as you read on into the next one.</p>
+      <ul className="omnibus-parts">
+        {omnibus.parts.map((p) => {
+          const group = covers.groups.find((g) => g.part === p.part);
+          const picture = chosenOf(group)?.path;
+          const fixed = p.doneBy === "own copy" || p.doneBy === "whole book";
+          return (
+            <li key={p.part} className={`omnibus-part${covers.current === p.part ? " is-current" : ""}`}>
+              <label className="omnibus-tick" title={fixed ? (p.doneBy === "own copy" ? "Read as its own book" : "The whole omnibus is read") : undefined}>
+                <input
+                  type="checkbox"
+                  checked={p.done}
+                  disabled={fixed}
+                  onChange={(e) =>
+                    api.setOmnibusPartDone(book.id, p.part, e.target.checked).then(onChanged, (err: unknown) => toast(`Couldn't change it: ${String(err)}`))
+                  }
+                />
+              </label>
+              <span className="omnibus-thumb">
+                {picture ? <img src={api.coverUrl(picture)} alt="" draggable={false} /> : <Icon name="bookClosed" size={18} />}
+              </span>
+              <span className="omnibus-name">
+                <span>
+                  Book {p.part}
+                  {p.title ? <span className="muted"> · {p.title}</span> : null}
+                </span>
+                <span className="omnibus-note muted">
+                  {covers.current === p.part ? "Reading now" : p.doneBy === "own copy" ? "Read as its own book" : p.doneBy === "whole book" ? "Read" : p.done ? "Read" : "Not read yet"}
+                </span>
+              </span>
+              <span className="omnibus-start">
+                {omnibus.contents.length ? (
+                  <select
+                    className="settings-select"
+                    aria-label={`Where book ${p.part} starts`}
+                    value={p.start == null ? "" : String(omnibus.contents.findIndex((c) => Math.abs(c.fraction - (p.start ?? -1)) < 1e-6 && c.label === p.startLabel))}
+                    onChange={(e) => {
+                      const entry = e.target.value === "" ? null : omnibus.contents[Number(e.target.value)];
+                      api.setOmnibusPartStart(book.id, p.part, entry?.fraction ?? null, entry?.label ?? "").then(onChanged, (err: unknown) => toast(`Couldn't change it: ${String(err)}`));
+                    }}
+                  >
+                    <option value="">Starts: not found yet</option>
+                    {omnibus.contents.map((c, i) => (
+                      <option key={i} value={i}>
+                        Starts at {c.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : p.startLabel ? (
+                  <span className="muted">Starts at {p.startLabel}</span>
+                ) : null}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {!omnibus.contents.length && <p className="muted covers-none">Open the omnibus once on this device to find where each book starts.</p>}
+    </section>
+  );
+}

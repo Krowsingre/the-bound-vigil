@@ -775,6 +775,53 @@ export interface AlikeGroup {
   books: AlikeBook[];
 }
 
+/** One of a book's covers (covers.rs). */
+export interface BookCoverChoice {
+  id: string;
+  label: string;
+  /** The picture on this device; null while it's still on its way. */
+  path: string | null;
+  /** The one showing for its group. */
+  chosen: boolean;
+  /** The book's own cover, which can't be removed. */
+  original: boolean;
+}
+
+/** The covers of the book itself (`part` "") or of one book inside an omnibus (`part` "4"). */
+export interface BookCoverGroup {
+  part: string;
+  label: string;
+  covers: BookCoverChoice[];
+}
+
+/** One book inside an omnibus. */
+export interface OmnibusPart {
+  part: string;
+  number: number;
+  title: string;
+  /** Where it starts, as a fraction of the omnibus, and the chapter there. */
+  start: number | null;
+  startLabel: string;
+  done: boolean;
+  /** Why it counts as read. */
+  doneBy: "ticked" | "own copy" | "whole book" | null;
+  /** The person's own copy of it, if the library has one. */
+  ownBookId: string | null;
+}
+
+/** A chapter of an omnibus, for choosing where a book inside starts. */
+export interface ContentsEntry {
+  label: string;
+  fraction: number;
+}
+
+export interface BookCovers {
+  groups: BookCoverGroup[];
+  /** The group showing now: the book inside the omnibus being read, or "". */
+  current: string;
+  omnibus: { series: string; parts: OmnibusPart[]; contents: ContentsEntry[] } | null;
+}
+
 export interface BookDetails {
   book: BookPreview;
   fields: DetailField[];

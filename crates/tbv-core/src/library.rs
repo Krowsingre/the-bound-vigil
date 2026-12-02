@@ -932,6 +932,34 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (lane, kind, key)
     );
     "#,
+    // v60: a book's covers (variant covers, and one group for each book
+    // inside an omnibus: `part` "4", "" for the book itself), and the books
+    // inside an omnibus: where each starts and whether it's read (embre,
+    // 2 December; see covers.rs). Both synced.
+    r#"
+    CREATE TABLE book_covers (
+        id TEXT PRIMARY KEY,
+        book_id TEXT NOT NULL,
+        part TEXT NOT NULL DEFAULT '',
+        label TEXT NOT NULL DEFAULT '',
+        picture TEXT NOT NULL,
+        chosen_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        deleted_at TEXT
+    );
+    CREATE INDEX book_covers_book ON book_covers (book_id);
+    CREATE TABLE omnibus_parts (
+        book_id TEXT NOT NULL,
+        part TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        start REAL,
+        start_label TEXT NOT NULL DEFAULT '',
+        done_at TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (book_id, part)
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -1402,7 +1430,7 @@ impl Library {
         Ok(())
     }
 
-    fn title_of(&self, book_id: &BookId) -> Result<Option<String>> {
+    pub(crate) fn title_of(&self, book_id: &BookId) -> Result<Option<String>> {
         Ok(self
             .conn
             .query_row(
@@ -1443,7 +1471,7 @@ impl Library {
 
     /// The kept original of a book's cover: its file, or a `.none` marker
     /// when the book had no cover.
-    fn original_cover(&self, book_id: &str) -> Result<Option<PathBuf>> {
+    pub(crate) fn original_cover(&self, book_id: &str) -> Result<Option<PathBuf>> {
         let prefix = format!("{}.", book_id_hex(book_id));
         let Ok(entries) = fs::read_dir(self.originals_dir()) else { return Ok(None) };
         Ok(entries.flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix))))
@@ -1459,8 +1487,19 @@ impl Library {
     }
 
     /// Uses a cover found online in place of the book's own (or none),
-    /// which is kept so resetting the book's details brings it back.
+    /// which is kept so resetting the book's details brings it back. It's
+    /// kept among the book's covers too, so switching away never loses it.
     pub fn replace_cover(&self, book_id: &str, picture: &[u8]) -> Result<bool> {
+        if self.title_of(&book_id.to_string())?.is_none() {
+            return Ok(false);
+        }
+        self.add_book_cover(book_id, "", "Found online", picture, true)?;
+        Ok(true)
+    }
+
+    /// Shows a picture as the book's cover, keeping the book's own (or none)
+    /// aside the first time, so a reset brings it back.
+    pub(crate) fn show_cover(&self, book_id: &str, picture: &[u8]) -> Result<bool> {
         let id = book_id.to_string();
         if self.title_of(&id)?.is_none() {
             return Ok(false);
@@ -1490,6 +1529,12 @@ impl Library {
     /// Brings back the cover a book came with, if one found online replaced
     /// it. Returns whether anything changed.
     pub fn restore_cover(&self, book_id: &str) -> Result<bool> {
+        self.covers_back_to_original(book_id)?;
+        self.show_original_cover(book_id)
+    }
+
+    /// Puts the kept original back, without touching the book's covers list.
+    pub(crate) fn show_original_cover(&self, book_id: &str) -> Result<bool> {
         let Some(original) = self.original_cover(book_id)? else { return Ok(false) };
         let current = self.cover_of(&book_id.to_string())?;
         if let Some(path) = &current {
@@ -1706,7 +1751,7 @@ impl ImportJob {
 }
 
 /// A picture as a cover file: a JPEG no taller than covers are shown.
-fn jpeg_cover(picture: &[u8]) -> Result<Vec<u8>> {
+pub(crate) fn jpeg_cover(picture: &[u8]) -> Result<Vec<u8>> {
     let image = image::load_from_memory(picture).map_err(|e| Error::Unsuitable(format!("That picture couldn't be read: {e}")))?;
     // A JPEG already small enough is kept as it is, so copying a cover never blurs it.
     if image.height() <= 900 && image::guess_format(picture).is_ok_and(|f| f == image::ImageFormat::Jpeg) {

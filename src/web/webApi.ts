@@ -1464,6 +1464,23 @@ export async function webApi(): Promise<Api> {
     findDuplicates: async () => {
       throw new Error(DESKTOP_ONLY);
     },
+    bookCovers: async () => ({ groups: [{ part: "", label: "This book", covers: [] }], current: "", omnibus: null }),
+    addBookCoverFromDevice: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
+    addBookCoverPicture: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
+    chooseBookCover: async () => {},
+    renameBookCover: async () => {},
+    removeBookCover: async () => {},
+    setOmnibusPartDone: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
+    setOmnibusPartStart: async () => {},
+    omnibusContents: async () => [],
+    omnibusReached: async () => false,
+    fillOmnibusCovers: async () => 0,
     bookDetails: async (bookId) => {
       const b = find(bookId);
       const own = new Set(collectionRows().filter((c) => c.kind !== "shelf").map((c) => String(c.id)));

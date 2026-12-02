@@ -3,7 +3,7 @@ import { END_OF_BOOK, EndOfBook } from "./EndOfBook";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
-import type { Annotation, HighlightColor, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
+import type { Annotation, HighlightColor, OmnibusPart, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
 import { Icon } from "../components/Icon";
 import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
@@ -483,6 +483,64 @@ export function Reader({
   );
   const current = currentEntry(entries, r?.tocItem?.href);
 
+  // An omnibus (covers.rs): where each book inside starts, found from the
+  // contents, and the books ticked off as reading goes on into the next one,
+  // so its cover follows the book being read.
+  const isOmnibus = !!info?.book.seriesPlaces?.some((p) => p.number != null && p.end != null);
+  const [omnibusParts, setOmnibusParts] = useState<OmnibusPart[]>([]);
+  useEffect(() => {
+    if (!isOmnibus || !engine.ready || !engine.sectionStarts.length) return;
+    let cancelled = false;
+    const contents = entries.filter((e) => e.page !== null || engine.sectionOf(e.href) !== null).map((e) => {
+      const index = engine.sectionOf(e.href);
+      return { label: e.label, fraction: index === null ? 0 : (engine.sectionStarts[index] ?? 0) };
+    });
+    api.omnibusContents(bookId, contents).then(
+      (parts) => !cancelled && setOmnibusParts(parts),
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+    // Once the book's contents are known; not again at every page.
+  }, [isOmnibus, engine.ready, engine.sectionStarts, bookId]);
+  const omnibusFraction = r?.fraction;
+  const reachedOnce = useRef(false);
+  useEffect(() => {
+    if (!omnibusParts.length || omnibusFraction == null) return;
+    const due = omnibusParts.some((p, i) => !p.done && omnibusParts[i + 1]?.start != null && omnibusFraction + 1e-4 >= omnibusParts[i + 1].start!);
+    // The first time too, so the cover turns to the book being read as soon as reading starts.
+    if (!due && reachedOnce.current) return;
+    reachedOnce.current = true;
+    api.omnibusReached(bookId, omnibusFraction).then(
+      (ticked) =>
+        ticked &&
+        setOmnibusParts((parts) => parts.map((p, i) => (parts[i + 1]?.start != null && omnibusFraction + 1e-4 >= parts[i + 1].start! ? { ...p, done: true } : p))),
+      () => undefined,
+    );
+  }, [omnibusParts, omnibusFraction, bookId]);
+  /** The book inside the omnibus at the reader's place, or "" for any other book. */
+  const partHere = omnibusFraction == null ? "" : ([...omnibusParts].reverse().find((p) => p.start != null && omnibusFraction + 1e-4 >= p.start)?.part ?? "");
+  const pageAsCover = async () => {
+    const doc = engine.getView()?.renderer.getContents()[0]?.doc;
+    const canvas = doc?.querySelector("canvas");
+    const img = doc?.querySelector("img");
+    if (canvas) {
+      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.92));
+      if (blob) return keepAsCover(URL.createObjectURL(blob));
+    }
+    if (img?.src) return keepAsCover(img.src);
+    toast("This page has no picture to use as a cover.");
+  };
+  const keepAsCover = (src: string) =>
+    fetch(src)
+      .then((res) => res.arrayBuffer())
+      .then((bytes) => api.addBookCoverPicture(bookId, partHere, "From the book", new Uint8Array(bytes)))
+      .then(
+        () => toast(partHere ? `Added to book ${partHere}'s covers, and showing.` : "Added to this book's covers, and showing."),
+        (e: unknown) => toast(`Couldn't use it as a cover: ${String(e)}`),
+      );
+
   // Narration's estimated place: the chapter's pages, at about a page a minute.
   const narration = useMemo<NarrationPlace>(() => {
     const at = current ? entries.indexOf(current) : -1;
@@ -542,7 +600,6 @@ export function Reader({
     const mark = annotations.find((a) => a.locator.cfi === openAt);
     if (mark && !usable(mark.locator)) handlers.onGo(mark);
     else jumpTo(openAt);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openAt, engine.ready, r, jumpTo]);
 
   // A place from another of the book's files (an EPUB's in this PDF, say)
@@ -732,7 +789,6 @@ export function Reader({
         locator: here(r.cfi),
       }),
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [info, r, bookmarkHere, here]);
 
   const toggleFullscreen = useCallback(() => {
@@ -949,6 +1005,12 @@ export function Reader({
         (done) => done && toast(`Saved a copy to ${done.folder}.`),
         (e: unknown) => toast(`Couldn't save a copy: ${String(e)}`),
       ),
+    }] : []),
+    // Comics and other books of pictures: the page showing joins the book's covers (a variant cover inside, say).
+    ...(isApp && engine.ready && engine.fixed ? [{
+      label: "Use this page as a cover",
+      icon: "image" as const,
+      onSelect: () => void pageAsCover(),
     }] : []),
     ...(narrow ? [] : [
       "divider" as const,
@@ -1277,7 +1339,7 @@ export function Reader({
 {listenOpen && overlay && listening(false)}
       {translateOpen && overlay && canTranslate && <TranslateSheet t={translation} onClose={() => setTranslateOpen(false)} />}
       {lookOpen && !engine.fixed && <ReadingAppearance settings={settings} onChange={changeSettings} onClose={() => setLookOpen(false)} direction={directionControl} />}
-      {picture && <PictureViewer picture={picture} onClose={() => setPicture(null)} />}
+      {picture && <PictureViewer picture={picture} onClose={() => setPicture(null)} onUseAsCover={isApp ? () => void keepAsCover(picture.src) : undefined} />}
       {noteEdit && (
         <NoteDialog
           excerpt={noteEdit.a?.excerpt ?? noteEdit.selection?.text ?? ""}

@@ -5,6 +5,9 @@
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
 import type { Found } from "../lib/onlineDetails";
 import type {
+  BookCovers,
+  ContentsEntry,
+  OmnibusPart,
   GoalPeriod,
   ReadingGoal,
   Suggestion,
@@ -588,6 +591,25 @@ export interface Api {
   findDuplicates(): Promise<DuplicateGroup[]>;
   /** A book's details in their layers, for the Book details page. */
   bookDetails(bookId: string): Promise<BookDetails>;
+  /** A book's covers in their groups, and the books inside it if it's an omnibus. */
+  bookCovers(bookId: string): Promise<BookCovers>;
+  /** Asks for a picture (the computer's files, or Photos on iPhone and iPad) and adds it as a cover, shown straight away. False if cancelled. */
+  addBookCoverFromDevice(bookId: string, part: string): Promise<boolean>;
+  /** Adds a picture (a page of the book, say) as a cover, shown straight away. */
+  addBookCoverPicture(bookId: string, part: string, label: string, picture: Uint8Array): Promise<string>;
+  chooseBookCover(bookId: string, coverId: string): Promise<void>;
+  renameBookCover(coverId: string, label: string): Promise<void>;
+  removeBookCover(bookId: string, coverId: string): Promise<void>;
+  /** Ticks a book inside an omnibus as read, or takes the tick off. */
+  setOmnibusPartDone(bookId: string, part: string, done: boolean): Promise<void>;
+  /** Where a book inside an omnibus starts; null lets TBV find it again. */
+  setOmnibusPartStart(bookId: string, part: string, start: number | null, label: string): Promise<void>;
+  /** The reader opened an omnibus: its chapters, for finding where each book inside starts. */
+  omnibusContents(bookId: string, contents: ContentsEntry[]): Promise<OmnibusPart[]>;
+  /** The reader reached a place in an omnibus: the books before it are ticked off. */
+  omnibusReached(bookId: string, fraction: number): Promise<boolean>;
+  /** Copies covers in for the books inside an omnibus (own copies, then online). Gives how many. */
+  fillOmnibusCovers(bookId: string): Promise<number>;
   /** Applies the same changes to each book. */
   editDetails(bookIds: string[], changes: DetailChange[]): Promise<void>;
   /** Takes away your edits, and with `fetched` what was fetched online too. */
@@ -1513,6 +1535,30 @@ function appApi(): Api {
     dismissDuplicates: async (key) => (await core).invoke("dismiss_duplicates", { key }),
     shareBestCover: async (bookIds) => (await core).invoke<number>("share_best_cover", { bookIds }),
     bookDetails: async (bookId) => (await core).invoke<BookDetails>("book_details", { bookId }),
+    bookCovers: async (bookId) => (await core).invoke<BookCovers>("book_covers", { bookId }),
+    addBookCoverFromDevice: async (bookId, part) => {
+      let path: string | null | undefined;
+      if (isIOS) path = await (await core).invoke<string | null>("ios_pick_photo");
+      else
+        [path] = await openFiles({
+          multiple: false,
+          title: "Choose a picture for a cover",
+          filters: [{ name: "Pictures", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
+        });
+      if (!path) return false;
+      await (await core).invoke<string>("add_book_cover_file", { bookId, part, path });
+      return true;
+    },
+    addBookCoverPicture: async (bookId, part, label, picture) =>
+      (await core).invoke<string>("add_book_cover_picture", picture, { headers: { "book-id": bookId, part, label: encodeURIComponent(label) } }),
+    chooseBookCover: async (bookId, coverId) => (await core).invoke("choose_book_cover", { bookId, coverId }),
+    renameBookCover: async (coverId, label) => (await core).invoke("rename_book_cover", { coverId, label }),
+    removeBookCover: async (bookId, coverId) => (await core).invoke("remove_book_cover", { bookId, coverId }),
+    setOmnibusPartDone: async (bookId, part, done) => (await core).invoke("set_omnibus_part_done", { bookId, part, done }),
+    setOmnibusPartStart: async (bookId, part, start, label) => (await core).invoke("set_omnibus_part_start", { bookId, part, start, label }),
+    omnibusContents: async (bookId, contents) => (await core).invoke<OmnibusPart[]>("omnibus_contents", { bookId, contents }),
+    omnibusReached: async (bookId, fraction) => (await core).invoke<boolean>("omnibus_reached", { bookId, fraction }),
+    fillOmnibusCovers: async (bookId) => (await core).invoke<number>("fill_omnibus_covers", { bookId }),
     editDetails: async (bookIds, changes) => (await core).invoke("edit_details", { bookIds, changes }),
     resetDetails: async (bookId, fetched) => (await core).invoke("reset_details", { bookId, fetched }),
     saveFetched: async (bookId, source, values) => (await core).invoke("save_fetched", { bookId, source, values }),

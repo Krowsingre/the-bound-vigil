@@ -336,7 +336,7 @@ pub struct Approval {
 }
 
 /// "3" rather than "3.0", "2.5" as it is.
-fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n.fract() == 0.0 {
         format!("{}", n as i64)
     } else {
