@@ -4,10 +4,14 @@
 // never gets in the way. Books found that weren't on a series' list before
 // are kept here as "New in your series", for Sanctum and the series page.
 // Nothing is added to the library: the person decides.
+//
+// A book stays on the list until it's in the library or the person ignores it
+// (embre, 2 December); ignoring only takes it off New in your series. The list
+// syncs with the other kept lists (keptStore.ts).
 
 import { useEffect, useState } from "react";
 import { api, isApp, isHome, isWeb } from "../api";
-import type { MissingBook } from "../api/types";
+import type { MissingBook, SeriesReview, SourceLink } from "../api/types";
 import type { AppSettings } from "../settings/appSettings";
 import { checkWatched } from "./watchList";
 
@@ -31,7 +35,14 @@ export interface SeriesNews {
   authors: string[];
   coverUrl: string | null;
   foundAt: string;
+  /** The pages the book was found on (0.195; older finds have none until looked up again). */
+  links?: SourceLink[];
+  /** Kept off New in your series by the person, though still missing from its series. */
+  ignored?: boolean;
 }
+
+/** Tells one series' book apart from the rest. */
+export const newsId = (n: Pick<SeriesNews, "series" | "key">) => `${n.series}|${n.key}`;
 
 /** The series check can run here: the app, not the web or home versions. */
 export const canCheckSeries = (isApp || api.kind === "preview") && !isWeb && !isHome;
@@ -83,10 +94,50 @@ function write(key: string, value: unknown) {
 export const lastSeriesCheck = (): string | null => read<string | null>(LAST_KEY, null);
 export const seriesNews = (): SeriesNews[] => read<SeriesNews[]>(NEWS_KEY, []);
 
-/** Takes books off the news: one series', one book, or all. */
-export function clearSeriesNews(series?: string, key?: string) {
-  const left = series === undefined ? [] : seriesNews().filter((n) => !(n.series === series && (key === undefined || n.key === key)));
-  write(NEWS_KEY, left);
+/** Takes books off the news for good: those now in the library. */
+export function dropSeriesNews(ids: Iterable<string>) {
+  const gone = new Set(ids);
+  const news = seriesNews();
+  const left = news.filter((n) => !gone.has(newsId(n)));
+  if (left.length !== news.length) write(NEWS_KEY, left);
+}
+
+/** Ignores books (off New in your series, still missing from their series), or stops ignoring them. */
+export function ignoreSeriesNews(ids: Iterable<string>, ignored: boolean) {
+  const these = new Set(ids);
+  write(
+    NEWS_KEY,
+    seriesNews().map((n) => {
+      if (!these.has(newsId(n))) return n;
+      const { ignored: _was, ...rest } = n;
+      return ignored ? { ...rest, ignored: true } : rest;
+    }),
+  );
+}
+
+/**
+ * The news as it stands against each series' list: books now in the library
+ * (or taken out of the series) are gone, and each book gets its pages from
+ * the list when it has none of its own.
+ */
+export function newsAgainst(news: SeriesNews[], reviews: Map<string, SeriesReview>): { kept: SeriesNews[]; gone: string[] } {
+  const kept: SeriesNews[] = [];
+  const gone: string[] = [];
+  for (const n of news) {
+    const review = reviews.get(n.series);
+    // A series not looked up here yet says nothing about its books.
+    if (!review || review.checkedAt === null) {
+      kept.push(n);
+      continue;
+    }
+    const missing = review.missing.find((m) => m.key === n.key);
+    if (!missing || missing.removed) {
+      gone.push(newsId(n));
+      continue;
+    }
+    kept.push(n.links?.length || !missing.links?.length ? n : { ...n, links: missing.links });
+  }
+  return { kept, gone };
 }
 
 /** The books on a series' list now that weren't on it before. */
@@ -115,10 +166,27 @@ export function checkAllSeries(): Promise<void> {
           const after = await api.findSeriesBooks(s.name, s.authors[0] ?? "");
           reached = true;
           const found = newlyListed(before.missing, after.missing);
-          if (found.length) {
+          // What this series' list says now: books since added to the library go, and older finds get their pages.
+          const theirs = seriesNews().filter((n) => n.series === s.name);
+          const { kept, gone } = newsAgainst(theirs, new Map([[s.name, after]]));
+          const changed = gone.length > 0 || kept.some((n) => !theirs.includes(n));
+          if (found.length || changed) {
+            const others = seriesNews().filter((n) => n.series !== s.name);
             const now = new Date().toISOString();
-            const news = seriesNews().filter((n) => !(n.series === s.name && found.some((f) => f.key === n.key)));
-            write(NEWS_KEY, [...news, ...found.map((f) => ({ series: s.name, key: f.key, title: f.title, position: f.position, authors: f.authors, coverUrl: f.coverUrl, foundAt: now }))]);
+            const was = new Map(kept.map((n) => [n.key, n]));
+            const fresh = found.map((f): SeriesNews => ({
+              series: s.name,
+              key: f.key,
+              title: f.title,
+              position: f.position,
+              authors: f.authors,
+              coverUrl: f.coverUrl,
+              foundAt: now,
+              ...(f.links?.length ? { links: f.links } : {}),
+              // Found again after it had left the list: still ignored if it was.
+              ...(was.get(f.key)?.ignored ? { ignored: true } : {}),
+            }));
+            write(NEWS_KEY, [...others, ...kept.filter((n) => !found.some((f) => f.key === n.key)), ...fresh]);
           }
         } catch {
           // One series that can't be found online doesn't stop the rest.
@@ -154,6 +222,34 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
       window.clearInterval(every);
     };
   }, [seriesCheck, seriesCheckDays]);
+}
+
+/**
+ * New in your series as it should be shown: each series' list looked at, so
+ * books now in the library are taken off (for good) and older finds get
+ * their pages. `shown` leaves out ignored books; `ignored` is only those.
+ */
+export function useLiveSeriesNews(refreshKey = 0) {
+  const { news } = useSeriesNews();
+  const [reviews, setReviews] = useState<Map<string, SeriesReview>>(new Map());
+  const names = [...new Set(news.map((n) => n.series))].sort().join("\u0000");
+  useEffect(() => {
+    let current = true;
+    const list = names ? names.split("\u0000") : [];
+    void Promise.all(list.map((name) => api.seriesReview(name).then((r) => [name, r] as const, () => null))).then((found) => {
+      if (!current) return;
+      setReviews(new Map(found.filter((f): f is readonly [string, SeriesReview] => f !== null)));
+    });
+    return () => {
+      current = false;
+    };
+  }, [names, refreshKey]);
+  const { kept, gone } = newsAgainst(news, reviews);
+  useEffect(() => {
+    if (gone.length) dropSeriesNews(gone);
+  }, [gone.join("\u0000")]);
+  const newest = [...kept].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
+  return { shown: newest.filter((n) => !n.ignored), ignored: newest.filter((n) => n.ignored), all: newest };
 }
 
 /** The news, the last check and how far a running one is, kept up to date. */

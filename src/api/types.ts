@@ -811,6 +811,17 @@ export interface SeriesEntry {
   authors: string[];
   coverUrl: string | null;
   source: string;
+  /** When it's out: "2027-03-04", "2027-03" or "2027". */
+  published?: string | null;
+  /** The pages the book was found on, one per source. */
+  links?: SourceLink[];
+}
+
+/** A page a source has for a book. */
+export interface SourceLink {
+  /** The source's name in words ("Audible"). */
+  site: string;
+  url: string;
 }
 
 /** A book found online for a watched author or book (watch.rs). */
@@ -1193,6 +1204,10 @@ export type CollectionRef =
   | { kind: "collection"; id: string }
   | { kind: "series"; name: string }
   | { kind: "smart"; smart: SmartKind };
+
+/** What the Compendium page can open: a collection, or New in your series (books
+ *  found online that aren't in the library, seriesCheck.ts), which lives in the app. */
+export type CompendiumRef = CollectionRef | { kind: "series_news" };
 
 export interface CollectionDetail {
   collection: CollectionSummary | null;

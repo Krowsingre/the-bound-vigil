@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
-import type { MissingBook, SeriesMatch, SeriesReview } from "../api/types";
+import type { BookPreview, MissingBook, SeriesMatch, SeriesReview } from "../api/types";
+import { bulkPlaces, placeChanges } from "../details/SeriesEditor";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
-import { clearSeriesNews, seriesNews } from "./seriesCheck";
+import { openContextMenu } from "../components/ContextMenu";
+import { missingMenu, openSource } from "./missingMenu";
+import { useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
@@ -48,6 +51,22 @@ export function useSeriesReview(name: string | null, author: string, refreshKey:
       setBusy(false);
     }
   };
+  // A series looked up before 0.195 has no pages for its missing books: looked up
+  // again quietly once when it's opened, so they can be opened in Nexus.
+  const lookedFor = useRef(new Set<string>());
+  useEffect(() => {
+    if (!name || !review || review.name !== name.trim() || !review.checkedAt || lookedFor.current.has(name)) return;
+    if (!review.missing.some((m) => m.source !== "you" && !m.links?.length)) return;
+    lookedFor.current.add(name);
+    let current = true;
+    api.findSeriesBooks(name, author).then(
+      (r) => current && setReview(r),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [name, author, review]);
   return { review, busy, run, find: () => void (name && run(() => api.findSeriesBooks(name, author))) };
 }
 
@@ -89,17 +108,18 @@ export function SeriesPanel({
   const { review, busy, run } = given ?? own;
   const [showHidden, setShowHidden] = useState(false);
   const [showRemoved, setShowRemoved] = useState(false);
-  const [adding, setAdding] = useState(false);
-  // Books the series check found since this series was last looked at: marked New here, then taken off Sanctum's row.
-  // Taken again whenever the panel shows another series, before that series' news is cleared.
-  const snapshot = (of: string) => ({ series: of, keys: new Set(seriesNews().filter((n) => n.series === of).map((n) => n.key)) });
-  const [taken, setTaken] = useState(() => snapshot(name));
-  const current = taken.series === name ? taken : snapshot(name);
-  if (current !== taken) setTaken(current);
-  const fresh = current.keys;
-  useEffect(() => {
-    if (fresh.size) clearSeriesNews(name);
-  }, [fresh, name]);
+  // Adding a book: one the list is missing, or one already in the Archive (embre, 2 December).
+  const [adding, setAdding] = useState<null | "missing" | { title: string; position: number | null }>(null);
+  const addFromArchive = (book: BookPreview, position: number | null) =>
+    void run(async () => {
+      await api.editDetails([book.id], placeChanges(bulkPlaces(book, name, position, true)));
+      return api.seriesReview(name);
+    }, true).then(() => setAdding(null));
+  // Books the series check found (New in your series), marked New here until
+  // they're in the library or ignored (embre, 2 December).
+  const toast = useToast();
+  const { news } = useSeriesNews();
+  const newsFor = new Map<string, SeriesNews>(news.filter((n) => n.series === name).map((n) => [n.key, n]));
 
   if (!review) return null;
   // Nothing to show until it has looked, or found a book that may belong.
@@ -161,18 +181,32 @@ export function SeriesPanel({
                   {showRemoved ? "Leave removed ones out" : `Show ${removedCount} removed`}
                 </button>
               )}
-              <button type="button" className="view-all" onClick={() => setAdding((a) => !a)}>
-                {adding ? "Cancel" : "Add a book the list is missing"}
-              </button>
+              {adding ? (
+                <button type="button" className="view-all" onClick={() => setAdding(null)}>
+                  Cancel
+                </button>
+              ) : (
+                <>
+                  <button type="button" className="view-all" onClick={() => setAdding("missing")}>
+                    Add missing book
+                  </button>
+                  <button type="button" className="view-all" onClick={() => setAdding({ title: "", position: null })}>
+                    Add book from Archive
+                  </button>
+                </>
+              )}
             </span>
           </div>
-          {adding && (
+          {adding === "missing" && (
             <AddMissing
               busy={busy}
               onAdd={(title, position) =>
-                void run(() => api.addSeriesBook(name, title, position, author ? [author] : [])).then(() => setAdding(false))
+                void run(() => api.addSeriesBook(name, title, position, author ? [author] : [])).then(() => setAdding(null))
               }
             />
+          )}
+          {adding && adding !== "missing" && (
+            <AddFromArchive key={`${adding.title}|${adding.position}`} series={name} busy={busy} title={adding.title} position={adding.position} onAdd={addFromArchive} />
           )}
           {visible.length > 0 && (
             <ul className="missing-row">
@@ -180,8 +214,9 @@ export function SeriesPanel({
                 <MissingCard
                   key={m.key}
                   book={m}
-                  isNew={fresh.has(m.key)}
+                  isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
+                  onMenu={(e) => openContextMenu(e, m.title, missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }) }))}
                   onHide={(hidden) => void run(() => api.hideSeriesBook(name, m.key, hidden))}
                   onRead={(read) => void run(() => api.markSeriesBookRead(name, m.key, read))}
                   onNotInSeries={m.source === "you" ? undefined : (removed) => void run(() => api.removeListedSeriesBook(name, m.key, removed))}
@@ -193,6 +228,75 @@ export function SeriesPanel({
         </div>
       )}
     </section>
+  );
+}
+
+/** Puts a book already in the Archive in this series at a number: as its series, or one more of its series. */
+function AddFromArchive({
+  series,
+  busy,
+  title,
+  position,
+  onAdd,
+}: {
+  series: string;
+  busy: boolean;
+  title: string;
+  position: number | null;
+  onAdd: (book: BookPreview, position: number | null) => void;
+}) {
+  const [search, setSearch] = useState(title);
+  const [number, setNumber] = useState(position === null ? "" : String(position));
+  const [books, setBooks] = useState<BookPreview[] | null>(null);
+  useEffect(() => {
+    let current = true;
+    const t = setTimeout(() => {
+      api
+        .getLibrary({ shelf: "all", sort: "title", search: search.trim() || null, formats: [], location: null, page: 0, pageSize: 30 })
+        .then((p) => current && setBooks(p.books), () => current && setBooks([]));
+    }, 150);
+    return () => {
+      current = false;
+      clearTimeout(t);
+    };
+  }, [search]);
+  const n = number.trim() ? Number(number.replace(",", ".")) : null;
+  const ok = n === null || (Number.isFinite(n) && n >= 0);
+  return (
+    <div className="series-add series-add-archive">
+      <div className="series-add-fields">
+        <input type="search" placeholder="Find the book in your Archive" aria-label="Find the book in your Archive" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+        <input type="text" inputMode="decimal" placeholder="Book number" aria-label="Book number" value={number} onChange={(e) => setNumber(e.target.value)} />
+      </div>
+      <ul className="add-books-list book-picker-list">
+        {books === null ? (
+          <li className="library-loading" aria-busy="true" />
+        ) : books.length === 0 ? (
+          <li className="muted">No books match.</li>
+        ) : (
+          books.map((b) => (
+            <li key={b.id}>
+              <button
+                type="button"
+                className="add-book"
+                disabled={busy || !ok}
+                title={`Put ${b.title} in ${series}${n !== null ? ` as book ${n}` : ""}`}
+                onClick={() => onAdd(b, n)}
+              >
+                <BookCover book={b} size="s" />
+                <span className="add-book-text">
+                  <span className="add-book-title">{b.title}</span>
+                  <span className="muted">
+                    {authorLine(b.authors)}
+                    {b.series ? ` · ${b.series}${b.seriesIndex != null ? ` ${b.seriesIndex}` : ""}` : ""}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
+    </div>
   );
 }
 
@@ -241,8 +345,11 @@ function MissingCard({
   onRead,
   onRemove,
   onNotInSeries,
+  onMenu,
 }: {
   book: MissingBook;
+  /** Its right-click menu. */
+  onMenu: (e: React.MouseEvent) => void;
   /** Found by the last series check. */
   isNew?: boolean;
   busy: boolean;
@@ -257,8 +364,16 @@ function MissingCard({
   useWatch(); // shown again when the watch list changes
   const watching = isWatchingBook(book.title);
   return (
-    <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`}>
-      <div className="cover cover-m missing-cover">
+    <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`} onContextMenu={onMenu}>
+      {/* A click opens the page it was found on, in Nexus (embre, 2 December). */}
+      <button
+        type="button"
+        className="cover cover-m missing-cover"
+        disabled={!book.links?.length}
+        title={book.links?.length ? `Open on ${book.links[0].site}` : undefined}
+        aria-label={book.links?.length ? `Open ${book.title} on ${book.links[0].site}` : book.title}
+        onClick={() => openSource(book)}
+      >
         <div className="cover-private" aria-hidden>
           <span className="cover-title">{book.title}</span>
         </div>
@@ -272,7 +387,7 @@ function MissingCard({
         <span className={`missing-badge${isNew && !book.read && !book.removed ? " is-new" : ""}`}>
           {book.removed ? "Not in series" : book.read ? "Read" : isNew ? "New" : "Missing"}
         </span>
-      </div>
+      </button>
       <span className="missing-title" title={book.title}>
         {book.title}
       </span>

@@ -18,3 +18,11 @@ export function showTabInDiscover(id: string) {
   tabWaiting.id = id;
   window.dispatchEvent(new Event(TAB_WAITING));
 }
+
+/** Sent to show Nexus with a page opened from somewhere with no way there of its own (a series' missing book). */
+export const OPEN_IN_NEXUS = "tbv:open-in-nexus";
+
+/** Opens a page in a new Nexus tab and goes to Nexus. */
+export function openInNexus(url: string) {
+  window.dispatchEvent(new CustomEvent<string>(OPEN_IN_NEXUS, { detail: url }));
+}

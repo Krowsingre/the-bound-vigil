@@ -35,6 +35,7 @@ export function Home({
   onLoaded,
   onOpenBook,
   onOpenCompendium,
+  onOpenSeriesNews,
   onOpenCollection,
 }: {
   refreshKey: number;
@@ -47,6 +48,8 @@ export function Home({
   onOpenBook: (bookId: string) => void;
   /** Opens one of the smart compendiums, for "View all". */
   onOpenCompendium: (kind: SmartKind) => void;
+  /** The New in your series smart compendium. */
+  onOpenSeriesNews?: () => void;
   /** Opens one of your collections. */
   onOpenCollection: (id: string) => void;
 }) {
@@ -137,7 +140,7 @@ export function Home({
   const goal = !activityHidden && (
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
   );
-  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} />;
+  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} onViewAll={onOpenSeriesNews} />;
   const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
   const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const sigils = <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
@@ -149,7 +152,6 @@ export function Home({
       <div className="home home-desk">
         {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
         {activity}
-        {seriesNews}
         <WatchNewsRow onOpenLink={openLink} />
         {goal && <div className="home-goal">{goal}</div>}
         {recent}
@@ -157,6 +159,8 @@ export function Home({
         {sigils}
         <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
         <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onViewAll={() => onNavigate("collections")} />
+        {/* A stripe under Suggested reading and Compendium (embre, 2 December). */}
+        {seriesNews}
       </div>
     );
 

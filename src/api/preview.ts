@@ -681,7 +681,17 @@ export function previewApi(): Api {
     findSeriesBooks: async (name, author) => {
       await new Promise((r) => setTimeout(r, 600));
       const titles = name.toLowerCase() === "sherlock holmes" ? HOLMES : Array.from({ length: 5 }, (_, i) => `${name}, book ${i + 1}`);
-      const list = titles.map((title, i) => ({ title, position: i + 1, authors: [author], coverUrl: null, source: "audible" }));
+      const list = titles.map((title, i) => ({
+        title,
+        position: i + 1,
+        authors: [author],
+        coverUrl: null,
+        source: "audible",
+        links: [
+          { site: "Audible", url: `https://www.audible.com/search?keywords=${encodeURIComponent(title)}` },
+          { site: "Google Books", url: `https://www.google.com/search?tbm=bks&q=${encodeURIComponent(title)}` },
+        ],
+      }));
       const old = seriesLists.get(name.toLowerCase());
       const byHand = old?.list.filter((e) => e.source === "you") ?? [];
       seriesLists.set(name.toLowerCase(), {
@@ -1211,7 +1221,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.194.0", version: "0.194.0", notes: "The Bound Vigil 0.194.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.195.0", version: "0.195.0", notes: "The Bound Vigil 0.195.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

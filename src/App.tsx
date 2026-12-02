@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSeriesSchedule } from "./library/seriesCheck";
 import { useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
-import type { CollectionRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
+import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
 import { isKindleList, KINDLE_CHANGED, KindleReviewDialog } from "./imports/KindleReview";
 import { ImportSeriesDialog, isArchive } from "./imports/ImportSeries";
 import { AddToCollectionHost } from "./collections/AddToCollection";
@@ -26,7 +26,7 @@ import { UpNextReplacementHost } from "./library/UpNextReplacement";
 import { TopFiveReplaceHost } from "./library/favourites";
 import { workspaceFrame } from "./shell/workspaceFrame";
 import { BROWSER_GO, BROWSER_PAGE, BROWSER_SWITCH, BrowserNav, BrowserSiteButton, navigateBrowserHistory, openInDiscover } from "./browse/Browser";
-import { showTabInDiscover } from "./browse/discoverQueue";
+import { OPEN_IN_NEXUS, showTabInDiscover } from "./browse/discoverQueue";
 import { PIP_RETURN } from "./browse/pipReturn";
 import { AddressSuggestions } from "./browse/AddressSuggestions";
 import { readBrowserPrefs, shortAddress } from "./browse/browserPrefs";
@@ -137,7 +137,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const scribeSideBySide = useSideBySide();
   /** A widget asking Scribe for a new note, or to show one. */
   const [scribeAsk, setScribeAsk] = useState<ScribeAsk | null>(null);
-  const [openCollection, setOpenCollection] = useState<CollectionRef | null>(null);
+  const [openCollection, setOpenCollection] = useState<CompendiumRef | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   /** A section of Attune to show once it opens. */
   const [settingsJump, setSettingsJump] = useState<string | null>(null);
@@ -463,7 +463,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, [runImport]);
 
   // App Back/Forward (Alt+Left/Right; Alt+Shift in Nexus), independent of webpage history.
-  type Place = { route: Route; collection: CollectionRef | null; details: typeof details; series: SeriesPlace | null };
+  type Place = { route: Route; collection: CompendiumRef | null; details: typeof details; series: SeriesPlace | null };
   const { back, forward } = useNavigationHistory<Place>(
     { route, collection: openCollection, details, series: seriesPlace },
     (place) => {
@@ -490,6 +490,18 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     navigate(requestedRoute);
     onRouteHandled?.();
   }, [requestedRoute, onRouteHandled, navigate]);
+  // A page asked for from a page with no way to Nexus of its own (a series' missing book).
+  useEffect(() => {
+    const open = (event: Event) => {
+      const url = (event as CustomEvent<string>).detail;
+      if (!url) return;
+      setReading(null);
+      navigate("catalogs");
+      openInDiscover(url);
+    };
+    window.addEventListener(OPEN_IN_NEXUS, open);
+    return () => window.removeEventListener(OPEN_IN_NEXUS, open);
+  }, [navigate]);
   useEffect(() => {
     const open = (event: Event) => {
       setReading(null);
@@ -535,6 +547,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, []);
   const openCompendium = useCallback((smart: SmartKind) => {
     setOpenCollection({ kind: "smart", smart });
+    setRoute("collections");
+  }, []);
+  const openSeriesNews = useCallback(() => {
+    setOpenCollection({ kind: "series_news" });
     setRoute("collections");
   }, []);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
@@ -849,6 +865,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onLoaded={onHomeLoaded}
               onOpenBook={openBook}
               onOpenCompendium={openCompendium}
+              onOpenSeriesNews={openSeriesNews}
               onOpenCollection={showCollection}
             />
           ) : route === "library" ? (

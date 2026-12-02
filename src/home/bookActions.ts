@@ -20,7 +20,7 @@ import { askUpNextReplacement } from "../library/UpNextReplacement";
 import { NO_FILTERS } from "../library/libraryView";
 import { isWeb } from "../api";
 import { bookDownload, isDownloading, tracked, wasStopped } from "../library/cloudDownloads";
-import { canWatch, isWatchingAuthor, unwatch, watchAuthor } from "../library/watchList";
+import { watchMenu } from "../library/watchList";
 import { askHide } from "../library/hidden";
 
 /** The PWA transfer controls are hidden while the PWA is disabled. */
@@ -164,10 +164,11 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
             icon: "search" as const,
             onSelect: () => showInLibrary(kindOf(book.format), { ...NO_FILTERS, ...audioTab(book), tab: "all", authors: [book.authors[0]] }),
           },
-          ...(canWatch() ? [watchAuthorItem(book.authors[0])] : []),
         ]
       : []),
     ] },
+    // Watch: the book, its author and its series (embre, 2 December).
+    ...[watchMenu(book)].filter((w): w is MenuEntry => w !== null),
     { label: "Share", icon: "share", submenu: [
     ...(isAudio(book.format) ? [] : [{ label: "Send to e-reader…", icon: "ereader" as const, onSelect: () => askSendToEreader([book]) }]),
     ...(canSendWithLocalSend ? [{ label: "Share with Grimoire…", icon: "upload" as const, onSelect: () => askSendWithLocalSend([book]) }] : []),
@@ -228,13 +229,6 @@ const onAudiobooksPage = () => !!document.querySelector(".audiobooks");
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
 export function bookContextMenu(book: BookPreview, actions: BookActions) {
   return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions));
-}
-
-/** Watch an author: their new books are news in Sanctum (watchList.ts). */
-function watchAuthorItem(author: string): MenuEntry {
-  return isWatchingAuthor(author)
-    ? { label: `Stop watching ${author}`, icon: "bell", onSelect: () => unwatch({ kind: "author", name: author, addedAt: "", known: [], primed: false }) }
-    : { label: `Watch ${author}`, icon: "bell", hint: "News when a new book is announced or out", onSelect: () => watchAuthor(author) };
 }
 
 function downloadItem(book: BookPreview, actions: BookActions): MenuEntry {
