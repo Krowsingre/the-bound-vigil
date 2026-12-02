@@ -798,3 +798,20 @@
   width: auto;
   padding: 6px 10px;
 }
+
+.series-numbering-list li {
+  cursor: grab;
+  user-select: none;
+}
+
+.series-numbering-list li.is-dragging {
+  cursor: grabbing;
+  opacity: 1;
+  background: var(--surface-sunk);
+}
+
+.series-numbering-list [data-drag-handle] {
+  touch-action: none;
+  padding: 4px;
+  margin: -4px;
+}

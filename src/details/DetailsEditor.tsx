@@ -435,6 +435,54 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
     }
   };
 
+  // Dragging a book in the starting number's list (embre, 2 December). Pointer events, not the
+  // page's drag and drop: Windows' web view hands that to TBV's file drop, so it never moved.
+  // A mouse drags a row from anywhere but its buttons; a finger from the handle, so the list still scrolls.
+  const numberList = useRef<HTMLOListElement>(null);
+  const numberDrag = useRef<{ ids: string[]; at: number; startY: number; moved: boolean } | null>(null);
+  const startNumberDrag = (e: React.PointerEvent<HTMLLIElement>, i: number) => {
+    const target = e.target as HTMLElement;
+    if (e.button !== 0 || target.closest("button")) return;
+    if (e.pointerType !== "mouse" && !target.closest("[data-drag-handle]")) return;
+    e.preventDefault();
+    // Held by the list, not the row: a row moved to its new place would let go of the pointer.
+    numberList.current?.setPointerCapture(e.pointerId);
+    numberDrag.current = { ids: numbered.map((b) => b.id), at: i, startY: e.clientY, moved: false };
+  };
+  const moveNumberDrag = (e: React.PointerEvent<HTMLOListElement>) => {
+    const drag = numberDrag.current;
+    const list = numberList.current;
+    if (!drag || !list) return;
+    if (!drag.moved) {
+      if (Math.abs(e.clientY - drag.startY) < 4) return;
+      drag.moved = true;
+      setDraggingAt(drag.at);
+    }
+    // Near the list's top or bottom edge, it scrolls along.
+    const box = list.getBoundingClientRect();
+    if (e.clientY < box.top + 24) list.scrollTop -= 8;
+    else if (e.clientY > box.bottom - 24) list.scrollTop += 8;
+    const rows = [...list.children] as HTMLElement[];
+    let to = 0;
+    rows.forEach((row, i) => {
+      if (i === drag.at) return;
+      const r = row.getBoundingClientRect();
+      if (e.clientY > r.top + r.height / 2) to++;
+    });
+    if (to === drag.at) return;
+    const ids = [...drag.ids];
+    const [moved] = ids.splice(drag.at, 1);
+    ids.splice(to, 0, moved);
+    drag.ids = ids;
+    drag.at = to;
+    setHandOrder(ids);
+    setNumberOrder("hand");
+    setDraggingAt(to);
+  };
+  const endNumberDrag = () => {
+    numberDrag.current = null;
+    setDraggingAt(null);
+  };
   const keys = useShortcuts();
   /** Saves this book, then goes on to the one before or after (embre, 2 December). */
   const move = (dir: 1 | -1) => {
@@ -575,37 +623,22 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
                                 ))}
                               </select>
                             </label>
-                            <ol className="series-numbering-list" aria-label="How the books will be numbered">
+                            <ol
+                              ref={numberList}
+                              className="series-numbering-list"
+                              aria-label="How the books will be numbered"
+                              onPointerMove={moveNumberDrag}
+                              onPointerUp={endNumberDrag}
+                              onPointerCancel={endNumberDrag}
+                              onLostPointerCapture={endNumberDrag}
+                            >
                               {numbered.map((book, i) => (
                                 <li
                                   key={book.id}
                                   className={draggingAt === i ? "is-dragging" : undefined}
-                                  onDragOver={(e) => {
-                                    if (draggingAt === null) return;
-                                    e.preventDefault();
-                                    if (draggingAt !== i) {
-                                      const ids = numbered.map((b) => b.id);
-                                      const [moved] = ids.splice(draggingAt, 1);
-                                      ids.splice(i, 0, moved);
-                                      setHandOrder(ids);
-                                      setNumberOrder("hand");
-                                      setDraggingAt(i);
-                                    }
-                                  }}
-                                  onDrop={(e) => e.preventDefault()}
+                                  onPointerDown={(e) => startNumberDrag(e, i)}
                                 >
-                                  <span
-                                    className="series-drag"
-                                    draggable
-                                    title="Drag to change the order"
-                                    aria-hidden
-                                    onDragStart={(e) => {
-                                      e.dataTransfer.effectAllowed = "move";
-                                      e.dataTransfer.setData("text/plain", book.title);
-                                      setDraggingAt(i);
-                                    }}
-                                    onDragEnd={() => setDraggingAt(null)}
-                                  >
+                                  <span className="series-drag" data-drag-handle title="Drag to change the order" aria-hidden>
                                     <Icon name="menu" size={14} />
                                   </span>
                                   <span className="series-numbering-number">{formatNumber(Number(bulkStart.trim().replace(",", ".")) + i)}</span>
