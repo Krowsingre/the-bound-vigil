@@ -13,6 +13,13 @@ use tauri::Manager;
 pub const MINIMIZED_ARG: &str = "--minimized";
 
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
+/// Opened by hand while starting minimized with Windows: it opens as usual instead.
+static OPENED_BY_HAND: AtomicBool = AtomicBool::new(false);
+
+/// Whether someone opened TBV themselves since it started (so a start at sign-in shouldn't stay minimized).
+pub fn opened_by_hand() -> bool {
+    OPENED_BY_HAND.load(Ordering::SeqCst)
+}
 /// Quit from the tray: the close that follows really ends TBV.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -71,12 +78,13 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 /// TBV was opened again while running (Windows): the running one comes
 /// forward, from the tray or minimized. Windows starting it at sign-in while
 /// it's already running does nothing. During the splash, the splash comes
-/// forward and TBV opens as usual when it's done.
+/// forward and TBV opens as usual (not minimized) when it's done.
 #[cfg(windows)]
 pub fn opened_again(app: &AppHandle, args: &[String]) {
     if args.iter().any(|a| a == MINIMIZED_ARG) {
         return;
     }
+    OPENED_BY_HAND.store(true, Ordering::SeqCst);
     if let Some(splash) = app.get_webview_window("splash") {
         let _ = splash.unminimize();
         let _ = splash.set_focus();
