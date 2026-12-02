@@ -356,7 +356,29 @@ let books: BookPreview[] = [
   book("Snow on the Bell", "The Ash Choir", { format: "mp3", audioType: "music", series: "Winter Songs", seriesIndex: 2, genres: ["Folk"] }),
   book("The Long Night", "The Ash Choir", { format: "mp3", audioType: "music", series: "Winter Songs", seriesIndex: 3, genres: ["Folk"] }),
   book("Voice memo, 3 March", "Unknown", { format: "m4a", audioType: "other" }),
+  // An omnibus of books 1 to 4, to look at its books inside and their covers.
+  book("The Sherlock Holmes Omnibus", "Arthur Conan Doyle", {
+    series: "Sherlock Holmes",
+    seriesIndex: 1,
+    seriesPlaces: [{ name: "Sherlock Holmes", number: 1, end: 4 }],
+    ...reading(0.38, 1),
+  }),
 ];
+
+/** Preview: each book's covers and the books inside an omnibus, kept while the page is open. */
+type PreviewCoverRow = { id: string; part: string; label: string; path: string; chosenAt: number };
+const coverStore = new Map<string, { rows: PreviewCoverRow[]; parts: Map<string, { done?: boolean; start?: number | null; startLabel?: string }> }>();
+function previewCovers(bookId: string) {
+  let kept = coverStore.get(bookId);
+  if (!kept) coverStore.set(bookId, (kept = { rows: [], parts: new Map() }));
+  return kept;
+}
+
+/** Preview: a drawn cover, as a picture the cover shows. */
+function drawnCover(title: string, note: string, hue: number): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="450"><rect width="300" height="450" fill="hsl(${hue} 32% 26%)"/><rect x="18" y="18" width="264" height="414" fill="none" stroke="hsl(${hue} 40% 70%)" stroke-width="2"/><text x="150" y="190" fill="hsl(${hue} 50% 88%)" font-family="Georgia" font-size="26" text-anchor="middle">${title}</text><text x="150" y="250" fill="hsl(${hue} 30% 75%)" font-family="Georgia" font-size="18" text-anchor="middle">${note}</text></svg>`;
+  return "data:image/svg+xml," + encodeURIComponent(svg);
+}
 
 // Sample audiobooks are short, so the preview plays them as silence of the right length.
 const audioParts = new Map<string, { chapters: string[]; parts: number[] }>([
@@ -681,17 +703,7 @@ export function previewApi(): Api {
     findSeriesBooks: async (name, author) => {
       await new Promise((r) => setTimeout(r, 600));
       const titles = name.toLowerCase() === "sherlock holmes" ? HOLMES : Array.from({ length: 5 }, (_, i) => `${name}, book ${i + 1}`);
-      const list = titles.map((title, i) => ({
-        title,
-        position: i + 1,
-        authors: [author],
-        coverUrl: null,
-        source: "audible",
-        links: [
-          { site: "Audible", url: `https://www.audible.com/search?keywords=${encodeURIComponent(title)}` },
-          { site: "Google Books", url: `https://www.google.com/search?tbm=bks&q=${encodeURIComponent(title)}` },
-        ],
-      }));
+      const list = titles.map((title, i) => ({ title, position: i + 1, authors: [author], coverUrl: null, source: "audible" }));
       const old = seriesLists.get(name.toLowerCase());
       const byHand = old?.list.filter((e) => e.source === "you") ?? [];
       seriesLists.set(name.toLowerCase(), {
@@ -1221,7 +1233,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.195.0", version: "0.195.0", notes: "The Bound Vigil 0.195.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.196.0", version: "0.196.0", notes: "The Bound Vigil 0.196.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1451,6 +1463,88 @@ export function previewApi(): Api {
       // Sample covers are drawn, so the first copy's stands in for the largest.
       bookIds.forEach(find);
       return bookIds.length - 1;
+    },
+    bookCovers: async (bookId) => {
+      const b = find(bookId);
+      const kept = previewCovers(bookId);
+      const place = b.seriesPlaces?.find((p) => p.number != null && p.end != null);
+      const numbers: number[] = [];
+      if (place?.number != null && place.end != null) for (let n = place.number; n <= place.end; n++) numbers.push(n);
+      const titles = ["A Study in Scarlet", "The Sign of the Four", "The Adventures of Sherlock Holmes", "The Memoirs of Sherlock Holmes"];
+      const parts = numbers.map((n, i) => {
+        const part = String(n);
+        const mine = kept.parts.get(part);
+        const own = library().find((o) => o.id !== bookId && o.series === place?.name && o.seriesIndex === n);
+        const doneBy = mine?.done ? ("ticked" as const) : own?.status === "read" ? ("own copy" as const) : null;
+        const label = `Book ${["One", "Two", "Three", "Four"][i]}: ${titles[i]}`;
+        const start = mine && "start" in mine ? (mine.start ?? null) : i / 4 + 0.01;
+        return { part, number: n, title: titles[i] ?? "", start, startLabel: mine && "start" in mine ? (mine.startLabel ?? "") : label, done: !!doneBy, doneBy, ownBookId: own?.id ?? null };
+      });
+      const started = b.status === "in_progress" || parts.some((p) => p.done);
+      const current = started && b.status !== "read" ? (parts.find((p) => !p.done)?.part ?? "") : "";
+      const group = (part: string) => {
+        const rows = kept.rows.filter((r) => r.part === part);
+        const picked = rows.filter((r) => r.chosenAt).sort((x, y) => y.chosenAt - x.chosenAt)[0] ?? (part ? rows[0] : undefined);
+        const list = rows.map((r) => ({ id: r.id, label: r.label, path: r.path, chosen: r === picked, original: false }));
+        return part ? list : [{ id: "orig", label: "Original cover", path: drawnCover(b.title.slice(0, 22), "Original cover", 210), chosen: !picked, original: true }, ...list];
+      };
+      return {
+        groups: [{ part: "", label: parts.length ? "The omnibus" : "This book", covers: group("") }, ...parts.map((p) => ({ part: p.part, label: `Book ${p.part}`, covers: group(p.part) }))],
+        current,
+        omnibus: place
+          ? {
+              series: place.name,
+              parts,
+              contents: [{ label: "Title page", fraction: 0 }, ...titles.map((t, i) => ({ label: `Book ${["One", "Two", "Three", "Four"][i]}: ${t}`, fraction: i / 4 + 0.01 }))],
+            }
+          : null,
+      };
+    },
+    addBookCoverFromDevice: async (bookId, part) => {
+      const kept = previewCovers(bookId);
+      kept.rows.push({ id: `c${kept.rows.length + 1}`, part, label: "Your picture", path: drawnCover("Variant", `Cover ${kept.rows.length + 2}`, 20 + kept.rows.length * 70), chosenAt: Date.now() });
+      return true;
+    },
+    addBookCoverPicture: async (bookId, part, label) => {
+      const kept = previewCovers(bookId);
+      const id = `c${kept.rows.length + 1}`;
+      kept.rows.push({ id, part, label, path: drawnCover("From the book", label, 120), chosenAt: Date.now() });
+      return id;
+    },
+    chooseBookCover: async (bookId, coverId) => {
+      const kept = previewCovers(bookId);
+      const row = kept.rows.find((r) => r.id === coverId);
+      if (row) row.chosenAt = Date.now();
+      else kept.rows.filter((r) => r.part === "").forEach((r) => (r.chosenAt = 0));
+    },
+    renameBookCover: async (coverId, label) => {
+      for (const kept of coverStore.values()) kept.rows.filter((r) => r.id === coverId).forEach((r) => (r.label = label));
+    },
+    removeBookCover: async (bookId, coverId) => {
+      const kept = previewCovers(bookId);
+      kept.rows = kept.rows.filter((r) => r.id !== coverId);
+    },
+    setOmnibusPartDone: async (bookId, part, done) => {
+      const kept = previewCovers(bookId);
+      kept.parts.set(part, { ...kept.parts.get(part), done });
+    },
+    setOmnibusPartStart: async (bookId, part, start, startLabel) => {
+      const kept = previewCovers(bookId);
+      kept.parts.set(part, { ...kept.parts.get(part), start, startLabel });
+    },
+    omnibusContents: async () => [],
+    omnibusReached: async () => false,
+    fillOmnibusCovers: async (bookId) => {
+      const kept = previewCovers(bookId);
+      const hues = [350, 30, 150, 260];
+      let added = 0;
+      ["1", "2", "3", "4"].forEach((part, i) => {
+        if (kept.rows.some((r) => r.part === part)) return;
+        const label = i < 2 ? "From your copy" : "Found online";
+        kept.rows.push({ id: `c${kept.rows.length + 1}`, part, label, path: drawnCover(`Book ${part}`, label, hues[i]), chosenAt: 0 });
+        added++;
+      });
+      return added;
     },
     bookDetails: async (bookId) => ({
       book: find(bookId),

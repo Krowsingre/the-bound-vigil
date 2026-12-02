@@ -505,6 +505,22 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
+        name: "book_cover",
+        table: "book_covers",
+        keys: &["id"],
+        cols: &["book_id", "part", "label", "picture", "chosen_at", "created_at", "updated_at", "deleted_at"],
+        category: Category::Library,
+        creates: true,
+    },
+    Kind {
+        name: "omnibus_part",
+        table: "omnibus_parts",
+        keys: &["book_id", "part"],
+        cols: &["title", "start", "start_label", "done_at", "updated_at"],
+        category: Category::Progress,
+        creates: true,
+    },
+    Kind {
         name: "custom_theme",
         table: "custom_themes",
         keys: &["id"],
@@ -2012,6 +2028,8 @@ impl Library {
             "browser_session" => named(if gone { "Discover session removed" } else { "Discover session" }, text("name")),
             "quick_link" => named("Quick link", text("title")),
             "sanctum_link" => named("Sanctum link", text("title")),
+            "book_cover" => named(if gone { "Cover removed" } else { "Cover" }, text("label")),
+            "omnibus_part" => "A book inside an omnibus".into(),
             "custom_theme" => named(if gone { "Theme removed" } else { "Theme" }, text("name")),
             "alike_ignored" => named(if gone { "Find alike group back" } else { "Find alike group ignored" }, text("name")),
             "book_translation" => "Part of a translated book".into(),
@@ -2332,6 +2350,8 @@ impl Library {
             "bookmark_folder" => format!("The bookmark folder {}", field("name").unwrap_or_default()),
             "quick_link" => format!("The Quick Link {}", field("title").unwrap_or_default()),
             "sanctum_link" => format!("The Sanctum link {}", field("title").unwrap_or_default()),
+            "book_cover" => format!("One of the covers{}", book(data.and_then(|d| d.get("book_id")))?),
+            "omnibus_part" => format!("Book {} inside{}", key.get(1).and_then(Value::as_str).unwrap_or_default(), book(key.first())?),
             "custom_theme" => format!("The theme {}", field("name").unwrap_or_default()),
             "alike_ignored" => format!("The ignored Find alike group {}", field("name").unwrap_or_default()),
             "book_translation" => format!("Part of a translation{}", book(key.first())?),
@@ -2403,6 +2423,8 @@ impl Library {
         }
         // Sanctum's Quick links sync with the library, their pictures too.
         sources.push("SELECT picture FROM sanctum_links WHERE deleted_at IS NULL");
+        // And a book's covers (variants, and those of the books inside an omnibus).
+        sources.push("SELECT picture FROM book_covers WHERE deleted_at IS NULL");
         // Covers of books being written travel with notes, and so do the
         // originals Scribe books were imported from.
         if options.notes {
@@ -2905,6 +2927,8 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "bookmark_folder" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Folder removed".into() } else { short(text("name")) },
         "quick_link" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Quick Link removed".into() } else { short(text("url")) },
         "sanctum_link" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Sanctum link removed".into() } else { short(text("target")) },
+        "book_cover" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Cover removed".into() } else if text("chosen_at").is_empty() { short(text("label")) } else { format!("Showing {}", short(text("label"))) },
+        "omnibus_part" => if text("done_at").is_empty() { "Not read yet".into() } else { "Read".into() },
         "custom_theme" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Theme removed".into() } else { short(text("name")) },
         "alike_ignored" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Brought back".into() } else { short(text("name")) },
         "book_translation" => "Translated part".into(),
@@ -3568,6 +3592,9 @@ fn files(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions,
                 fetches.push((path, local, "A collection picture".into(), None));
             }
         }
+        for (path, local) in library.book_cover_pictures_missing()? {
+            fetches.push((path, local, "One of a book's covers".into(), None));
+        }
     }
     // Originals of Scribe books come down to computers, once they're in the
     // cloud; a phone, short of room, leaves them there.
@@ -3682,6 +3709,9 @@ fn files(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions,
             report.files_received += 1;
         }
     }
+    // A cover chosen on another device, or an omnibus's next book, shows
+    // here too, now its picture is here. Never holds up the sync.
+    let _ = lock()?.show_chosen_covers();
 
     send(lock, tell, remote, lane, report, send_last)
 }

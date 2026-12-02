@@ -403,7 +403,9 @@ mod tests {
         assert_ne!(fetched, own);
         assert!(!std::path::Path::new(&own).exists());
         // A second one replaces the first, and the book's own is still kept.
-        assert!(library.replace_cover(&id, &png()).unwrap());
+        let mut other = Vec::new();
+        image::RgbImage::from_pixel(4, 6, image::Rgb([40, 40, 200])).write_to(&mut std::io::Cursor::new(&mut other), image::ImageFormat::Png).unwrap();
+        assert!(library.replace_cover(&id, &other).unwrap());
         assert!(!std::path::Path::new(&fetched).exists());
 
         library.reset_details(&id, true).unwrap();

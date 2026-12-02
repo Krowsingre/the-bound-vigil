@@ -16,6 +16,7 @@ pub mod browse;
 pub mod canva;
 pub mod collections;
 pub mod copycheck;
+pub mod covers;
 pub mod custom_themes;
 pub mod data;
 pub mod epub;

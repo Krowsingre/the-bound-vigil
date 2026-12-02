@@ -39,7 +39,6 @@ export const deleteWarning = (many = false) =>
 
 export function BookDialogsHost({ onChanged }: { onChanged: () => void }) {
   const [ask, setAsk] = useState<Ask | null>(null);
-  const toast = useToast();
   useEffect(() => {
     listener = setAsk;
     return () => {
@@ -52,12 +51,53 @@ export function BookDialogsHost({ onChanged }: { onChanged: () => void }) {
     if (changed) onChanged();
   };
   if (ask.kind === "tags") return <TagsDialog key={ask.book.id} books={[ask.book]} onClose={close} />;
-  const { book } = ask;
-  const removing = ask.kind === "remove";
+  return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} close={close} />;
+}
+
+/** An omnibus in the library that also holds this book, if there is one (embre, 2 December). */
+function useHeldBy(book: BookPreview) {
+  const [omnibus, setOmnibus] = useState<BookPreview | null>(null);
+  useEffect(() => {
+    const series = book.series;
+    const number = book.seriesIndex;
+    if (!series || number == null || isWeb) return;
+    let current = true;
+    api.seriesReview(series).then(
+      (review) => {
+        const holder = review.ownedBooks.find(
+          (o) => o.book.id !== book.id && o.place?.number != null && o.place.end != null && number >= o.place.number && number <= o.place.end,
+        );
+        if (current) setOmnibus(holder?.book ?? null);
+      },
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [book]);
+  return omnibus;
+}
+
+function DeleteDialog({ book, removing, close }: { book: BookPreview; removing: boolean; close: (changed: boolean) => void }) {
+  const toast = useToast();
+  const heldBy = useHeldBy(book);
+  const warning = removing ? removeWarning() : deleteWarning();
   return (
     <ConfirmDialog
       title={removing ? `Remove “${book.title}” from your library?` : `Delete “${book.title}”?`}
-      body={removing ? removeWarning() : deleteWarning()}
+      body={
+        heldBy ? (
+          <>
+            <p className="muted">{warning}</p>
+            <p className="muted">
+              Your omnibus “{heldBy.title}” holds this book too, so the series still counts it. To keep its cover with the omnibus, use Copy covers from your books on the omnibus's
+              page first.
+            </p>
+          </>
+        ) : (
+          warning
+        )
+      }
       confirm={removing ? "Remove from library" : "Delete"}
       danger
       onCancel={() => close(false)}

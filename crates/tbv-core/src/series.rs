@@ -354,7 +354,7 @@ pub struct Approval {
 }
 
 /// "3" rather than "3.0", "2.5" as it is.
-fn number_text(n: f64) -> String {
+pub(crate) fn number_text(n: f64) -> String {
     if n.fract() == 0.0 {
         format!("{}", n as i64)
     } else {
@@ -580,6 +580,12 @@ fn toggle(list: &mut Vec<String>, key: &str, on: bool) {
 }
 
 impl Library {
+    /// Every book of the series list found online (none when it was never
+    /// looked up), whether or not the library has it.
+    pub(crate) fn series_list(&self, name: &str) -> Result<Vec<SeriesEntry>> {
+        Ok(self.saved_series(name)?.map(|s| s.books).unwrap_or_default())
+    }
+
     fn saved_series(&self, name: &str) -> Result<Option<Saved>> {
         let row = self
             .conn

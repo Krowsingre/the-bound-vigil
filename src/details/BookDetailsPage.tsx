@@ -5,10 +5,9 @@ import { authorName } from "../lib/authorNames";
 import { useDownloadsChanging } from "../library/cloudDownloads";
 import { useEffect, useMemo, useState } from "react";
 import { api, isAndroid, isApp, isIOS } from "../api";
-import type { BookDetails, BookFile, DetailField, DetailFieldName } from "../api/types";
+import type { BookCovers, BookDetails, BookFile, DetailField, DetailFieldName } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { useAppSettings } from "../settings/appSettings";
-import { BookCover } from "../components/BookCover";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
@@ -25,6 +24,7 @@ import { LocationsRow } from "./LocationsRow";
 import { PairRow } from "./PairRow";
 import { FindAlikeRow } from "./FindAlikeRow";
 import { SeriesRow } from "./SeriesRow";
+import { BooksInside, CoverWithArrows, CoversSection } from "./BookCovers";
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: BookDetails };
 
@@ -103,6 +103,19 @@ export function BookDetailsPage({
     api.bookFiles(bookId).then(
       (list) => current && setFiles(list),
       () => current && setFiles([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [bookId, refreshKey, reload]);
+
+  // Its covers (variants, and the books inside an omnibus).
+  const [covers, setCovers] = useState<BookCovers | null>(null);
+  useEffect(() => {
+    let current = true;
+    api.bookCovers(bookId).then(
+      (c) => current && setCovers(c),
+      () => current && setCovers(null),
     );
     return () => {
       current = false;
@@ -188,7 +201,7 @@ export function BookDetailsPage({
       {back}
       <div className="details-layout">
         <aside className="details-side" data-item-menu>
-          <BookCover book={book} size="l" onExpand={privacy.on ? undefined : setExpandedCover} />
+          <CoverWithArrows book={book} covers={privacy.on ? null : covers} onExpand={privacy.on ? undefined : setExpandedCover} onChanged={refresh} />
           {expandedCover && !privacy.on && (
             <div className="dialog-backdrop book-cover-preview" role="dialog" aria-modal="true" aria-label={"Cover for " + book.title}
               onPointerDown={(event) => { if (event.target === event.currentTarget) setExpandedCover(null); }}
@@ -328,9 +341,13 @@ export function BookDetailsPage({
             </dl>
           </section>
 
+          {covers?.omnibus && <BooksInside book={book} covers={covers} onChanged={refresh} hidePictures={privacy.on} />}
+
           {kind !== "music" && groupPlaces(placesOf(book)).map(({ name }, _, all) => (
             <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled={all.length > 1} />
           ))}
+
+          {covers && !privacy.on && <CoversSection book={book} covers={covers} onChanged={refresh} />}
 
           <section className="details-section">
             <h2>Tags and collections</h2>
