@@ -106,6 +106,7 @@ fn show(app: &AppHandle) {
 /// Quit from the tray: closes the main window the usual way, so reading places are saved first.
 #[cfg(desktop)]
 fn quit(app: &AppHandle) {
+    crate::errlog::write("close", "Quit chosen in the tray");
     QUITTING.store(true, Ordering::SeqCst);
     match app.get_webview_window("main") {
         Some(main) => {

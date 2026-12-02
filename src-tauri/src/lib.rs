@@ -8,6 +8,7 @@ mod audio;
 mod background_sync;
 mod blocklists;
 mod eject;
+mod errlog;
 mod browser;
 mod canva;
 mod cloud;
@@ -818,6 +819,7 @@ fn supported_formats() -> Vec<&'static str> {
 #[cfg(windows)]
 #[tauri::command]
 async fn quit_app(app: tauri::AppHandle) -> CommandResult<()> {
+    errlog::write("close", "the page finished saving and asked to quit");
     windows_quit::finish(app);
     Ok(())
 }
@@ -2527,6 +2529,8 @@ pub fn run() {
             });
             let data_dir = app.path().app_data_dir()?;
             let cache_dir = app.path().app_cache_dir()?;
+            // Before anything else, so whatever goes wrong is written down (embre, 2 December).
+            errlog::start(&data_dir, &app.package_info().version.to_string());
             // Discover's shared block lists, kept fresh in the background (Android has no browser yet).
             #[cfg(not(target_os = "android"))]
             blocklists::start(cache_dir.join("Block lists"));
@@ -2809,6 +2813,8 @@ pub fn run() {
             delete_now,
             forget_deleted,
             allow_blocked_once,
+            errlog::log_error,
+            errlog::log_file,
             forget_deleted_many,
             hidden::set_hidden,
             hidden::hidden_count,
@@ -3147,6 +3153,12 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while running The Bound Vigil")
         .run(|_app, _event| {
+            // Every way TBV ends, in the error log.
+            match &_event {
+                tauri::RunEvent::ExitRequested { code, .. } => errlog::write("close", &format!("exit requested (code {code:?})")),
+                tauri::RunEvent::Exit => errlog::write("close", "TBV ended"),
+                _ => {}
+            }
             // A book shared to TBV from another app, on iPhone and iPad.
             #[cfg(target_os = "ios")]
             if let tauri::RunEvent::Opened { urls } = &_event {
