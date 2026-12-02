@@ -73,6 +73,51 @@ const samePlaces = (json: string | null | undefined) => {
 const toForm = (field: DetailFieldName, value: string | null) => (isList(field) ? listOf(value) : (value ?? ""));
 const fromForm = (value: string | string[]) => (Array.isArray(value) ? JSON.stringify(value) : value);
 
+/** How a starting number counts the chosen books (embre, 2 December). */
+export type NumberOrder = "title" | "number" | "published" | "chosen" | "hand";
+
+const NUMBER_ORDERS: { value: NumberOrder; label: string }[] = [
+  { value: "title", label: "By title" },
+  { value: "number", label: "By the number each has now" },
+  { value: "published", label: "By publication date" },
+  { value: "chosen", label: "In the order you chose them" },
+  { value: "hand", label: "Your own order" },
+];
+
+const formatNumber = (n: number) => String(Number(n.toFixed(2)));
+
+/**
+ * The books in the order a starting number counts them. Titles compare with
+ * their numbers as numbers ("Book 2" before "Book 10"); books with no number
+ * or date go last, in the order chosen.
+ */
+export function orderForNumbering(
+  books: BookPreview[],
+  order: Exclude<NumberOrder, "hand">,
+  detail: (book: BookPreview, field: "series_index" | "published") => string | null,
+): BookPreview[] {
+  const list = books.map((book, i) => ({ book, i }));
+  const last = (a: number | null, b: number | null) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : a - b);
+  if (order === "title") list.sort((a, b) => a.book.title.localeCompare(b.book.title, undefined, { numeric: true, sensitivity: "base" }) || a.i - b.i);
+  if (order === "number") {
+    const num = (book: BookPreview) => {
+      const raw = detail(book, "series_index") ?? (book.seriesIndex === null ? null : String(book.seriesIndex));
+      const n = raw === null || raw === "" ? NaN : Number(raw);
+      return Number.isFinite(n) ? n : null;
+    };
+    list.sort((a, b) => last(num(a.book), num(b.book)) || a.i - b.i);
+  }
+  if (order === "published") {
+    const when = (book: BookPreview) => {
+      const raw = detail(book, "published");
+      const t = raw ? Date.parse(raw.length === 4 ? `${raw}-01-01` : raw) : NaN;
+      return Number.isFinite(t) ? t : null;
+    };
+    list.sort((a, b) => last(when(a.book), when(b.book)) || a.i - b.i);
+  }
+  return list.map(({ book }) => book);
+}
+
 /** Editing one book among others (a book right-clicked inside a selection, or in an open series stack): where it is, and the way on. */
 export interface EditStep {
   at: number;
@@ -128,6 +173,10 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   const [startedPlaces, setStartedPlaces] = useState("[]");
   const [bulkName, setBulkName] = useState("");
   const [bulkStart, setBulkStart] = useState("");
+  // The order a starting number counts in (embre, 2 December): chosen from the menu, or dragged by hand.
+  const [numberOrder, setNumberOrder] = useState<NumberOrder>("title");
+  const [handOrder, setHandOrder] = useState<string[] | null>(null);
+  const [draggingAt, setDraggingAt] = useState<number | null>(null);
   // What the library has, to finish typing from.
   const suggested = {
     series: useSuggestions("series"),
@@ -207,6 +256,19 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   const typedFor = (book: BookPreview, field: DetailFieldName, typed: string | string[]) =>
     Array.isArray(typed) && modeOf(field) === "add" ? joined(listNow(book, field), typed) : typed;
 
+  /** The chosen books in the order the starting number counts them. */
+  const numbered: BookPreview[] = (() => {
+    if (!many) return books;
+    if (numberOrder === "hand" && handOrder) {
+      const byId = new Map<string, BookPreview>(books.map((b) => [b.id, b]));
+      return handOrder.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []));
+    }
+    return orderForNumbering(books, numberOrder === "hand" ? "chosen" : numberOrder, (book, field) => {
+      const f = each?.get(book.id)?.find((x) => x.field === field);
+      return f ? effective(f) : null;
+    });
+  })();
+
   const changes = (book: BookPreview): DetailChange[] => {
     if (many)
       return [...chosen].flatMap((field) => {
@@ -218,7 +280,7 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
           const start = typed ? Number(typed) : null;
           if (start !== null && (!Number.isFinite(start) || start < 0 || start >= 100_000))
             throw new Error("The starting number should be a number, like 1.");
-          const number = start === null ? null : start + books.indexOf(book);
+          const number = start === null ? null : start + numbered.findIndex((b) => b.id === book.id);
           return placeChanges(bulkPlaces(book, name, number, modeOf("series") === "add"));
         }
         const v = values[field] ?? (isList(field) ? [] : "");
@@ -493,8 +555,83 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
                             : modeOf("series") === "add"
                               ? "Joins the series each book is in; a book with none gets it as its main series."
                               : "Becomes each book's only series."}
-                          {bulkStart.trim() ? " Numbered in the order you chose them." : ""}
                         </span>
+                        {bulkStart.trim() && Number.isFinite(Number(bulkStart.trim().replace(",", "."))) && (
+                          <div className="series-numbering">
+                            <label className="series-numbering-order">
+                              <span>Order</span>
+                              <select
+                                value={numberOrder}
+                                onChange={(e) => {
+                                  setNumberOrder(e.target.value as NumberOrder);
+                                  set("series", bulkName);
+                                }}
+                              >
+                                {NUMBER_ORDERS.filter((o) => o.value !== "hand" || numberOrder === "hand").map((o) => (
+                                  <option key={o.value} value={o.value}>
+                                    {o.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <ol className="series-numbering-list" aria-label="How the books will be numbered">
+                              {numbered.map((book, i) => (
+                                <li
+                                  key={book.id}
+                                  className={draggingAt === i ? "is-dragging" : undefined}
+                                  onDragOver={(e) => {
+                                    if (draggingAt === null) return;
+                                    e.preventDefault();
+                                    if (draggingAt !== i) {
+                                      const ids = numbered.map((b) => b.id);
+                                      const [moved] = ids.splice(draggingAt, 1);
+                                      ids.splice(i, 0, moved);
+                                      setHandOrder(ids);
+                                      setNumberOrder("hand");
+                                      setDraggingAt(i);
+                                    }
+                                  }}
+                                  onDrop={(e) => e.preventDefault()}
+                                >
+                                  <span
+                                    className="series-drag"
+                                    draggable
+                                    title="Drag to change the order"
+                                    aria-hidden
+                                    onDragStart={(e) => {
+                                      e.dataTransfer.effectAllowed = "move";
+                                      e.dataTransfer.setData("text/plain", book.title);
+                                      setDraggingAt(i);
+                                    }}
+                                    onDragEnd={() => setDraggingAt(null)}
+                                  >
+                                    <Icon name="menu" size={14} />
+                                  </span>
+                                  <span className="series-numbering-number">{formatNumber(Number(bulkStart.trim().replace(",", ".")) + i)}</span>
+                                  <span className="series-numbering-title">{book.title}</span>
+                                  <span className="series-numbering-moves">
+                                    <button type="button" className="icon-btn" aria-label={`Move “${book.title}” up`} disabled={i === 0} onClick={() => {
+                                      const ids = numbered.map((b) => b.id);
+                                      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                                      setHandOrder(ids);
+                                      setNumberOrder("hand");
+                                    }}>
+                                      <Icon name="chevronUp" size={14} />
+                                    </button>
+                                    <button type="button" className="icon-btn" aria-label={`Move “${book.title}” down`} disabled={i + 1 === numbered.length} onClick={() => {
+                                      const ids = numbered.map((b) => b.id);
+                                      [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
+                                      setHandOrder(ids);
+                                      setNumberOrder("hand");
+                                    }}>
+                                      <Icon name="chevronDown" size={14} />
+                                    </button>
+                                  </span>
+                                </li>
+                              ))}
+                            </ol>
+                          </div>
+                        )}
                       </>
                     ) : (
                       <SeriesEditor rows={seriesRows ?? []} onChange={setSeriesRows} all={suggested.series ?? []} />

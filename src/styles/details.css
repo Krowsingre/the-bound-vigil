@@ -727,3 +727,69 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+
+/* A starting number's preview: each chosen book with the number it will get, in an order that can be chosen or dragged. */
+.series-numbering {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.series-numbering-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.series-numbering-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m, 8px);
+}
+
+.series-numbering-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.series-numbering-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.series-numbering-list li.is-dragging {
+  opacity: 0.5;
+}
+
+.series-numbering-number {
+  flex: none;
+  min-width: 2.5em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.series-numbering-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.series-numbering-moves {
+  display: inline-flex;
+  flex: none;
+}
+
+.series-numbering-moves .icon-btn {
+  width: 26px;
+  height: 26px;
+}
