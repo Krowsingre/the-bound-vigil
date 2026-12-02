@@ -1330,6 +1330,11 @@ impl Library {
         }
         if returned {
             self.add_to_previously_deleted(&book_id)?;
+        } else if forgotten.is_some() {
+            // Brought back on purpose ("Add anyway"): it goes in the Archive like
+            // any book, never left in Previously deleted from an earlier return
+            // (a book put in the bin keeps its collections; embre, 2 December).
+            self.remove_from_collection(crate::collections::PREVIOUSLY_DELETED, &book_id)?;
         }
         Ok(ImportResult::Imported { path, book_id, title, returned })
     }
