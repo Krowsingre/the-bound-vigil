@@ -28,6 +28,27 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
     }
     changedAny.current = false;
   };
+  if (ask.kind === "edit" && ask.around) {
+    // One book among others: Previous and Next step through them, from the one asked for.
+    const list = ask.around;
+    const start = Math.max(0, list.findIndex((b) => b.id === ask.books[0].id));
+    const here = Math.min(list.length - 1, start + at);
+    return (
+      <DetailsEditor
+        key={list[here].id}
+        books={[list[here]]}
+        step={{
+          at: here,
+          of: list.length,
+          onMove: (dir, changed) => {
+            if (changed) changedAny.current = true;
+            setAt(here + dir - start);
+          },
+        }}
+        onClose={close}
+      />
+    );
+  }
   if (ask.kind === "edit") return <DetailsEditor key={ask.books.map((b) => b.id).join()} books={ask.books} onClose={close} />;
   if (ask.kind === "album") return <AlbumDialog key={ask.books.map((b) => b.id).join()} books={ask.books} ungroup={ask.ungroup} onClose={close} />;
   if (ask.kind === "fetch") return <FetchDetails key={ask.book.id} book={ask.book} onClose={close} />;

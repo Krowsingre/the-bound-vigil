@@ -6,7 +6,7 @@ import type { LibraryView } from "../library/libraryView";
 
 /** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
-  | { kind: "edit"; books: BookPreview[]; onDone?: () => void }
+  | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: BookPreview[] }
   | { kind: "fetch"; book: BookPreview; onDone?: () => void }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
@@ -24,9 +24,13 @@ export function showInLibrary(kind: ItemKind, change: Partial<LibraryView>) {
   libraryListener?.(kind, change);
 }
 
-/** Edits one book's details, or the same details on many books at once. */
-export function askEditDetails(books: BookPreview[], onDone?: () => void) {
-  if (books.length) dialogListener?.({ kind: "edit", books, onDone });
+/**
+ * Edits one book's details, or the same details on many books at once. `around`:
+ * the books one book is edited among (a selection it's in, or its open series
+ * stack), stepped through with Previous and Next (embre, 2 December).
+ */
+export function askEditDetails(books: BookPreview[], onDone?: () => void, around?: BookPreview[]) {
+  if (books.length) dialogListener?.({ kind: "edit", books, onDone, around: books.length === 1 && around && around.length > 1 ? around : undefined });
 }
 
 /** Looks a book up online and keeps what the person picks. */

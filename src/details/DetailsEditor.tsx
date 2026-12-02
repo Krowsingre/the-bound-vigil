@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
 import { counted } from "../lib/counted";
+import { useShortcuts } from "../lib/shortcuts";
+import { Icon } from "../components/Icon";
 import { api } from "../api";
 import type { BookPreview, DetailChange, DetailField, DetailFieldName, SeriesPlace } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -71,7 +73,15 @@ const samePlaces = (json: string | null | undefined) => {
 const toForm = (field: DetailFieldName, value: string | null) => (isList(field) ? listOf(value) : (value ?? ""));
 const fromForm = (value: string | string[]) => (Array.isArray(value) ? JSON.stringify(value) : value);
 
-export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClose: (changed: boolean) => void }) {
+/** Editing one book among others (a book right-clicked inside a selection, or in an open series stack): where it is, and the way on. */
+export interface EditStep {
+  at: number;
+  of: number;
+  /** Goes to the book before or after, once this one is saved; `changed` says whether it was. */
+  onMove: (dir: 1 | -1, changed: boolean) => void;
+}
+
+export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; onClose: (changed: boolean) => void; step?: EditStep }) {
   const many = books.length > 1;
   // Songs, podcasts and other audio have details of their own (embre, 19 November).
   const kind = detailsKindOf(books);
@@ -90,11 +100,26 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
   const [confirmation, setConfirmation] = useState<{ groups: EditGroup[]; fields: string[]; count: number } | null>(null);
   // One book: its tags are edited here too (embre, 29 November); many books use Tags on the selection.
   const [tags, setTags] = useState<string[]>(() => (many ? [] : books[0].tags));
+  // The tags as saved, read again with the details so moving back to a book shows what it has now.
+  const [savedTags, setSavedTags] = useState<string[]>(() => (many ? [] : books[0].tags));
   const [allTags, setAllTags] = useState<string[]>([]);
   useEffect(() => {
     if (!many) void api.allTags().then((list) => setAllTags(list.map((t) => t.name)), () => undefined);
   }, [many]);
-  const tagsChanged = !many && JSON.stringify(tags) !== JSON.stringify(books[0].tags);
+  const tagsChanged = !many && JSON.stringify(tags) !== JSON.stringify(savedTags);
+  // Previous or Next asked: what happens once the book is saved, instead of closing.
+  const afterSave = useRef<((changed: boolean) => void) | null>(null);
+  const finish = (changed: boolean) => {
+    const then = afterSave.current;
+    afterSave.current = null;
+    if (then) then(changed);
+    else onClose(changed);
+  };
+  const failed = (message: string) => {
+    afterSave.current = null;
+    setSaving(false);
+    setError(message);
+  };
   const saveTags = () => (tagsChanged ? api.setBookTags(books[0].id, tags).then(() => undefined) : Promise.resolve());
   const close = useRef(onClose);
   close.current = onClose;
@@ -152,6 +177,8 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     api.bookDetails(books[0].id).then(
       (d) => {
         setFields(d.fields);
+        setTags(d.book.tags);
+        setSavedTags(d.book.tags);
         setValues(Object.fromEntries(d.fields.map((f) => [f.field, toForm(f.field, effective(f))])));
         const places = placesFromFields(d.fields);
         setStartedPlaces(JSON.stringify(places));
@@ -246,20 +273,17 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
         groups.set(key, group);
       }
     } catch (e) {
-      return setError(e instanceof Error ? e.message : String(e));
+      return failed(e instanceof Error ? e.message : String(e));
     }
     if (!groups.size) {
-      if (!tagsChanged) return onClose(false);
+      if (!tagsChanged) return finish(false);
       setSaving(true);
       return saveTags().then(
         () => {
-          toast(`Saved the details of “${books[0].title}”.`);
-          onClose(true);
+          if (!afterSave.current) toast(`Saved the details of “${books[0].title}”.`);
+          finish(true);
         },
-        (e: unknown) => {
-          setSaving(false);
-          setError(String(e));
-        },
+        (e: unknown) => failed(String(e)),
       );
     }
     setSaving(true);
@@ -286,8 +310,7 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
       }
       apply([...groups.values()]);
     } catch (failure) {
-      setSaving(false);
-      setError(String(failure));
+      failed(String(failure));
     }
   };
 
@@ -309,13 +332,10 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
       .then(
         () => {
           const count = groups.reduce((n, g) => n + g.ids.length, 0);
-          toast(many ? `Changed ${counted(books, count)}.` : `Saved the details of “${books[0].title}”.`);
-          onClose(true);
+          if (!afterSave.current) toast(many ? `Changed ${counted(books, count)}.` : `Saved the details of “${books[0].title}”.`);
+          finish(true);
         },
-        (e: unknown) => {
-          setSaving(false);
-          setError(String(e));
-        },
+        (e: unknown) => failed(String(e)),
       );
   };
 
@@ -353,6 +373,24 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
     }
   };
 
+  const keys = useShortcuts();
+  /** Saves this book, then goes on to the one before or after (embre, 2 December). */
+  const move = (dir: 1 | -1) => {
+    if (!step || saving || fields === null) return;
+    const to = step.at + dir;
+    if (to < 0 || to >= step.of) return;
+    afterSave.current = (changed) => step.onMove(dir, changed);
+    void save();
+  };
+  // Ctrl+← and Ctrl+→ (⌘ on a Mac) move too, with a keyboard.
+  const keyMove = (e: React.KeyboardEvent) => {
+    if (!step || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      move(e.key === "ArrowLeft" ? -1 : 1);
+    }
+  };
+
   return (
     <>
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
@@ -360,9 +398,27 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
         className="dialog details-dialog"
         role="dialog"
         aria-label={many ? "Edit details of many books" : "Edit details"}
-        onKeyDown={(e) => e.key === "Escape" && onClose(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onClose(false);
+          else keyMove(e);
+        }}
       >
-        <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
+        <div className="details-head">
+          <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
+          {step && (
+            <span className="details-step" role="group" aria-label="Books being edited">
+              <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>
+                <Icon name="chevronLeft" size={16} />
+              </button>
+              <span className="details-step-count">
+                {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
+              </span>
+              <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={step.at + 1 >= step.of || saving} onClick={() => move(1)}>
+                <Icon name="chevronRight" size={16} />
+              </button>
+            </span>
+          )}
+        </div>
         <p className="muted add-dialog-book">
           {many
             ? "Tick the details to change. They're set the same on every book you chose; the rest stay as they are."
@@ -513,6 +569,16 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
           <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
             Cancel
           </button>
+          {step && (
+            <>
+              <button type="button" className="btn btn-quiet" disabled={step.at === 0 || saving || fields === null} onClick={() => move(-1)}>
+                Previous
+              </button>
+              <button type="button" className="btn btn-quiet" disabled={step.at + 1 >= step.of || saving || fields === null} onClick={() => move(1)}>
+                Next
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -530,7 +596,10 @@ export function DetailsEditor({ books, onClose }: { books: BookPreview[]; onClos
         body={confirmation.fields.join(", ") + (confirmation.count === 1 ? " on one book" : " on " + confirmation.count + " books") + " will use your edits."}
         confirm="Apply my edits"
         onConfirm={() => apply(confirmation.groups)}
-        onCancel={() => setConfirmation(null)}
+        onCancel={() => {
+          afterSave.current = null;
+          setConfirmation(null);
+        }}
       />
     )}
     </>

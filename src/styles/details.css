@@ -700,3 +700,30 @@
 .series-edit-numbers:has(.series-edit-omnibus) input.series-edit-list {
   width: 110px;
 }
+
+/* Editing one book among others: its place, with the way to the one before and after. */
+.details-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.details-head h2 {
+  margin: 0;
+}
+
+.details-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.details-step-count {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
