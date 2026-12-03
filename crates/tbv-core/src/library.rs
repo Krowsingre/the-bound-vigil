@@ -960,6 +960,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (book_id, part)
     );
     "#,
+    // v61: Nexus's Downloads, one record per download (embre, 3 December; see
+    // downloads.rs). Kept on this device only, never synced.
+    r#"
+    CREATE TABLE downloads (
+        id TEXT PRIMARY KEY,
+        at INTEGER NOT NULL,
+        record TEXT NOT NULL
+    );
+    CREATE INDEX downloads_at ON downloads (at);
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

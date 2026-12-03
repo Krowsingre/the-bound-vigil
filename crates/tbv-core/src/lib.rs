@@ -41,6 +41,7 @@ pub mod lineup;
 pub mod listen;
 pub mod lookup;
 pub mod details;
+pub mod downloads;
 pub mod dictionary;
 pub mod manage;
 pub mod model;

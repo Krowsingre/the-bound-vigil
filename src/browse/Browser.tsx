@@ -69,7 +69,7 @@ import {
   clearClosedTabs,
   restoreClosedTabs,
 } from "./browserTabs";
-import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, setDownloads, STOPPED_BY_YOU, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
+import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, STOPPED_BY_YOU, stopTransfer, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
 import { HAS_PIP, INSTALL_YOUTUBE_PIP, isYouTube, BRING_BACK, PAGE_REPORT, READ_SELECTION, REMOVE_FROM_PAGE } from "./pageTools";
 import { requestAppHistory } from "../shell/navigationKeys";
 import { addToHistory } from "./browserHistory";
@@ -1274,11 +1274,7 @@ export function Browser({
 
   /** Downloads › Stop: ends the transfer and deletes what came down; the row stays in the history as stopped. */
   const stoppable = (d: Fetched) => d.state === "coming" && (!d.direct || !!api.stopDownload);
-  const stopFetch = (d: Fetched) =>
-    (d.direct ? api.stopDownload!(`web:${d.id}`).then(() => undefined) : api.browserCancelDownload(d.id)).then(
-      () => setDownloads((list) => list.map((x) => x.id === d.id && x.state === "coming" ? { ...x, state: "failed", error: STOPPED_BY_YOU } : x)),
-      (e: unknown) => toast(clean(e)),
-    );
+  const stopFetch = (d: Fetched) => stopTransfer(d).catch((e: unknown) => toast(clean(e)));
 
   /** Downloads › Retry: the same address again, in its tab if that's still open. */
   const retry = (d: Fetched) => {

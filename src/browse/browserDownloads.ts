@@ -1,6 +1,9 @@
-// Discover's Downloads list: what the browser brought down, kept on this
-// device (the last 50), so it's still there next time with Retry, Read now
-// and Send with Grimoire.
+// Nexus's Downloads list: what the browser brought down, with Retry, Read now
+// and Send with Grimoire. In TBV's app the list lives in the library database
+// (from 0.217): Rust writes what the web views and TBV's own fetches did, as it
+// happens, and this page reads the list from there and writes only its own
+// changes (an answer, a stop, a kind of file). The web preview keeps it in
+// this page's storage instead.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
@@ -39,7 +42,9 @@ export interface Fetched {
 
 const KEY = "tbv.browser.downloads";
 /** The history keeps this many finished rows, failed ones included (embre, 3 December). */
-export const MOST_DOWNLOADS = 200;
+export const MOST_DOWNLOADS = 500;
+/** What a download cut off by TBV closing or updating says (tbv-core's CLOSED_DURING). */
+export const CLOSED_DURING = "TBV closed or updated before it finished.";
 const interrupted = "The transfer is no longer running.";
 /** What a download someone stopped says, in the history. */
 export const STOPPED_BY_YOU = "You stopped it.";
@@ -59,19 +64,23 @@ function markRetried(rows: Fetched[]): Fetched[] {
   return rows.map((row) => row.state === "failed" && !row.retried && row.url && (got.get(row.url) ?? -1) >= row.at ? { ...row, retried: true } : row);
 }
 
+function asRows(saved: unknown): Fetched[] {
+  if (!Array.isArray(saved)) return [];
+  return saved
+    .filter((d): d is Fetched => !!d && typeof d.id === "string" && typeof d.name === "string" && typeof d.state === "string")
+    .map((d) => ({ ...d, at: typeof d.at === "number" ? d.at : 0 }));
+}
+
 export function readDownloads(): Fetched[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
-    if (!Array.isArray(saved)) return [];
-    return (
-      saved
-        .filter((d): d is Fetched => !!d && typeof d.id === "string" && typeof d.name === "string" && typeof d.state === "string")
-        .map((d) => ({ ...d, at: typeof d.at === "number" ? d.at : 0 }))
-    );
+    return asRows(JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown);
   } catch {
     return [];
   }
 }
+
+/** Whether the list lives in the library database (TBV's app) rather than this page's storage. */
+const inDatabase = () => !!api.downloadsList;
 
 export function writeDownloads(list: Fetched[]): void {
   try {
@@ -90,6 +99,15 @@ interface DownloadStore {
   answering: Set<string>;
   sources: Map<string, string>;
   classifying: Set<string>;
+  /** Being stopped by hand: never fetched again by TBV. */
+  stopping?: Set<string>;
+  /** This page's changes, written to the database one after another. */
+  writes?: Promise<void>;
+  reloading?: Promise<void>;
+  reloadAgain?: boolean;
+  /** Counts this page's changes, so a read that one overtook is read again. */
+  changed?: number;
+  loaded?: boolean;
 }
 const host = workspaceHost as Window & { tbvDownloadStore?: DownloadStore };
 const store = (workspaceFrame ? host.tbvDownloadStore : undefined) ?? {
@@ -115,6 +133,7 @@ export function hasActiveTransfer(tab: string) {
 // Switching screens
 // leaves this store and its native event subscription in place.
 function snapshot(): Fetched[] {
+  if (!store.downloads && inDatabase()) store.downloads = [];
   return store.downloads ??= markRetried(readDownloads().map((d) => {
     if (d.state === "importing") return { ...d, state: "importFailed", asking: !!d.path, error: "The app closed during import." };
     return d;
@@ -130,16 +149,137 @@ export function useDownloads() {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
-export function setDownloads(update: (rows: Fetched[]) => Fetched[]) {
-  const next = markRetried(update(snapshot()));
+const notify = () => listeners.forEach((listener) => listener());
+
+/** Writes to the database in order; a failed write is noted and the next goes on. */
+function queue(write: () => Promise<unknown>): Promise<void> {
+  store.changed = (store.changed ?? 0) + 1;
+  const done = (store.writes ?? Promise.resolve()).then(write).then(() => undefined, (error: unknown) => console.warn("Couldn't save a download's change:", error));
+  store.writes = done;
+  return done;
+}
+
+/** What changed between two lists, field by field (a field gone is null), and which rows went. */
+function changes(before: Fetched[], after: Fetched[]) {
+  const old = new Map(before.map((row) => [row.id, row as unknown as Record<string, unknown>]));
+  const updates: [string, Record<string, unknown>][] = [];
+  for (const row of after as unknown as Record<string, unknown>[]) {
+    const id = row.id as string;
+    const was = old.get(id);
+    old.delete(id);
+    const change: Record<string, unknown> = {};
+    for (const key of new Set([...Object.keys(was ?? {}), ...Object.keys(row)])) {
+      if (key === "id" || JSON.stringify(was?.[key]) === JSON.stringify(row[key])) continue;
+      change[key] = row[key] === undefined ? null : row[key];
+    }
+    if (Object.keys(change).length) updates.push([id, change]);
+  }
+  return { updates, removed: [...old.keys()] };
+}
+
+/** Changes the list. In TBV's app the change is written to the database; the promise is that write. */
+export function setDownloads(update: (rows: Fetched[]) => Fetched[]): Promise<void> {
+  const before = snapshot();
+  const next = markRetried(update(before));
+  if (inDatabase()) {
+    store.downloads = [...next].sort((a, b) => b.at - a.at);
+    notify();
+    const { updates, removed } = changes(before, store.downloads);
+    const writes = updates.map(([id, change]) => queue(() => api.downloadUpdate!(id, change)));
+    if (removed.length) writes.push(queue(() => api.downloadsRemove!(removed)));
+    return Promise.all(writes).then(() => undefined);
+  }
   store.downloads = [...next.filter((d) => isActiveDownload(d) || d.asking), ...next.filter((d) => !isActiveDownload(d) && !d.asking).slice(0, MOST_DOWNLOADS)]
     .sort((a, b) => b.at - a.at);
   writeDownloads(store.downloads);
-  listeners.forEach((listener) => listener());
+  notify();
+  return Promise.resolve();
 }
 
 function updateDownload(id: string, change: Partial<Fetched>) {
-  setDownloads((rows) => rows.map((d) => d.id === id ? { ...d, ...change } : d));
+  return setDownloads((rows) => rows.map((d) => d.id === id ? { ...d, ...change } : d));
+}
+
+/** Downloads › Stop: ends the transfer and deletes what came down; the row stays in the history as stopped. */
+export async function stopTransfer(d: Fetched) {
+  const stopping = store.stopping ??= new Set();
+  stopping.add(d.id);
+  try {
+    await (d.direct ? api.stopDownload!(`web:${d.id}`) : api.browserCancelDownload(d.id));
+  } catch (error) {
+    stopping.delete(d.id);
+    throw error;
+  }
+  await setDownloads((list) => list.map((x) => x.id === d.id && x.state === "coming" ? { ...x, state: "failed", error: STOPPED_BY_YOU } : x));
+}
+
+/** Reads the list again from the database (after a change there), then does what new states call for. */
+function reload(toast?: (message: string) => void): Promise<void> {
+  if (store.reloading) {
+    store.reloadAgain = true;
+    return store.reloading;
+  }
+  store.reloading = (async () => {
+    do {
+      store.reloadAgain = false;
+      // Every change this page has made is written first.
+      for (let pending = store.writes; ; pending = store.writes) {
+        await pending;
+        if (pending === store.writes) break;
+      }
+      const changedBefore = store.changed ?? 0;
+      let rows: Fetched[];
+      try {
+        rows = asRows(await api.downloadsList!());
+      } catch (error) {
+        console.warn("Couldn't read the downloads:", error);
+        return;
+      }
+      // This page changed something while it read: what it read is already old, so read again.
+      if ((store.changed ?? 0) !== changedBefore) {
+        store.reloadAgain = true;
+        continue;
+      }
+      const before = store.downloads ?? [];
+      const first = !store.loaded;
+      store.downloads = markRetried(rows);
+      store.loaded = true;
+      notify();
+      if (toast) followUp(before, store.downloads, first, toast);
+    } while (store.reloadAgain);
+  })().finally(() => {
+    store.reloading = undefined;
+  });
+  return store.reloading;
+}
+
+/** What a download's new state calls for: checking its file, fetching it again, saying why adding failed. */
+function followUp(before: Fetched[], after: Fetched[], first: boolean, toast: (message: string) => void) {
+  const old = new Map(before.map((row) => [row.id, row]));
+  for (const row of after) {
+    const was = old.get(row.id);
+    if (row.state === "checking") {
+      if (row.path) void finishDownload(row, toast);
+      else void updateDownload(row.id, { state: "failed", error: "The downloaded file is missing." });
+    } else if (row.state === "failed") {
+      // A page's download that just failed, or (once TBV has started) one cut off by TBV closing.
+      if (first ? row.error === CLOSED_DURING : was?.state !== "failed") fallBack(row, toast);
+    } else if (!first && was?.state === "importing" && row.error) {
+      toast(row.error);
+    }
+  }
+}
+
+/** The list this page kept before 0.217 moves into the database, once. */
+async function adoptOldList() {
+  const old = readDownloads();
+  if (!old.length || !api.downloadsAdopt) return;
+  try {
+    await api.downloadsAdopt(old);
+    localStorage.removeItem(KEY);
+  } catch (error) {
+    console.warn("Couldn't move the old downloads list:", error);
+  }
 }
 
 export async function answerDownload(d: Fetched, how: "add" | "keep", toast: (message: string) => void) {
@@ -149,18 +289,19 @@ export async function answerDownload(d: Fetched, how: "add" | "keep", toast: (me
   answering.add(d.id);
   try {
     if (how === "add") {
-      updateDownload(d.id, { state: "importing", asking: false, error: undefined });
+      // Saved first, so the answer from adding it finds it waiting.
+      await updateDownload(d.id, { state: "importing", asking: false, error: undefined });
       await api.browserAddDownload(path, d.id);
     } else {
       const prefs = readBrowserPrefs();
       const folder = prefs.askDownloadFolder ? await api.chooseFolder("Save download to this folder", prefs.downloadFolder) : prefs.downloadFolder;
       if (prefs.askDownloadFolder && !folder) return;
       const where = await api.browserKeepDownload(path, folder);
-      updateDownload(d.id, { state: "kept", asking: false, savedTo: where, error: undefined });
+      void updateDownload(d.id, { state: "kept", asking: false, savedTo: where, error: undefined });
       toast(`Saved to ${where}`);
     }
   } catch (e) {
-    if (how === "add") updateDownload(d.id, { state: "importFailed", asking: true, error: String(e) });
+    if (how === "add") void updateDownload(d.id, { state: "importFailed", asking: true, error: String(e) });
     toast(String(e));
   } finally {
     answering.delete(d.id);
@@ -203,12 +344,12 @@ async function finishDownload(row: Fetched, toast: (message: string) => void) {
   store.classifying.add(row.id);
   try {
     const media = await api.browserDownloadKind(row.path);
-    updateDownload(row.id, { state: "done", media, asking: true });
+    void updateDownload(row.id, { state: "done", media, asking: true });
     if (media === "other") await answerDownload(row, "keep", toast);
     else if (media === "ebook" && readBrowserPrefs().addWithoutAsking) await answerDownload(row, "add", toast);
   } catch (error) {
     // Keep a completed file available for manual import if classification failed.
-    updateDownload(row.id, { state: "done", asking: true, error: String(error) });
+    void updateDownload(row.id, { state: "done", asking: true, error: String(error) });
   } finally {
     store.classifying.delete(row.id);
   }
@@ -223,17 +364,28 @@ async function finishDownload(row: Fetched, toast: (message: string) => void) {
  */
 function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
   // TBV's own downloads have no page to fall back from, unless TBV closed under them.
-  if (!row || row.state !== "failed" || row.fellBack || row.retried || row.securityBlocked || row.direct) return;
+  const cutOff = row?.error === CLOSED_DURING;
+  if (!row || row.state !== "failed" || row.fellBack || row.retried || row.securityBlocked || (row.direct && !cutOff)) return;
+  // One stopped by hand stays stopped.
+  if (row.error === STOPPED_BY_YOU || store.stopping?.has(row.id)) return;
   // Many book sites' links don't end in .epub or the like, but the file they send is named as a book.
   if (!row.url || !/^https?:\/\//i.test(row.url) || !(BOOK_FILE.test(row.url) || BOOK_FILE.test(row.name))) return;
-  updateDownload(row.id, { fellBack: true });
+  void updateDownload(row.id, { fellBack: true });
   void api.downloadWebBook(row.url, row.name, row.sourceUrl).then(
-    () => toast(`“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
+    () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
     () => undefined,
   );
 }
 
 function receiveDownload(event: BrowserEvent, toast: (message: string) => void) {
+  if (inDatabase()) {
+    // TBV's app has already written the event down; only the page it came from is this page's to add.
+    if (event.kind === "downloadStart") {
+      const sourceUrl = downloadSource(event.tab, event.url);
+      if (sourceUrl) void queue(() => api.downloadUpdate!(event.id, { sourceUrl }));
+    }
+    return;
+  }
   if (event.kind === "downloadStart" || event.kind === "directDownloadStart") {
     const row: Fetched = {
       id: event.id, name: event.name, url: event.url, at: Date.now(), state: "coming",
@@ -260,7 +412,7 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
     else fallBack(snapshot().find((d) => d.id === row.id), toast);
   } else if (event.kind === "downloadImport") {
     if (!snapshot().some((row) => row.id === event.id && row.state === "importing")) return;
-    updateDownload(event.id, {
+    void updateDownload(event.id, {
       state: event.bookId ? "added" : "importFailed",
       bookId: event.bookId ?? undefined, asking: !event.bookId,
       ...(event.bookId && !event.error ? { path: undefined } : {}),
@@ -272,10 +424,12 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
 
 export function listenForDownloads(toast: (message: string) => void) {
   const stop = api.onBrowserEvent((event) => receiveDownload(event, toast));
-  for (const row of snapshot()) {
+  const stopChanges = inDatabase() ? api.onDownloadsChanged?.(() => void reload(toast)) : undefined;
+  if (inDatabase()) void adoptOldList().then(() => reload(toast));
+  else for (const row of snapshot()) {
     if (row.state === "checking") {
       if (row.path) void finishDownload(row, toast);
-      else updateDownload(row.id, { state: "failed", error: "The downloaded file is missing." });
+      else void updateDownload(row.id, { state: "failed", error: "The downloaded file is missing." });
     }
   }
   const missing = new Set<string>();
@@ -311,7 +465,7 @@ export function listenForDownloads(toast: (message: string) => void) {
       if (!stillComing(row.id)) continue;
       await api.browserCancelDownload(row.id).catch(() => undefined);
       if (disposed || !stillComing(row.id)) continue;
-      updateDownload(row.id, { state: "failed", error: `Nothing came for ${STALL_MS / 1000} seconds, so the page's download was stopped.` });
+      await updateDownload(row.id, { state: "failed", error: `Nothing came for ${STALL_MS / 1000} seconds, so the page's download was stopped.` });
       fallBack(snapshot().find((d) => d.id === row.id), toast);
     }
   };
@@ -335,7 +489,7 @@ export function listenForDownloads(toast: (message: string) => void) {
         if (snapshot().find((item) => item.id === row.id)?.state !== "coming") continue;
         if (finished.has(row.id) || active.has(row.id)) missing.delete(row.id);
         else if (missing.has(row.id)) {
-          updateDownload(row.id, { state: "failed", error: interrupted });
+          await updateDownload(row.id, { state: "failed", error: interrupted });
           fallBack(snapshot().find((d) => d.id === row.id), toast);
         } else {
           // WebKit can finish just before its completion event reaches Rust.
@@ -357,6 +511,7 @@ export function listenForDownloads(toast: (message: string) => void) {
     disposed = true;
     clearInterval(timer);
     stop();
+    stopChanges?.();
   };
 }
 
