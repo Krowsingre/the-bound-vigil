@@ -375,8 +375,10 @@ export function checkWatched(): Promise<number> {
                     return null;
                   });
               // Stopped watching (it, or its author) while it was looked up: nothing of it is kept.
-              if (!watchList().some((w) => w.kind === "book" && w.key === item.key)) continue;
-              const update = bookUpdate(item, online, Date.now(), failed);
+              const current = watchList().find((w): w is WatchedTitle => w.kind === "book" && w.key === item.key);
+              if (!current) continue;
+              // As it is now, not as it was when the check began: "It's out" said meanwhile stays said.
+              const update = bookUpdate(current, online, Date.now(), failed);
               write(LIST_KEY, watchList().flatMap((w) => {
                 if (w.kind !== "book" || w.key !== item.key) return [w];
                 return update.book.auto && update.book.released ? [] : [update.book];
