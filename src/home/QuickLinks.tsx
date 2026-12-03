@@ -16,6 +16,7 @@ import { useToast } from "../components/Toast";
 import { hashOf } from "../lib/format";
 import { DISCOVER_MENU, NAV, type Route } from "../shell/routes";
 import { Section } from "./Section";
+import { SearchBox } from "../components/SearchBox";
 
 const PANELS: { target: string; panel: StartPanel | null; label: string; icon: IconName }[] = [
   { target: "tbv:discover", panel: null, label: "Discover", icon: "compass" },
@@ -401,7 +402,7 @@ function BookPicker({ value, onPick }: { value: string; onPick: (b: BookPreview)
     <div className="field">
       <label>
         <span>Book</span>
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by title or author" autoFocus />
+        <SearchBox value={search} onValue={setSearch} placeholder="Search by title or author" autoFocus />
       </label>
       {found.length > 0 && (
         <ul className="link-book-results" role="listbox" aria-label="Books found">

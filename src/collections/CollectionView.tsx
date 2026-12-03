@@ -22,6 +22,7 @@ import { CollectionPicture } from "./CollectionCards";
 import { bookCount, KIND_LABEL, SMART_INFO } from "./collectionInfo";
 import { saveSort, savedSort, SHOW_OPTIONS, SORT_OPTIONS, viewCompendium, type CompendiumShow, type CompendiumSort } from "./compendiumView";
 import { describeRules } from "./rules";
+import { SearchBox } from "../components/SearchBox";
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -221,7 +222,7 @@ export function CollectionView({
           <div className="compendium-tools">
             <label className="search compendium-search">
               <Icon name="search" size={16} />
-              <input type="search" placeholder={`Search ${name}…`} aria-label={`Search ${name}`} value={words} onChange={(e) => setWords(e.target.value)} />
+              <SearchBox placeholder={`Search ${name}…`} aria-label={`Search ${name}`} value={words} onValue={setWords} />
             </label>
             {!readSwitch && (
               <select aria-label="Show" value={show} onChange={(e) => setShow(e.target.value as CompendiumShow)}>
@@ -418,7 +419,7 @@ function AddBooksDialog({
         <h2>Add books to {collectionName}</h2>
         <label className="search add-books-search">
           <Icon name="search" size={16} />
-          <input autoFocus type="search" placeholder="Search your library…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search your library" />
+          <SearchBox autoFocus placeholder="Search your library…" value={search} onValue={setSearch} aria-label="Search your library" />
         </label>
         <ul className="add-books-list">
           {books === null ? (

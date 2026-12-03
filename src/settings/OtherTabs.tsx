@@ -30,6 +30,7 @@ import { useVoices } from "../reader/useReadAloud";
 import { groupVoices, pickVoice, primaryLang, RATE_RANGE } from "../reader/readAloud";
 import { languageName } from "../lib/language";
 import { useShortcuts } from "../lib/shortcuts";
+import { SearchBox } from "../components/SearchBox";
 
 const READING_FONTS = {
   lora: '"Lora", Georgia, serif',
@@ -726,13 +727,12 @@ export function DeletedBooksList() {
     }
   };
   const search = (
-    <input
-      type="search"
+    <SearchBox
       className="input deleted-books-search"
       placeholder="Search deleted books"
       aria-label="Search deleted books"
       value={query}
-      onChange={(e) => setQuery(e.target.value)}
+      onValue={setQuery}
     />
   );
   return (
@@ -1714,7 +1714,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.222.0");
+  const [version, setVersion] = useState("0.223.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

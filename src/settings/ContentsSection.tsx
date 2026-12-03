@@ -12,6 +12,7 @@ import { useToast } from "../components/Toast";
 import { useRangePick, withShift } from "../lib/rangePick";
 import { Section } from "./controls";
 import { size } from "./UsageSection";
+import { SearchBox } from "../components/SearchBox";
 
 const KINDS: { kind: StoredFile["kind"]; label: string }[] = [
   { kind: "ebook", label: "Ebooks" },
@@ -121,13 +122,12 @@ export function ContentsSection({ overview }: { overview: SyncOverview }) {
         </div>
       ) : files ? (
         <div className="settings-subpanel contents-panel">
-          <input
-            type="search"
+          <SearchBox
             className="input contents-search"
             placeholder="Find a book…"
             aria-label="Find a book"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onValue={setSearch}
           />
           {groups.length === 0 && <p className="settings-row-hint">{files.length ? "Nothing matches." : "Supabase holds no files from TBV."}</p>}
           {groups.map((g, _, list) => {

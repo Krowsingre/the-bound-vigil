@@ -9,6 +9,7 @@ import { Menu } from "../components/Menu";
 import { clearHistory, dayLabel, onHistory, readHistory, removeFromHistory, trimHistory, trimmed, type HistoryEntry } from "./browserHistory";
 import { readBrowserPrefs, siteOf } from "./browserPrefs";
 import { clearClosedTabs } from "./browserTabs";
+import { SearchBox } from "../components/SearchBox";
 
 type Showing = "all" | "page" | "search";
 /** This device's history, or what was visited on the others (when history syncs). */
@@ -88,7 +89,7 @@ export function HistoryPanel({ onGo, onClose }: { onGo: (url: string) => void; o
         </header>
         <label className="search browser-history-find">
           <Icon name="search" size={16} />
-          <input type="search" placeholder="Search history…" aria-label="Search history" value={find} onChange={(e) => setFind(e.target.value)} />
+          <SearchBox placeholder="Search history…" aria-label="Search history" value={find} onValue={setFind} />
         </label>
         {elsewhere && (
           <div className="scribe-chips browser-history-kinds" role="tablist" aria-label="Which devices">

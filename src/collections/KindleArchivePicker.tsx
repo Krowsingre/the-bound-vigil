@@ -3,6 +3,7 @@ import { useRangePick, withShift } from "../lib/rangePick";
 import { api } from "../api";
 import type { BookPreview, KindlePurchase, LibraryPage, SeriesSummary } from "../api/types";
 import { Pagination } from "../library/Pagination";
+import { SearchBox } from "../components/SearchBox";
 
 const fold = (value: string) => " " + value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
 
@@ -79,7 +80,7 @@ export function KindleArchivePicker({ purchase, onClose }: {
       <div className="dialog details-dialog kindle-archive-picker" role="dialog" aria-label="Match a Kindle purchase" onKeyDown={(event) => { if (!busy && event.key === "Escape") onClose(false); }}>
         <h2>Match with your Archive</h2>
         <p>Choose one book or the members of “{purchase.title}”.</p>
-        <input autoFocus type="search" aria-label="Search Archive" placeholder="Search by title, author or series" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} />
+        <SearchBox autoFocus aria-label="Search Archive" placeholder="Search by title, author or series" value={search} onValue={(value) => { setSearch(value); setPage(0); }} />
         <div className="hero-actions">
           {purchase.author && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSearch(purchase.author); setSeries(""); setPage(0); }}>Books by {purchase.author}</button>}
           {series && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSeries(""); setPage(0); }}>Clear series filter</button>}

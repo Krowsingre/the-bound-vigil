@@ -12,6 +12,7 @@ import { Icon, type IconName } from "./Icon";
 import { ProgressBar } from "./ProgressBar";
 import { justClosed, menusFloat, openMenuPopup } from "./menuPopups";
 import { noteMenuClosed, scrolledByPerson } from "./userScroll";
+import { SearchBox } from "./SearchBox";
 
 export interface MenuItem {
   label: string;
@@ -205,8 +206,8 @@ export function Menu({
             ref={menu}
             label={label}
             items={results}
-            before={searchLabel && <input ref={search} type="search" className="browser-tab-search" aria-label={searchLabel} placeholder={searchLabel}
-              value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => {
+            before={searchLabel && <SearchBox ref={search} className="browser-tab-search" aria-label={searchLabel} placeholder={searchLabel}
+              value={query} onValue={setQuery} onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 const first = results.find((item): item is MenuItem => typeof item === "object" && "label" in item && !!item.id && !item.disabled);

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import type { SearchExcerpt, SearchResult } from "../vendor/foliate-js/view.js";
 import { useShortcuts } from "../lib/shortcuts";
+import { SearchBox } from "../components/SearchBox";
 
 interface Group {
   label: string;
@@ -83,15 +84,14 @@ export const ReaderSearch = forwardRef<
         }}
       >
         <Icon name="search" size={16} />
-        <input
+        <SearchBox
           ref={inputRef}
-          type="search"
           aria-label="Search in this book"
           placeholder="Search in this book…"
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
-            if (!e.target.value) {
+          onValue={(value) => {
+            setQuery(value);
+            if (!value) {
               reset();
               setOpen(false);
             }
