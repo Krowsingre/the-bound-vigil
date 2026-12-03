@@ -10,6 +10,7 @@ import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
 import { Section } from "./controls";
+import { SearchBox } from "../components/SearchBox";
 
 /** How many show before "Show all". */
 const FIRST = 30;
@@ -74,7 +75,7 @@ export function ReadingHistorySection() {
           {entries.length > 8 && (
             <label className="history-search">
               <Icon name="search" size={15} />
-              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a book" aria-label="Find a book in your reading history" />
+              <SearchBox value={search} onValue={setSearch} placeholder="Find a book" aria-label="Find a book in your reading history" />
             </label>
           )}
           <ul className="history-list">

@@ -15,6 +15,7 @@ import { siteOf } from "./browserPrefs";
 import { readBookmarkHtml, writeBookmarkTree } from "./bookmarkHtml";
 import { SiteBadge } from "./SiteBadge";
 import { useBookmarkDrag, type Drop } from "./useBookmarkDrag";
+import { SearchBox } from "../components/SearchBox";
 
 const LAST_FOLDER = "tbv.bookmarks.folder";
 const FOLDED = "tbv.bookmarks.folded";
@@ -516,7 +517,7 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
     <Panel title="Bookmarks" onClose={onClose} wide={!narrow}>
       <label className="search browser-history-find">
         <Icon name="search" size={16} />
-        <input type="search" placeholder="Search all bookmarks…" aria-label="Search all bookmarks" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <SearchBox placeholder="Search all bookmarks…" aria-label="Search all bookmarks" value={query} onValue={setQuery} />
       </label>
       <div className={"bookmarks-window" + (narrow ? " narrow" : "")}>
         {!narrow && (

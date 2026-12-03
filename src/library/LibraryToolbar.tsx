@@ -10,6 +10,7 @@ import { pageScroller } from "../lib/pageScroller";
 import { createPortal } from "react-dom";
 import { PageNumbers } from "./Pagination";
 import { excludeCount, NO_FILTERS, SHELVES, SORTS, TABS, type Layout, type SeriesGrouping, type LibraryTab, type LibraryView } from "./libraryView";
+import { SearchBox } from "../components/SearchBox";
 
 type FilterList = "formats" | "tags" | "genres" | "languages" | "authors" | "series" | "narrators";
 
@@ -181,8 +182,8 @@ export function LibraryToolbar({
     const values = all(list, known);
     if (!values.length) return [];
     return group(heading, onIn(list), [
-      { heading: <input type="search" aria-label={`Find ${heading.toLowerCase()}`} placeholder={`Find ${heading.toLowerCase()}…`}
-        value={find[list]} onChange={(event) => setFind({ ...find, [list]: event.target.value })} /> },
+      { heading: <SearchBox aria-label={`Find ${heading.toLowerCase()}`} placeholder={`Find ${heading.toLowerCase()}…`}
+        value={find[list]} onValue={(value) => setFind({ ...find, [list]: value })} /> },
       ...values.filter((value) => value.toLowerCase().includes(find[list].trim().toLowerCase()))
         .map((value) => item(list, value, value)),
     ]);

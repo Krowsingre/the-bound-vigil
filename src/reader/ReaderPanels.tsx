@@ -20,6 +20,7 @@ import {
 } from "./annotations";
 import { formatNumber, formatPage, type ContentsEntry, type PagePosition } from "./pages";
 import { HIGHLIGHT_COLORS, highlightHex } from "./settings";
+import { SearchBox } from "../components/SearchBox";
 
 export interface AnnotationHandlers {
   onGo: (a: Annotation) => void;
@@ -370,12 +371,11 @@ export function RightPanel({
             </button>
           </div>
           {searching && (
-            <input
+            <SearchBox
               className="input reader-right-search"
-              type="search"
               placeholder="Search highlights and notes…"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onValue={setQuery}
               autoFocus
             />
           )}

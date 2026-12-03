@@ -1052,3 +1052,32 @@
 .search-clear:hover {
   background: color-mix(in srgb, var(--text-muted) 18%, transparent);
 }
+
+/* One search box everywhere (src/components/SearchBox.tsx): TBV's own X sits
+   inside the field's end, and the web view's own is hidden. */
+.search-box {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  /* Grows along a row, never down a column (a drawer's list keeps its room). */
+  max-height: max-content;
+}
+.search-box > input[type="search"] {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-right: 30px;
+}
+.search-box > input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+.search-box > .search-box-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+}

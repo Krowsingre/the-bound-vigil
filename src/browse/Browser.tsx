@@ -84,6 +84,7 @@ import { StartPage, type StartPanel } from "./StartPage";
 import { useTabDrag } from "./useTabDrag";
 import { articleByline, articleEpub, articleFrom, cleanArticle, readerScript } from "./readerArticle";
 import { useShortcuts } from "../lib/shortcuts";
+import { SearchBox } from "../components/SearchBox";
 
 /** The header's search box, on Discover, sends what's typed here. */
 export const BROWSER_NEW = "tbv:browser-new";
@@ -1813,8 +1814,8 @@ export function Browser({
             {tabsView === "sessions" && <SessionsPanel bare current={tabs} onClose={() => setPanel(null)} live={live?.id ?? null} onLive={setLive} onLoad={(session) => (replaceAllTabs(restoreSession(session)), setLive({ id: session.id, name: session.name }))}
               onNew={() => (replaceAllTabs(freshTabs(homeOf())), setLive(null))} />}
             {tabsView === "open" && <>
-            <input className="browser-tab-search" type="search" aria-label="Search open tabs" placeholder="Search open tabs"
-              value={tabSearch} onChange={(event) => setTabSearch(event.target.value)} onKeyDown={(event) => {
+            <SearchBox className="browser-tab-search" aria-label="Search open tabs" placeholder="Search open tabs"
+              value={tabSearch} onValue={setTabSearch} onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.nativeEvent.isComposing && matchingTabs[0]) {
                   event.preventDefault();
                   switchTo(matchingTabs[0].id);

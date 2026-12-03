@@ -14,6 +14,7 @@ import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
 import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
+import { SearchBox } from "../components/SearchBox";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
 
@@ -276,7 +277,7 @@ function AddFromArchive({
   return (
     <div className="series-add series-add-archive">
       <div className="series-add-fields">
-        <input type="search" placeholder="Find the book in your Archive" aria-label="Find the book in your Archive" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
+        <SearchBox placeholder="Find the book in your Archive" aria-label="Find the book in your Archive" value={search} onValue={setSearch} autoFocus />
         <input type="text" inputMode="decimal" placeholder="Book number" aria-label="Book number" value={number} onChange={(e) => setNumber(e.target.value)} />
       </div>
       <ul className="add-books-list book-picker-list">

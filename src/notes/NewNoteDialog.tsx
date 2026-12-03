@@ -4,6 +4,7 @@ import type { BookPreview, NoteItem } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { authorLine } from "../lib/format";
+import { SearchBox } from "../components/SearchBox";
 
 /** Writing a note about a whole book. */
 export function NewNoteDialog({
@@ -108,7 +109,7 @@ function BookPicker({ onPick }: { onPick: (book: BookPreview) => void }) {
     <div className="book-picker">
       <label className="search">
         <Icon name="search" size={16} />
-        <input autoFocus type="search" placeholder="Which book?" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Find the book" />
+        <SearchBox autoFocus placeholder="Which book?" value={search} onValue={setSearch} aria-label="Find the book" />
       </label>
       <ul className="add-books-list book-picker-list">
         {books === null ? (

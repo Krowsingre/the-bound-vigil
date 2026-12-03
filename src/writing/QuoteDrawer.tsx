@@ -12,6 +12,7 @@ import { useToast } from "../components/Toast";
 import { noteHeadline, personalTitle } from "../notes/noteInfo";
 import { PersonalNoteEditor } from "../notes/PersonalNoteEditor";
 import { sourceLine } from "./fromNotes";
+import { SearchBox } from "../components/SearchBox";
 
 type Showing = "book" | "all";
 
@@ -99,11 +100,10 @@ export function QuoteDrawer({
           </button>
         ))}
       </div>
-      <input
+      <SearchBox
         className="quote-drawer-search"
-        type="search"
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onValue={setSearch}
         placeholder={showing === "book" ? "Search this book's notes" : "Search notes and highlights"}
         aria-label={showing === "book" ? "Search this book's notes" : "Search notes and highlights"}
       />

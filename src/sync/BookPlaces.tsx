@@ -9,6 +9,7 @@ import type { BookPlaces as Book, PlaceCheck, PlacesView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { showBookDetails } from "../details/openDetails";
 import { placeWords } from "../settings/SyncFolderPanel";
+import { SearchBox } from "../components/SearchBox";
 
 type Filter = "all" | "here" | "notHere" | "noMain" | "noAlso" | "nowhere";
 
@@ -152,13 +153,12 @@ export function BookPlacesPage({ onOpenSyncSettings }: { onOpenSyncSettings: () 
                 </button>
               ))}
             </div>
-            <input
-              type="search"
+            <SearchBox
               className="places-search"
               placeholder="Find a title or author"
               aria-label="Find a title or author"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onValue={setSearch}
             />
           </div>
 

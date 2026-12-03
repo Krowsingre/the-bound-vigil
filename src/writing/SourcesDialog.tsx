@@ -5,6 +5,7 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { emptySource, FIELD_LABELS, SOURCE_TYPES, citationFormats, citationLabel, type CitationStyle, type Source, type SourceType } from "./sources";
+import { SearchBox } from "../components/SearchBox";
 
 const newId = () => `src-${crypto.randomUUID()}`;
 
@@ -116,7 +117,7 @@ export function SourcesDialog({
             </label>
             <p className="muted sources-note">The style sets how citations and the Sources page at the back are written. It doesn't change the rest of the book.</p>
             <div className="sources-bar">
-              <input type="search" className="sources-search" placeholder="Find a source" aria-label="Find a source" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <SearchBox className="sources-search" placeholder="Find a source" aria-label="Find a source" value={search} onValue={setSearch} />
               <button type="button" className="btn btn-quiet btn-small" onClick={() => setEditing(emptySource(newId()))}>
                 <Icon name="plus" size={15} /> Add a source
               </button>
