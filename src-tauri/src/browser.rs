@@ -2940,11 +2940,14 @@ pub async fn browser_temporary_downloads(app: tauri::AppHandle, active: Vec<Stri
 /// Brings a book down from a web address (a Bible from the Bible tab, or
 /// the book a browser page shows) and adds it through the import queue.
 /// TBV's own downloads (Retry, a book whose page download failed, the Bible)
-/// take turns, three at a time, so a long list queued together doesn't have a
-/// site refuse or stall them all (embre, 3 December).
-static WEB_TURNS: crate::stops::Turns = crate::stops::Turns::new(3);
+/// take turns: six at a time, and three to any one site, so a long list queued
+/// together doesn't have a site refuse or stall them all (embre, 3 December).
+static WEB_TURNS: crate::stops::Turns = crate::stops::Turns::new(6, 3);
 /// How long a download may go with nothing new before it counts as stalled.
-const WEB_STALL: std::time::Duration = std::time::Duration::from_secs(90);
+const WEB_STALL: std::time::Duration = std::time::Duration::from_secs(60);
+/// A stalled download is paused and carried on from where it got to this many
+/// times before it's marked as not finished.
+const WEB_STALL_TRIES: usize = 3;
 /// TBV's own downloads still waiting for their turn, for "Waiting…" in Downloads.
 static WAITING_TURN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -2981,18 +2984,32 @@ pub async fn download_web_book(
         if let Ok(mut waiting) = WAITING_TURN.lock() {
             waiting.push(id.clone());
         }
-        let (fetch_url, fetch_title, fetch_folder, watched, leftover) = (url.clone(), title.clone(), folder.clone(), folder.clone(), folder.clone());
-        let ran = crate::stops::run_in_turn(
-            &format!("web:{id}"),
-            &WEB_TURNS,
-            WEB_STALL,
-            || not_waiting(&id),
-            move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
-            move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
-            move || {
-                let _ = std::fs::remove_dir_all(leftover);
-            },
-        );
+        let site = tauri::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
+        let stalled = crate::stops::stalled_message(WEB_STALL.as_secs());
+        let mut tries = 0;
+        let ran = loop {
+            let (fetch_url, fetch_title, fetch_folder, watched) = (url.clone(), title.clone(), folder.clone(), folder.clone());
+            let ran = crate::stops::run_in_turn(
+                &format!("web:{id}"),
+                &WEB_TURNS,
+                &site,
+                WEB_STALL,
+                || not_waiting(&id),
+                move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
+                move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
+                // A transfer given up on as stalled stops writing; its folder is the next try's.
+                || (),
+            );
+            tries += 1;
+            // Stalled: paused and carried on from where it got to, a few times (embre, 3 December).
+            match &ran {
+                Err(e) if e.to_string() == stalled && tries < WEB_STALL_TRIES => {
+                    crate::errlog::write("downloads", &format!("{title}: nothing came for {}s, carrying on (try {})", WEB_STALL.as_secs(), tries + 1));
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                _ => break ran,
+            }
+        };
         not_waiting(&id);
         match ran {
             Ok(path) => {
