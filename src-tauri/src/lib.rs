@@ -2591,6 +2591,8 @@ pub fn run() {
     // First, so a second copy stops before doing anything (embre, 2 December):
     // opening TBV again brings the running one forward instead.
     #[cfg(windows)]
+    tray::let_running_copy_come_forward();
+    #[cfg(windows)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| tray::opened_again(app, &args)));
     let builder = builder
         .plugin(tauri_plugin_dialog::init())

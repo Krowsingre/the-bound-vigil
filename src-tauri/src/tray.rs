@@ -85,21 +85,54 @@ pub fn opened_again(app: &AppHandle, args: &[String]) {
         return;
     }
     OPENED_BY_HAND.store(true, Ordering::SeqCst);
-    if let Some(splash) = app.get_webview_window("splash") {
-        let _ = splash.unminimize();
-        let _ = splash.set_focus();
-        return;
+    crate::errlog::write("open", "opened again while running: bringing the window forward");
+    let app = app.clone();
+    // On the window's own thread: the call comes from the single-instance helper's.
+    let _ = app.clone().run_on_main_thread(move || {
+        if let Some(splash) = app.get_webview_window("splash") {
+            let _ = splash.unminimize();
+            bring_forward(&splash);
+            return;
+        }
+        show(&app);
+    });
+}
+
+/// Shows a window in front of the others. Windows only lets the app the person last used take
+/// the front, so a window brought back from the tray by a second launch (or a click in the tray)
+/// could open behind everything, or only flash in the taskbar, and TBV seemed not to open
+/// (embre, 3 December). Briefly topmost puts it in front whatever Windows decides about focus.
+#[cfg(desktop)]
+fn bring_forward(window: &tauri::WebviewWindow) {
+    let _ = window.set_always_on_top(true);
+    if let Err(error) = window.set_focus() {
+        crate::errlog::write("open", &format!("couldn't focus the window: {error}"));
     }
-    show(app);
+    let _ = window.set_always_on_top(false);
+}
+
+/// Lets the TBV already running take the front when this launch hands over to it: Windows gives
+/// that right to the app just started, not to the one in the tray.
+#[cfg(windows)]
+pub fn let_running_copy_come_forward() {
+    use windows::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
 }
 
 /// Brings the main window back from the tray (or from minimized).
 #[cfg(desktop)]
 fn show(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.show();
-        let _ = main.unminimize();
-        let _ = main.set_focus();
+    match app.get_webview_window("main") {
+        Some(main) => {
+            if let Err(error) = main.show() {
+                crate::errlog::write("open", &format!("couldn't show the window: {error}"));
+            }
+            let _ = main.unminimize();
+            bring_forward(&main);
+        }
+        None => crate::errlog::write("open", "no main window to bring back"),
     }
 }
 
