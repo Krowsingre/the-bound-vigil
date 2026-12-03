@@ -233,6 +233,41 @@ impl Library {
         titles.iter().map(|t| Ok(statement.query_row([t.trim()], |r| r.get(0))?)).collect()
     }
 
+    /// For each title, whether Sanctum's Suggested reading leaves it out
+    /// (embre, 3 December): a book of that name is in the library, or it's
+    /// one of a series you have any book of, by that series' list from the
+    /// series check or by a "(Series #3)" in the title. View all keeps them.
+    pub fn owned_or_owned_series(&self, titles: &[String]) -> Result<Vec<bool>> {
+        let fold = |t: &str| t.trim().to_lowercase();
+        let main = |t: &str| fold(t.split([':', '(']).next().unwrap_or(t));
+        // "Dune: Deluxe Edition" is Dune.
+        let mains: Vec<String> = titles.iter().map(|t| main(t)).collect();
+        let owned: Vec<bool> = self.owned_titles(titles)?.into_iter().zip(self.owned_titles(&mains)?).map(|(a, b)| a || b).collect();
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT DISTINCT tbv_fold(trim(COALESCE(o_series.value, f_series.value, b.series))) AS name {BOOK_FROM}
+               AND name IS NOT NULL AND name != ''"
+        ))?;
+        let series: std::collections::HashSet<String> = statement.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<_, _>>()?;
+        let mut statement = self.conn.prepare("SELECT sl.id, json_extract(entry.value, '$.title') FROM series_lists sl, json_each(sl.books) entry")?;
+        let mut listed = std::collections::HashSet::new();
+        for row in statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))? {
+            let (id, title) = row?;
+            if let Some(title) = title.filter(|_| series.contains(&id)) {
+                listed.insert(fold(&title));
+            }
+        }
+        Ok(titles
+            .iter()
+            .zip(owned)
+            .map(|(title, owned)| {
+                owned
+                    || listed.contains(&fold(title))
+                    || listed.contains(&main(title))
+                    || crate::suggest::series_in_title(title).is_some_and(|(_, name, _)| series.contains(&fold(&name)))
+            })
+            .collect())
+    }
+
     /// When books and audiobooks were finished in the last 400 days, newest
     /// first, for the reading goal. Documents aren't counted.
     fn finished_dates(&self) -> Result<Vec<IsoUtc>> {
@@ -470,6 +505,25 @@ mod tests {
             ImportResult::Imported { book_id, .. } => book_id.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn sanctum_suggestions_skip_owned_books_and_owned_series() {
+        let (dir, mut library) = open_temp_library();
+        let id = import(&mut library, dir.path(), "Golden Son");
+        library.conn.execute("UPDATE books SET series = 'Red Rising' WHERE id = ?1", [&id]).unwrap();
+        let entry = |title: &str| crate::series::SeriesEntry {
+            title: title.into(),
+            position: None,
+            authors: vec!["Pierce Brown".into()],
+            cover_url: None,
+            source: "test".into(),
+            published: None,
+            links: Vec::new(),
+        };
+        library.save_series_found("Red Rising", vec![entry("Golden Son"), entry("Morning Star")]).unwrap();
+        let titles: Vec<String> = ["Golden Son: Deluxe Edition", "Morning Star", "Iron Gold (Red Rising #4)", "Dune"].map(String::from).to_vec();
+        assert_eq!(library.owned_or_owned_series(&titles).unwrap(), [true, true, true, false]);
     }
 
     #[test]

@@ -826,6 +826,7 @@ export function previewApi(): Api {
     getHome: async () => home(),
     setReadingGoal: async (count, period) => (previewGoal = count > 0 ? { books: count, period } : null),
     ownedTitles: async (titles) => titles.map((t) => library().some((b) => b.title.toLowerCase() === t.trim().toLowerCase())),
+    ownedOrOwnedSeries: async (titles) => titles.map((t) => library().some((b) => b.title.toLowerCase() === t.trim().toLowerCase())),
     queueImports: async () => 0,
     importQueue: async () => importsViewOf(imports),
     takePdfCovers: async () => [],

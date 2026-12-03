@@ -138,6 +138,12 @@ async fn owned_titles(state: State<'_, AppLibrary>, titles: Vec<String>) -> Comm
     with_reader(state, move |library| library.owned_titles(&titles)).await
 }
 
+/// Which of these titles Sanctum's Suggested reading leaves out: owned, or of a series you have.
+#[tauri::command]
+async fn owned_or_owned_series(state: State<'_, AppLibrary>, titles: Vec<String>) -> CommandResult<Vec<bool>> {
+    with_reader(state, move |library| library.owned_or_owned_series(&titles)).await
+}
+
 #[tauri::command]
 async fn reading_goal(state: State<'_, AppLibrary>) -> CommandResult<Option<tbv_core::goal::ReadingGoal>> {
     with_reader(state, |library| library.reading_goal()).await
@@ -2902,6 +2908,7 @@ pub fn run() {
             writing::mark_suggestion,
             get_home,
             owned_titles,
+            owned_or_owned_series,
             sanctum_links,
             reading_goal,
             set_reading_goal,
