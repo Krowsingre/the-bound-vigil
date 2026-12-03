@@ -7,7 +7,8 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
 import { openContextMenu } from "../components/ContextMenu";
-import { missingMenu, openSource } from "./missingMenu";
+import { missingMenu } from "./missingMenu";
+import { previewCover } from "../components/CoverPreview";
 import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 
@@ -369,14 +370,14 @@ function MissingCard({
   const watching = isWatchingBook(book.title);
   return (
     <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`} onContextMenu={onMenu}>
-      {/* A click opens the page it was found on, in Nexus (embre, 2 December). */}
+      {/* A click shows the cover large, in its own colours; a second click closes it. Right-click searches or opens it online (embre, 3 December). */}
       <button
         type="button"
         className="cover cover-m missing-cover"
-        disabled={!book.links?.length}
-        title={book.links?.length ? `Open on ${book.links[0].site}` : undefined}
-        aria-label={book.links?.length ? `Open ${book.title} on ${book.links[0].site}` : book.title}
-        onClick={() => openSource(book)}
+        disabled={!book.coverUrl || failed}
+        title={book.coverUrl && !failed ? "Show cover" : undefined}
+        aria-label={book.coverUrl && !failed ? `Show the cover of ${book.title}` : book.title}
+        onClick={() => previewCover(book.coverUrl, book.title)}
       >
         <div className="cover-private" aria-hidden>
           <span className="cover-title">{book.title}</span>

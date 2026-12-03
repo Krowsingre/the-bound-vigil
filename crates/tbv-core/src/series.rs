@@ -1077,6 +1077,28 @@ mod tests {
     }
 
     #[test]
+    fn the_reading_connection_reads_everything_and_writes_nothing() {
+        use crate::model::ReadStatus;
+        let (dir, mut library) = open_temp_library();
+        let one = add(&mut library, dir.path(), "Dawn", Some(("Sovereign", 1)));
+        let reader = library.open_reader().unwrap();
+        // What pages ask for works there, and sees what the main connection wrote.
+        assert_eq!(reader.home().unwrap().recently_added.len(), 1);
+        assert_eq!(reader.library_page(&Default::default()).unwrap().total, 1);
+        reader.collections_overview().unwrap();
+        reader.book_details(&one).unwrap();
+        reader.all_tags().unwrap();
+        reader.notes_page(&Default::default()).unwrap();
+        reader.series_review("Sovereign").unwrap();
+        library.set_status(&one, ReadStatus::Read).unwrap();
+        assert_eq!(reader.book(&one).unwrap().unwrap().status, ReadStatus::Read);
+        // A write there fails, so the caller does it on the main connection; nothing changed.
+        let tried = reader.set_status(&one, ReadStatus::Unread).unwrap_err();
+        assert!(crate::library::is_read_only(&tried), "{tried}");
+        assert_eq!(library.book(&one).unwrap().unwrap().status, ReadStatus::Read);
+    }
+
+    #[test]
     fn finishing_or_dropping_an_omnibus_marks_the_books_it_holds() {
         use crate::model::ReadStatus;
         let (dir, mut library) = open_temp_library();

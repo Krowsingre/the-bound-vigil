@@ -1323,7 +1323,7 @@ button.tag-chip-add:hover {
   filter: grayscale(0.7);
 }
 
-/* On the series page the cover is a button: it opens the page the book was found on. */
+/* On the series page the cover is a button: it shows the cover large. */
 button.missing-cover {
   display: block;
   padding: 0;
@@ -1331,7 +1331,7 @@ button.missing-cover {
   font: inherit;
   color: inherit;
   text-align: inherit;
-  cursor: pointer;
+  cursor: zoom-in;
   transition: opacity 160ms ease, filter 160ms ease;
 }
 

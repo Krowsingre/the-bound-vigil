@@ -3,7 +3,7 @@
 
 use tauri::State;
 
-use crate::{with_library, AppLibrary, CommandResult};
+use crate::{with_reader, with_library, AppLibrary, CommandResult};
 
 #[tauri::command]
 pub async fn find_alike(
@@ -11,7 +11,7 @@ pub async fn find_alike(
     kind: tbv_core::model::ItemKind,
     options: Option<tbv_core::alike::AlikeOptions>,
 ) -> CommandResult<Vec<tbv_core::alike::AlikeGroup>> {
-    with_library(state, move |library| library.find_alike(kind, &options.unwrap_or_default())).await
+    with_reader(state, move |library| library.find_alike(kind, &options.clone().unwrap_or_default())).await
 }
 
 #[tauri::command]
@@ -21,12 +21,12 @@ pub async fn keep_out_of_alike(state: State<'_, AppLibrary>, book_ids: Vec<Strin
 
 #[tauri::command]
 pub async fn kept_out_of_alike(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<bool> {
-    with_library(state, move |library| library.kept_out_of_alike(&book_id)).await
+    with_reader(state, move |library| library.kept_out_of_alike(&book_id)).await
 }
 
 #[tauri::command]
 pub async fn kept_out_books(state: State<'_, AppLibrary>, kind: tbv_core::model::ItemKind) -> CommandResult<Vec<tbv_core::model::BookPreview>> {
-    with_library(state, move |library| library.kept_out_books(kind)).await
+    with_reader(state, move |library| library.kept_out_books(kind)).await
 }
 
 #[tauri::command]
@@ -59,7 +59,7 @@ pub async fn ignore_alike(
 
 #[tauri::command]
 pub async fn alike_ignored(state: State<'_, AppLibrary>, kind: tbv_core::model::ItemKind) -> CommandResult<Vec<tbv_core::alike::AlikeIgnored>> {
-    with_library(state, move |library| library.alike_ignored(kind)).await
+    with_reader(state, move |library| library.alike_ignored(kind)).await
 }
 
 #[tauri::command]
