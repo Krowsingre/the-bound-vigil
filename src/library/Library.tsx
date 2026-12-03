@@ -33,7 +33,8 @@ import { askHide } from "./hidden";
 import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
 import { useAppSettings } from "../settings/appSettings";
 
-type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: T };
+/** `key` names the filters and sort the data was asked for (see `filterKey`). */
+type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: T; key?: string };
 
 const WORDS = {
   books: { title: "Archive", one: "book", many: "books", total: "Total" },
@@ -438,6 +439,13 @@ export function Library({
     seriesCoverChoices: coverChoices,
   };
   const queryKey = JSON.stringify(query);
+  // The filters, shelf and sort without the search: books asked for under other
+  // filters are never shown under these ones while the new list comes (embre,
+  // 3 December: Downloaded showed the series looked at before). A new search
+  // keeps the last list up while typing.
+  const filterKey = JSON.stringify({ ...query, search: null });
+  const queryNow = useRef(queryKey);
+  queryNow.current = queryKey;
   // A new search, filter, sort or page folds every stack back.
   useEffect(() => setFanned({}), [queryKey, view.page]);
   // A change to the library (a book marked read, a favourite, an edit elsewhere) refreshes
@@ -528,7 +536,7 @@ export function Library({
           if (!current) return;
           window.clearTimeout(indicator);
           loadedView.current = requestKey;
-          setLoad({ state: "ready", data });
+          setLoad({ state: "ready", data, key: filterKey });
           setSearching(false);
         },
         (error: unknown) => {
@@ -585,9 +593,11 @@ export function Library({
     if (!endless || pages < 2) return;
     let current = true;
     loadingMore.current = true;
+    const asked = queryKey;
     Promise.all(Array.from({ length: pages - 1 }, (_, i) => api.getLibrary({ ...query, page: i + 1, pageSize: PAGE_SIZE })))
       .then(
-        (got) => current && setLater(got.filter((p, i) => p.page === i + 1)),
+        // Pages asked for under other filters are dropped.
+        (got) => current && asked === queryNow.current && setLater(got.filter((p, i) => p.page === i + 1)),
         () => {},
       )
       .finally(() => {
@@ -605,10 +615,11 @@ export function Library({
     let current = true;
     loadingMore.current = true;
     const want = pages - 1;
+    const asked = queryKey;
     api
       .getLibrary({ ...query, page: want, pageSize: PAGE_SIZE })
       .then(
-        (p) => current && setLater((l) => (l.length === want - 1 && p.page === want ? [...l, p] : l)),
+        (p) => current && asked === queryNow.current && setLater((l) => (l.length === want - 1 && p.page === want ? [...l, p] : l)),
         () => {},
       )
       .finally(() => {
@@ -684,7 +695,7 @@ export function Library({
     if (!endless || inSeries) pageScroller(libraryRoot.current)?.scrollTo({ top: 0 });
   }, [view.page, endless, inSeries]);
 
-  const first = load.state === "ready" ? load.data : null;
+  const first = load.state === "ready" && load.key === filterKey ? load.data : null;
   // On a phone, the first page with every later one loaded so far.
   const page = useMemo(
     () => (first && endless && later.length ? {
