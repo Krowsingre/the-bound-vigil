@@ -28,7 +28,7 @@ function outcome(result: ImportResult | null): { text: string; tone: "ok" | "sam
     case "skippedDeleted":
       return { text: "Deleted before, skipped", tone: "same" };
     case "skippedBlocked":
-      return { text: `Skipped: ${result.author} is blocked`, tone: "same" };
+      return { text: `Skipped: ${result.author} is ignored`, tone: "same" };
     case "alreadyInLibrary":
       return { text: "Already in your library", tone: "same" };
     case "unsupported":
@@ -128,7 +128,7 @@ export function Imports({
                 {view.returned > 0 && ` (${view.returned} previously deleted, in the Previously deleted collection)`}
                 {view.already > 0 && `, ${view.already} already in your library`}
                 {view.skippedDeleted > 0 && `, ${view.skippedDeleted} previously deleted and skipped`}
-                {view.skippedBlocked > 0 && `, ${view.skippedBlocked} by blocked authors and skipped`}
+                {view.skippedBlocked > 0 && `, ${view.skippedBlocked} by ignored authors and skipped`}
                 {problems > 0 && `, ${problems} couldn't be added`}
                 {running && ". You can keep using TBV meanwhile."}
               </p>

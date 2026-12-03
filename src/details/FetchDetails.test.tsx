@@ -54,7 +54,7 @@ it("sets the series found with the same rows as Edit details, kept as your own e
   // Filled in from what was found: an omnibus of books 1 to 3, and a second series.
   expect(screen.getByRole("textbox", { name: "Number in series" })).toHaveValue("1");
   fireEvent.change(screen.getByRole("textbox", { name: "Number in series" }), { target: { value: "1–3" } });
-  fireEvent.click(screen.getByRole("button", { name: /Add series/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Add (another )?series/ }));
   fireEvent.change(screen.getAllByRole("textbox", { name: "Number in series" })[1], { target: { value: "10, 12" } });
   fireEvent.change(screen.getByRole("combobox", { name: "Series 2" }), { target: { value: "Omnibus" } });
   fireEvent.click(screen.getByRole("button", { name: "Keep ticked details" }));

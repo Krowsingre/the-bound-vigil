@@ -80,13 +80,17 @@ export function useBlockedAuthors(): string[] {
   return list;
 }
 
-/** A book's menu: block (or unblock) imports from its author, or each of its first three. */
-export function blockMenu(book: { authors: string[] }): MenuEntry | null {
+/**
+ * A book's menu: Ignore author (embre, 3 December), so imports leave out new books by
+ * them, or Stop ignoring. With several authors, each of the first three. `ignored` runs
+ * after an author is ignored, to ask about the book itself.
+ */
+export function blockMenu(book: { authors: string[] }, ignored: (name: string) => void): MenuEntry | null {
   const authors = book.authors.filter((a) => authorBlockKey(a)).slice(0, 3);
   if (!authors.length) return null;
   const entry = (name: string, many: boolean): MenuEntry =>
     isAuthorBlocked(name)
-      ? { label: many ? `Unblock ${name}` : "Unblock author's imports", icon: "shield", hint: many ? undefined : name, onSelect: () => unblockAuthor(name) }
-      : { label: many ? `Block ${name}` : "Block author's imports", icon: "shield", hint: many ? "Imports leave out new books by them" : name, onSelect: () => blockAuthor(name) };
-  return authors.length === 1 ? entry(authors[0], false) : { label: "Block author's imports", icon: "shield", submenu: authors.map((a) => entry(a, true)) };
+      ? { label: many ? `Stop ignoring ${name}` : "Stop ignoring author", icon: "shield", hint: many ? undefined : name, onSelect: () => unblockAuthor(name) }
+      : { label: many ? name : "Ignore author", icon: "shield", hint: many ? undefined : name, onSelect: () => void (blockAuthor(name) && ignored(name)) };
+  return authors.length === 1 ? entry(authors[0], false) : { label: "Ignore author", icon: "shield", submenu: authors.map((a) => entry(a, true)) };
 }

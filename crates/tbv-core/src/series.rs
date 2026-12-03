@@ -762,6 +762,30 @@ impl Library {
         self.series_review(name)
     }
 
+    /// The books an omnibus holds that the library also has on their own:
+    /// each one numbered within one of its ranges (embre, 3 December).
+    /// Other omnibuses are left out. Empty for a book that isn't an omnibus.
+    pub(crate) fn books_held_by(&self, book_id: &str) -> Result<Vec<BookPreview>> {
+        let Some(omnibus) = self.book(book_id)? else { return Ok(Vec::new()) };
+        let mut out: Vec<BookPreview> = Vec::new();
+        for range in omnibus.series_places.iter().filter(|p| p.number.is_some() && p.end.is_some()) {
+            let sql = format!("{BOOK_COLUMNS} {BOOK_FROM} AND {}", in_series_sql(&quoted(&range.name)));
+            let mut statement = self.conn.prepare(&sql)?;
+            let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
+            for book in books {
+                if book.id == omnibus.id || out.iter().any(|b| b.id == book.id) {
+                    continue;
+                }
+                let places = places_in(&book, &range.name);
+                let single = places.len() == 1 && places[0].end.is_none();
+                if single && places[0].number.is_some_and(|n| range.holds(n)) {
+                    out.push(book);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The series as TBV sees it now: what's missing, and what in the
     /// library probably belongs to it.
     pub fn series_review(&self, name: &str) -> Result<SeriesReview> {
@@ -1050,6 +1074,29 @@ mod tests {
     fn set(library: &Library, id: &str, changes: &[(&str, Option<&str>)]) {
         let changes: Vec<DetailChange> = changes.iter().map(|(f, v)| DetailChange { field: (*f).into(), value: v.map(str::to_string) }).collect();
         library.edit_details(&[id.to_string()], &changes).unwrap();
+    }
+
+    #[test]
+    fn finishing_or_dropping_an_omnibus_marks_the_books_it_holds() {
+        use crate::model::ReadStatus;
+        let (dir, mut library) = open_temp_library();
+        let one = add(&mut library, dir.path(), "Dawn", Some(("Sovereign", 1)));
+        let two = add(&mut library, dir.path(), "Dusk", Some(("Sovereign", 2)));
+        let five = add(&mut library, dir.path(), "Night", Some(("Sovereign", 5)));
+        let omnibus = add(&mut library, dir.path(), "Books One to Three", Some(("Sovereign", 1)));
+        set(&library, &omnibus, &[("series_list", Some(r#"[{"name":"Sovereign","number":1,"end":3}]"#))]);
+        let status = |id: &str| library.book(id).unwrap().unwrap().status;
+
+        library.set_status(&one, ReadStatus::Read).unwrap();
+        library.set_status(&omnibus, ReadStatus::Dropped).unwrap();
+        // Dropping leaves a book already finished as it is.
+        assert_eq!(status(&one), ReadStatus::Read);
+        assert_eq!(status(&two), ReadStatus::Dropped);
+        assert_eq!(status(&five), ReadStatus::Unread);
+
+        library.set_status(&omnibus, ReadStatus::Read).unwrap();
+        assert_eq!(status(&two), ReadStatus::Read);
+        assert_eq!(status(&five), ReadStatus::Unread);
     }
 
     #[test]

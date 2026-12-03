@@ -10,7 +10,11 @@ import { useToast } from "../components/Toast";
 import { cleanTag } from "../lib/queryBooks";
 import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace";
 
-type Ask = { kind: "tags"; book: BookPreview } | { kind: "delete"; book: BookPreview } | { kind: "remove"; book: BookPreview };
+type Ask =
+  | { kind: "tags"; book: BookPreview }
+  | { kind: "delete"; book: BookPreview }
+  | { kind: "remove"; book: BookPreview }
+  | { kind: "ignored"; book: BookPreview; author: string };
 
 let listener: ((ask: Ask) => void) | null = null;
 
@@ -20,6 +24,11 @@ export function askEditTags(book: BookPreview) {
 
 export function askDeleteBook(book: BookPreview) {
   listener?.({ kind: "delete", book });
+}
+
+/** After Ignore author (embre, 3 December): delete this book too? */
+export function askDeleteIgnored(book: BookPreview, author: string) {
+  listener?.({ kind: "ignored", book, author });
 }
 
 export function askRemoveBook(book: BookPreview) {
@@ -51,7 +60,7 @@ export function BookDialogsHost({ onChanged }: { onChanged: () => void }) {
     if (changed) onChanged();
   };
   if (ask.kind === "tags") return <TagsDialog key={ask.book.id} books={[ask.book]} onClose={close} />;
-  return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} close={close} />;
+  return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} ignored={ask.kind === "ignored" ? ask.author : undefined} close={close} />;
 }
 
 /** An omnibus in the library that also holds this book, if there is one (embre, 2 December). */
@@ -78,13 +87,14 @@ function useHeldBy(book: BookPreview) {
   return omnibus;
 }
 
-function DeleteDialog({ book, removing, close }: { book: BookPreview; removing: boolean; close: (changed: boolean) => void }) {
+function DeleteDialog({ book, removing, ignored, close }: { book: BookPreview; removing: boolean; ignored?: string; close: (changed: boolean) => void }) {
   const toast = useToast();
   const heldBy = useHeldBy(book);
-  const warning = removing ? removeWarning() : deleteWarning();
+  const warning = removing ? removeWarning() : ignored ? `${ignored} is ignored. Imports skip their new books.` : deleteWarning();
   return (
     <ConfirmDialog
-      title={removing ? `Remove “${book.title}” from your library?` : `Delete “${book.title}”?`}
+      title={removing ? `Remove “${book.title}” from your library?` : ignored ? `Delete “${book.title}” from your library?` : `Delete “${book.title}”?`}
+      cancel={ignored ? "Keep it" : undefined}
       body={
         heldBy ? (
           <>

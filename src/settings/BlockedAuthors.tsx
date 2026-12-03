@@ -1,4 +1,4 @@
-// Attune › Management › Blocked authors (embre, 2 December): imports leave out
+// Attune › Management › Ignored authors (embre, 2 December; renamed 3 December): imports leave out
 // new books by these authors; the Imports page lists each one with Add anyway.
 import { useState } from "react";
 import { blockAuthor, unblockAuthor, useBlockedAuthors } from "../library/blockedAuthors";
@@ -13,7 +13,7 @@ export function BlockedAuthorsSection() {
   return (
     <AtSection
       id="blocked"
-      title="Blocked authors"
+      title="Ignored authors"
       info="Imports leave out new books by these authors, and the Imports page lists each one with Add anyway. Books already in your Archive stay. The list is the same on all your devices."
     >
       <form
@@ -23,20 +23,20 @@ export function BlockedAuthorsSection() {
           add();
         }}
       >
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Author's name" aria-label="Author to block" />
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Author's name" aria-label="Author to ignore" />
         <button type="submit" className="btn" disabled={!name.trim()}>
-          Block
+          Ignore
         </button>
       </form>
       {list.length === 0 ? (
-        <p className="settings-row-hint">No authors blocked. You can also block one from a book's menu.</p>
+        <p className="settings-row-hint">No ignored authors. You can also ignore one from a book's menu.</p>
       ) : (
         <ul className="deleted-books-list blocked-authors-list">
           {list.map((author) => (
             <li key={author} className="deleted-books-item">
               <span className="blocked-authors-name">{author}</span>
               <button type="button" className="btn btn-quiet btn-small" onClick={() => unblockAuthor(author)}>
-                Unblock
+                Stop ignoring
               </button>
             </li>
           ))}

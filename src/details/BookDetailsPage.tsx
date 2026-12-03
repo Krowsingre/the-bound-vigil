@@ -14,11 +14,12 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
-import { bookMenu, detailsLabel, makeBookActions } from "../home/bookActions";
-import { detailsKindOf, effective, groupPlaces, labelFor, listOf, placesOf, placesWords } from "../lib/details";
+import { bookMenu, downloadItem, makeBookActions } from "../home/bookActions";
+import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
-import { askEditDetails, askFetchDetails } from "./openDetails";
+import { askFetchDetails } from "./openDetails";
+import { EditableDetail, EditableSeries, EditableTags } from "./InlineEdit";
 import { FormatsRow } from "./FormatsRow";
 import { LocationsRow } from "./LocationsRow";
 import { PairRow } from "./PairRow";
@@ -159,24 +160,15 @@ export function BookDetailsPage({
   const started = book.status === "in_progress" && book.totalProgression;
   // Songs, podcasts and other audio show details of their own (embre, 19 November).
   const kind = detailsKindOf([book]);
-  const shownAs = (name: DetailFieldName): [string, string | null, DetailFieldName] => [labelFor(name, kind), value(name), name];
-  const facts: [string, string | null, DetailFieldName | null][] = [
-    ...(kind === "music"
-      ? [shownAs("series"), shownAs("series_index"), shownAs("disc"), shownAs("album_artist"), shownAs("published"), shownAs("composer")]
+  // Every detail Edit details has shows here, empty or not, and edits in place (embre, 3 December).
+  const editable: DetailFieldName[] =
+    kind === "music"
+      ? ["series", "series_index", "disc", "album_artist", "published", "composer"]
       : kind === "spoken"
-        ? [shownAs("episode"), shownAs("published")]
-        : ([
-            ["Publisher", value("publisher"), "publisher"],
-            ["Published", value("published"), "published"],
-            ["Language", value("language"), "language"],
-            ["ISBN", value("isbn"), "isbn"],
-          ] as [string, string | null, DetailFieldName | null][])),
-    ...(isAudio(book.format)
-      ? ([
-          ...(kind === "book" ? [["Narrators", listOf(value("narrators")).join(", ") || null, "narrators"]] : []),
-          ["Length", formatLength(book.durationMs), null],
-        ] as [string, string | null, DetailFieldName | null][])
-      : []),
+        ? ["episode", "published"]
+        : ["publisher", "published", "language", "isbn", ...(isAudio(book.format) ? (["narrators"] as const) : [])];
+  const facts: [string, string | null, DetailFieldName | null][] = [
+    ...(isAudio(book.format) ? ([["Length", formatLength(book.durationMs), null]] as [string, string | null, DetailFieldName | null][]) : []),
     // Several files are listed under Formats instead.
     ["Format", files.length > 1 ? null : formatLabel(book.format), null],
     ["File size", fileSize && files.length <= 1 ? formatBytes(fileSize) : null, null],
@@ -194,7 +186,9 @@ export function BookDetailsPage({
           ? "On this device and in the cloud"
           : "On this device";
 
-  const onPage = new Set(["Open", "Listen", detailsLabel(book), "Edit details…", "Find details online…"]);
+  // The page's own buttons aren't in More options: Read, Find info online, and Download (embre, 3 December).
+  const download = downloadItem(book, actions);
+  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", download.label]);
   const pageMenu: MenuEntry[] = [
     ...bookMenu(book, actions).filter((e) => typeof e === "string" || ("label" in e ? !onPage.has(e.label) : !("heading" in e && typeof e.heading !== "string"))),
     ...(findItems.length ? ["divider" as const, ...findItems] : []),
@@ -232,17 +226,18 @@ export function BookDetailsPage({
             <ProgressBar value={book.totalProgression} label={`${Math.round((book.totalProgression ?? 0) * 100)}% read`} />
           ) : null}
           <div className="details-side-actions">
-            <button type="button" className="btn btn-quiet" onClick={() => askEditDetails([book])}>
-              <Icon name="edit" size={16} /> Edit details
-            </button>
             <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book)}>
-              <Icon name="search" size={16} /> Find details online
+              <Icon name="search" size={16} /> Find info online
             </button>
             {changed && (
               <button type="button" className="btn btn-quiet" onClick={() => setResetting(true)}>
                 <Icon name="restore" size={16} /> Reset to the file's details
               </button>
             )}
+            {/* Download or Remove download: always just before More options (embre, 3 December). */}
+            <button type="button" className="btn btn-quiet" disabled={download.disabled} title={download.hint} onClick={download.onSelect}>
+              {download.icon && <Icon name={download.icon} size={16} />} {download.label.replace(" (keep in cloud)", "")}
+            </button>
             {/* The book's other options (embre, 29 November): what the page already shows is left out.
                 Always the last button here (embre, 1 December). */}
             <Menu
@@ -258,21 +253,29 @@ export function BookDetailsPage({
           <header className="details-head">
             <div>
               <h1 className="details-title" title={origin(field("title")) ?? undefined}>
-                {book.title}
+                <EditableDetail as="span" bookId={book.id} fields={fields} field="title" label={labelFor("title", kind)} onSaved={refresh} inputClass="details-title-input">
+                  {book.title}
+                </EditableDetail>
               </h1>
-              <p className="details-authors">{book.authors.map((a) => authorName(a, book.audioType)).join(", ") || "Unknown author"}</p>
+              <EditableDetail as="p" className="details-authors" bookId={book.id} fields={fields} field="authors" label={labelFor("authors", kind)} onSaved={refresh} empty="Unknown author">
+                {book.authors.map((a) => authorName(a, book.audioType)).join(", ")}
+              </EditableDetail>
               {kind === "music" && book.series && (
                 <p className="muted">
                   {book.series}
                   {book.seriesIndex != null ? `, track ${book.seriesIndex}` : ""}
                 </p>
               )}
-              {kind !== "music" && groupPlaces(placesOf(book)).map(({ name, places }) => (
-                <p key={name} className="muted">
-                  {name}
-                  {places.some((p) => p.number != null || p.after != null) ? `, ${placesWords(places).toLowerCase()}` : ""}
-                </p>
-              ))}
+              {kind !== "music" && (
+                <EditableSeries bookId={book.id} fields={fields} onSaved={refresh}>
+                  {groupPlaces(placesOf(book)).map(({ name, places }) => (
+                    <p key={name} className="muted">
+                      {name}
+                      {places.some((p) => p.number != null || p.after != null) ? `, ${placesWords(places).toLowerCase()}` : ""}
+                    </p>
+                  ))}
+                </EditableSeries>
+              )}
             </div>
           </header>
 
@@ -285,8 +288,8 @@ export function BookDetailsPage({
             </span>
           </div>
 
-          {genres.length > 0 && (
-            <div className="details-chips" aria-label="Genres">
+          {kind !== "spoken" && (
+            <EditableDetail className="details-chips" bookId={book.id} fields={fields} field="genres" label={labelFor("genres", kind)} onSaved={refresh} empty={`Add ${labelFor("genres", kind).toLowerCase()}`}>
               {genres.map((g) => (
                 <button
                   key={g}
@@ -299,33 +302,54 @@ export function BookDetailsPage({
                 </button>
               ))}
               {origin(field("genres")) && <span className="details-origin">{origin(field("genres"))}</span>}
-            </div>
+            </EditableDetail>
           )}
 
-          <section className="details-section">
-            <h2>
-              Description
-              {origin(field("synopsis")) && <span className="details-origin">{origin(field("synopsis"))}</span>}
-            </h2>
-            {synopsis ? (
-              <div className="details-synopsis">
-                {synopsis.split(/\n{2,}/).map((p, i) => (
+          {kind !== "music" && (
+            <section className="details-section">
+              <h2>
+                Description
+                {origin(field("synopsis")) && <span className="details-origin">{origin(field("synopsis"))}</span>}
+              </h2>
+              <EditableDetail
+                className="details-synopsis"
+                bookId={book.id}
+                fields={fields}
+                field="synopsis"
+                label="Description"
+                long
+                onSaved={refresh}
+                empty={
+                  <>
+                    Add a description, or{" "}
+                    <button type="button" className="view-all" onClick={() => askFetchDetails(book)}>
+                      find one online
+                    </button>
+                  </>
+                }
+              >
+                {(synopsis ?? "").split(/\n{2,}/).map((p, i) => (
                   <p key={i}>{p}</p>
                 ))}
-              </div>
-            ) : (
-              <p className="muted">
-                No description yet.{" "}
-                <button type="button" className="view-all" onClick={() => askFetchDetails(book)}>
-                  Find one online
-                </button>
-              </p>
-            )}
-          </section>
+              </EditableDetail>
+            </section>
+          )}
 
           <section className="details-section">
             <h2>Details</h2>
             <dl className="details-facts">
+              {editable.map((name) => {
+                const shown = value(name);
+                return (
+                  <div key={name}>
+                    <dt>{labelFor(name, kind)}</dt>
+                    <EditableDetail as="dd" bookId={book.id} fields={fields} field={name} label={labelFor(name, kind)} onSaved={refresh}>
+                      {isList(name) ? listOf(shown).join(", ") : shown}
+                      {origin(field(name)) && <span className="details-origin">{origin(field(name))}</span>}
+                    </EditableDetail>
+                  </div>
+                );
+              })}
               {facts
                 .filter(([, v]) => v)
                 .map(([label, v, name]) => (
@@ -354,13 +378,7 @@ export function BookDetailsPage({
 
           <section className="details-section">
             <h2>Tags and collections</h2>
-            <div className="details-chips">
-              {book.tags.map((t) => (
-                <span key={t} className="tag-chip">
-                  <Icon name="tag" size={12} /> {t}
-                </span>
-              ))}
-            </div>
+            <EditableTags bookId={book.id} tags={book.tags} onSaved={refresh} />
             <div className="details-chips">
               {collections.map((c) => (
                 <button key={c.id} type="button" className="tag-chip tag-chip-add" onClick={() => onOpenCollection(c.id)}>
