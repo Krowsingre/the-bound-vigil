@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { itemMenus, MenuList, type MenuEntry } from "./Menu";
 import { menusFloat, openMenuPopup } from "./menuPopups";
+import { noteMenuClosed, onLeftApp, scrolledByPerson } from "./userScroll";
 
 interface Request {
   x: number;
@@ -142,21 +143,35 @@ export function ContextMenuHost() {
     if (!request) return;
     const shut = () => setRequest(null);
     const away = (e: Event) => {
-      if (!menu.current?.contains(e.target as Node)) shut();
+      if (!menu.current?.contains(e.target as Node)) {
+        noteMenuClosed("a click elsewhere");
+        shut();
+      }
+    };
+    // Only your own scrolling closes it: the page shifting by itself after a refresh doesn't.
+    const scrolled = (e: Event) => {
+      if (menu.current?.contains(e.target as Node)) return;
+      if (!scrolledByPerson()) return noteMenuClosed("kept open: the page moved by itself");
+      noteMenuClosed("you scrolled");
+      shut();
+    };
+    const resized = () => {
+      noteMenuClosed("the window changed size");
+      shut();
     };
     const key = (e: KeyboardEvent) => e.key === "Escape" && shut();
     document.addEventListener("pointerdown", away);
-    document.addEventListener("scroll", away, true);
+    document.addEventListener("scroll", scrolled, true);
     document.addEventListener("keydown", key);
-    window.addEventListener("resize", shut);
-    window.addEventListener("blur", shut);
+    window.addEventListener("resize", resized);
+    const leftApp = onLeftApp(shut);
     menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", away);
-      document.removeEventListener("scroll", away, true);
+      document.removeEventListener("scroll", scrolled, true);
       document.removeEventListener("keydown", key);
-      window.removeEventListener("resize", shut);
-      window.removeEventListener("blur", shut);
+      window.removeEventListener("resize", resized);
+      leftApp();
     };
   }, [request, section]);
 
