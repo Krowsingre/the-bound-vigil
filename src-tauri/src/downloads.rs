@@ -140,6 +140,8 @@ pub(crate) fn record(library: &Library, event: &Value) -> tbv_core::Result<bool>
             "name": text(event, "name").unwrap_or_else(|| "download".into()),
             "url": text(event, "url"),
             "sourceUrl": text(event, "sourceUrl"),
+            // The tab it came from, so Retry is signed in as that page was.
+            "tab": text(event, "tab"),
             "direct": true,
             "state": "coming",
             // Asked for again: what the last try said no longer applies.
@@ -147,6 +149,8 @@ pub(crate) fn record(library: &Library, event: &Value) -> tbv_core::Result<bool>
             "path": null,
             "bookId": null,
             "asking": false,
+            // A new try may be cut off again, and fetched again once more then.
+            "fellBack": null,
             "at": now_ms(),
         }),
         Some("download") => {
