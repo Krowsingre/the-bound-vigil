@@ -2406,10 +2406,25 @@ pub(crate) async fn send_to_friend(
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
         let from = signets(&state)?.0;
-        let (copies, skipped) = copies_to_send(&app, &state, book_ids).await?;
+        let (copies, skipped) = copies_to_send(&app, &state, book_ids.clone()).await?;
         if copies.is_empty() {
             return Ok(SharedFiles { shared: 0, skipped });
         }
+        // Each book's series, edits and covers go with it, so it arrives as it
+        // is here (embre, 3 December). A book whose details can't be read
+        // still goes, with its file alone.
+        let sending: Vec<String> = book_ids.into_iter().filter(|id| !skipped.iter().any(|(s, _)| s == id)).collect();
+        let library = state.0.clone();
+        let details = tauri::async_runtime::spawn_blocking(move || {
+            let library = library.lock().map_err(|_| "library is unavailable".to_string())?;
+            let books = sending.iter().filter_map(|id| library.details_to_send(id).ok().map(|d| (id.clone(), d))).collect();
+            Ok::<_, String>(tbv_core::sent::SentBooks { version: tbv_core::sent::VERSION, books })
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let details_path = copies[0].0.parent().map(|folder| folder.join(SENT_DETAILS)).filter(|path| {
+            serde_json::to_vec(&details).ok().is_some_and(|bytes| std::fs::write(path, bytes).is_ok())
+        });
         let count = copies.len();
         let collection = collection.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
         let args = serde_json::json!({
@@ -2417,6 +2432,7 @@ pub(crate) async fn send_to_friend(
             "collection": collection,
             "paths": copies.iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect::<Vec<_>>(),
             "titles": copies.iter().map(|(_, t)| t.clone()).collect::<Vec<_>>(),
+            "details": details_path.map(|p| p.to_string_lossy().into_owned()),
             "to": to,
             "from": from,
         });
@@ -2444,6 +2460,11 @@ pub(crate) async fn send_to_friend(
         Err("Sending to Oathkin is on the iPhone, iPad and Mac.".into())
     }
 }
+
+/// The file a send's details go in, beside its books. FriendShare.swift
+/// knows it by this name, so it's never taken for a book.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+const SENT_DETAILS: &str = "tbv-sent-details.json";
 
 /// This library's Signet and the Signets saved in Oathkin.
 #[cfg(any(target_os = "ios", target_os = "macos"))]

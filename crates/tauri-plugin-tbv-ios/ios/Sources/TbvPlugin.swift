@@ -413,7 +413,7 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
         invoke.reject("Choose who to send to.")
         return
       }
-      TbvFriendShare.shared.send(paths: args.paths ?? [], titles: args.titles ?? [], collection: args.collection, to: to, from: from) { result in
+      TbvFriendShare.shared.send(paths: args.paths ?? [], titles: args.titles ?? [], collection: args.collection, details: args.details, to: to, from: from) { result in
         switch result {
         case .success: invoke.resolve()
         case .failure(let error): invoke.reject(TbvFriendShare.words(error))

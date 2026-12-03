@@ -98,6 +98,9 @@ struct Queue {
     /// The collection chosen for an import: every book it brings, new or
     /// already here, goes in it.
     collections: HashMap<u64, Arc<IntoCollection>>,
+    /// Details that came with books from Oathkin (series, edits, covers),
+    /// kept on each book once it's in.
+    sent: HashMap<u64, Arc<tbv_core::sent::SentBooks>>,
     /// Told once a book is done, with whether it was settled (in the
     /// library, skipped, or not a book TBV opens) rather than failed. A book
     /// cancelled or never finished is never told.
@@ -292,10 +295,11 @@ impl Imports {
         paths: Vec<PathBuf>,
         hold: Option<Arc<TempFolder>>,
     ) -> usize {
-        self.add_holding_into(app, library, paths, hold, None)
+        self.add_holding_into(app, library, paths, hold, None, None)
     }
 
-    /// As `add_holding`, putting every book in `collection` too.
+    /// As `add_holding`, putting every book in `collection` too, and keeping
+    /// on each the details `sent` with it from Oathkin.
     pub fn add_holding_into(
         self: &Arc<Self>,
         app: &AppHandle,
@@ -303,6 +307,7 @@ impl Imports {
         paths: Vec<PathBuf>,
         hold: Option<Arc<TempFolder>>,
         collection: Option<Arc<IntoCollection>>,
+        sent: Option<Arc<tbv_core::sent::SentBooks>>,
     ) -> usize {
         let books_dir = match library.lock() {
             Ok(l) => l.books_dir().to_path_buf(),
@@ -310,7 +315,7 @@ impl Imports {
         };
         let hold = hold.map(|h| h as Hold);
         let files = find_book_files(&paths, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
-        self.enqueue(app, library, files, None, false, None, collection, None)
+        self.enqueue_with(app, library, files, None, false, None, collection, None, sent)
     }
 
     /// Queues each source as it is (a file, an audiobook's folder or a group
@@ -341,7 +346,12 @@ impl Imports {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>) -> usize {
+    fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, settled: Option<Settled>) -> usize {
+        self.enqueue_with(app, library, sources, download, adopt, series, collection, settled, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enqueue_with(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>, sent: Option<Arc<tbv_core::sent::SentBooks>>) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
@@ -353,6 +363,9 @@ impl Imports {
                 }
                 if let Some(collection) = &collection {
                     queue.collections.insert(id, collection.clone());
+                }
+                if let Some(sent) = &sent {
+                    queue.sent.insert(id, sent.clone());
                 }
                 if let Some(download) = &download {
                     queue.browser_downloads.insert(id, download.clone());
@@ -403,6 +416,7 @@ impl Imports {
                 queue.adopting.retain(|id| left.contains(id));
                 queue.series.retain(|id, _| left.contains(id));
                 queue.collections.retain(|id, _| left.contains(id));
+                queue.sent.retain(|id, _| left.contains(id));
                 queue.settled.retain(|id, _| left.contains(id));
                 queue.browser_downloads.retain(|id, download| {
                     if left.contains(id) { return true; }
@@ -428,6 +442,7 @@ impl Imports {
                 let done: Vec<u64> = queue.items.iter().filter(|i| i.stage == Stage::Done).map(|i| i.id).collect();
                 queue.items.retain(|i| i.stage != Stage::Done);
                 queue.collections.retain(|id, _| !done.contains(id));
+                queue.sent.retain(|id, _| !done.contains(id));
                 done.iter().filter_map(|id| queue.holds.remove(id)).collect()
             }
             Err(_) => Vec::new(),
@@ -445,10 +460,10 @@ impl Imports {
                 .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. })))
                 .map(|i| PathBuf::from(&i.path))?;
             // It still goes in the collection its import was for.
-            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id)))
+            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id)))
         });
-        let Some((source, collection)) = source else { return false };
-        self.enqueue(app, library, vec![source], None, false, None, collection, None) == 1
+        let Some((source, collection, sent)) = source else { return false };
+        self.enqueue_with(app, library, vec![source], None, false, None, collection, None, sent) == 1
     }
 
     fn work(&self, app: &AppHandle, library: &Arc<Mutex<Library>>) {
@@ -471,10 +486,29 @@ impl Imports {
                 continue;
             }
             let added = matches!(result, ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. });
-            let (series, collection) = self.queue.lock().ok().map(|mut queue| {
+            let (series, collection, sent) = self.queue.lock().ok().map(|mut queue| {
                 queue.adopting.remove(&id);
-                (queue.series.remove(&id), queue.collections.remove(&id))
+                (queue.series.remove(&id), queue.collections.remove(&id), queue.sent.remove(&id))
             }).unwrap_or_default();
+            // Details sent with it from Oathkin: its series, edits and covers.
+            match (sent, &result) {
+                (Some(sent), ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. }) => {
+                    if let Some(details) = sent.books.get(book_id.as_str()) {
+                        if let Ok(library) = library.lock() {
+                            if let Err(e) = library.apply_sent_details(book_id, details) {
+                                eprintln!("couldn't keep the details sent with a book: {e}");
+                            }
+                        }
+                    }
+                }
+                // Kept for "Add anyway".
+                (Some(sent), ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) => {
+                    if let Ok(mut queue) = self.queue.lock() {
+                        queue.sent.insert(id, sent);
+                    }
+                }
+                _ => {}
+            }
             // Every book it brought, also one already here, so the collection is whole.
             match (collection, &result) {
                 (Some(collection), ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. }) => {

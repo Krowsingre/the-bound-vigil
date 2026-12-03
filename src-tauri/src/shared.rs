@@ -34,7 +34,7 @@ pub fn opened(app: &AppHandle, urls: &[tauri::Url]) {
         }
         return;
     }
-    bring_in(app, files, Vec::new(), None);
+    bring_in(app, files, Vec::new(), None, None);
 }
 
 /// Brings in what was shared while TBV was starting, and clears copies an
@@ -43,7 +43,7 @@ pub fn ready(app: &AppHandle, data_dir: &std::path::Path) {
     let _ = std::fs::remove_dir_all(holding_dir(data_dir));
     let files = WAITING.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
     if !files.is_empty() {
-        bring_in(app, files, Vec::new(), None);
+        bring_in(app, files, Vec::new(), None, None);
     }
 }
 
@@ -122,9 +122,20 @@ pub fn check(app: &AppHandle) {
             let library = library.0.lock().ok()?;
             crate::imports::IntoCollection::received(&library, &name, batch.join(COLLECTION_ID_FILE))
         });
-        bring_in(app, files, vec![batch], collection);
+        // The series, edits and covers sent with the books (embre, 3 December).
+        let sent = std::fs::read_to_string(batch.join(DETAILS_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_str::<tbv_core::sent::SentBooks>(&text).ok())
+            .filter(|sent| sent.version <= tbv_core::sent::VERSION)
+            .map(Arc::new);
+        bring_in(app, files, vec![batch], collection, sent);
     }
 }
+
+/// Where FriendShare.swift puts the details sent with the books
+/// (tbv_core::sent). Hidden, so it's never taken for a book.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+const DETAILS_FILE: &str = ".details.json";
 
 /// Where FriendShare.swift writes the name of the collection a send came as.
 /// Hidden, so it's never taken for a book.
@@ -160,7 +171,13 @@ fn holding_dir(data_dir: &std::path::Path) -> PathBuf {
     data_dir.join("Shared books")
 }
 
-fn bring_in(app: &AppHandle, files: Vec<PathBuf>, completed_batches: Vec<PathBuf>, collection: Option<Arc<crate::imports::IntoCollection>>) {
+fn bring_in(
+    app: &AppHandle,
+    files: Vec<PathBuf>,
+    completed_batches: Vec<PathBuf>,
+    collection: Option<Arc<crate::imports::IntoCollection>>,
+    sent: Option<Arc<tbv_core::sent::SentBooks>>,
+) {
     let (Some(library), Some(imports), Ok(data_dir)) = (app.try_state::<AppLibrary>(), app.try_state::<Arc<Imports>>(), app.path().app_data_dir()) else {
         if let Ok(mut taking) = TAKING.lock() {
             taking.retain(|b| !completed_batches.contains(b));
@@ -197,7 +214,7 @@ fn bring_in(app: &AppHandle, files: Vec<PathBuf>, completed_batches: Vec<PathBuf
             }
             staged.push(file);
             name = Some(tbv_core::audio::display_name(&target));
-            count += imports.add_holding_into(&app, &library, vec![target], Some(Arc::new(hold)), collection.clone());
+            count += imports.add_holding_into(&app, &library, vec![target], Some(Arc::new(hold)), collection.clone(), sent.clone());
         }
         // Keep the original batch if any file could not be staged.
         // The import queue owns successful copies from this point onward.
