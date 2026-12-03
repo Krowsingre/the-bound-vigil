@@ -16,6 +16,8 @@ import { PAGE_COLORS, resolveTheme } from "../reader/settings";
 import { readLocal, useAppDark, useAppSettings, writeLocal, type SeriesCheckEvery } from "./appSettings";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
 import { canWatch, unwatch, useWatch, watchAuthor, watchBook, watchStatus } from "../library/watchList";
+import { watchedBookMenu } from "../library/watchedBookMenu";
+import { Menu } from "../components/Menu";
 import { relativeTime } from "../lib/format";
 import { useReaderSettings } from "./AppearanceTab";
 import { ActionTile, Columns, formatBytes, RadioList, Row, Section, SectionGroup, Segmented, Select, Toggle, useDeskPrefs } from "./controls";
@@ -1014,9 +1016,7 @@ function WatchSection() {
               <span className="tag-chip">
                 {b.title}
                 <span className="muted">{watchStatus(b)}</span>
-                <button type="button" aria-label={`Stop watching ${b.title}`} title="Stop watching" onClick={() => unwatch(b)}>
-                  <Icon name="close" size={12} />
-                </button>
+                <Menu trigger={<Icon name="more" size={14} />} label={`${b.title}: more`} items={watchedBookMenu(b)} />
               </span>
             </li>
           ))}
@@ -1715,7 +1715,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.215.0");
+  const [version, setVersion] = useState("0.216.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

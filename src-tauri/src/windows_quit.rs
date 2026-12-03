@@ -17,6 +17,11 @@ fn hide(app: &AppHandle) {
     }
 }
 
+/// TBV is on its way out (its windows are hidden and it's saving before it ends).
+pub(crate) fn ending() -> bool {
+    REQUESTED.load(Ordering::Acquire)
+}
+
 pub(super) fn request(window: &Window) {
     if REQUESTED.swap(true, Ordering::AcqRel) {
         return;
@@ -50,6 +55,13 @@ pub(super) fn finish(app: AppHandle) {
             let _ = ratings.join();
         }
         crate::errlog::write("close", "quitting");
+        // If ending stalls (something holding on as it closes), TBV still ends: a TBV left
+        // half-closed kept its tray icon and swallowed every later launch (embre, 3 December).
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(10));
+            crate::errlog::write("close", "still running 10 seconds after quitting: ending it");
+            std::process::exit(0);
+        });
         app.exit(0);
     });
 }
