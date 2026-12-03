@@ -905,15 +905,13 @@ pub struct PageSignIn {
 /// Asks for `url`, following redirects by hand so the page's cookies go only
 /// to the site they belong to.
 fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) -> Result<ureq::http::Response<ureq::Body>> {
-    let home = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
     let mut at = url.to_string();
     for _ in 0..10 {
         let mut request = agent().get(&at).header("Accept", "*/*");
         if let Some(agent) = &sign_in.user_agent {
             request = request.header("User-Agent", agent.as_str());
         }
-        let here = Url::parse(&at).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
-        if let (Some(cookie), true) = (&sign_in.cookie, here.is_some() && here == home) {
+        if let (Some(cookie), true) = (&sign_in.cookie, cookies_may_go(url, &at)) {
             request = request.header("Cookie", cookie.as_str());
         }
         if let Some((from, validator)) = range {
@@ -933,6 +931,17 @@ fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) ->
         return Ok(response);
     }
     Err(Error::Unsuitable("The site sent the download round in circles.".into()))
+}
+
+/// Whether the page's cookies, taken for `asked`, may go to `at` (where the
+/// download was sent on to): its own site only, and never from https down to
+/// plain http, where anyone on the way could read them.
+fn cookies_may_go(asked: &str, at: &str) -> bool {
+    let place = |a: &str| Url::parse(a).ok().and_then(|u| Some((u.scheme().to_string(), u.host_str()?.to_ascii_lowercase())));
+    match (place(asked), place(at)) {
+        (Some((from_scheme, from_host)), Some((scheme, host))) => host == from_host && (scheme == "https" || from_scheme == "http"),
+        _ => false,
+    }
 }
 
 /// As `download_book`, with the page's sign-in.
@@ -959,7 +968,8 @@ pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &
     // 206 for the bytes asked for: carry on. Anything else is the whole file: start over.
     let carry_on = resuming && status == 206 && content_range_start(header("content-range").as_deref()) == Some(have);
     let length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
-    let total = if carry_on { length.map(|l| l + have) } else { length };
+    // The whole file's size: what Content-Range says it is, when the site says.
+    let total = if carry_on { content_range_total(header("content-range").as_deref()).or(length.map(|l| l + have)) } else { length };
     let filename = header("content-disposition").and_then(|d| d.split(';').find_map(|p| p.trim().strip_prefix("filename=").map(|f| f.trim_matches('"').to_string())));
     let note = if carry_on {
         kept.unwrap_or_default()
@@ -968,11 +978,19 @@ pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &
     };
     let format = download_format(None, &note.mime, note.filename.as_deref(), url).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
     let format = if format == "kepub" { "epub".to_string() } else { format };
-    fs::create_dir_all(folder)?;
-    fs::write(&note_path, serde_json::to_vec(&note).map_err(|e| Error::Unsuitable(e.to_string()))?)?;
     let start = if carry_on { have } else { 0 };
     let written = (|| -> Result<u64> {
-        let mut out = if carry_on { fs::OpenOptions::new().append(true).open(&part_path)? } else { fs::File::create(&part_path)? };
+        // A try given up on (stalled, or stopped) must not touch the files the
+        // next try into this folder is using, even if its answer comes late.
+        let mut out = {
+            let _opening = OPENING.lock().unwrap_or_else(|e| e.into_inner());
+            if crate::stop::stopped() {
+                return Err(crate::stop::error());
+            }
+            fs::create_dir_all(folder)?;
+            fs::write(&note_path, serde_json::to_vec(&note).map_err(|e| Error::Unsuitable(e.to_string()))?)?;
+            if carry_on { fs::OpenOptions::new().append(true).open(&part_path)? } else { fs::File::create(&part_path)? }
+        };
         let mut counted = Counted { out: crate::stop::watched(&mut out), folder, so_far: start, length: total };
         let copied = std::io::copy(&mut response.into_body().into_reader().take(MAX_BOOK_BYTES + 1 - start), &mut counted)?;
         out.flush()?;
@@ -995,14 +1013,20 @@ pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &
             Ok(path)
         }
         Ok(n) => {
-            let _ = fs::remove_file(&part_path);
-            let _ = fs::remove_file(&note_path);
+            if !crate::stop::stopped() {
+                let _ = fs::remove_file(&part_path);
+                let _ = fs::remove_file(&note_path);
+            }
             Err(Error::Unsuitable(if n == 0 { "The site sent an empty file.".into() } else { "That book is over 2 GB.".into() }))
         }
         // What came is kept, to carry on from.
         Err(e) => Err(e),
     }
 }
+
+/// Held while a download opens its files, so one given up on can't open them
+/// after the next try has.
+static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// What a download into a folder has brought so far, kept beside it.
 pub const PART_FILE: &str = "download.part";
@@ -1026,6 +1050,11 @@ pub fn has_partial_download(folder: &Path) -> bool {
 /// Where a "206 Partial Content" answer starts: `bytes 1000-1999/5000` → 1000.
 fn content_range_start(range: Option<&str>) -> Option<u64> {
     range?.trim().strip_prefix("bytes ")?.split('-').next()?.trim().parse().ok()
+}
+
+/// The whole file's size in a "206 Partial Content" answer: `bytes 1000-1999/5000` → 5000.
+fn content_range_total(range: Option<&str>) -> Option<u64> {
+    range?.rsplit('/').next()?.trim().parse().ok()
 }
 
 /// A picture from a web page (for an article saved from the browser's reader
