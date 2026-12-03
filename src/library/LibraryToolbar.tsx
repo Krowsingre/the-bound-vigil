@@ -448,6 +448,18 @@ function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: b
       window.removeEventListener("resize", update);
     };
   }, [side]);
+  // Clicking anywhere off the panel closes it (embre, 3 December), except the Filter
+  // button (it closes it itself) and menus or windows opened over the page.
+  useEffect(() => {
+    const away = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target || self.current?.contains(target)) return;
+      if (target.closest('.toolbar-button[aria-label="Filter"], .menu, [role="menu"], .dialog-backdrop')) return;
+      onClose();
+    };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [onClose]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape" && self.current?.contains(document.activeElement)) onClose();

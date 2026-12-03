@@ -108,14 +108,26 @@ export function EditableDetail({
   const toast = useToast();
   const f = fields.find((x) => x.field === field) ?? blank(field);
   const list = isList(field);
-  const [draft, setDraft] = useState<string | string[] | null>(null);
+  const [draft, setDraftState] = useState<string | string[] | null>(null);
+  // The draft as typed last: a chip committed as the box loses focus is saved with it.
+  const latest = useRef<string | string[] | null>(null);
+  const setDraft = (value: string | string[] | null) => {
+    latest.current = value;
+    setDraftState(value);
+  };
   const saving = useRef(false);
   const all = useSuggestions(field === "series" || list || field === "publisher" || field === "language" ? field : null);
   const box = useFocusFirst(draft !== null);
   const start = () => setDraft(list ? listOf(effective(f)) : (effective(f) ?? ""));
   const save = () => {
-    if (draft === null || saving.current) return;
-    const value = cleanValue(field, Array.isArray(draft) ? JSON.stringify(draft) : draft);
+    const now = latest.current;
+    if (now === null || saving.current) return;
+    let value: string;
+    try {
+      value = cleanValue(field, Array.isArray(now) ? JSON.stringify(now) : now);
+    } catch (e) {
+      return toast(e instanceof Error ? e.message : String(e));
+    }
     const change = changeFor(f, value);
     if (!change) return setDraft(null);
     saving.current = true;
@@ -243,16 +255,22 @@ export function EditableSeries({ bookId, fields, onSaved, children }: { bookId: 
 /** The book's tags, as chips, edited in place. */
 export function EditableTags({ bookId, tags, onSaved }: { bookId: string; tags: string[]; onSaved: () => void }) {
   const toast = useToast();
-  const [draft, setDraft] = useState<string[] | null>(null);
+  const [draft, setDraftState] = useState<string[] | null>(null);
+  const latest = useRef<string[] | null>(null);
+  const setDraft = (value: string[] | null) => {
+    latest.current = value;
+    setDraftState(value);
+  };
   const [all, setAll] = useState<string[]>([]);
   const box = useFocusFirst(draft !== null);
   useEffect(() => {
     if (draft !== null) void api.allTags().then((list) => setAll(list.map((t) => t.name)), () => undefined);
   }, [draft !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = () => {
-    if (!draft) return;
-    if (JSON.stringify(draft) === JSON.stringify(tags)) return setDraft(null);
-    api.setBookTags(bookId, draft).then(
+    const now = latest.current;
+    if (!now) return;
+    if (JSON.stringify(now) === JSON.stringify(tags)) return setDraft(null);
+    api.setBookTags(bookId, now).then(
       () => {
         setDraft(null);
         onSaved();

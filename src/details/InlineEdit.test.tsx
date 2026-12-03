@@ -33,3 +33,24 @@ it("Undo my edit takes the edit away", async () => {
   await waitFor(() => expect(editDetails).toHaveBeenCalledWith(["b"], [{ field: "title", value: null }]));
   expect(screen.queryByRole("textbox")).toBeNull();
 });
+
+it("a name typed and not yet a chip is kept when the box loses focus", async () => {
+  editDetails.mockClear();
+  const fields: DetailField[] = [{ field: "genres", own: '["Horror"]', fetched: null, fetchedFrom: null, edited: null }];
+  render(<ToastProvider><EditableDetail bookId="b" fields={fields} field="genres" label="Genres" onSaved={() => {}}>Horror</EditableDetail></ToastProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /Horror/ }));
+  const box = screen.getByRole("combobox", { name: "Genres" });
+  fireEvent.change(box, { target: { value: "Gothic" } });
+  fireEvent.blur(box);
+  await waitFor(() => expect(editDetails).toHaveBeenCalledWith(["b"], [{ field: "genres", value: '["Horror","Gothic"]' }]));
+});
+
+it("a detail that can't be kept says why instead of throwing", async () => {
+  editDetails.mockClear();
+  render(<ToastProvider><EditableDetail bookId="b" fields={title(null)} field="title" label="Title" onSaved={() => {}}>Dracula</EditableDetail></ToastProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Dracula" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Title" }), { target: { value: "" } });
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Title" }), { key: "Enter" });
+  expect(editDetails).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "Title" })).toBeInTheDocument();
+});
