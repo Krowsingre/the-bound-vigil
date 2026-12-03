@@ -23,6 +23,7 @@ import { authorLine } from "../lib/format";
 import { useAppSettings } from "../settings/appSettings";
 import type { Route } from "../shell/routes";
 import { clickBook, type BookActions } from "./bookActions";
+import { searchItem } from "../library/missingMenu";
 import { EmptyNote, Section } from "./Section";
 
 /** The publisher's list. Each entry: title, authors, cover (an address, or a
@@ -280,6 +281,7 @@ export function SuggestedReading({
     const isMarked = !s.book && marks.has(s.key);
     return [
       s.book ? { label: "Open", icon: "bookOpen" as const, onSelect: () => actions.open(s.book!) } : { label: "More about it", icon: "info" as const, onSelect: () => setChosen(s) },
+      ...(s.book ? [] : [searchItem(s)].filter((item): item is MenuEntry => !!item)),
       {
         heading: createElement(
           "span",

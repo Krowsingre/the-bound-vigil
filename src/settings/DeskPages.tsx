@@ -6,14 +6,15 @@ import { useHeldDraft } from "../lib/heldDraft";
 import { TranslateSection } from "./AiSection";
 import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
-import { api, isApp, openExternal } from "../api";
+import { api, isApp } from "../api";
 import { useToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
 import type { AuthorStyle } from "../lib/authorNames";
 import { relativeTime } from "../lib/format";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
 import { canWatch, checkWatched, unwatch, useWatch, watchAuthor, watchBook, watchStatus, type Watched, type WatchedAuthor, type WatchedSeries, type WatchedTitle, watchSeries } from "../library/watchList";
-import { Menu, type MenuEntry } from "../components/Menu";
+import { Menu } from "../components/Menu";
+import { watchedBookMenu } from "../library/watchedBookMenu";
 import { PAGE_THEME_OPTIONS, widthShown } from "../reader/ReaderPopovers";
 import { FADE_RANGE, fadeShown, FONTS, LINE_HEIGHT_RANGE, PAGE_COLORS, resolveTheme, SIZE_RANGE, WIDTH_RANGE, type ReadingTheme, type TextSpread } from "../reader/settings";
 import { AppearanceTab, useReaderSettings } from "./AppearanceTab";
@@ -422,11 +423,7 @@ function WatchCover({ url }: { url: string | null }) {
 
 /** One watched book as a row (embre, 2 December): cover, title, author, where it stands, and a ••• menu. */
 function WatchedBookRow({ book, followed }: { book: WatchedTitle; followed?: boolean }) {
-  const items: MenuEntry[] = [
-    ...(book.link ? [{ label: "Open its page", icon: "external" as const, onSelect: () => void openExternal(book.link!) }] : []),
-    { label: "Check now", icon: "sync", onSelect: () => void checkWatched() },
-    ...(followed ? [] : ["divider" as const, { label: "Stop watching", icon: "close" as const, danger: true, onSelect: () => unwatch(book) }]),
-  ];
+  const items = watchedBookMenu(book, followed);
   return (
     <li className={`watch-row${followed ? " is-followed" : ""}`}>
       <WatchCover url={book.coverUrl} />
@@ -552,9 +549,7 @@ function Watching() {
             </AtRow>
             {books.map((b) => (
               <AtRow key={b.key} label={b.title} hint={[b.author, watchStatus(b)].filter(Boolean).join(" · ")}>
-                <button type="button" className="at-ios-text-btn is-danger" onClick={() => unwatch(b)}>
-                  Remove
-                </button>
+                <Menu trigger={<Icon name="more" size={18} />} label={`${b.title}: more`} items={watchedBookMenu(b)} />
               </AtRow>
             ))}
             {adding === "book" ? (

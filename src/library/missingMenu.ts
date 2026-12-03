@@ -23,6 +23,16 @@ export const titleAndAuthor = (book: Missing) => {
   return by ? `${book.title} ${by}` : book.title;
 };
 
+/**
+ * "Search on <site>" with the search set in Attunement › Nexus, for any book TBV
+ * knows only by title and author: missing from a series, watched, suggested (embre,
+ * 3 December: the same everywhere). Null until a search is set.
+ */
+export function searchItem(book: { title: string; authors: string[] }): MenuEntry | null {
+  const site = bookSearchSite();
+  return site ? { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))) } : null;
+}
+
 /** Opens a missing book's first source page in Nexus; false when it has none. */
 export function openSource(book: Missing): boolean {
   const first = book.links?.[0];
@@ -61,8 +71,8 @@ export function missingMenu(
     ...onePerSite(book.links).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
   ];
   // The site set in Attunement › Nexus; nothing built in, so no item until one is set (embre, 3 December).
-  const site = bookSearchSite();
-  if (site) items.splice(1, 0, { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))) });
+  const search = searchItem(book);
+  if (search) items.splice(1, 0, search);
   const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series });
   if (watch) items.push(watch);
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });
