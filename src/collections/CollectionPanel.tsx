@@ -100,7 +100,7 @@ export function CollectionPanel({
       ) : (
         <ul className="panel-books">
           {detail.books.slice(0, PANEL_BOOKS).map((b) => (
-            <li key={b.id} {...bookContextMenu(b, actions)}>
+            <li key={b.id} {...bookContextMenu(b, actions, detail.books)}>
               <button type="button" className="panel-book" onClick={() => onOpenBook(b.id)} title={`Open ${b.title}`}>
                 <BookCover book={b} size="s" />
                 <span className="panel-book-text">

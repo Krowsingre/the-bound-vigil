@@ -515,7 +515,7 @@ export function SeriesMatches({
               { label: "Approve", icon: "check", hint: "It's in this series", disabled: busy, onSelect: () => onApprove([m]) },
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
               "divider",
-              ...(actions ? bookMenu(m.book, actions) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
+              ...(actions ? bookMenu(m.book, actions, matches.map((x) => x.book)) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
             ])}
           >
             <BookCover book={m.book} size="s" />

@@ -81,7 +81,11 @@ export function detailsLabel(book: BookPreview): string {
  * open it, view or edit its info, rate it; organize it; look it up; then hide, ignore or
  * delete it. Select, Find alike, Tags and Remove from library aren't here.
  */
-export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
+export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]): MenuEntry[] {
+  // Edit info and Find info online step with Previous and Next through the list the book
+  // is shown in, wherever that is: the page's own choice (the books selected, an open
+  // stack) first, else the list itself (embre, 3 December: the same everywhere).
+  const among = () => actions.editAround?.(book) ?? around;
   const audio = isAudio(book.format);
   const types: [AudioType, string][] = [["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]];
   const place = audio ? "Resonance" : "Archive";
@@ -121,7 +125,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id) },
     // The editing window is back under View info (embre, 3 December), stepping
     // through the chosen books, the open stack or the series page with Previous and Next.
-    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, actions.editAround?.(book)) },
+    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) },
     {
       heading: createElement(
         "span",
@@ -152,7 +156,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ...(watch ? [watch] : []),
     ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
     "divider",
-    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, actions.editAround?.(book)) },
+    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
     // Translates the whole book in the background (embre, 3 December).
     ...(!audio && actions.translate && canTranslate(book)
       ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
@@ -222,8 +226,8 @@ const DOUBLE_TAP_MS = 400;
 const onAudiobooksPage = () => !!document.querySelector(".audiobooks");
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
-export function bookContextMenu(book: BookPreview, actions: BookActions) {
-  return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions));
+export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {
+  return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions, around));
 }
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */
