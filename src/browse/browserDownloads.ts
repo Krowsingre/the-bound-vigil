@@ -295,8 +295,11 @@ export function listenForDownloads(toast: (message: string) => void) {
     const now = Date.now();
     const got = new Map((await api.browserDownloadProgress(pages.map((row) => row.id))).map((p) => [p.id, p.received]));
     if (disposed) return;
+    const stillComing = (id: string) => snapshot().find((d) => d.id === id)?.state === "coming";
     for (const row of pages) {
-      const received = got.get(row.id) ?? 0;
+      // No measurement (a Mac's or Linux's web view, or none yet) is not zero bytes.
+      const received = got.get(row.id);
+      if (received === undefined) continue;
       const last = moved.get(row.id);
       if (!last || received !== last.received) {
         moved.set(row.id, { received, at: now });
@@ -304,8 +307,10 @@ export function listenForDownloads(toast: (message: string) => void) {
       }
       if (now - last.at < STALL_MS) continue;
       moved.delete(row.id);
+      // It may have finished while TBV was asking: then it's left as it is.
+      if (!stillComing(row.id)) continue;
       await api.browserCancelDownload(row.id).catch(() => undefined);
-      if (disposed) return;
+      if (disposed || !stillComing(row.id)) continue;
       updateDownload(row.id, { state: "failed", error: `Nothing came for ${STALL_MS / 1000} seconds, so the page's download was stopped.` });
       fallBack(snapshot().find((d) => d.id === row.id), toast);
     }
