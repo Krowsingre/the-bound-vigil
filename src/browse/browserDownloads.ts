@@ -38,7 +38,16 @@ export interface Fetched {
   fellBack?: boolean;
   /** Didn't finish, but the same file came down later, so nothing is left to try again. */
   retried?: boolean;
+  /** From outside Nexus: a book from the cloud, or a catalogue's (download manager, step 5). */
+  from?: "cloud" | "catalog" | "commune";
+  /** Its Stop button's name, for one from outside Nexus. */
+  stop?: string;
+  /** What Retry asks for again, for one from outside Nexus. */
+  retry?: { bookId?: string; catalog?: string; file?: unknown; title?: string; key?: string; server?: string };
 }
+
+/** Where a download came from, for the list's filters. */
+export const downloadFrom = (d: Fetched): "nexus" | "cloud" | "catalog" | "commune" => d.from ?? "nexus";
 
 const KEY = "tbv.browser.downloads";
 /** The history keeps this many finished rows, failed ones included (embre, 3 December). */
@@ -205,7 +214,7 @@ export async function stopTransfer(d: Fetched) {
   const stopping = store.stopping ??= new Set();
   stopping.add(d.id);
   try {
-    await (d.direct ? api.stopDownload!(`web:${d.id}`) : api.browserCancelDownload(d.id));
+    await (d.stop ? api.stopDownload!(d.stop) : d.direct ? api.stopDownload!(`web:${d.id}`) : api.browserCancelDownload(d.id));
   } catch (error) {
     stopping.delete(d.id);
     throw error;
@@ -444,7 +453,7 @@ export function listenForDownloads(toast: (message: string) => void) {
    */
   const watchStalls = async () => {
     if (!api.browserDownloadProgress) return;
-    const pages = snapshot().filter((row) => row.state === "coming" && !row.direct);
+    const pages = snapshot().filter((row) => row.state === "coming" && !row.direct && !row.from);
     for (const id of moved.keys()) if (!pages.some((row) => row.id === id)) moved.delete(id);
     if (!pages.length) return;
     const now = Date.now();
@@ -475,7 +484,8 @@ export function listenForDownloads(toast: (message: string) => void) {
   const reconcile = async () => {
     if (checking || !api.browserDownloadStatus) return;
     void watchStalls().catch(() => undefined);
-    const pending = snapshot().filter((row) => row.state === "coming" || (row.direct && row.state === "importing"));
+    // Nexus's own: the cloud's and catalogues' say when they end themselves.
+    const pending = snapshot().filter((row) => !row.from && (row.state === "coming" || (row.direct && row.state === "importing")));
     if (!pending.length) return;
     checking = true;
     try {
@@ -534,7 +544,7 @@ export function downloadState(d: Fetched): string {
     case "kept":
       return d.savedTo ? `Saved to ${d.savedTo}` : "Saved to Downloads";
     default:
-      return "Downloaded";
+      return d.from === "cloud" ? "Downloaded to this device" : d.from === "catalog" || d.from === "commune" ? "Downloaded, added to your library" : "Downloaded";
   }
 }
 

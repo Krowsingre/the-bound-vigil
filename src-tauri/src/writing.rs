@@ -105,16 +105,26 @@ pub async fn download_from_catalog(
     key: Option<String>,
 ) -> CommandResult<()> {
     let library = state.0.clone();
-    let access = with_library(state, move |library| library.catalog_access(&id)).await?;
+    let catalog = id.clone();
+    let access = with_library(state, move |library| library.catalog_access(&catalog)).await?;
     let downloads = downloads_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?);
     let imports = imports.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let folder = Arc::new(TempFolder::new(&downloads).map_err(|e| e.to_string())?);
         // Its Stop button stops it by this name; a partial file goes with the folder.
-        let name = format!("catalog:{}", key.unwrap_or_else(|| file.url.clone()));
-        let path = crate::stops::run(&name, || access.download(&file, &title, folder.path()));
+        let key = key.unwrap_or_else(|| file.url.clone());
+        let name = format!("catalog:{key}");
+        // Shown in Downloads with the rest, with what Retry needs (download manager, step 5).
+        let other = crate::downloads::Other {
+            id: crate::downloads::other_id("catalog", &key),
+            name: &title,
+            from: "catalog",
+            stop: name.clone(),
+            retry: serde_json::json!({ "catalog": id, "file": file, "title": title, "key": key }),
+        };
+        let path = crate::downloads::track(other, || crate::stops::run(&name, || access.download(&file, &title, folder.path())).map_err(|e| e.to_string()), |_| None);
         keep_sign_ins(&library);
-        imports.add_holding(&app, &library, vec![path.map_err(|e| e.to_string())?], Some(folder));
+        imports.add_holding(&app, &library, vec![path?], Some(folder));
         Ok(())
     })
     .await

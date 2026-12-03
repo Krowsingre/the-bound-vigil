@@ -217,6 +217,11 @@ impl ServerImports {
     }
 
     pub fn retry(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>, id: u64) {
+        // Its line in Downloads shows it coming again.
+        if let Some(file) = self.queue.lock().ok().and_then(|q| q.file(id).cloned()) {
+            let row = crate::downloads::other_id("commune", &format!("{}:{}", file.batch, file.id));
+            crate::downloads::note(&serde_json::json!({ "kind": "trackedStart", "id": row, "name": file.name, "from": "commune", "retry": { "file": file.id, "server": file.server_name } }));
+        }
         self.edit(app, |q| q.retry(id));
         self.start_workers(app, library, imports);
     }
@@ -285,6 +290,17 @@ impl ServerImports {
                 if queue.file(file.id).is_none() {
                     let _ = std::fs::remove_file(tbv_core::servers::queue::partial(&target));
                     let _ = std::fs::remove_file(&target);
+                }
+                // A file that didn't come down waits in Downloads too, to be tried again
+                // (download manager, step 5); one tried again from there says how it went.
+                let row = crate::downloads::other_id("commune", &format!("{}:{}", file.batch, file.id));
+                match &outcome {
+                    Err(why) if queue.file(file.id).is_some() => {
+                        crate::downloads::note(&serde_json::json!({ "kind": "trackedStart", "id": row, "name": file.name, "from": "commune", "retry": { "file": file.id, "server": file.server_name } }));
+                        crate::downloads::note(&serde_json::json!({ "kind": "trackedEnd", "id": row, "ok": false, "error": why }));
+                    }
+                    Ok(_) => crate::downloads::note(&serde_json::json!({ "kind": "trackedEnd", "id": row, "ok": true })),
+                    Err(_) => {}
                 }
                 queue.finished(file.id, outcome);
             }

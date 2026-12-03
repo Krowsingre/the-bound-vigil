@@ -1661,12 +1661,29 @@ fn stop_download(name: String) -> bool {
     stops::stop(&name)
 }
 
+/// A book's title, for its line in Downloads.
+fn with_library_name(library: &Arc<Mutex<Library>>, book_id: &str) -> String {
+    library.lock().ok().and_then(|l| l.book(book_id).ok().flatten()).map(|b| b.title).unwrap_or_else(|| "Book".into())
+}
+
 /// Fetches a book that's only in the cloud onto this device.
 #[tauri::command]
 async fn download_book(state: State<'_, AppLibrary>, book_id: String, temporary: Option<bool>) -> CommandResult<()> {
     let library = state.0.clone();
+    let name = with_library_name(&library, &book_id);
     tauri::async_runtime::spawn_blocking(move || {
-        stops::run(&format!("book:{book_id}"), || sync::download(&library, &book_id))?;
+        // Shown in Downloads with the rest (download manager, step 5).
+        let other = downloads::Other {
+            id: downloads::other_id("cloud", &book_id),
+            name: &name,
+            from: "cloud",
+            stop: format!("book:{book_id}"),
+            retry: serde_json::json!({ "bookId": book_id }),
+        };
+        let fetch = || stops::run(&format!("book:{book_id}"), || sync::download(&library, &book_id)).map_err(|e| e.to_string());
+        // One fetched only to be played for a while (a phone) isn't kept in the list.
+        if temporary.unwrap_or(false) { fetch() } else { downloads::track(other, fetch, |_| Some(book_id.clone())) }
+            .map_err(tbv_core::Error::Unsuitable)?;
         // Played on a phone, it's removed again after a while unless kept;
         // downloaded on purpose, it stays.
         let library = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?;
