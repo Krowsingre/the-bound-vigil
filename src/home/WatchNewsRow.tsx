@@ -1,12 +1,16 @@
-// Sanctum's "From authors you watch": books newly announced or just out, by
-// authors and for books on the watch list (watchList.ts). Nothing here is in
-// the library; each opens its page in Discover.
+// Sanctum's watch news: books newly announced or just out, by authors and for
+// books on the watch list (watchList.ts). Nothing here is in the library; each
+// opens its page in Nexus. On a computer it shares the bottom stripe with New in
+// your series, one sideways-scrolling row (embre, 3 December).
 
 import { useState } from "react";
 import { CLOTH } from "../components/BookCover";
 import { authorLine, hashOf } from "../lib/format";
 import { clearWatchNews, useWatch, whenLine, type WatchNews } from "../library/watchList";
+import { useNarrow } from "../lib/useNarrow";
+import { ScrollArrows } from "./SeriesNewsRow";
 import { Section } from "./Section";
+import { useSideScroll } from "./useSideScroll";
 
 function NewsCover({ book }: { book: WatchNews }) {
   const [failed, setFailed] = useState(false);
@@ -27,19 +31,25 @@ function NewsCover({ book }: { book: WatchNews }) {
 
 export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => void }) {
   const { news } = useWatch();
+  const narrow = useNarrow();
+  const { row, ends, measure, page } = useSideScroll([news.length, narrow]);
   if (!news.length) return null;
-  const shown = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt)).slice(0, 12);
+  const sorted = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
+  const shown = narrow ? sorted.slice(0, 12) : sorted;
   return (
     <Section
-      title="From authors you watch"
-      className="series-news"
+      title="Watching"
+      className="series-news watch-news"
       action={
-        <button type="button" className="view-all" onClick={() => clearWatchNews()}>
+        <>
+          {!narrow && <ScrollArrows ends={ends} page={page} />}
+          <button type="button" className="view-all" onClick={() => clearWatchNews()}>
           Clear
-        </button>
+          </button>
+        </>
       }
     >
-      <ul className="shelf">
+      <ul ref={narrow ? undefined : row} className={narrow ? "shelf" : "shelf series-news-row"} onScroll={narrow ? undefined : measure}>
         {shown.map((book) => (
           <li key={book.key}>
             <button
