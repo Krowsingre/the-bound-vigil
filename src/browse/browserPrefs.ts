@@ -58,6 +58,8 @@ export const LINKS_OPEN: { value: LinksOpen; label: string }[] = [
 
 export interface BrowserPrefs {
   search: SearchEngine;
+  /** Where a missing book is looked up, with %s for its title and author (embre, 3 December). */
+  bookSearch: string;
   home: string;
   /** Ebook downloads join the library without asking first. */
   addWithoutAsking: boolean;
@@ -146,6 +148,7 @@ export function readBrowserPrefs(): BrowserPrefs {
   const home = typeof saved.home === "string" && /^https?:\/\//i.test(saved.home) ? saved.home : oldHome ?? DEFAULT_HOME;
   return {
     search: SEARCH_ENGINES.some((e) => e.value === saved.search) ? (saved.search as SearchEngine) : "duckduckgo",
+    bookSearch: typeof saved.bookSearch === "string" && /^https?:\/\//i.test(saved.bookSearch) ? saved.bookSearch : DEFAULT_BOOK_SEARCH,
     home,
     addWithoutAsking: saved.addWithoutAsking === true,
     deleteTemporaryWithHistory: saved.deleteTemporaryWithHistory !== false,
@@ -208,6 +211,18 @@ export function onBrowserPrefs(listener: () => void): () => void {
 }
 
 /** What was typed, as an address: a web address as is, anything else searched for. */
+/** The missing-book search to start with: Audible's (embre, 3 December). Anyone can put their own site's in Attunement. */
+export const DEFAULT_BOOK_SEARCH = "https://www.audible.com/search?keywords=%s";
+
+/** A missing book's search address: the words go where %s is, or on the end when there's none. */
+export function bookSearchAddress(words: string, address: string = readBrowserPrefs().bookSearch): string {
+  const text = encodeURIComponent(words.trim());
+  return address.includes("%s") ? address.split("%s").join(text) : address + text;
+}
+
+/** The missing-book search's site, as its menu item names it ("audible.com"). */
+export const bookSearchSite = (address: string = readBrowserPrefs().bookSearch) => siteOf(address.split("%s").join("x")) ?? "the web";
+
 /** Whether what's typed is a web address rather than words to search for. */
 export function isAddress(typed: string): boolean {
   const text = typed.trim();

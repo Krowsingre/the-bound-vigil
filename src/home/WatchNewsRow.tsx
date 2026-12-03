@@ -38,7 +38,7 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
   const shown = narrow ? sorted.slice(0, 12) : sorted;
   return (
     <Section
-      title="Watching"
+      title="Coming soon"
       className="series-news watch-news"
       action={
         <>

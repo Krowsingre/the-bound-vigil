@@ -5,7 +5,7 @@ import type { SourceLink } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 import type { ShowToast } from "../components/Toast";
 import { openInNexus } from "../browse/discoverQueue";
-import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
+import { bookSearchAddress, bookSearchSite } from "../browse/browserPrefs";
 import { authorLine } from "../lib/format";
 import { ignoreSeriesNews, newsId, type SeriesNews } from "./seriesCheck";
 import { watchMenu } from "./watchList";
@@ -48,12 +48,10 @@ export function missingMenu(
         ),
     },
     {
-      label: "Search in Nexus",
+      // The site set in Attunement › Nexus, Audible to start (embre, 3 December).
+      label: `Search on ${bookSearchSite()}`,
       icon: "search",
-      onSelect: () => {
-        const url = addressFor(titleAndAuthor(book), readBrowserPrefs().search);
-        if (url) openInNexus(url);
-      },
+      onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))),
     },
     ...(book.links ?? []).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
   ];

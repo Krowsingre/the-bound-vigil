@@ -4426,3 +4426,20 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Missing book search (embre, 3 December): the address, then Use Audible. */
+.book-search-field {
+  display: flex;
+  flex: 1 1 280px;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.book-search-field > input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.at-row:has(> .at-row-control > .book-search-field) {
+  grid-template-columns: 1fr;
+  gap: var(--at-label-gap);
+}
