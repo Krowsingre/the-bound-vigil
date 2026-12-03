@@ -71,6 +71,11 @@
   height: 40px;
   font-size: 14px;
 }
+/* Activity folds its pages away like Discover (embre, 3 December). */
+.settings-menu-chevron {
+  margin-left: auto;
+  color: var(--text-muted);
+}
 
 .settings-menu-item:hover {
   background: var(--surface);

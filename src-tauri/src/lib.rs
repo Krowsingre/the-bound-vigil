@@ -2808,6 +2808,7 @@ pub fn run() {
             writing::save_writing_chapter,
             writing::order_writing_chapters,
             writing::delete_writing_chapter,
+            writing::restore_writing_chapter,
             writing::writing_cover,
             writing::save_writing_epub,
             writing::save_writing_draft,

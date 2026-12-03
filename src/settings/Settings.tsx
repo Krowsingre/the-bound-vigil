@@ -81,6 +81,8 @@ const DESK_GROUPS: DeskPage[][] = [
 ];
 const DESK_PAGES = DESK_GROUPS.flat();
 /** Activity's pages on a computer, in embre's order (1 December). */
+const ACTIVITY_OPEN_KEY = "tbv.attune.activityOpen";
+
 const ACTIVITY_PARTS: { side: ActivitySide; label: string; icon: IconName; shown: () => boolean }[] = [
   { side: "sync", label: "Sync", icon: "sync", shown: () => api.kind !== "web" },
   { side: "imports", label: "Import", icon: "download", shown: () => true },
@@ -203,6 +205,23 @@ export function Settings({
   const deskPage = attune && tab && !(phone && tab === "plan") ? deskPageOf(tab) : null;
   const page = deskPage ? { ...tabOf(deskPage.tab), label: deskPage.label } : SETTINGS_TABS.find((t) => t.tab === tab);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  // Activity opens and closes its pages like Discover in the sidebar, and remembers which (embre, 3 December).
+  const [activityOpen, setActivityOpen] = useState(() => {
+    try {
+      return localStorage.getItem(ACTIVITY_OPEN_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const toggleActivity = () =>
+    setActivityOpen((open) => {
+      try {
+        localStorage.setItem(ACTIVITY_OPEN_KEY, open ? "0" : "1");
+      } catch {
+        /* it just won't be remembered */
+      }
+      return !open;
+    });
   // A page within a phone's page, like a friend on Account.
   const [sub, setSub] = useState<PhoneSub | null>(null);
   useEffect(() => setSub(null), [tab]);
@@ -449,15 +468,17 @@ export function Settings({
                 <li key={t.tab}>
                   <button
                     type="button"
-                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab && !(desk && t.tab === "activity") ? " is-active" : ""}`}
+                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab && !(desk && t.tab === "activity" && activityOpen) ? " is-active" : ""}${desk && t.tab === "activity" ? " settings-menu-parent" : ""}`}
                     aria-current={(deskPage?.tab ?? tab) === t.tab ? "page" : undefined}
-                    onClick={() => onTab(t.tab)}
+                    aria-expanded={desk && t.tab === "activity" ? activityOpen : undefined}
+                    onClick={() => (desk && t.tab === "activity" ? toggleActivity() : onTab(t.tab))}
                   >
                     <Icon name={t.icon} size={20} />
                     {t.label}
+                    {desk && t.tab === "activity" && <Icon name={activityOpen ? "chevronUp" : "chevronDown"} size={15} className="settings-menu-chevron" />}
                   </button>
                   {/* Activity's own pages, under it like Discover's in the sidebar (embre, 1 December). */}
-                  {desk && t.tab === "activity" && (
+                  {desk && t.tab === "activity" && activityOpen && (
                     <ul className="settings-submenu">
                       {ACTIVITY_PARTS.filter((p) => p.shown()).map((p) => {
                         const on = (deskPage?.tab ?? tab) === "activity" && activity.side === p.side;

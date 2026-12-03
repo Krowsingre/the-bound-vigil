@@ -684,6 +684,24 @@ impl Library {
         Ok(())
     }
 
+    /// Brings back a deleted page or section, in the place it had (Scribe's
+    /// Undo, embre 3 December). A section's chapters are put back in it by the
+    /// caller, which knows which they were.
+    pub fn restore_writing_chapter(&self, id: &str) -> Result<()> {
+        let project: String = self
+            .conn
+            .query_row("SELECT project_id FROM writing_chapters WHERE id = ?1", params![id], |r| r.get(0))
+            .optional()?
+            .ok_or_else(|| Error::Unsuitable("That page no longer exists.".into()))?;
+        let now = now_utc();
+        self.conn.execute(
+            "UPDATE writing_chapters SET deleted_at = NULL, updated_at = ?2 WHERE id = ?1 AND deleted_at IS NOT NULL",
+            params![id, now],
+        )?;
+        self.touch_writing_project(&project)?;
+        Ok(())
+    }
+
     /// The shelf's copy of a cover, made the first time it's needed and kept
     /// (beside the pictures, in `small`). None when it can't be made, and the
     /// full-size cover is shown instead.

@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { WritingChapter, WritingProject } from "../api/types";
 import { Icon } from "../components/Icon";
 import { bookSheets, bookOrder, escapeXml, inlineStyles, sheetHtml, type ExportSettings } from "./epub";
+import { catchPreviewLinks } from "./previewLinks";
 import { printHtml } from "./printBook";
 import { TRIMS } from "./printSettings";
 import { bookInput } from "./WritingDialogs";
@@ -289,6 +290,7 @@ export function PreviewsDialog({
                   srcDoc={docs[d.id]}
                   sandbox="allow-same-origin"
                   onLoad={(e) => {
+                    catchPreviewLinks(e.currentTarget);
                     const doc = e.currentTarget.contentDocument;
                     if (doc) startPagesOnNewScreens(doc, d);
                     if (section) goTo(section);
@@ -313,6 +315,7 @@ export function PreviewsDialog({
                 }}
                 title="The paperback, two pages at a time"
                 src="/print.html?spread"
+                onLoad={(e) => catchPreviewLinks(e.currentTarget)}
               />
             </div>
             <figcaption>

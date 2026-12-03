@@ -873,6 +873,8 @@ export interface Api {
   saveWritingChapter(id: string, title: string, body: string): Promise<WritingChapter>;
   orderWritingChapters(projectId: string, order: string[]): Promise<WritingChapter[]>;
   deleteWritingChapter(id: string): Promise<void>;
+  /** Brings a deleted page or section back where it was (Scribe's Undo). */
+  restoreWritingChapter(id: string): Promise<void>;
   /** Makes a section front matter, back matter, or a chapter. */
   setWritingChapterRole(id: string, role: WritingChapter["role"]): Promise<WritingChapter>;
   /** A cover made in TBV (the cover maker), as a PNG or JPEG. Desktop only. */
@@ -1731,6 +1733,7 @@ function appApi(): Api {
     saveWritingChapter: async (id, title, body) => (await core).invoke<WritingChapter>("save_writing_chapter", { id, title, body }),
     orderWritingChapters: async (projectId, order) => (await core).invoke<WritingChapter[]>("order_writing_chapters", { projectId, order }),
     deleteWritingChapter: async (id) => (await core).invoke("delete_writing_chapter", { id }),
+    restoreWritingChapter: async (id) => (await core).invoke("restore_writing_chapter", { id }),
     setWritingChapterRole: async (id, role) => (await core).invoke<WritingChapter>("set_writing_chapter_role", { id, role }),
     setWritingCoverPicture: async (id, bytes, extension) =>
       (await core).invoke<WritingProject>("set_writing_cover_bytes", bytes, { headers: { "project-id": id, extension } }),

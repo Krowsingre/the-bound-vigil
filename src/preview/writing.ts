@@ -32,6 +32,7 @@ type Calls = Pick<
   | "saveWritingChapter"
   | "orderWritingChapters"
   | "deleteWritingChapter"
+  | "restoreWritingChapter"
   | "writingCover"
   | "pickWritingCover"
   | "pickEpubSavePath"

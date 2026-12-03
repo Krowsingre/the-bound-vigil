@@ -2,6 +2,8 @@
 // formatting an EPUB can carry. Words are saved a moment after typing stops,
 // and straight away when the chapter is left.
 
+import { undoDepth } from "@tiptap/pm/history";
+import { noteEdited, pageUndoFirst, undoPageDelete } from "./pageUndo";
 import { EditorContent, getHTMLFromFragment, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
@@ -487,8 +489,18 @@ export function ChapterEditor({
       ...(poem ? [PoemLines] : []),
     ],
     content: chapter.body || "<p></p>",
-    editorProps: { attributes: { class: "writing-page", spellcheck: "true", "aria-label": "Chapter text" } },
+    editorProps: {
+      attributes: { class: "writing-page", spellcheck: "true", "aria-label": "Chapter text" },
+      // Ctrl+Z brings back a page deleted after the last typing (embre, 3 December).
+      handleKeyDown: (view, e) => {
+        if (!((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z")) return false;
+        if (!pageUndoFirst(chapter.projectId, undoDepth(view.state) > 0)) return false;
+        e.preventDefault();
+        return undoPageDelete(chapter.projectId);
+      },
+    },
     onUpdate: ({ editor: e }) => {
+      noteEdited();
       const body = e.getHTML();
       change({ body });
       if (poem) setWarnings(poemWarnings(body));
