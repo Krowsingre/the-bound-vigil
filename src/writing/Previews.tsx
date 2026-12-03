@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { WritingChapter, WritingProject } from "../api/types";
 import { Icon } from "../components/Icon";
 import { bookSheets, bookOrder, escapeXml, inlineStyles, sheetHtml, type ExportSettings } from "./epub";
+import { catchPreviewLinks } from "./previewLinks";
 import { printHtml } from "./printBook";
 import { TRIMS } from "./printSettings";
 import { bookInput } from "./WritingDialogs";
@@ -289,6 +290,13 @@ export function PreviewsDialog({
                   srcDoc={docs[d.id]}
                   sandbox="allow-same-origin"
                   onLoad={(e) => {
+                    const frame = e.currentTarget;
+                    // A link to a place in the book turns this device to that place's page.
+                    catchPreviewLinks(frame, (place) => {
+                      const scroller = frame.contentDocument?.scrollingElement;
+                      const win = frame.contentWindow;
+                      if (scroller && win) turnTo(d.id, Math.floor((place.getBoundingClientRect().left + scroller.scrollLeft + 2) / win.innerWidth));
+                    });
                     const doc = e.currentTarget.contentDocument;
                     if (doc) startPagesOnNewScreens(doc, d);
                     if (section) goTo(section);
@@ -313,6 +321,7 @@ export function PreviewsDialog({
                 }}
                 title="The paperback, two pages at a time"
                 src="/print.html?spread"
+                onLoad={(e) => catchPreviewLinks(e.currentTarget)}
               />
             </div>
             <figcaption>

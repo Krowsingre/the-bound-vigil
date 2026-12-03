@@ -194,6 +194,11 @@ pub async fn delete_writing_chapter(state: State<'_, AppLibrary>, id: String) ->
     with_library(state, move |library| library.delete_writing_chapter(&id)).await
 }
 
+#[tauri::command]
+pub async fn restore_writing_chapter(state: State<'_, AppLibrary>, id: String) -> CommandResult<()> {
+    with_library(state, move |library| library.restore_writing_chapter(&id)).await
+}
+
 /// The cover picture's bytes, sent as raw binary for the EPUB.
 #[tauri::command]
 pub async fn writing_cover(state: State<'_, AppLibrary>, id: String) -> CommandResult<tauri::ipc::Response> {

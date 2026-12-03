@@ -28,6 +28,7 @@ type WritingCalls = Pick<
   | "saveWritingChapter"
   | "orderWritingChapters"
   | "deleteWritingChapter"
+  | "restoreWritingChapter"
   | "setWritingChapterRole"
   | "setWritingChapterPart"
   | "addWritingSection"
@@ -201,6 +202,14 @@ export function writingCalls(store: WritingStore): WritingCalls {
       if (row.role === "part") for (const c of chapterRows(String(row.project_id))) if (c.part === id) await store.write("writing_chapter", { ...c, part: null, updated_at: at });
       await store.write("writing_chapter", { ...row, deleted_at: at, updated_at: at });
       await touch(String(row.project_id));
+    },
+    restoreWritingChapter: async (id) => {
+      const row = store.rows("writing_chapters").find((r) => r.id === id);
+      if (!row) throw new Error("That page no longer exists.");
+      if (row.deleted_at) {
+        await store.write("writing_chapter", { ...row, deleted_at: null, updated_at: now() });
+        await touch(String(row.project_id));
+      }
     },
     setWritingChapterRole: async (id, role) => {
       const row = chapterRow(id);

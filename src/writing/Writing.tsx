@@ -1,6 +1,7 @@
 // Scribe (the Writing page): books you write in TBV (open one to write its
 // chapters, change its details and export an EPUB), and your notes from reading.
 
+import { notePageDeleted, setPageRestorer, undoPageDelete } from "./pageUndo";
 import { ImportIntoBook, type ImportedPage, type ImportPlace } from "./ImportIntoBook";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNarrow } from "../lib/useNarrow";
@@ -783,6 +784,34 @@ function ProjectView({
     if (c.role === "part") return void addPage("chapter", "chapter", c.id, c.id);
     void addPage(readPage(c.page, c.role).kind, c.role, partOf(c), c.id);
   };
+  // Undo brings a deleted page back where it was, and shows it (embre, 3 December).
+  useEffect(() => {
+    setPageRestorer(async (page) => {
+      try {
+        await saving.current;
+        await api.restoreWritingChapter(page.id);
+        for (const member of page.members) await api.setWritingChapterPart(member, page.id).catch(() => undefined);
+        await load();
+        setChapterId(page.id);
+        return true;
+      } catch (e) {
+        toast(String(e));
+        return false;
+      }
+    });
+    return () => setPageRestorer(null);
+  }, [load, toast]);
+  // Ctrl+Z outside the page's text (Contents, the panels) also brings one back.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z")) return;
+      const at = e.target as HTMLElement | null;
+      if (at?.closest?.("input, textarea, select, [contenteditable=true], .ProseMirror")) return;
+      if (undoPageDelete(id)) e.preventDefault();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [id]);
   const likeThis = useRef<() => void>(() => undefined);
   likeThis.current = () => chapter && addLikeThis(chapter);
   useEffect(() => {
@@ -1350,9 +1379,12 @@ function ProjectView({
           onConfirm={() => {
             const gone = deletingChapter;
             setDeletingChapter(null);
+            // Kept so Undo and Ctrl+Z can bring it back until TBV closes (embre, 3 December).
+            const members = gone.role === "part" ? chapters.filter((c) => c.part === gone.id).map((c) => c.id) : [];
             void saving.current
               .then(() => api.deleteWritingChapter(gone.id))
               .then(() => {
+                notePageDeleted({ id: gone.id, projectId: gone.projectId, members });
                 if (chapter?.id === gone.id) setChapterId(chapters.find((c) => c.id !== gone.id)?.id ?? null);
                 return load();
               })

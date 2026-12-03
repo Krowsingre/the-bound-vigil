@@ -4,6 +4,7 @@
 // for the paragraphs chosen (the book's own settings live in Layout). Insert:
 // links, notes, citations, pictures and breaks. Phones keep the toolbar.
 
+import { pageUndoFirst, undoPageDelete, useHasDeletedPage } from "./pageUndo";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { WritingChapter } from "../api/types";
@@ -178,6 +179,8 @@ export function FormatPanel({ editor, poem, cites, chapter, book }: { editor: Ed
       canRedo: e.can().redo(),
     }),
   });
+  // A page deleted since TBV opened can come back with Undo too (embre, 3 December).
+  const pageBack = useHasDeletedPage(chapter?.projectId);
   const [linking, setLinking] = useState<string | null>(null);
   const [noting, setNoting] = useState<string | null>(null);
   const [citing, setCiting] = useState(false);
@@ -489,7 +492,13 @@ export function FormatPanel({ editor, poem, cites, chapter, book }: { editor: Ed
       )}
 
       <div className="format-foot">
-        <Button label="Undo" shortcut="Ctrl+Z" icon="undo" disabled={!state.canUndo} onClick={() => run().undo().run()} />
+        <Button
+          label="Undo"
+          shortcut="Ctrl+Z"
+          icon="undo"
+          disabled={!state.canUndo && !pageBack}
+          onClick={() => (pageUndoFirst(chapter?.projectId, state.canUndo) ? undoPageDelete(chapter?.projectId) : run().undo().run())}
+        />
         <Button label="Redo" shortcut="Ctrl+Y" icon="redo" disabled={!state.canRedo} onClick={() => run().redo().run()} />
         <button type="button" className="format-clear" onMouseDown={(e) => e.preventDefault()} onClick={clearFormatting}>
           <Icon name="eraser" size={16} /> Clear Formatting

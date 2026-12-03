@@ -7,6 +7,7 @@ import { api } from "../api";
 import type { WritingChapter, WritingProject } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Fold } from "./Fold";
+import { catchPreviewLinks } from "./previewLinks";
 import { BOOK_STYLES } from "./bookStyles";
 import { BookStylePicker } from "./BookPanels";
 import { bookOrder, copyrightHtml, inlineXhtml, madeSectionHtml, previewHtml, type ExportSettings } from "./epub";
@@ -154,6 +155,7 @@ export function BookPreview({
             src={url}
             sandbox="allow-same-origin"
             onLoad={() => {
+              catchPreviewLinks(frame.current);
               fitWidth();
               if (!placed.current) placed.current = goTo(showing, false) || !showing;
               else frame.current?.contentWindow?.scrollTo(0, scroll.current);
