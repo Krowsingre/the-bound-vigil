@@ -256,6 +256,17 @@ export function watchBook(title: string, author: string) {
   void checkWatched();
 }
 
+/**
+ * "It's out", said by hand (embre, 3 December: a Kindle book out for two days
+ * that no source dated yet): it counts as released from today, unless a date
+ * already found says it came out earlier.
+ */
+export function markOut(book: WatchedTitle, now = Date.now()) {
+  const today = new Date(now).toISOString().slice(0, 10);
+  const date = book.date && isOut(book.date, now) ? book.date : today;
+  write(LIST_KEY, watchList().map((w) => (w.kind === "book" && w.key === book.key ? { ...w, released: true, date, failed: false } : w)));
+}
+
 /** Stops watching a book by its title. */
 export function unwatchBook(title: string) {
   write(LIST_KEY, watchList().filter((w) => !(w.kind === "book" && titleKey(w.title) === titleKey(title))));

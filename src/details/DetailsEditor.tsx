@@ -74,10 +74,11 @@ const toForm = (field: DetailFieldName, value: string | null) => (isList(field) 
 const fromForm = (value: string | string[]) => (Array.isArray(value) ? JSON.stringify(value) : value);
 
 /** How a starting number counts the chosen books (embre, 2 December). */
-export type NumberOrder = "title" | "number" | "published" | "chosen" | "hand";
+export type NumberOrder = "title" | "inTitle" | "number" | "published" | "chosen" | "hand";
 
 const NUMBER_ORDERS: { value: NumberOrder; label: string }[] = [
   { value: "title", label: "By title" },
+  { value: "inTitle", label: "By number in the title" },
   { value: "number", label: "By the number each has now" },
   { value: "published", label: "By publication date" },
   { value: "chosen", label: "In the order you chose them" },
@@ -85,6 +86,24 @@ const NUMBER_ORDERS: { value: NumberOrder; label: string }[] = [
 ];
 
 const formatNumber = (n: number) => String(Number(n.toFixed(2)));
+
+const WORD_NUMBERS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"];
+
+/**
+ * The number a title gives itself (embre, 3 December: "Harpy … Series Book 4"
+ * came 11th by title): "Book 4", "Volume 3", "Vol. 2", "Part 5", "#6",
+ * "Book Four". The last one in the title counts, since a series' own name
+ * can hold a number ("Get to Know Monster Girls 2: … Book 4").
+ */
+export function numberInTitle(title: string): number | null {
+  const found = [...title.matchAll(/\b(?:book|volume|vol\.?|part|no\.?|number|episode)\s*#?\s*(\d+(?:\.\d+)?|[a-z]+)\b|#\s*(\d+(?:\.\d+)?)/gi)];
+  for (const match of found.reverse()) {
+    const raw = (match[1] ?? match[2] ?? "").toLowerCase();
+    const n = /^\d/.test(raw) ? Number(raw) : WORD_NUMBERS.indexOf(raw) + 1 || NaN;
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
 
 /**
  * The books in the order a starting number counts them. Titles compare with
@@ -99,6 +118,7 @@ export function orderForNumbering(
   const list = books.map((book, i) => ({ book, i }));
   const last = (a: number | null, b: number | null) => (a === null ? (b === null ? 0 : 1) : b === null ? -1 : a - b);
   if (order === "title") list.sort((a, b) => a.book.title.localeCompare(b.book.title, undefined, { numeric: true, sensitivity: "base" }) || a.i - b.i);
+  if (order === "inTitle") list.sort((a, b) => last(numberInTitle(a.book.title), numberInTitle(b.book.title)) || a.i - b.i);
   if (order === "number") {
     const num = (book: BookPreview) => {
       const raw = detail(book, "series_index") ?? (book.seriesIndex === null ? null : String(book.seriesIndex));

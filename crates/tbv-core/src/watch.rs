@@ -1,7 +1,9 @@
 //! Watching authors and single books (embre, 19 November): the books an
 //! author has out or coming, and a book's release date, looked up on Google
-//! Books (free, no account), Audible, and Hardcover when it's connected
-//! (embre, 2 December: new releases reach those first). The app keeps the
+//! Books (free, no account), Audible, Open Library (embre, 3 December: a
+//! Kindle book out two days showed "No date found"; Open Library takes in
+//! Amazon's listings), and Hardcover when it's connected (embre, 2 December:
+//! new releases reach those first). The app keeps the
 //! watch list and decides what counts as news: a book newly announced, or one
 //! whose release date has come.
 
@@ -170,6 +172,77 @@ fn audible(params: &[(&str, &str)]) -> Result<Value> {
     response.body_mut().read_json().map_err(|e| Error::Offline(format!("Audible's answer couldn't be read: {e}")))
 }
 
+/// Open Library's answer as books by `author`, one per title. Its dates are
+/// written many ways ("Dec 01, 2026", "2026-12-01", "2026"): the earliest
+/// full one is kept.
+pub fn books_from_open_library(data: &Value, author: &str) -> Vec<WatchedBook> {
+    let mut found = Vec::new();
+    for d in data["docs"].as_array().into_iter().flatten() {
+        let Some(title) = text(&d["title"]) else { continue };
+        let authors: Vec<String> = d["author_name"].as_array().map(|a| a.iter().filter_map(text).collect()).unwrap_or_default();
+        let mut dates: Vec<String> = d["publish_date"].as_array().into_iter().flatten().filter_map(|v| v.as_str().and_then(written_date)).collect();
+        if let Some(year) = d["first_publish_year"].as_i64() {
+            dates.push(year.to_string());
+        }
+        found.push(WatchedBook {
+            key: title_key(&title),
+            title,
+            authors,
+            date: earliest(dates),
+            cover_url: d["cover_i"].as_i64().map(|id| format!("https://covers.openlibrary.org/b/id/{id}-M.jpg")),
+            link: text(&d["key"]).map(|key| format!("https://openlibrary.org{key}")),
+        });
+    }
+    one_per_title(vec![found], author)
+}
+
+/// A date as people write it, as "2026-12-01", "2026-12" or "2026".
+fn written_date(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    if let Some(d) = date_of(&Value::String(raw.to_string())) {
+        return Some(d);
+    }
+    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+    let words: Vec<String> = raw.to_ascii_lowercase().split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let year = words.iter().find(|w| w.len() == 4 && w.chars().all(|c| c.is_ascii_digit()))?;
+    let month = words.iter().find_map(|w| MONTHS.iter().position(|m| w.starts_with(m)).filter(|_| w.chars().all(|c| c.is_ascii_alphabetic())));
+    let day = words.iter().find(|w| (1..=2).contains(&w.len()) && w.chars().all(|c| c.is_ascii_digit())).and_then(|d| d.parse::<u32>().ok()).filter(|d| (1..=31).contains(d));
+    Some(match (month, day) {
+        (Some(m), Some(d)) => format!("{year}-{:02}-{d:02}", m + 1),
+        (Some(m), None) => format!("{year}-{:02}", m + 1),
+        _ => year.clone(),
+    })
+}
+
+/// The earliest of some dates (then the most exact).
+fn earliest(dates: Vec<String>) -> Option<String> {
+    dates.into_iter().reduce(|kept, new| {
+        let common = new.len().min(kept.len());
+        if new[..common] < kept[..common] || (new[..common] == kept[..common] && new.len() > kept.len()) {
+            new
+        } else {
+            kept
+        }
+    })
+}
+
+fn open_library(params: &[(&str, &str)]) -> Result<Value> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(20)))
+        .user_agent(concat!("The Bound Vigil/", env!("CARGO_PKG_VERSION"), " (eBook reader)"))
+        .build()
+        .into();
+    let mut request = agent
+        .get("https://openlibrary.org/search.json")
+        .query("fields", "key,title,author_name,first_publish_year,publish_date,cover_i")
+        .query("limit", "60");
+    for (k, v) in params {
+        request = request.query(*k, *v);
+    }
+    let mut response = request.call().map_err(|e| Error::Offline(format!("Open Library couldn't be reached: {e}")))?;
+    response.body_mut().read_json().map_err(|e| Error::Offline(format!("Open Library's answer couldn't be read: {e}")))
+}
+
 const HARDCOVER_BOOK: &str = "title release_date slug image { url } contributions(limit: 3) { author { name } }";
 
 fn ask(q: &str, newest: bool) -> Result<Value> {
@@ -200,9 +273,11 @@ pub fn author_books(author: &str, hardcover: Option<(&dyn Transport, &str)>) -> 
             Ok(books_from_google(&serde_json::json!({ "items": items }), author))
         });
         let audible_books = scope.spawn(|| audible(&[("author", author), ("products_sort_by", "-ReleaseDate")]).map(|d| books_from_audible(&d, author)));
+        let open_books = scope.spawn(|| open_library(&[("author", author), ("sort", "new")]).map(|d| books_from_open_library(&d, author)));
         let mut answers = vec![
             google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
             audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+            open_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
         ];
         if let Some((net, token)) = hardcover {
             answers.push(
@@ -246,9 +321,17 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
             }
             audible(&params).map(|d| books_from_audible(&d, author))
         });
+        let open_books = scope.spawn(|| {
+            let mut params = vec![("title", title)];
+            if !author.is_empty() {
+                params.push(("author", author));
+            }
+            open_library(&params).map(|d| books_from_open_library(&d, author))
+        });
         let mut answers = vec![
             google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
             audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
+            open_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
         ];
         if let Some((net, token)) = hardcover {
             answers.push(
@@ -377,5 +460,22 @@ mod tests {
         let keys = library.title_keys().unwrap();
         assert!(keys.contains(&title_key("Lathe of Heaven")));
         assert!(!keys.contains("lathe"));
+    }
+
+    #[test]
+    fn open_library_dates_are_read_however_they_are_written() {
+        let data = json!({ "docs": [
+            { "key": "/works/OL1W", "title": "Bond to Ascend", "author_name": ["Kaz Velveto"], "publish_date": ["Dec 01, 2026", "2027"], "cover_i": 42 },
+            { "key": "/works/OL2W", "title": "Old One", "author_name": ["Kaz Velveto"], "publish_date": ["March 2019"], "first_publish_year": 2019 },
+            { "key": "/works/OL3W", "title": "Not Theirs", "author_name": ["Someone"], "publish_date": ["2026-11-30"] }
+        ]});
+        let found = books_from_open_library(&data, "Kaz Velveto");
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].date.as_deref(), Some("2026-12-01"));
+        assert_eq!(found[0].link.as_deref(), Some("https://openlibrary.org/works/OL1W"));
+        assert_eq!(found[0].cover_url.as_deref(), Some("https://covers.openlibrary.org/b/id/42-M.jpg"));
+        assert_eq!(found[1].date.as_deref(), Some("2019-03"));
+        assert_eq!(written_date("1 December 2026").as_deref(), Some("2026-12-01"));
+        assert_eq!(written_date("someday"), None);
     }
 }

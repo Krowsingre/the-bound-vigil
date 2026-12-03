@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookUpdate, isOut, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookUpdate, isOut, markOut, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -49,6 +49,17 @@ describe("watching", () => {
     const moved = bookUpdate({ ...followed, date: "2026-12-01" }, book("next", "2027-02-01"), now);
     expect(moved.book.date).toBe("2027-02-01");
     expect(moved.news).toEqual([]);
+  });
+
+  it("a book said to be out by hand is out from today, and a lookup keeps it out", () => {
+    const mine: WatchedTitle = { kind: "book", key: "bond to ascend", title: "Bond to Ascend", author: "Kaz Velveto", date: null, coverUrl: null, link: null, addedAt: "", released: false };
+    localStorage.setItem("tbv.watch.list", JSON.stringify([mine]));
+    markOut(mine, now);
+    const marked = watchList()[0] as WatchedTitle;
+    expect(marked).toMatchObject({ released: true, date: "2026-11-19" });
+    expect(watchStatus(marked, now)).toMatch(/^Out /);
+    expect(bookUpdate(marked, null, now).news).toEqual([]);
+    localStorage.clear();
   });
 
   it("stopping an author also stops the books followed for them", () => {
