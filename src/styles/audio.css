@@ -383,7 +383,7 @@ button.chapter-row:hover {
   }
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   :root {
     --player-h: 156px;
   }
@@ -462,7 +462,7 @@ button.chapter-row:hover {
   display: none;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   /* The sheet fills the screen, so nothing behind it is dimmed: the strip
      under the player bar (the home bar's) matches the sheet instead. */
   .audio-sheet-backdrop {
@@ -502,7 +502,7 @@ button.chapter-row:hover {
   }
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   /* The player bar stays usable under an open sheet. */
   .player-bar {
     z-index: 47;

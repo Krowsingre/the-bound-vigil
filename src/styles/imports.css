@@ -372,7 +372,7 @@
 
 /* On a phone the summary's buttons go under its words, and the page switch
    gets a row of its own above the buttons. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .imports-summary {
     grid-template-columns: minmax(0, 1fr);
   }
