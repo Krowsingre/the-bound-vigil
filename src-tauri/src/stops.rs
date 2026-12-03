@@ -34,40 +34,58 @@ pub fn run<T>(name: &str, work: impl FnOnce() -> tbv_core::Result<T>) -> tbv_cor
 
 /// Downloads that take turns: at most `most` run at once, the rest wait.
 pub struct Turns {
-    running: Mutex<usize>,
+    /// How many are running in all, and how many to each site.
+    running: Mutex<(usize, Option<HashMap<String, usize>>)>,
     freed: std::sync::Condvar,
     most: usize,
+    most_per_site: usize,
 }
 
 impl Turns {
-    pub const fn new(most: usize) -> Self {
-        Self { running: Mutex::new(0), freed: std::sync::Condvar::new(), most }
+    /// At most `most` at once in all, and `most_per_site` to any one site.
+    pub const fn new(most: usize, most_per_site: usize) -> Self {
+        Self { running: Mutex::new((0, None)), freed: std::sync::Condvar::new(), most, most_per_site }
     }
 
-    /// Waits for a turn; None if `flag` (Stop) is set while waiting.
-    fn take(&self, flag: &AtomicBool) -> Option<Turn<'_>> {
+    /// Waits for a turn for `site`; None if `flag` (Stop) is set while waiting.
+    fn take(&self, flag: &AtomicBool, site: &str) -> Option<Turn<'_>> {
         let mut running = self.running.lock().ok()?;
         loop {
             if flag.load(Ordering::Relaxed) {
                 return None;
             }
-            if *running < self.most {
-                *running += 1;
-                return Some(Turn(self));
+            let (all, sites) = &mut *running;
+            let sites = sites.get_or_insert_with(HashMap::new);
+            let here = sites.get(site).copied().unwrap_or(0);
+            if *all < self.most && here < self.most_per_site {
+                *all += 1;
+                sites.insert(site.to_string(), here + 1);
+                return Some(Turn(self, site.to_string()));
             }
             running = self.freed.wait_timeout(running, std::time::Duration::from_millis(300)).ok()?.0;
         }
     }
 }
 
-struct Turn<'a>(&'a Turns);
+struct Turn<'a>(&'a Turns, String);
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
         if let Ok(mut running) = self.0.running.lock() {
-            *running = running.saturating_sub(1);
+            let (all, sites) = &mut *running;
+            *all = all.saturating_sub(1);
+            if let Some(sites) = sites.as_mut() {
+                match sites.get(&self.1).copied() {
+                    Some(n) if n > 1 => {
+                        sites.insert(self.1.clone(), n - 1);
+                    }
+                    _ => {
+                        sites.remove(&self.1);
+                    }
+                }
+            }
         }
-        self.0.freed.notify_one();
+        self.0.freed.notify_all();
     }
 }
 
@@ -83,9 +101,11 @@ pub fn stalled_message(seconds: u64) -> String {
 /// has come). A transfer that can't be stopped at once is left to end by
 /// itself; `abandoned` then tidies up after it (embre, 3 December: downloads
 /// queued together stalled and got stuck).
+#[allow(clippy::too_many_arguments)]
 pub fn run_in_turn<T: Send + 'static>(
     name: &str,
     turns: &Turns,
+    site: &str,
     stall: std::time::Duration,
     on_turn: impl FnOnce(),
     progress: impl Fn() -> Option<u64>,
@@ -106,7 +126,7 @@ pub fn run_in_turn<T: Send + 'static>(
             }
         }
     };
-    let Some(turn) = turns.take(&flag) else {
+    let Some(turn) = turns.take(&flag, site) else {
         forget();
         return Err(tbv_core::stop::error());
     };
@@ -189,39 +209,53 @@ mod tests {
 
     #[test]
     fn downloads_wait_their_turn_and_a_waiting_one_can_be_stopped() {
-        static TURNS: Turns = Turns::new(1);
+        static TURNS: Turns = Turns::new(1, 1);
         let (started, go) = (std::sync::mpsc::channel(), std::sync::mpsc::channel::<()>());
         let (tell, wait) = (started.0, std::sync::Mutex::new(Some(go.1)));
         let first = std::thread::spawn(move || {
             let wait = wait.lock().unwrap().take().unwrap();
-            run_in_turn("web:first", &TURNS, std::time::Duration::from_secs(60), || (), || None, move || {
+            run_in_turn("web:first", &TURNS, "a", std::time::Duration::from_secs(60), || (), || None, move || {
                 tell.send(()).unwrap();
                 wait.recv().unwrap();
                 Ok(1)
             }, || ())
         });
         started.1.recv().unwrap();
-        let second = std::thread::spawn(|| run_in_turn("web:second", &TURNS, std::time::Duration::from_secs(60), || panic!("no turn yet"), || None, || Ok(2), || ()));
+        let second = std::thread::spawn(|| run_in_turn("web:second", &TURNS, "a", std::time::Duration::from_secs(60), || panic!("no turn yet"), || None, || Ok(2), || ()));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(stop("web:second"), "a waiting download can be stopped");
         assert!(matches!(second.join().unwrap(), Err(e) if was_stopped(&e.to_string())));
         go.0.send(()).unwrap();
         assert_eq!(first.join().unwrap().unwrap(), 1);
-        let third = run_in_turn("web:third", &TURNS, std::time::Duration::from_secs(60), || (), || None, || Ok(3), || ()).unwrap();
+        let third = run_in_turn("web:third", &TURNS, "a", std::time::Duration::from_secs(60), || (), || None, || Ok(3), || ()).unwrap();
         assert_eq!(third, 3, "the turn came back");
     }
 
     #[test]
     fn a_download_with_nothing_coming_ends_as_stalled() {
-        static TURNS: Turns = Turns::new(2);
+        static TURNS: Turns = Turns::new(2, 2);
         let (tidied, was_tidied) = std::sync::mpsc::channel();
         let (release, held) = std::sync::mpsc::channel::<()>();
-        let out = run_in_turn("web:stalled", &TURNS, std::time::Duration::from_secs(1), || (), || Some(5), move || {
+        let out = run_in_turn("web:stalled", &TURNS, "a", std::time::Duration::from_secs(1), || (), || Some(5), move || {
             let _ = held.recv();
             Ok(())
         }, move || tidied.send(()).unwrap());
         assert!(matches!(&out, Err(e) if e.to_string() == stalled_message(1)));
         release.send(()).unwrap();
         was_tidied.recv_timeout(std::time::Duration::from_secs(5)).expect("the stalled transfer is tidied up when it ends");
+    }
+
+    #[test]
+    fn one_site_takes_three_turns_at_most_and_others_go_alongside() {
+        static TURNS: Turns = Turns::new(6, 3);
+        let never = AtomicBool::new(false);
+        let held: Vec<_> = (0..3).map(|_| TURNS.take(&never, "a.example").unwrap()).collect();
+        let stopped = AtomicBool::new(true);
+        assert!(TURNS.take(&stopped, "a.example").is_none(), "a fourth to the same site waits (and can be stopped while it does)");
+        let others: Vec<_> = (0..3).map(|_| TURNS.take(&never, "b.example").unwrap()).collect();
+        assert!(TURNS.take(&stopped, "c.example").is_none(), "six in all at most");
+        drop(held);
+        assert!(TURNS.take(&never, "c.example").is_some());
+        drop(others);
     }
 }

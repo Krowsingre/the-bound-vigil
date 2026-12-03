@@ -49,7 +49,7 @@ const interrupted = "The transfer is no longer running.";
 /** What a download someone stopped says, in the history. */
 export const STOPPED_BY_YOU = "You stopped it.";
 /** How long a page's download may go with nothing new before TBV takes it over. */
-export const STALL_MS = 90_000;
+export const STALL_MS = 60_000;
 
 /** Didn't finish, and nothing since brought the same file down: one to try again. */
 export const needsRetry = (d: Fetched) => (d.state === "failed" || d.state === "importFailed") && !d.retried;

@@ -947,6 +947,8 @@ pub fn download_book(url: &str, title: &str, folder: &Path) -> Result<PathBuf> {
         all.remove(folder);
     }
     match written {
+        // Stopped or given up on as stalled: what came stays, to carry on from.
+        Ok(_) if crate::stop::stopped() => Err(crate::stop::error()),
         Ok(n) if n > 0 && n <= MAX_BOOK_BYTES => {
             // A site that said how much it would send and stopped short didn't finish.
             if total.is_some_and(|t| n < t) {
