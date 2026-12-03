@@ -86,6 +86,13 @@ pub fn opened_again(app: &AppHandle, args: &[String]) {
     }
     OPENED_BY_HAND.store(true, Ordering::SeqCst);
     crate::errlog::write("open", "opened again while running: bringing the window forward");
+    // A TBV that was closing but never finished ending (its windows gone, its tray icon
+    // still there) took the new launch and showed nothing, until Quit in the tray
+    // (embre, 3 December). It starts afresh instead, as the launch meant.
+    if crate::windows_quit::ending() || app.get_webview_window("main").is_none() {
+        crate::errlog::write("open", "opened again while TBV was ending: starting afresh");
+        app.restart();
+    }
     let app = app.clone();
     // On the window's own thread: the call comes from the single-instance helper's.
     let _ = app.clone().run_on_main_thread(move || {
