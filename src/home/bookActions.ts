@@ -6,7 +6,7 @@ import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
 import { StarRating } from "../components/StarRating";
-import { askAlbum, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
+import { askAlbum, askEditDetails, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
@@ -78,8 +78,8 @@ export function detailsLabel(book: BookPreview): string {
 
 /**
  * The "…" menu for a book, and its right-click menu, on every device (embre, 3 December):
- * open it, rate it; organize it; look it up; then hide, ignore or delete it. Select, Edit
- * details (View info edits in place), Find alike, Tags and Remove from library aren't here.
+ * open it, view or edit its info, rate it; organize it; look it up; then hide, ignore or
+ * delete it. Select, Find alike, Tags and Remove from library aren't here.
  */
 export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
   const audio = isAudio(book.format);
@@ -119,6 +119,9 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
       ? { label: "Listen", icon: "play" as const, onSelect: () => playAudiobook(book.id) }
       : { label: "Read", icon: "bookOpen" as const, onSelect: () => actions.open(book) },
     { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id) },
+    // The editing window is back under View info (embre, 3 December), stepping
+    // through the chosen books, the open stack or the series page with Previous and Next.
+    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, actions.editAround?.(book)) },
     {
       heading: createElement(
         "span",
