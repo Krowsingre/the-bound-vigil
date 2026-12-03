@@ -69,7 +69,7 @@ import {
   clearClosedTabs,
   restoreClosedTabs,
 } from "./browserTabs";
-import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, STOPPED_BY_YOU, stopTransfer, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
+import { answerDownload, BOOK_FILE, downloadFrom, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, STOPPED_BY_YOU, stopTransfer, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
 import { HAS_PIP, INSTALL_YOUTUBE_PIP, isYouTube, BRING_BACK, PAGE_REPORT, READ_SELECTION, REMOVE_FROM_PAGE } from "./pageTools";
 import { requestAppHistory } from "../shell/navigationKeys";
 import { addToHistory } from "./browserHistory";
@@ -415,7 +415,7 @@ export function Browser({
   const fetched = useDownloads();
   const [panel, setPanel] = useState<null | "tabs" | "site" | "bookmark-page" | "sessions" | StartPanel>(null);
   /** Downloads: everything, or only the ones that didn't finish and are left to try again (embre, 3 December). */
-  const [downloadsView, setDownloadsView] = useState<"all" | "failed">("all");
+  const [downloadsView, setDownloadsView] = useState<"all" | "failed" | "nexus" | "cloud" | "catalog" | "commune">("all");
   // The tab view opens with the tab it was opened from on screen (embre, 28 November):
   // no scrolling to find it.
   useEffect(() => {
@@ -1273,11 +1273,24 @@ export function Browser({
   };
 
   /** Downloads › Stop: ends the transfer and deletes what came down; the row stays in the history as stopped. */
-  const stoppable = (d: Fetched) => d.state === "coming" && (!d.direct || !!api.stopDownload);
+  const stoppable = (d: Fetched) => d.state === "coming" && (d.from ? !!d.stop && !!api.stopDownload : !d.direct || !!api.stopDownload);
   const stopFetch = (d: Fetched) => stopTransfer(d).catch((e: unknown) => toast(clean(e)));
 
   /** Downloads › Retry: the same address again, in its tab if that's still open. */
   const retry = (d: Fetched) => {
+    // A cloud book or a catalogue's: asked for again where it came from.
+    if (d.from === "cloud" && d.retry?.bookId) {
+      void api.downloadBook(d.retry.bookId).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
+      return;
+    }
+    if (d.from === "catalog" && d.retry?.catalog && d.retry.file) {
+      void api.downloadFromCatalog(d.retry.catalog, d.retry.file as Parameters<typeof api.downloadFromCatalog>[1], d.retry.title ?? d.name, d.retry.key).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
+      return;
+    }
+    if (d.from === "commune" && typeof d.retry?.file === "number") {
+      void api.retryServerFile(d.retry.file).catch((e: unknown) => toast(clean(e)));
+      return;
+    }
     if (!d.url || !/^https?:/i.test(d.url) || d.securityBlocked) return;
     if (d.direct) {
       void api.downloadWebBook(d.url, d.name, d.sourceUrl, d.id, d.tab || undefined).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
@@ -1914,18 +1927,23 @@ export function Browser({
             </header>
             {fetched.length > 0 && (
               <div className="scribe-chips browser-downloads-views" role="tablist" aria-label="Show downloads">
-                {([["all", "All"], ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`]] as const).map(([view, label]) => (
+                {([
+                  ["all", "All"],
+                  ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`],
+                  // By where they came from, once more than Nexus's are here.
+                  ...(fetched.some((d) => d.from) ? [["nexus", "Nexus"], ["cloud", "Cloud"], ["catalog", "Catalogues"], ["commune", "Commune"]] as const : []),
+                ] as const).filter(([view]) => view === "all" || view === "failed" || fetched.some((d) => downloadFrom(d) === view)).map(([view, label]) => (
                   <button key={view} type="button" role="tab" aria-selected={downloadsView === view} className={`chip${downloadsView === view ? " is-active" : ""}`} onClick={() => setDownloadsView(view)}>{label}</button>
                 ))}
               </div>
             )}
             {fetched.length === 0 ? (
-              <p className="muted">Files you download in Nexus show here, with the ones that didn't finish so you can try them again.</p>
+              <p className="muted">Files you download (in Nexus, from the cloud, catalogues and Commune) show here, with the ones that didn't finish so you can try them again.</p>
             ) : downloadsView === "failed" && !fetched.some(needsRetry) ? (
               <p className="muted">Every download finished. Any that don't will wait here to be tried again.</p>
             ) : (
               <ul className="browser-download-list">
-                {fetched.filter((d) => downloadsView === "all" || needsRetry(d)).map((d) => (
+                {fetched.filter((d) => downloadsView === "all" || (downloadsView === "failed" ? needsRetry(d) : downloadFrom(d) === downloadsView)).map((d) => (
                   <li key={d.id}>
                     <Icon name="file" size={18} />
                     <span className="browser-download-name">
@@ -1950,7 +1968,7 @@ export function Browser({
                         Download and add to library
                       </button>
                     )}
-                    {d.state === "coming" && (!d.direct || api.stopDownload) && (
+                    {stoppable(d) && (
                       <button
                         type="button"
                         className="btn btn-quiet btn-small btn-danger-text"
@@ -1964,6 +1982,9 @@ export function Browser({
                         Stop
                       </button>
                     )}
+                    {d.state === "failed" && d.from && d.retry && (
+                      <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
+                    )}
                     {d.state === "failed" && d.url && /^https?:/i.test(d.url) && !d.securityBlocked && (
                       <>
                         <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
@@ -1973,7 +1994,7 @@ export function Browser({
                         ]} />}
                       </>
                     )}
-                    {d.state === "added" && d.bookId && (
+                    {(d.state === "added" || (d.from === "cloud" && d.state === "done")) && d.bookId && (
                       <>
                         <button type="button" className="btn btn-primary btn-small" onClick={() => void readNow(d)}>
                           Read now

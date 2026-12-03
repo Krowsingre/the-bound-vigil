@@ -59,7 +59,7 @@ pub fn start(app: &tauri::AppHandle) {
 /// Hands an event from a browser (the computer's web views, Apple's, or TBV's
 /// own fetches) to the writer, if it's about a download.
 pub fn note(event: &Value) {
-    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport")) {
+    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport" | "trackedStart" | "trackedEnd")) {
         return;
     }
     if let Some(writer) = WRITER.get() {
@@ -68,6 +68,44 @@ pub fn note(event: &Value) {
         }
     }
 }
+
+/// A download from outside Nexus (a book from the cloud, a catalogue's book),
+/// in the same Downloads list from start to end (download manager, step 5).
+pub struct Other<'a> {
+    /// Its row: a name of letters, digits, - and _ only.
+    pub id: String,
+    pub name: &'a str,
+    /// Where from: "cloud" or "catalog".
+    pub from: &'static str,
+    /// Its Stop button's name (`stops`).
+    pub stop: String,
+    /// What Retry asks for again, for TBV's page.
+    pub retry: Value,
+}
+
+/// A row id from anything: `prefix-` and a short fingerprint of `key`.
+pub fn other_id(prefix: &str, key: &str) -> String {
+    // FNV-1a: the same key is always the same row.
+    let hash = key.bytes().fold(0xcbf29ce484222325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3));
+    format!("{prefix}-{hash:016x}")
+}
+
+/// Runs `work`, with its download shown in Downloads while it comes and once it's ended.
+pub fn track<T>(other: Other<'_>, work: impl FnOnce() -> Result<T, String>, book: impl FnOnce(&T) -> Option<String>) -> Result<T, String> {
+    note(&json!({ "kind": "trackedStart", "id": other.id, "name": other.name, "from": other.from, "stop": other.stop, "retry": other.retry }));
+    let out = work();
+    match &out {
+        Ok(done) => note(&json!({ "kind": "trackedEnd", "id": other.id, "ok": true, "bookId": book(done) })),
+        Err(error) => {
+            let error = if crate::stops::was_stopped(error) { STOPPED_BY_YOU.to_string() } else { error.clone() };
+            note(&json!({ "kind": "trackedEnd", "id": other.id, "ok": false, "error": error }));
+        }
+    }
+    out
+}
+
+/// What a download someone stopped says (as TBV's page says it).
+const STOPPED_BY_YOU: &str = "You stopped it.";
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
@@ -128,6 +166,27 @@ pub(crate) fn record(library: &Library, event: &Value) -> tbv_core::Result<bool>
                 "asking": false,
                 "error": text(event, "error"),
                 "securityBlocked": event.get("securityBlocked").and_then(Value::as_bool).unwrap_or(false),
+            })
+        }
+        Some("trackedStart") => json!({
+            "name": text(event, "name").unwrap_or_else(|| "download".into()),
+            "from": text(event, "from"),
+            "stop": text(event, "stop"),
+            "retry": event.get("retry").cloned().unwrap_or(Value::Null),
+            "state": "coming",
+            "at": now_ms(),
+            "error": null,
+            "asking": false,
+        }),
+        Some("trackedEnd") => {
+            if state_before.as_deref() != Some("coming") {
+                return Ok(false);
+            }
+            let ok = event.get("ok").and_then(Value::as_bool) == Some(true);
+            json!({
+                "state": if ok { "done" } else { "failed" },
+                "bookId": text(event, "bookId"),
+                "error": text(event, "error"),
             })
         }
         Some("downloadImport") => {
@@ -246,5 +305,22 @@ mod tests {
         let row = library.download("w2").unwrap().unwrap();
         assert_eq!(row["state"], "failed");
         assert_eq!(row["error"], "The download timed out.");
+    }
+
+    #[test]
+    fn a_cloud_book_shows_in_downloads_and_a_stopped_one_says_so() {
+        let (_dir, library) = library();
+        let id = other_id("cloud", "sha256:abc");
+        assert_eq!(id, other_id("cloud", "sha256:abc"), "the same book is the same row");
+        record(&library, &json!({ "kind": "trackedStart", "id": id, "name": "Ash", "from": "cloud", "stop": "book:sha256:abc", "retry": { "bookId": "sha256:abc" } })).unwrap();
+        let row = library.download(&id).unwrap().unwrap();
+        assert_eq!((row["state"].as_str(), row["from"].as_str(), row["retry"]["bookId"].as_str()), (Some("coming"), Some("cloud"), Some("sha256:abc")));
+        record(&library, &json!({ "kind": "trackedEnd", "id": id, "ok": false, "error": STOPPED_BY_YOU })).unwrap();
+        assert_eq!(library.download(&id).unwrap().unwrap()["error"], STOPPED_BY_YOU);
+        // Asked for again, then come down.
+        record(&library, &json!({ "kind": "trackedStart", "id": id, "name": "Ash", "from": "cloud" })).unwrap();
+        assert!(library.download(&id).unwrap().unwrap().get("error").is_none());
+        record(&library, &json!({ "kind": "trackedEnd", "id": id, "ok": true, "bookId": "sha256:abc" })).unwrap();
+        assert_eq!(library.download(&id).unwrap().unwrap()["state"], "done");
     }
 }
