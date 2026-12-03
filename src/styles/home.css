@@ -537,7 +537,7 @@
 }
 
 /* Phones: three covers to a row, as in the design. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .home-top > .hero,
   .home-top > .activity,
   .home-middle > .section {
@@ -1426,7 +1426,7 @@
 }
 
 /* Phones and touch tablets: smaller arrows close to the edge (swiping works too). */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .hero.is-turning {
     padding-inline: 38px;
   }

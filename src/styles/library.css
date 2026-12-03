@@ -1952,7 +1952,7 @@ button.missing-cover:disabled {
   color: var(--accent-text);
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .library-title-row .library-title {
     font-size: 40px;
   }
