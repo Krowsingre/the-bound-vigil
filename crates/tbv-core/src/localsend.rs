@@ -522,7 +522,11 @@ fn upload(state: &State, request: &Request, reader: &mut dyn BufRead) -> (u16, V
         let copied = copy_counting(&mut body, &mut out, |bytes| {
             update(state, &session, &file, |f| f.bytes = bytes);
         })
-        .map_err(|e| format!("The connection dropped part way ({e})"))?;
+        .map_err(|e| match e.kind() {
+            // The read timeout ran out: the sender went quiet.
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "Nothing came from the sender for a minute, so TBV stopped waiting".to_string(),
+            _ => format!("The connection dropped part way ({e})"),
+        })?;
         if let Some(d) = declared.filter(|d| *d != copied) {
             return Err(format!("The connection dropped after {} of {}", size_text(copied), size_text(d)));
         }
@@ -558,10 +562,10 @@ fn upload(state: &State, request: &Request, reader: &mut dyn BufRead) -> (u16, V
         !s.pending()
     };
     if let Err(why) = &written {
+        // The delivery stays open, so the sender can send this file again
+        // (TBV does, twice). A sender that gives up cancels it; one that
+        // vanishes is swept away after a while.
         let _ = fs::remove_file(&partial);
-        if complete {
-            finish(state, &session, None);
-        }
         return (500, json!({ "message": why }));
     }
     if !crate::audio::is_part(&target) {
@@ -996,29 +1000,59 @@ pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>
     let mut sent = 0;
     for (i, file) in files.iter().enumerate() {
         let Some(token) = tokens.get(&i.to_string()).and_then(Value::as_str) else { continue };
-        let opened = fs::File::open(&file.path)?;
-        let mut progress = |bytes: u64| told(i, bytes);
-        let mut body = Counting { inner: opened, sent: 0, stop, told: &mut progress };
+        // Read through once first. A book kept in iCloud Drive or OneDrive
+        // may only be a stand-in on this computer until it's read, and the
+        // other device gives up if nothing comes for a minute while it's
+        // fetched. Once read, it goes at full speed.
+        std::io::copy(&mut fs::File::open(&file.path)?, &mut std::io::sink())?;
         let url = format!("{base}/upload?sessionId={}&fileId={i}&token={}", query_part(&session), query_part(token));
-        let result = agent
-            .post(&url)
-            .header("Content-Type", file_type(&file.name))
-            .header("Content-Length", file.size.to_string())
-            .send(ureq::SendBody::from_reader(&mut body));
-        let ok = matches!(&result, Ok(r) if r.status().is_success());
-        if !ok {
-            let _ = agent.post(&format!("{base}/cancel?sessionId={}", query_part(&session))).send_empty();
+        // A dropped connection or a failed save is tried again: the other
+        // device keeps the delivery open for that.
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let opened = fs::File::open(&file.path)?;
+            let mut progress = |bytes: u64| told(i, bytes);
+            let mut body = Counting { inner: opened, sent: 0, stop, told: &mut progress };
+            let result = agent
+                .post(&url)
+                .header("Content-Type", file_type(&file.name))
+                .header("Content-Length", file.size.to_string())
+                .send(ureq::SendBody::from_reader(&mut body));
+            if matches!(&result, Ok(r) if r.status().is_success()) {
+                break;
+            }
             if stop.load(Ordering::SeqCst) {
+                let _ = agent.post(&format!("{base}/cancel?sessionId={}", query_part(&session))).send_empty();
                 return Err(Error::Unsuitable("Sending was stopped.".into()));
             }
-            return Err(match result {
-                Err(e) => offline(e),
-                Ok(r) => Error::Unsuitable(format!("{} stopped taking {} (it answered {}).", to.alias, file.name, r.status().as_u16())),
-            });
+            // Its own words, when it gave any.
+            let (status, said) = match result {
+                Ok(mut r) => (Some(r.status().as_u16()), r.body_mut().read_json::<Value>().ok().and_then(|v| v["message"].as_str().map(str::to_string))),
+                Err(_) => (None, None),
+            };
+            if tries < 3 && status.is_none_or(|s| s >= 500) {
+                thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+            let _ = agent.post(&format!("{base}/cancel?sessionId={}", query_part(&session))).send_empty();
+            return Err(Error::Unsuitable(not_received(&to.alias, &file.name, status, said.as_deref())));
         }
         sent += 1;
     }
     Ok(sent)
+}
+
+/// Why a file didn't reach the other device, in plain words, after it was
+/// tried three times.
+fn not_received(to: &str, name: &str, status: Option<u16>, said: Option<&str>) -> String {
+    let what = format!("{to} couldn't take \u{201c}{name}\u{201d}");
+    match (status, said.map(str::trim).filter(|s| !s.is_empty())) {
+        (None, _) => format!("{what}: the connection to it kept dropping. Check it's on the same Wi-Fi, keep TBV open on it, and send it again."),
+        (Some(403), _) => format!("{what}: it closed the delivery part way. Send it again."),
+        (Some(_), Some(why)) => format!("{what}. It said: {}. Keep TBV open and awake on {to} while it receives, then send it again.", why.trim_end_matches('.')),
+        (Some(status), None) => format!("{what} (it ran into a problem, code {status}). Keep TBV open and awake on {to} while it receives, then send it again."),
+    }
 }
 
 fn host_part(address: &str) -> String {
@@ -1261,6 +1295,67 @@ mod tests {
         assert_eq!(host.row("Carmilla.epub").0, FileState::Arrived);
         assert_eq!(host.arrived.lock().unwrap().len(), 2);
         assert_eq!(host.finished.lock().unwrap().len(), 1, "the session ends with its last file");
+    }
+
+    #[test]
+    fn a_failed_file_can_be_sent_again() {
+        let (_dir, host, receiver) = receiver(true);
+        let port = receiver.port();
+        let offer = json!({ "info": { "alias": "Desk" }, "files": { "0": { "id": "0", "fileName": "Wife for Hire - Janet Evanovich.mobi", "size": 4 } } });
+        let (_, reply) = post(port, "/api/localsend/v2/prepare-upload", offer.to_string().as_bytes(), false);
+        let session = reply["sessionId"].as_str().unwrap().to_string();
+        let upload = format!("/api/localsend/v2/upload?sessionId={session}&fileId=0&token={}", reply["files"]["0"].as_str().unwrap());
+        assert_eq!(cut_short(port, &upload, 4, b"mo"), 500);
+        assert!(host.finished.lock().unwrap().is_empty(), "the only file failed, but the delivery stays open");
+        assert_eq!(post(port, &upload, b"mobi", false).0, 200);
+        assert_eq!(host.row("Wife for Hire - Janet Evanovich.mobi").0, FileState::Arrived);
+        assert_eq!(host.finished.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn sending_tries_again_and_says_why_it_failed() {
+        // A device that fails the first upload, then takes it.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let uploads = Arc::new(Mutex::new(0));
+        let seen = uploads.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let Some(request) = read_head(&mut reader).unwrap() else { continue };
+                let _ = std::io::copy(&mut body_reader(&request, &mut reader), &mut std::io::sink());
+                let (status, body) = match request.path.as_str() {
+                    "/api/localsend/v2/prepare-upload" => (200, json!({ "sessionId": "s", "files": { "0": "t" } })),
+                    "/api/localsend/v2/upload" => {
+                        let mut n = seen.lock().unwrap();
+                        *n += 1;
+                        if *n == 1 || *n >= 3 {
+                            (500, json!({ "message": "TBV couldn't save it (disk full)" }))
+                        } else {
+                            (200, Value::Null)
+                        }
+                    }
+                    _ => (200, Value::Null),
+                };
+                let mut out = stream;
+                respond(&mut out, status, &body).unwrap();
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("book.mobi");
+        fs::write(&book, b"mobi").unwrap();
+        let me = Identity { alias: "Desk".into(), fingerprint: "desk".into(), port: 1, tls: None };
+        let to = Nearby { alias: "Tvb-iPad".into(), fingerprint: "ipad".into(), device_type: "tablet".into(), address: "127.0.0.1".into(), port, https: false };
+        let files = [ToSend { path: book, name: "Wife for Hire - Janet Evanovich.mobi".into(), size: 4 }];
+        assert_eq!(send(&me, &to, &files, &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
+        assert_eq!(*uploads.lock().unwrap(), 2, "tried again after the first failed");
+
+        // Failing every time: the other device's own reason is passed on.
+        let why = send(&me, &to, &files, &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap_err().to_string();
+        assert_eq!(*uploads.lock().unwrap(), 5);
+        assert!(why.contains("Tvb-iPad couldn't take \u{201c}Wife for Hire - Janet Evanovich.mobi\u{201d}"), "{why}");
+        assert!(why.contains("It said: TBV couldn't save it (disk full)."), "{why}");
+        assert!(!why.contains("500"), "{why}");
     }
 
     #[test]
