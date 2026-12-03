@@ -3,6 +3,7 @@ import type { NoteItem } from "../api/types";
 import { Icon } from "../components/Icon";
 import { cleanTags } from "./noteQuery";
 import { cardTitle } from "./NoteViews";
+import { Dialog } from "../components/Dialog";
 
 /** A note's tags as removable chips, a box for more, and the tags other notes have. */
 export function TagEditor({ tags, known, onChange }: { tags: string[]; known: string[]; onChange: (tags: string[]) => void }) {
@@ -56,20 +57,18 @@ export function TagEditor({ tags, known, onChange }: { tags: string[]; known: st
 export function TagsDialog({ note, known, onSave, onCancel }: { note: NoteItem; known: string[]; onSave: (tags: string[]) => void; onCancel: () => void }) {
   const [tags, setTags] = useState(note.tags ?? []);
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="dialog tags-dialog" role="dialog" aria-label="Tags" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-        <h2>Tags</h2>
-        <p className="muted dialog-lede">For {cardTitle(note)}. Press Enter or type a comma after each tag.</p>
-        <TagEditor tags={tags} known={known} onChange={setTags} />
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => onSave(tags)}>
-            Save
-          </button>
-        </div>
+    <Dialog className="dialog tags-dialog" aria-label="Tags" onClose={onCancel}>
+      <h2>Tags</h2>
+      <p className="muted dialog-lede">For {cardTitle(note)}. Press Enter or type a comma after each tag.</p>
+      <TagEditor tags={tags} known={known} onChange={setTags} />
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => onSave(tags)}>
+          Save
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

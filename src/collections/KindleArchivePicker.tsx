@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Dialog } from "../components/Dialog";
 import { useRangePick, withShift } from "../lib/rangePick";
 import { api } from "../api";
 import type { BookPreview, KindlePurchase, LibraryPage, SeriesSummary } from "../api/types";
@@ -76,46 +77,44 @@ export function KindleArchivePicker({ purchase, onClose }: {
     }
   };
   return (
-    <div className="dialog-backdrop" onPointerDown={(event) => { if (!busy && event.target === event.currentTarget) onClose(false); }}>
-      <div className="dialog details-dialog kindle-archive-picker" role="dialog" aria-label="Match a Kindle purchase" onKeyDown={(event) => { if (!busy && event.key === "Escape") onClose(false); }}>
-        <h2>Match with your Archive</h2>
-        <p>Choose one book or the members of “{purchase.title}”.</p>
-        <SearchBox autoFocus aria-label="Search Archive" placeholder="Search by title, author or series" value={search} onValue={(value) => { setSearch(value); setPage(0); }} />
-        <div className="hero-actions">
-          {purchase.author && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSearch(purchase.author); setSeries(""); setPage(0); }}>Books by {purchase.author}</button>}
-          {series && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSeries(""); setPage(0); }}>Clear series filter</button>}
-        </div>
-        {!series && suggested.length > 0 && (
-          <div className="hero-actions">
-            <span className="muted">Suggested series</span>
-            {suggested.map((item) => <button key={item.name} type="button" className="btn btn-quiet btn-small" onClick={() => showSeries(item.name)}>{item.name}</button>)}
-          </div>
-        )}
-        {picked.length > 0 && <p className="muted">Selected {picked.length} · {picked.map((book) => book.title).join(", ")}</p>}
-        {results && (
-          <>
-            {results.books.length === 0 && <p>No Archive books match.</p>}
-            <ul className="history-list kindle-picker-results">
-              {results.books.map((book) => (
-                <li key={book.id} className="history-row">
-                  <label>
-                    <input type="checkbox" checked={picked.some((item) => item.id === book.id)} onChange={(e) => choose(book, withShift(e))} />
-                    {" "}{book.title} · {book.authors.join(", ")}
-                  </label>
-                  {book.series && !series && <button type="button" className="btn btn-quiet btn-small" onClick={() => showSeries(book.series!)}>Show {book.series}</button>}
-                </li>
-              ))}
-            </ul>
-            <Pagination page={results.page} pageSize={results.pageSize} total={results.total} onPage={setPage} />
-          </>
-        )}
-        {purchase.read && <label><input type="checkbox" checked={markRead} onChange={(event) => setMarkRead(event.target.checked)} /> Mark selected unread books Finished</label>}
-        {error && <p role="alert">{error}</p>}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => onClose(false)}>Cancel</button>
-          <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={() => void save()}>Confirm match</button>
-        </div>
+    <Dialog className="dialog details-dialog kindle-archive-picker" aria-label="Match a Kindle purchase" onClose={() => { if (!busy) onClose(false); }}>
+      <h2>Match with your Archive</h2>
+      <p>Choose one book or the members of “{purchase.title}”.</p>
+      <SearchBox autoFocus aria-label="Search Archive" placeholder="Search by title, author or series" value={search} onValue={(value) => { setSearch(value); setPage(0); }} />
+      <div className="hero-actions">
+        {purchase.author && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSearch(purchase.author); setSeries(""); setPage(0); }}>Books by {purchase.author}</button>}
+        {series && <button type="button" className="btn btn-quiet btn-small" onClick={() => { setSeries(""); setPage(0); }}>Clear series filter</button>}
       </div>
-    </div>
+      {!series && suggested.length > 0 && (
+        <div className="hero-actions">
+          <span className="muted">Suggested series</span>
+          {suggested.map((item) => <button key={item.name} type="button" className="btn btn-quiet btn-small" onClick={() => showSeries(item.name)}>{item.name}</button>)}
+        </div>
+      )}
+      {picked.length > 0 && <p className="muted">Selected {picked.length} · {picked.map((book) => book.title).join(", ")}</p>}
+      {results && (
+        <>
+          {results.books.length === 0 && <p>No Archive books match.</p>}
+          <ul className="history-list kindle-picker-results">
+            {results.books.map((book) => (
+              <li key={book.id} className="history-row">
+                <label>
+                  <input type="checkbox" checked={picked.some((item) => item.id === book.id)} onChange={(e) => choose(book, withShift(e))} />
+                  {" "}{book.title} · {book.authors.join(", ")}
+                </label>
+                {book.series && !series && <button type="button" className="btn btn-quiet btn-small" onClick={() => showSeries(book.series!)}>Show {book.series}</button>}
+              </li>
+            ))}
+          </ul>
+          <Pagination page={results.page} pageSize={results.pageSize} total={results.total} onPage={setPage} />
+        </>
+      )}
+      {purchase.read && <label><input type="checkbox" checked={markRead} onChange={(event) => setMarkRead(event.target.checked)} /> Mark selected unread books Finished</label>}
+      {error && <p role="alert">{error}</p>}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => onClose(false)}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={busy || !picked.length} onClick={() => void save()}>Confirm match</button>
+      </div>
+    </Dialog>
   );
 }

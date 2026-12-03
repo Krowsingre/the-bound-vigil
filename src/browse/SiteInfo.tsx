@@ -8,6 +8,7 @@ import { Icon } from "../components/Icon";
 import { Toggle } from "../settings/controls";
 import { onBrowserPrefs, readBrowserPrefs, siteOf, siteSettings, ZOOMS, zoomLabel } from "./browserPrefs";
 import { SiteBadge } from "./SiteBadge";
+import { Dialog } from "../components/Dialog";
 
 export interface SiteActions {
   onProtection: (lowered: boolean) => void;
@@ -37,88 +38,86 @@ export function SiteInfo({ url, actions }: { url: string; actions: SiteActions }
   const lowered = prefs.lowered.includes(site);
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && actions.onClose()}>
-      <div className="dialog site-info" role="dialog" aria-label={`About ${site}`} onKeyDown={(e) => e.key === "Escape" && actions.onClose()}>
-        <header className="catalogues-head">
-          <SiteBadge url={url} title={site} size={28} />
-          <h2>{site}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={actions.onClose}>
-            <Icon name="close" size={18} />
-          </button>
-        </header>
-        <p className={`site-info-secure${secure ? "" : " is-unsafe"}`}>
-          <Icon name={secure ? "lock" : "warning"} size={18} />
-          <span>
-            <b>{secure ? "Connection is secure" : "Not secure"}</b>
-            <span className="muted">
-              {secure ? "What you send and see here is private between you and the site." : "Don't type passwords or card numbers on this page."}
-            </span>
+    <Dialog className="dialog site-info" aria-label={`About ${site}`} onClose={actions.onClose}>
+      <header className="catalogues-head">
+        <SiteBadge url={url} title={site} size={28} />
+        <h2>{site}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={actions.onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      <p className={`site-info-secure${secure ? "" : " is-unsafe"}`}>
+        <Icon name={secure ? "lock" : "warning"} size={18} />
+        <span>
+          <b>{secure ? "Connection is secure" : "Not secure"}</b>
+          <span className="muted">
+            {secure ? "What you send and see here is private between you and the site." : "Don't type passwords or card numbers on this page."}
           </span>
-        </p>
+        </span>
+      </p>
 
-        <div className="site-info-rows">
-          <Toggle
-            label="Protection"
-            hint={prefs.protection === "off" ? "Protection is off for every site in Attunement › Discover." : lowered ? "Lowered for this site, so it can work properly." : "Trackers and the like are blocked here."}
-            checked={prefs.protection !== "off" && !lowered}
-            disabled={prefs.protection === "off"}
-            onChange={(on) => actions.onProtection(!on)}
-          />
+      <div className="site-info-rows">
+        <Toggle
+          label="Protection"
+          hint={prefs.protection === "off" ? "Protection is off for every site in Attunement › Discover." : lowered ? "Lowered for this site, so it can work properly." : "Trackers and the like are blocked here."}
+          checked={prefs.protection !== "off" && !lowered}
+          disabled={prefs.protection === "off"}
+          onChange={(on) => actions.onProtection(!on)}
+        />
 
-          <div className="site-info-row">
-            <span>
-              <b>Zoom</b>
-              <span className="muted">How large its pages are.</span>
-            </span>
-            <span className="site-info-zoom">
-              <button type="button" className="icon-btn" aria-label="Smaller" disabled={zoom <= ZOOMS[0]} onClick={() => step(-1)}>
-                <Icon name="minus" size={16} />
-              </button>
-              <output aria-live="polite">{zoomLabel(zoom)}</output>
-              <button type="button" className="icon-btn" aria-label="Larger" disabled={zoom >= ZOOMS[ZOOMS.length - 1]} onClick={() => step(1)}>
-                <Icon name="plus" size={16} />
-              </button>
-              {zoom !== 1 && (
-                <button type="button" className="btn btn-quiet btn-small" onClick={() => actions.onZoom(1)}>
-                  Reset
-                </button>
-              )}
-            </span>
-          </div>
-
-          {isIOS && <Toggle label="Desktop version" hint="Show this site as it looks on a computer." checked={!!own.desktop} onChange={actions.onDesktop} />}
-
-          <div className="site-info-row">
-            <span>
-              <b>This site's data</b>
-              <span className="muted">Its cookies and stored data. Clearing them signs you out of {site}.</span>
-            </span>
-            {clearing ? (
-              <span className="site-info-confirm">
-                <button type="button" className="btn btn-danger btn-small" onClick={() => (setClearing(false), actions.onClearData())}>
-                  Clear
-                </button>
-                <button type="button" className="btn btn-quiet btn-small" onClick={() => setClearing(false)}>
-                  Cancel
-                </button>
-              </span>
-            ) : (
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => setClearing(true)}>
-                Clear…
+        <div className="site-info-row">
+          <span>
+            <b>Zoom</b>
+            <span className="muted">How large its pages are.</span>
+          </span>
+          <span className="site-info-zoom">
+            <button type="button" className="icon-btn" aria-label="Smaller" disabled={zoom <= ZOOMS[0]} onClick={() => step(-1)}>
+              <Icon name="minus" size={16} />
+            </button>
+            <output aria-live="polite">{zoomLabel(zoom)}</output>
+            <button type="button" className="icon-btn" aria-label="Larger" disabled={zoom >= ZOOMS[ZOOMS.length - 1]} onClick={() => step(1)}>
+              <Icon name="plus" size={16} />
+            </button>
+            {zoom !== 1 && (
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => actions.onZoom(1)}>
+                Reset
               </button>
             )}
-          </div>
+          </span>
         </div>
 
-        <div className="site-info-actions">
-          <button type="button" className="btn btn-quiet" onClick={actions.onCopy}>
-            <Icon name="copy" size={15} /> Copy link
-          </button>
-          <button type="button" className="btn btn-quiet" onClick={actions.onShare}>
-            <Icon name="share" size={15} /> Share…
-          </button>
+        {isIOS && <Toggle label="Desktop version" hint="Show this site as it looks on a computer." checked={!!own.desktop} onChange={actions.onDesktop} />}
+
+        <div className="site-info-row">
+          <span>
+            <b>This site's data</b>
+            <span className="muted">Its cookies and stored data. Clearing them signs you out of {site}.</span>
+          </span>
+          {clearing ? (
+            <span className="site-info-confirm">
+              <button type="button" className="btn btn-danger btn-small" onClick={() => (setClearing(false), actions.onClearData())}>
+                Clear
+              </button>
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => setClearing(false)}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => setClearing(true)}>
+              Clear…
+            </button>
+          )}
         </div>
       </div>
-    </div>
+
+      <div className="site-info-actions">
+        <button type="button" className="btn btn-quiet" onClick={actions.onCopy}>
+          <Icon name="copy" size={15} /> Copy link
+        </button>
+        <button type="button" className="btn btn-quiet" onClick={actions.onShare}>
+          <Icon name="share" size={15} /> Share…
+        </button>
+      </div>
+    </Dialog>
   );
 }

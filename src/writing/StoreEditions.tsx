@@ -11,6 +11,7 @@ import { buildEpub, epubFiles, type ExportSettings } from "./epub";
 import { alsoByHtml, editionFileName, retarget, STORES, type Store, type StoreBook } from "./editions";
 import { KINDS, readPage, writePage } from "./pages";
 import { bookInput } from "./WritingDialogs";
+import { Dialog } from "../components/Dialog";
 
 const LINK_FIELDS: { key: Store | "everywhere"; label: string; hint: string }[] = [
   ...STORES.map((s) => ({ key: s.id, label: s.label, hint: s.id === "amazon" ? "https://www.amazon.com/dp/…" : s.id === "apple" ? "https://books.apple.com/…" : "https://…" })),
@@ -192,100 +193,98 @@ export function StoreEditionsDialog({
   const toggle = (s: Store | "plain") => setStores((list) => (list.includes(s) ? list.filter((x) => x !== s) : [...list, s]));
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog writing-dialog store-editions" role="dialog" aria-label="Store editions" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-        <h2>Store editions</h2>
-        <p className="dialog-lede">
-          Create a separate EPUB for each bookstore, with links to your other books adjusted for that store. Your manuscript stays the same; only the retailer-specific links change.
-        </p>
-        <p className="muted dialog-lede">
-          Stores turn books away when they send readers to another store. List your books' pages in each store, and every edition's links go to the right one. Links to other stores that aren't in the list keep their words but lose the link.
-        </p>
+    <Dialog className="dialog writing-dialog store-editions" aria-label="Store editions" onClose={() => { if (!busy) onClose(); }}>
+      <h2>Store editions</h2>
+      <p className="dialog-lede">
+        Create a separate EPUB for each bookstore, with links to your other books adjusted for that store. Your manuscript stays the same; only the retailer-specific links change.
+      </p>
+      <p className="muted dialog-lede">
+        Stores turn books away when they send readers to another store. List your books' pages in each store, and every edition's links go to the right one. Links to other stores that aren't in the list keep their words but lose the link.
+      </p>
 
-        <section className="store-books" aria-label="Your books in each store">
-          <div className="store-books-head">
-            <h3>Your books in each store</h3>
-            <div className="store-books-actions">
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => void addOthers()}>
-                Add the other books I'm writing
+      <section className="store-books" aria-label="Your books in each store">
+        <div className="store-books-head">
+          <h3>Your books in each store</h3>
+          <div className="store-books-actions">
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => void addOthers()}>
+              Add the other books I'm writing
+            </button>
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => keep([...books, { id: crypto.randomUUID(), title: "", links: {} }])}>
+              <Icon name="plus" size={14} /> Add a book
+            </button>
+          </div>
+        </div>
+        {books.length === 0 && <p className="muted store-books-empty">No books yet. Add the ones you link to: your other books, a series' next book, or this one, for review links.</p>}
+        {books.map((b) => (
+          <div key={b.id} className="store-book">
+            <div className="store-book-title">
+              <input value={b.title} placeholder="Title" aria-label="Title" maxLength={300} onChange={(e) => change(b.id, { title: e.target.value })} />
+              <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label={`Take ${b.title || "this book"} off the list`} title="Take off the list" onClick={() => keep(books.filter((x) => x.id !== b.id))}>
+                <Icon name="close" size={14} />
               </button>
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => keep([...books, { id: crypto.randomUUID(), title: "", links: {} }])}>
-                <Icon name="plus" size={14} /> Add a book
-              </button>
+            </div>
+            <div className="store-book-links">
+              {LINK_FIELDS.map((f) => (
+                <label key={f.key} className="field">
+                  <span>{f.label}</span>
+                  <input type="url" value={b.links[f.key] ?? ""} placeholder={f.hint} maxLength={600} onChange={(e) => setLink(b, f.key, e.target.value)} />
+                </label>
+              ))}
             </div>
           </div>
-          {books.length === 0 && <p className="muted store-books-empty">No books yet. Add the ones you link to: your other books, a series' next book, or this one, for review links.</p>}
-          {books.map((b) => (
-            <div key={b.id} className="store-book">
-              <div className="store-book-title">
-                <input value={b.title} placeholder="Title" aria-label="Title" maxLength={300} onChange={(e) => change(b.id, { title: e.target.value })} />
-                <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label={`Take ${b.title || "this book"} off the list`} title="Take off the list" onClick={() => keep(books.filter((x) => x.id !== b.id))}>
-                  <Icon name="close" size={14} />
-                </button>
-              </div>
-              <div className="store-book-links">
-                {LINK_FIELDS.map((f) => (
-                  <label key={f.key} className="field">
-                    <span>{f.label}</span>
-                    <input type="url" value={b.links[f.key] ?? ""} placeholder={f.hint} maxLength={600} onChange={(e) => setLink(b, f.key, e.target.value)} />
-                  </label>
-                ))}
-              </div>
-            </div>
-          ))}
-          {books.length > 0 && (
-            <button type="button" className="btn btn-quiet btn-small store-also-by" disabled={!!busy} onClick={() => void writeAlsoBy()}>
-              Write the Also by page from this list
-            </button>
-          )}
-        </section>
-
-        <fieldset className="writing-export-group store-editions-pick">
-          <legend>Editions to make</legend>
-          {STORES.map((s) => {
-            const plan = plans?.find((p) => p.store === s.id);
-            return (
-              <label key={s.id} className="check-row store-edition">
-                <input type="checkbox" checked={stores.includes(s.id)} onChange={() => toggle(s.id)} />
-                <span>
-                  <b>{s.edition}</b>
-                  <span className="muted">
-                    {!plan
-                      ? "Checking the links…"
-                      : [
-                          plan.changed ? `${plan.changed} ${plan.changed === 1 ? "link goes" : "links go"} to ${s.label}` : "",
-                          plan.unlinked.length ? `${plan.unlinked.length} kept as words only (${plan.unlinked.slice(0, 3).join(", ")}${plan.unlinked.length > 3 ? "…" : ""})` : "",
-                        ]
-                          .filter(Boolean)
-                          .join("; ") || "No store links to change"}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-          <label className="check-row store-edition">
-            <input type="checkbox" checked={stores.includes("plain")} onChange={() => toggle("plain")} />
-            <span>
-              <b>Everywhere else</b>
-              <span className="muted">Links as you wrote them, for your website or other shops</span>
-            </span>
-          </label>
-        </fieldset>
-
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
+        ))}
+        {books.length > 0 && (
+          <button type="button" className="btn btn-quiet btn-small store-also-by" disabled={!!busy} onClick={() => void writeAlsoBy()}>
+            Write the Also by page from this list
+          </button>
         )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose} disabled={!!busy}>
-            Close
-          </button>
-          <button type="button" className="btn btn-primary" disabled={!!busy || !stores.length} onClick={() => void exportAll()}>
-            {busy ?? `Export ${stores.length === 1 ? "1 edition" : `${stores.length} editions`}`}
-          </button>
-        </div>
+      </section>
+
+      <fieldset className="writing-export-group store-editions-pick">
+        <legend>Editions to make</legend>
+        {STORES.map((s) => {
+          const plan = plans?.find((p) => p.store === s.id);
+          return (
+            <label key={s.id} className="check-row store-edition">
+              <input type="checkbox" checked={stores.includes(s.id)} onChange={() => toggle(s.id)} />
+              <span>
+                <b>{s.edition}</b>
+                <span className="muted">
+                  {!plan
+                    ? "Checking the links…"
+                    : [
+                        plan.changed ? `${plan.changed} ${plan.changed === 1 ? "link goes" : "links go"} to ${s.label}` : "",
+                        plan.unlinked.length ? `${plan.unlinked.length} kept as words only (${plan.unlinked.slice(0, 3).join(", ")}${plan.unlinked.length > 3 ? "…" : ""})` : "",
+                      ]
+                        .filter(Boolean)
+                        .join("; ") || "No store links to change"}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+        <label className="check-row store-edition">
+          <input type="checkbox" checked={stores.includes("plain")} onChange={() => toggle("plain")} />
+          <span>
+            <b>Everywhere else</b>
+            <span className="muted">Links as you wrote them, for your website or other shops</span>
+          </span>
+        </label>
+      </fieldset>
+
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose} disabled={!!busy}>
+          Close
+        </button>
+        <button type="button" className="btn btn-primary" disabled={!!busy || !stores.length} onClick={() => void exportAll()}>
+          {busy ?? `Export ${stores.length === 1 ? "1 edition" : `${stores.length} editions`}`}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

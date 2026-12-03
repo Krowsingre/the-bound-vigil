@@ -30,6 +30,7 @@ import { readTbv, type TbvBook } from "./tbvFile";
 import { EXAMPLE_BOOK, exampleBook } from "./tbvText";
 import type { NewWritingSection, WritingDraft, WritingProject } from "../api/types";
 import { makeEpub } from "./WritingDialogs";
+import { Dialog } from "../components/Dialog";
 
 const SPLITS: { value: SplitAt; label: string }[] = [
   { value: "spine", label: "Keep the draft pages" },
@@ -472,327 +473,325 @@ export function ImportBookDialog({
   const wholeBook = manuscript?.issues.filter((i) => i.section === null) ?? [];
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog import-book"
-        role="dialog"
-        aria-label={restoreDraft ? "Un-draft book" : into ? "Import a new draft" : "Import a manuscript"}
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog import-book"
+      aria-label={restoreDraft ? "Un-draft book" : into ? "Import a new draft" : "Import a manuscript"}
+      onSubmit={(e) => {
           e.preventDefault();
           if (stage === "confirm") void rebuild();
           else if (stage === "review") void make();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <h2>{restoreDraft ? `Un-draft Draft ${restoreDraft.number}` : into ? `A new draft of ${into.title}` : "Import a manuscript"}</h2>
-        {restoreDraft && <p className="dialog-lede">
-          Restore this draft as the editable manuscript. The saved draft stays available, and any current writing is backed up first.
-        </p>}
-        {restoreDraft && busy && stage === "choose" && <p role="status">{busy}</p>}
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>{restoreDraft ? `Un-draft Draft ${restoreDraft.number}` : into ? `A new draft of ${into.title}` : "Import a manuscript"}</h2>
+      {restoreDraft && <p className="dialog-lede">
+        Restore this draft as the editable manuscript. The saved draft stays available, and any current writing is backed up first.
+      </p>}
+      {restoreDraft && busy && stage === "choose" && <p role="status">{busy}</p>}
 
-        {stage === "choose" && !restoreDraft && (
-          <>
-            {into && (
-              <p className="dialog-lede">
-                Bring in a version of this book you've worked on elsewhere, such as an edit in Word. It comes in as another draft, so the book's earlier drafts are all kept.
-              </p>
-            )}
-            <p className="muted dialog-lede">
-              Rebuild a book you've written elsewhere as a Scribe book you can edit: Word, OpenDocument, RTF, plain text, Markdown, HTML, EPUB or PDF, or a Kindle Create project made from a PDF (zip its folder first). For Google Docs, download it as Word first. A
-              Scribe book file (.tbv) opens exactly as it was saved, and a book you wrote in a text editor is rebuilt from its marks. Your file is never changed.
+      {stage === "choose" && !restoreDraft && (
+        <>
+          {into && (
+            <p className="dialog-lede">
+              Bring in a version of this book you've worked on elsewhere, such as an edit in Word. It comes in as another draft, so the book's earlier drafts are all kept.
             </p>
-            <div className="import-book-file">
-              <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => picking.current?.click()}>
-                {picked ? "Choose another file" : "Choose a file"}
+          )}
+          <p className="muted dialog-lede">
+            Rebuild a book you've written elsewhere as a Scribe book you can edit: Word, OpenDocument, RTF, plain text, Markdown, HTML, EPUB or PDF, or a Kindle Create project made from a PDF (zip its folder first). For Google Docs, download it as Word first. A
+            Scribe book file (.tbv) opens exactly as it was saved, and a book you wrote in a text editor is rebuilt from its marks. Your file is never changed.
+          </p>
+          <div className="import-book-file">
+            <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => picking.current?.click()}>
+              {picked ? "Choose another file" : "Choose a file"}
+            </button>
+            {canPickFolder && (
+              <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => pickingFolder.current?.click()}>
+                Choose a folder
               </button>
-              {canPickFolder && (
-                <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => pickingFolder.current?.click()}>
-                  Choose a folder
-                </button>
-              )}
-              {picked && <span className="muted">{picked.name}</span>}
-            </div>
-            <RememberedDetails disclosure="writing.importMarks" className="import-marks">
-              <summary>Writing in another app? Mark your pages</summary>
-              <p>
-                In any app, put a line like these where each page starts. Scribe then knows what every page is, with nothing guessed. The words after the colon are the page's title.
-              </p>
-              <pre>{["=== title page", "=== copyright", "=== dedication", "=== contents", "=== part: Book One", "=== chapter: Arrival", "=== poem: Ash on the road", "=== end part", "=== acknowledgments", "=== about the author"].join("\n")}</pre>
-              <p className="muted">Every kind of page works: {MARK_HELP.join(", ")}.</p>
-            </RememberedDetails>
-            <RememberedDetails disclosure="writing.importByHand" className="import-marks">
-              <summary>Writing a book in a text editor</summary>
-              <p>
-                Put the book in a folder: a text file called <strong>book.md</strong>, and a <strong>pictures</strong> folder beside it. Start book.md with the book's details, then start each page with a mark. Write the words in Markdown: <code>*italic*</code>, <code>**bold**</code>, and <code>[^1]</code> for a footnote.
-              </p>
-              <pre>{EXAMPLE_BOOK.trim()}</pre>
-              <p>
-                A picture inside a page is written as <code>![caption](pictures/lamp.png)</code>. A picture with a page of its own is a mark, <code>=== Picture page: pictures/map.jpg ===</code>, with its caption on the next line if you want one. Pictures can be PNG, JPEG, GIF or WebP.
-              </p>
-              <p>
-                {canPickFolder ? "Choose the folder itself, or zip it and choose the zip. " : "Zip the folder and choose the zip. "}A zip can be renamed .tbv. Anything Scribe can't read, such as a picture that isn't in the folder, is listed when the book is rebuilt.
-              </p>
-              <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => void saveExample()}>
-                Save the example
-              </button>
-            </RememberedDetails>
-            {picked && !picked.inspection.supported && (
-              <div className="import-unsupported" role="alert">
-                <Icon name="info" size={16} />
-                <div>
-                  <strong>{picked.inspection.label}: not rebuilt</strong>
-                  <p>{picked.inspection.reason}</p>
-                </div>
-              </div>
             )}
-          </>
-        )}
+            {picked && <span className="muted">{picked.name}</span>}
+          </div>
+          <RememberedDetails disclosure="writing.importMarks" className="import-marks">
+            <summary>Writing in another app? Mark your pages</summary>
+            <p>
+              In any app, put a line like these where each page starts. Scribe then knows what every page is, with nothing guessed. The words after the colon are the page's title.
+            </p>
+            <pre>{["=== title page", "=== copyright", "=== dedication", "=== contents", "=== part: Book One", "=== chapter: Arrival", "=== poem: Ash on the road", "=== end part", "=== acknowledgments", "=== about the author"].join("\n")}</pre>
+            <p className="muted">Every kind of page works: {MARK_HELP.join(", ")}.</p>
+          </RememberedDetails>
+          <RememberedDetails disclosure="writing.importByHand" className="import-marks">
+            <summary>Writing a book in a text editor</summary>
+            <p>
+              Put the book in a folder: a text file called <strong>book.md</strong>, and a <strong>pictures</strong> folder beside it. Start book.md with the book's details, then start each page with a mark. Write the words in Markdown: <code>*italic*</code>, <code>**bold**</code>, and <code>[^1]</code> for a footnote.
+            </p>
+            <pre>{EXAMPLE_BOOK.trim()}</pre>
+            <p>
+              A picture inside a page is written as <code>![caption](pictures/lamp.png)</code>. A picture with a page of its own is a mark, <code>=== Picture page: pictures/map.jpg ===</code>, with its caption on the next line if you want one. Pictures can be PNG, JPEG, GIF or WebP.
+            </p>
+            <p>
+              {canPickFolder ? "Choose the folder itself, or zip it and choose the zip. " : "Zip the folder and choose the zip. "}A zip can be renamed .tbv. Anything Scribe can't read, such as a picture that isn't in the folder, is listed when the book is rebuilt.
+            </p>
+            <button type="button" className="btn btn-quiet" disabled={!!busy} onClick={() => void saveExample()}>
+              Save the example
+            </button>
+          </RememberedDetails>
+          {picked && !picked.inspection.supported && (
+            <div className="import-unsupported" role="alert">
+              <Icon name="info" size={16} />
+              <div>
+                <strong>{picked.inspection.label}: not rebuilt</strong>
+                <p>{picked.inspection.reason}</p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      <input
+        ref={picking}
+        type="file"
+        accept={MANUSCRIPT_ACCEPT}
+        hidden
+        onChange={(e) => {
+          void open(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+      {canPickFolder && (
         <input
-          ref={picking}
+          ref={(el) => {
+            pickingFolder.current = el;
+            // Choosing a whole folder isn't in React's list of input attributes.
+            el?.setAttribute("webkitdirectory", "");
+          }}
           type="file"
-          accept={MANUSCRIPT_ACCEPT}
           hidden
           onChange={(e) => {
-            void open(e.target.files?.[0]);
+            void openFolder(e.target.files);
             e.target.value = "";
           }}
         />
-        {canPickFolder && (
-          <input
-            ref={(el) => {
-              pickingFolder.current = el;
-              // Choosing a whole folder isn't in React's list of input attributes.
-              el?.setAttribute("webkitdirectory", "");
-            }}
-            type="file"
-            hidden
-            onChange={(e) => {
-              void openFolder(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        )}
+      )}
 
-        {stage === "confirm" && picked && (
-          <>
-            <p className="import-book-picked">
-              <Icon name="file" size={16} /> <strong>{picked.name}</strong> <span className="muted">· {picked.inspection.label} · {formatBytes(picked.bytes.length)}</span>
-            </p>
-            <section className="import-ack" aria-labelledby="import-ack-title">
-              <h3 id="import-ack-title">{ACK_TITLE}</h3>
-              {ACK_PARAGRAPHS.map((p) => (
-                <p key={p}>{p}</p>
-              ))}
-              <label className="check-row import-ack-confirm">
-                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-                <span>{ACK_CONFIRMATION}</span>
-              </label>
-            </section>
-            <p className="muted writing-export-note">
-              TBV keeps a signed record of this with the book: when you agreed, on which device, and a fingerprint of the file. It isn't a check of who wrote the book, and it never leaves your devices and
-              sync.
-            </p>
-          </>
-        )}
-
-        {stage === "review" && into && !restoreDraft && (
-          <fieldset className="import-into" aria-label="How it comes in">
-            <label className="check-row">
-              <input type="radio" name="import-into" checked={how === "draft"} onChange={() => setHow("draft")} />
-              <span>
-                <strong>Keep it as a draft</strong>
-                <span className="muted"> · locked, to read, highlight and make notes in. The words you're writing don't change.</span>
-              </span>
-            </label>
-            <label className="check-row">
-              <input type="radio" name="import-into" checked={how === "current"} disabled={!!tbv} onChange={() => setHow("current")} />
-              <span>
-                <strong>Write from it</strong>
-                <span className="muted">
-                  {" "}
-                  · it becomes the version you're writing. The words there now are kept as a draft first.
-                  {tbv ? " (A Scribe book file can only come in as a draft; open it as its own book to write from it.)" : ""}
-                </span>
-              </span>
-            </label>
-          </fieldset>
-        )}
-
-        {stage === "review" && tbv && !into && (
-          <>
-            <div className="writing-export-styles import-book-details">
-              <label className="field">
-                <span>Title</span>
-                <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-              </label>
-              <label className="field">
-                <AuthorLabel />
-                <input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={200} placeholder="Your name, or a pen name" />
-              </label>
-            </div>
-            <TbvSummary book={tbv} />
-          </>
-        )}
-        {stage === "review" && tbv && into && <TbvSummary book={tbv} />}
-
-        {stage === "review" && manuscript && doc && (
-          <>
-            <div className="writing-export-styles import-book-details">
-              {!into && (
-                <>
-                  <label className="field">
-                    <span>Title</span>
-                    <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-                  </label>
-                  <label className="field">
-                    <AuthorLabel />
-                    <input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={200} placeholder="Your name, or a pen name" />
-                  </label>
-                </>
-              )}
-              <label className="field">
-                <span>Split into sections</span>
-                <select
-                  value={split}
-                  onChange={(e) => {
-                    const at = e.target.value as SplitAt;
-                    setSplit(at);
-                    setManuscript(buildManuscript(doc, at));
-                  }}
-                >
-                  {SPLITS.filter((s) => (s.value !== "marks" || marked) && (s.value !== "spine" || restoreDraft)).map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="muted writing-export-note">
-              {kept.length} {kept.length === 1 ? "section" : "sections"}, {words.toLocaleString()} words.{" "}
-              {split === "marks"
-                ? "Each page is what its mark says. Untick anything you don't want."
-                : "Check where each one goes and what it is; untick anything you don't want, such as a contents page, which Scribe makes for you."}
-            </p>
-            {manuscript.issues.length > 0 && (
-              <div className="import-report" role="status">
-                <strong>
-                  <Icon name="info" size={15} /> {manuscript.issues.length} {manuscript.issues.length === 1 ? "thing" : "things"} to check
-                </strong>
-                {wholeBook.length > 0 && (
-                  <ul>
-                    {wholeBook.map((i, n) => (
-                      <li key={n}>{i.message}</li>
-                    ))}
-                  </ul>
-                )}
-                {!restoreDraft && <p className="muted">The list is also kept in the book's notes, so you can work through it after the import.</p>}
-              </div>
-            )}
-            <div className="import-areas">
-              {AREAS.map(({ area, label }) => {
-                const here = sections.map((s, i) => ({ s, i })).filter(({ s }) => s.area === area);
-                return (
-                  <section key={area} className="import-area" aria-label={label}>
-                    <h3>
-                      {label} <span className="muted">{here.length}</span>
-                    </h3>
-                    {here.length === 0 ? (
-                      <p className="muted import-area-empty">Nothing here.</p>
-                    ) : (
-                      <ol className="import-book-chapters">
-                        {here.map(({ s, i }) => {
-                          const flags = manuscript.issues.filter((x) => x.section === i);
-                          return (
-                            <li key={i} className={[flags.length ? "is-flagged" : "", s.partOf !== undefined ? "is-in-part" : ""].filter(Boolean).join(" ") || undefined}>
-                              <div className="check-row">
-                                <input type="checkbox" aria-label={`Bring in ${s.title || "this section"}`} checked={s.include} onChange={(e) => tick(i, e.target.checked, withShift(e))} />
-                                <span className="import-book-chapter-title">{s.title || <em className="muted">Untitled poem</em>}</span>
-                                {s.isPart ? (
-                                  <span className="muted import-kind-label">Section</span>
-                                ) : (
-                                <select
-                                  className="import-kind"
-                                  aria-label={`What ${s.title || "this section"} is`}
-                                  value={`${s.area}:${s.kind}`}
-                                  onChange={(e) => {
-                                    const [a, k] = e.target.value.split(":") as [Area, PageKind];
-                                    change(i, { area: a, kind: k, ...(restoreDraft && KINDS[k].made ? { byHand: true } : {}) });
-                                  }}
-                                >
-                                  {AREAS.map((g) => (
-                                    <optgroup key={g.area} label={g.label}>
-                                      {ADD_MENUS[g.area]
-                                        // Made by Scribe, so only offered for a page the writer marked as one.
-                                        .filter((k) => (k !== "contents" && k !== "sources") || k === s.kind)
-                                        .map((k) => (
-                                          <option key={k} value={`${g.area}:${k}`}>
-                                            {KINDS[k].label}
-                                          </option>
-                                        ))}
-                                    </optgroup>
-                                  ))}
-                                </select>
-                                )}
-                                <span className="muted import-words">{s.words.toLocaleString()}</span>
-                              </div>
-                              {flags.map((f, n) => (
-                                <p key={n} className="import-flag">
-                                  <Icon name="info" size={13} /> {f.message}
-                                </p>
-                              ))}
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
-          </>
-        )}
-
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+      {stage === "confirm" && picked && (
+        <>
+          <p className="import-book-picked">
+            <Icon name="file" size={16} /> <strong>{picked.name}</strong> <span className="muted">· {picked.inspection.label} · {formatBytes(picked.bytes.length)}</span>
           </p>
-        )}
-        <div className="dialog-actions">
-          {stage !== "choose" && !restoreDraft && (
-            <button
-              type="button"
-              className="btn btn-quiet"
-              disabled={!!busy}
-              onClick={() => {
-                setError(null);
-                setStage(stage === "review" ? "confirm" : "choose");
-              }}
-            >
-              Back
-            </button>
+          <section className="import-ack" aria-labelledby="import-ack-title">
+            <h3 id="import-ack-title">{ACK_TITLE}</h3>
+            {ACK_PARAGRAPHS.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+            <label className="check-row import-ack-confirm">
+              <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+              <span>{ACK_CONFIRMATION}</span>
+            </label>
+          </section>
+          <p className="muted writing-export-note">
+            TBV keeps a signed record of this with the book: when you agreed, on which device, and a fingerprint of the file. It isn't a check of who wrote the book, and it never leaves your devices and
+            sync.
+          </p>
+        </>
+      )}
+
+      {stage === "review" && into && !restoreDraft && (
+        <fieldset className="import-into" aria-label="How it comes in">
+          <label className="check-row">
+            <input type="radio" name="import-into" checked={how === "draft"} onChange={() => setHow("draft")} />
+            <span>
+              <strong>Keep it as a draft</strong>
+              <span className="muted"> · locked, to read, highlight and make notes in. The words you're writing don't change.</span>
+            </span>
+          </label>
+          <label className="check-row">
+            <input type="radio" name="import-into" checked={how === "current"} disabled={!!tbv} onChange={() => setHow("current")} />
+            <span>
+              <strong>Write from it</strong>
+              <span className="muted">
+                {" "}
+                · it becomes the version you're writing. The words there now are kept as a draft first.
+                {tbv ? " (A Scribe book file can only come in as a draft; open it as its own book to write from it.)" : ""}
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      )}
+
+      {stage === "review" && tbv && !into && (
+        <>
+          <div className="writing-export-styles import-book-details">
+            <label className="field">
+              <span>Title</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+            </label>
+            <label className="field">
+              <AuthorLabel />
+              <input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={200} placeholder="Your name, or a pen name" />
+            </label>
+          </div>
+          <TbvSummary book={tbv} />
+        </>
+      )}
+      {stage === "review" && tbv && into && <TbvSummary book={tbv} />}
+
+      {stage === "review" && manuscript && doc && (
+        <>
+          <div className="writing-export-styles import-book-details">
+            {!into && (
+              <>
+                <label className="field">
+                  <span>Title</span>
+                  <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
+                </label>
+                <label className="field">
+                  <AuthorLabel />
+                  <input value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={200} placeholder="Your name, or a pen name" />
+                </label>
+              </>
+            )}
+            <label className="field">
+              <span>Split into sections</span>
+              <select
+                value={split}
+                onChange={(e) => {
+                  const at = e.target.value as SplitAt;
+                  setSplit(at);
+                  setManuscript(buildManuscript(doc, at));
+                }}
+              >
+                {SPLITS.filter((s) => (s.value !== "marks" || marked) && (s.value !== "spine" || restoreDraft)).map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <p className="muted writing-export-note">
+            {kept.length} {kept.length === 1 ? "section" : "sections"}, {words.toLocaleString()} words.{" "}
+            {split === "marks"
+              ? "Each page is what its mark says. Untick anything you don't want."
+              : "Check where each one goes and what it is; untick anything you don't want, such as a contents page, which Scribe makes for you."}
+          </p>
+          {manuscript.issues.length > 0 && (
+            <div className="import-report" role="status">
+              <strong>
+                <Icon name="info" size={15} /> {manuscript.issues.length} {manuscript.issues.length === 1 ? "thing" : "things"} to check
+              </strong>
+              {wholeBook.length > 0 && (
+                <ul>
+                  {wholeBook.map((i, n) => (
+                    <li key={n}>{i.message}</li>
+                  ))}
+                </ul>
+              )}
+              {!restoreDraft && <p className="muted">The list is also kept in the book's notes, so you can work through it after the import.</p>}
+            </div>
           )}
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={!!busy}>
-            Cancel
+          <div className="import-areas">
+            {AREAS.map(({ area, label }) => {
+              const here = sections.map((s, i) => ({ s, i })).filter(({ s }) => s.area === area);
+              return (
+                <section key={area} className="import-area" aria-label={label}>
+                  <h3>
+                    {label} <span className="muted">{here.length}</span>
+                  </h3>
+                  {here.length === 0 ? (
+                    <p className="muted import-area-empty">Nothing here.</p>
+                  ) : (
+                    <ol className="import-book-chapters">
+                      {here.map(({ s, i }) => {
+                        const flags = manuscript.issues.filter((x) => x.section === i);
+                        return (
+                          <li key={i} className={[flags.length ? "is-flagged" : "", s.partOf !== undefined ? "is-in-part" : ""].filter(Boolean).join(" ") || undefined}>
+                            <div className="check-row">
+                              <input type="checkbox" aria-label={`Bring in ${s.title || "this section"}`} checked={s.include} onChange={(e) => tick(i, e.target.checked, withShift(e))} />
+                              <span className="import-book-chapter-title">{s.title || <em className="muted">Untitled poem</em>}</span>
+                              {s.isPart ? (
+                                <span className="muted import-kind-label">Section</span>
+                              ) : (
+                              <select
+                                className="import-kind"
+                                aria-label={`What ${s.title || "this section"} is`}
+                                value={`${s.area}:${s.kind}`}
+                                onChange={(e) => {
+                                  const [a, k] = e.target.value.split(":") as [Area, PageKind];
+                                  change(i, { area: a, kind: k, ...(restoreDraft && KINDS[k].made ? { byHand: true } : {}) });
+                                }}
+                              >
+                                {AREAS.map((g) => (
+                                  <optgroup key={g.area} label={g.label}>
+                                    {ADD_MENUS[g.area]
+                                      // Made by Scribe, so only offered for a page the writer marked as one.
+                                      .filter((k) => (k !== "contents" && k !== "sources") || k === s.kind)
+                                      .map((k) => (
+                                        <option key={k} value={`${g.area}:${k}`}>
+                                          {KINDS[k].label}
+                                        </option>
+                                      ))}
+                                  </optgroup>
+                                ))}
+                              </select>
+                              )}
+                              <span className="muted import-words">{s.words.toLocaleString()}</span>
+                            </div>
+                            {flags.map((f, n) => (
+                              <p key={n} className="import-flag">
+                                <Icon name="info" size={13} /> {f.message}
+                              </p>
+                            ))}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        {stage !== "choose" && !restoreDraft && (
+          <button
+            type="button"
+            className="btn btn-quiet"
+            disabled={!!busy}
+            onClick={() => {
+              setError(null);
+              setStage(stage === "review" ? "confirm" : "choose");
+            }}
+          >
+            Back
           </button>
-          {stage === "choose" && !restoreDraft && (
-            <button type="button" className="btn btn-primary" disabled={!!busy || !picked?.inspection.supported} onClick={() => setStage("confirm")}>
-              {busy ?? "Continue"}
-            </button>
-          )}
-          {stage === "confirm" && (
-            <button type="submit" className="btn btn-primary" disabled={!!busy || !agreed}>
-              {busy ?? "Agree and continue"}
-            </button>
-          )}
-          {stage === "review" && (
-            <button type="submit" className="btn btn-primary" disabled={!!busy || (!tbv && !kept.length)}>
-              {busy ?? (restoreDraft ? "Un-draft" : into ? (how === "current" ? "Write from it" : "Keep as a draft") : "Make the book")}
-            </button>
-          )}
-        </div>
-      </form>
-    </div>
+        )}
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={!!busy}>
+          Cancel
+        </button>
+        {stage === "choose" && !restoreDraft && (
+          <button type="button" className="btn btn-primary" disabled={!!busy || !picked?.inspection.supported} onClick={() => setStage("confirm")}>
+            {busy ?? "Continue"}
+          </button>
+        )}
+        {stage === "confirm" && (
+          <button type="submit" className="btn btn-primary" disabled={!!busy || !agreed}>
+            {busy ?? "Agree and continue"}
+          </button>
+        )}
+        {stage === "review" && (
+          <button type="submit" className="btn btn-primary" disabled={!!busy || (!tbv && !kept.length)}>
+            {busy ?? (restoreDraft ? "Un-draft" : into ? (how === "current" ? "Write from it" : "Keep as a draft") : "Make the book")}
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 }
 

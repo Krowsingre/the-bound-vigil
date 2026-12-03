@@ -17,6 +17,7 @@ import { hashOf } from "../lib/format";
 import { DISCOVER_MENU, NAV, type Route } from "../shell/routes";
 import { Section } from "./Section";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 const PANELS: { target: string; panel: StartPanel | null; label: string; icon: IconName }[] = [
   { target: "tbv:discover", panel: null, label: "Discover", icon: "compass" },
@@ -218,81 +219,85 @@ function LinksEditor({ links, start, onChanged, onClose }: { links: SanctumLink[
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog quick-links-editor" role="dialog" aria-label="Edit Sigils" onKeyDown={(e) => e.key === "Escape" && (draft && !adding ? setDraft(null) : onClose())}>
-        <header className="catalogues-head">
-          <h2>{draft ? (draft.id ? "Change sigil" : "Add a sigil") : "Sigils"}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <Icon name="close" size={18} />
-          </button>
-        </header>
-        {draft ? (
-          <form
-            className="quick-link-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
-            <div className="segmented link-kinds" role="radiogroup" aria-label="Goes to">
-              {KINDS.map((k) => (
-                <button key={k.kind} type="button" role="radio" aria-checked={draft.kind === k.kind} onClick={() => setDraft({ ...draft, kind: k.kind, target: "" })}>
-                  {k.label}
+    <Dialog
+      className="dialog quick-links-editor"
+      aria-label="Edit Sigils"
+      onKeyDown={(e) => e.key === "Escape" && (draft && !adding ? setDraft(null) : onClose())}
+      closeOnEscape={false}
+      onClose={onClose}
+    >
+      <header className="catalogues-head">
+        <h2>{draft ? (draft.id ? "Change sigil" : "Add a sigil") : "Sigils"}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      {draft ? (
+        <form
+          className="quick-link-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <div className="segmented link-kinds" role="radiogroup" aria-label="Goes to">
+            {KINDS.map((k) => (
+              <button key={k.kind} type="button" role="radio" aria-checked={draft.kind === k.kind} onClick={() => setDraft({ ...draft, kind: k.kind, target: "" })}>
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <TargetPicker draft={draft} onChange={setDraft} />
+          <label className="field">
+            <span>Name</span>
+            <input value={draft.title} maxLength={60} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="As it shows on the tile" />
+          </label>
+          <PicturePicker draft={draft} onChange={setDraft} />
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => (adding ? onClose() : setDraft(null))}>
+              {adding ? "Cancel" : "Back"}
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || !draft.target.trim()}>
+              {draft.id ? "Save" : "Add"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <ul className="browser-download-list quick-links-list">
+            {links.map((l, i) => (
+              <li key={l.id}>
+                <button type="button" className="browser-history-open" onClick={() => setDraft(draftOf(l))} title={`Change ${l.title}`}>
+                  {pictureOf(l) ? <img className="quick-links-thumb" src={pictureOf(l)!} alt="" /> : <Icon name={iconOf(l)} size={20} />}
+                  <span className="browser-download-name">
+                    <b>{l.title}</b>
+                    <span className="muted">{describe(l.target)}</span>
+                  </span>
                 </button>
-              ))}
-            </div>
-            <TargetPicker draft={draft} onChange={setDraft} />
-            <label className="field">
-              <span>Name</span>
-              <input value={draft.title} maxLength={60} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="As it shows on the tile" />
-            </label>
-            <PicturePicker draft={draft} onChange={setDraft} />
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => (adding ? onClose() : setDraft(null))}>
-                {adding ? "Cancel" : "Back"}
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={busy || !draft.target.trim()}>
-                {draft.id ? "Save" : "Add"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <>
-            <ul className="browser-download-list quick-links-list">
-              {links.map((l, i) => (
-                <li key={l.id}>
-                  <button type="button" className="browser-history-open" onClick={() => setDraft(draftOf(l))} title={`Change ${l.title}`}>
-                    {pictureOf(l) ? <img className="quick-links-thumb" src={pictureOf(l)!} alt="" /> : <Icon name={iconOf(l)} size={20} />}
-                    <span className="browser-download-name">
-                      <b>{l.title}</b>
-                      <span className="muted">{describe(l.target)}</span>
-                    </span>
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Edit ${l.title}`} title="Edit" disabled={busy} onClick={() => setDraft(draftOf(l))}>
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${l.title} up`} disabled={busy || i === 0} onClick={() => void run(() => api.moveSanctumLink(l.id, i - 1))}>
-                    <Icon name="chevronUp" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${l.title} down`} disabled={busy || i === links.length - 1} onClick={() => void run(() => api.moveSanctumLink(l.id, i + 1))}>
-                    <Icon name="chevronDown" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Take ${l.title} off`} disabled={busy} onClick={() => void run(() => api.removeSanctumLink(l.id))}>
-                    <Icon name="trash" size={16} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {links.length === 0 && <p className="muted">No links yet.</p>}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setDraft(blank())}>
-                <Icon name="plus" size={15} /> Add a link
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+                <button type="button" className="icon-btn" aria-label={`Edit ${l.title}`} title="Edit" disabled={busy} onClick={() => setDraft(draftOf(l))}>
+                  <Icon name="edit" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Move ${l.title} up`} disabled={busy || i === 0} onClick={() => void run(() => api.moveSanctumLink(l.id, i - 1))}>
+                  <Icon name="chevronUp" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Move ${l.title} down`} disabled={busy || i === links.length - 1} onClick={() => void run(() => api.moveSanctumLink(l.id, i + 1))}>
+                  <Icon name="chevronDown" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Take ${l.title} off`} disabled={busy} onClick={() => void run(() => api.removeSanctumLink(l.id))}>
+                  <Icon name="trash" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {links.length === 0 && <p className="muted">No links yet.</p>}
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setDraft(blank())}>
+              <Icon name="plus" size={15} /> Add a link
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

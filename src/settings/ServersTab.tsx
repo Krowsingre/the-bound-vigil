@@ -11,6 +11,7 @@ import { useToast } from "../components/Toast";
 import { DiscoverCard } from "../browse/DiscoverPage";
 import { AtChoice, AtRow, AtSection, usePhone } from "./attune";
 import { formatBytes, Segmented } from "./controls";
+import { Dialog } from "../components/Dialog";
 
 const PROTOCOLS: { value: ServerProtocol; label: string }[] = [
   { value: "sftp", label: "SFTP (SSH)" },
@@ -265,29 +266,27 @@ export function ServersCard() {
       )}
 
       {removing && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setRemoving(null)}>
-          <div className="dialog confirm-dialog" role="alertdialog" aria-label={`Remove ${removing.name}?`}>
-            <h2>Remove {removing.name}?</h2>
-            <p className="muted">TBV forgets this server and its password. Books already brought in stay in your library.</p>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => setRemoving(null)}>
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => {
-                  const s = removing;
-                  setRemoving(null);
-                  void api.removeServer(s.id).then(load);
-                  if (editing?.id === s.id) setEditing(null);
-                }}
-              >
-                Remove
-              </button>
-            </div>
+        <Dialog className="dialog confirm-dialog" role="alertdialog" aria-label={`Remove ${removing.name}?`} onClose={() => setRemoving(null)}>
+          <h2>Remove {removing.name}?</h2>
+          <p className="muted">TBV forgets this server and its password. Books already brought in stay in your library.</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setRemoving(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={() => {
+                const s = removing;
+                setRemoving(null);
+                void api.removeServer(s.id).then(load);
+                if (editing?.id === s.id) setEditing(null);
+              }}
+            >
+              Remove
+            </button>
           </div>
-        </div>
+        </Dialog>
       )}
     </>
   );
@@ -569,72 +568,70 @@ function BrowseDialog({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog browse-dialog" role="dialog" aria-label={`Browse ${server.name}`} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2>{server.name}</h2>
-        <div className="browse-path">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Up a folder"
-            title="Up a folder"
-            disabled={!up || loading}
-            onClick={() => up && open(up)}
-          >
-            <Icon name="arrowLeft" size={16} />
-          </button>
-          <span className="browse-path-text">{listing?.path ?? "Connecting…"}</span>
-        </div>
-        <div className="browse-list" aria-busy={loading}>
-          {loading ? (
-            <p className="settings-row-hint browse-note">{listing ? "Opening…" : `Connecting to ${server.host}…`}</p>
-          ) : error && !listing ? null : listing && listing.entries.length === 0 ? (
-            <p className="settings-row-hint browse-note">Nothing here TBV can import.</p>
-          ) : (
-            <ul>
-              {listing?.entries.map((entry) => (
-                <li key={entry.path} className={chosen.has(entry.path) ? "is-chosen" : undefined}>
-                  <label className="browse-check">
-                    <input type="checkbox" checked={chosen.has(entry.path)} onChange={(e) => toggle(entry, withShift(e))} aria-label={`Choose ${entry.name}`} />
-                  </label>
-                  {entry.isDir ? (
-                    <button type="button" className="browse-entry" onClick={() => open(entry.path)}>
-                      <Icon name="folder" size={18} />
-                      <span className="browse-name">{entry.name}</span>
-                      <Icon name="chevronRight" size={16} />
-                    </button>
-                  ) : (
-                    <button type="button" className="browse-entry" onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => toggle(entry, e.shiftKey)}>
-                      <Icon name={/\.(mp3|m4a|m4b|aac|ogg|opus|flac|wav)$/i.test(entry.name) ? "headphones" : "file"} size={18} />
-                      <span className="browse-name">{entry.name}</span>
-                      <span className="browse-size">{formatBytes(entry.size)}</span>
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        {listing && listing.hidden > 0 && !loading && (
-          <p className="settings-row-hint">
-            {listing.hidden === 1 ? "1 file TBV can't import isn't shown." : `${listing.hidden} files TBV can't import aren't shown.`}
-          </p>
-        )}
-        {error && <p className="form-error">{error}</p>}
-        <p className="settings-row-hint">
-          Tick books, audiobooks or whole folders. A folder of audio files becomes one audiobook, or several when their tags say
-          they're different books. You can keep browsing while files come down.
-        </p>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose}>
-            Close
-          </button>
-          <button type="button" className="btn btn-primary" disabled={chosen.size === 0 || starting} onClick={() => void start()}>
-            {starting ? "Starting…" : chosen.size === 0 ? "Bring in" : `Bring in ${chosen.size === 1 ? "1 item" : `${chosen.size} items`}`}
-          </button>
-        </div>
+    <Dialog className="dialog browse-dialog" aria-label={`Browse ${server.name}`} onClose={onClose}>
+      <h2>{server.name}</h2>
+      <div className="browse-path">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Up a folder"
+          title="Up a folder"
+          disabled={!up || loading}
+          onClick={() => up && open(up)}
+        >
+          <Icon name="arrowLeft" size={16} />
+        </button>
+        <span className="browse-path-text">{listing?.path ?? "Connecting…"}</span>
       </div>
-    </div>
+      <div className="browse-list" aria-busy={loading}>
+        {loading ? (
+          <p className="settings-row-hint browse-note">{listing ? "Opening…" : `Connecting to ${server.host}…`}</p>
+        ) : error && !listing ? null : listing && listing.entries.length === 0 ? (
+          <p className="settings-row-hint browse-note">Nothing here TBV can import.</p>
+        ) : (
+          <ul>
+            {listing?.entries.map((entry) => (
+              <li key={entry.path} className={chosen.has(entry.path) ? "is-chosen" : undefined}>
+                <label className="browse-check">
+                  <input type="checkbox" checked={chosen.has(entry.path)} onChange={(e) => toggle(entry, withShift(e))} aria-label={`Choose ${entry.name}`} />
+                </label>
+                {entry.isDir ? (
+                  <button type="button" className="browse-entry" onClick={() => open(entry.path)}>
+                    <Icon name="folder" size={18} />
+                    <span className="browse-name">{entry.name}</span>
+                    <Icon name="chevronRight" size={16} />
+                  </button>
+                ) : (
+                  <button type="button" className="browse-entry" onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => toggle(entry, e.shiftKey)}>
+                    <Icon name={/\.(mp3|m4a|m4b|aac|ogg|opus|flac|wav)$/i.test(entry.name) ? "headphones" : "file"} size={18} />
+                    <span className="browse-name">{entry.name}</span>
+                    <span className="browse-size">{formatBytes(entry.size)}</span>
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {listing && listing.hidden > 0 && !loading && (
+        <p className="settings-row-hint">
+          {listing.hidden === 1 ? "1 file TBV can't import isn't shown." : `${listing.hidden} files TBV can't import aren't shown.`}
+        </p>
+      )}
+      {error && <p className="form-error">{error}</p>}
+      <p className="settings-row-hint">
+        Tick books, audiobooks or whole folders. A folder of audio files becomes one audiobook, or several when their tags say
+        they're different books. You can keep browsing while files come down.
+      </p>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose}>
+          Close
+        </button>
+        <button type="button" className="btn btn-primary" disabled={chosen.size === 0 || starting} onClick={() => void start()}>
+          {starting ? "Starting…" : chosen.size === 0 ? "Bring in" : `Bring in ${chosen.size === 1 ? "1 item" : `${chosen.size} items`}`}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

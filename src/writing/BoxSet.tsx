@@ -11,6 +11,7 @@ import type { WritingChapter, WritingProject } from "../api/types";
 import { Icon } from "../components/Icon";
 import { bookOrder, madeSectionHtml, readExport, type ExportSettings } from "./epub";
 import { DEFAULT_COPYRIGHT, isMade, readPage, startingTitle, writePage, type PageKind } from "./pages";
+import { Dialog } from "../components/Dialog";
 
 /** Pages the box set makes once for all its books, so each book's own are left out. */
 const LEFT_OUT: PageKind[] = ["half_title", "title_page", "contents", "contents_manual", "sources"];
@@ -116,89 +117,87 @@ export function BoxSetDialog({ onCreated, onCancel }: { onCreated: (id: string) 
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog box-set"
-        role="dialog"
-        aria-label="Make a box set"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog box-set"
+      aria-label="Make a box set"
+      onSubmit={(e) => {
           e.preventDefault();
           void make();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <h2>Make a box set</h2>
-        <p className="muted dialog-lede">Choose the books, in order. Each one becomes a part of a new book, with its own chapters, numbered from 1 again. The books themselves stay as they are.</p>
-        {!projects ? (
-          <p className="muted">{error ? "" : "Finding your books…"}</p>
-        ) : projects.length < 2 ? (
-          <p className="muted">A box set needs at least two books written in Scribe.</p>
-        ) : (
-          <ol className="box-set-books">
-            {[...picked, ...projects.filter((p) => !chosen.includes(p.id))].map((p, _, shown) => {
-              const at = chosen.indexOf(p.id);
-              return (
-                <li key={p.id} className={at >= 0 ? "is-chosen" : undefined}>
-                  <label className="check-row">
-                    <input type="checkbox" checked={at >= 0} onChange={(e) => toggle(p.id, withShift(e), shown.map((x) => x.id))} />
-                    <span className="box-set-book">
-                      {at >= 0 && <b className="box-set-number">{at + 1}</b>}
-                      <span>
-                        <span className="box-set-title">{p.title}</span>
-                        <span className="muted">
-                          {[p.author, p.series ? `${p.series}${p.seriesIndex != null ? ` ${p.seriesIndex}` : ""}` : null, `${p.words.toLocaleString()} words`].filter(Boolean).join(" · ")}
-                        </span>
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>Make a box set</h2>
+      <p className="muted dialog-lede">Choose the books, in order. Each one becomes a part of a new book, with its own chapters, numbered from 1 again. The books themselves stay as they are.</p>
+      {!projects ? (
+        <p className="muted">{error ? "" : "Finding your books…"}</p>
+      ) : projects.length < 2 ? (
+        <p className="muted">A box set needs at least two books written in Scribe.</p>
+      ) : (
+        <ol className="box-set-books">
+          {[...picked, ...projects.filter((p) => !chosen.includes(p.id))].map((p, _, shown) => {
+            const at = chosen.indexOf(p.id);
+            return (
+              <li key={p.id} className={at >= 0 ? "is-chosen" : undefined}>
+                <label className="check-row">
+                  <input type="checkbox" checked={at >= 0} onChange={(e) => toggle(p.id, withShift(e), shown.map((x) => x.id))} />
+                  <span className="box-set-book">
+                    {at >= 0 && <b className="box-set-number">{at + 1}</b>}
+                    <span>
+                      <span className="box-set-title">{p.title}</span>
+                      <span className="muted">
+                        {[p.author, p.series ? `${p.series}${p.seriesIndex != null ? ` ${p.seriesIndex}` : ""}` : null, `${p.words.toLocaleString()} words`].filter(Boolean).join(" · ")}
                       </span>
                     </span>
-                  </label>
-                  {at >= 0 && (
-                    <span className="box-set-move">
-                      <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label="Earlier" disabled={at === 0} onClick={() => move(p.id, -1)}>
-                        <Icon name="chevronUp" size={14} />
-                      </button>
-                      <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label="Later" disabled={at === chosen.length - 1} onClick={() => move(p.id, 1)}>
-                        <Icon name="chevronDown" size={14} />
-                      </button>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )}
-        <div className="writing-export-styles">
-          <label className="field">
-            <span>Title</span>
-            <input value={title} placeholder={suggestedTitle || "Box set"} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
-          </label>
-          <label className="field">
-            <AuthorLabel />
-            <input value={author} placeholder={authors.join(", ") || "Your name"} onChange={(e) => setAuthor(e.target.value)} maxLength={200} />
-          </label>
-        </div>
-        <label className="check-row">
-          <input type="checkbox" checked={keepFront} onChange={(e) => setKeepFront(e.target.checked)} />
-          <span>Keep each book's front matter (copyright, dedication, foreword…)</span>
+                  </span>
+                </label>
+                {at >= 0 && (
+                  <span className="box-set-move">
+                    <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label="Earlier" disabled={at === 0} onClick={() => move(p.id, -1)}>
+                      <Icon name="chevronUp" size={14} />
+                    </button>
+                    <button type="button" className="btn btn-quiet btn-icon btn-small" aria-label="Later" disabled={at === chosen.length - 1} onClick={() => move(p.id, 1)}>
+                      <Icon name="chevronDown" size={14} />
+                    </button>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      <div className="writing-export-styles">
+        <label className="field">
+          <span>Title</span>
+          <input value={title} placeholder={suggestedTitle || "Box set"} onChange={(e) => setTitle(e.target.value)} maxLength={200} />
         </label>
-        <label className="check-row">
-          <input type="checkbox" checked={keepBack} onChange={(e) => setKeepBack(e.target.checked)} />
-          <span>Keep each book's back matter (acknowledgements, about the author…)</span>
+        <label className="field">
+          <AuthorLabel />
+          <input value={author} placeholder={authors.join(", ") || "Your name"} onChange={(e) => setAuthor(e.target.value)} maxLength={200} />
         </label>
-        <p className="muted writing-export-note">The box set gets one title page, copyright page and contents of its own. Each book's sources are listed together at the back.</p>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={!!busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={!!busy || picked.length < 2}>
-            {busy ?? (picked.length >= 2 ? `Make the box set of ${picked.length}` : "Make the box set")}
-          </button>
-        </div>
-      </form>
-    </div>
+      </div>
+      <label className="check-row">
+        <input type="checkbox" checked={keepFront} onChange={(e) => setKeepFront(e.target.checked)} />
+        <span>Keep each book's front matter (copyright, dedication, foreword…)</span>
+      </label>
+      <label className="check-row">
+        <input type="checkbox" checked={keepBack} onChange={(e) => setKeepBack(e.target.checked)} />
+        <span>Keep each book's back matter (acknowledgements, about the author…)</span>
+      </label>
+      <p className="muted writing-export-note">The box set gets one title page, copyright page and contents of its own. Each book's sources are listed together at the back.</p>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={!!busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!!busy || picked.length < 2}>
+          {busy ?? (picked.length >= 2 ? `Make the box set of ${picked.length}` : "Make the box set")}
+        </button>
+      </div>
+    </Dialog>
   );
 }

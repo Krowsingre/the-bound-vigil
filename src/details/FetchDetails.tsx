@@ -19,6 +19,7 @@ import { isAudio } from "../lib/queryBooks";
 import { placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
 import { useSuggestions } from "./Suggest";
 import type { SeriesPlace } from "../api/types";
+import { Dialog } from "../components/Dialog";
 
 /** A book's series as one line: "Discworld 3; Witches 1–3". */
 function placesText(places: SeriesPlace[]): string {
@@ -197,12 +198,10 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
-      <div
-        className="dialog fetch-dialog"
-        role="dialog"
-        aria-label="Find details online"
-        onKeyDown={(e) => {
+    <Dialog
+      className="dialog fetch-dialog"
+      aria-label="Find details online"
+      onKeyDown={(e) => {
           if (e.key === "Escape") return onClose(false);
           // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
           if (step?.onMove && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
@@ -210,221 +209,222 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             move(e.key === "ArrowLeft" ? -1 : 1);
           }
         }}
-      >
-        <div className="details-head">
-          <h2>Find details online</h2>
-          {step?.onMove && (
-            <span className="details-step" role="group" aria-label="Books being looked up">
-              <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
-                <Icon name="chevronLeft" size={16} />
-              </button>
-              <span className="details-step-count">
-                {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
-              </span>
-              <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
-                <Icon name="chevronRight" size={16} />
-              </button>
+      closeOnEscape={false}
+      onClose={() => onClose(false)}
+    >
+      <div className="details-head">
+        <h2>Find details online</h2>
+        {step?.onMove && (
+          <span className="details-step" role="group" aria-label="Books being looked up">
+            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
+              <Icon name="chevronLeft" size={16} />
+            </button>
+            <span className="details-step-count">
+              {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
             </span>
-          )}
-        </div>
-        {step && !step.onMove && (
-          <p className="fetch-step">
-            Book {step.at + 1} of {step.of}
-          </p>
+            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          </span>
         )}
-        <p className="muted add-dialog-book">
-          {music
-            ? `${book.title}. Searches MusicBrainz and Apple Music. Your file isn't changed.`
-            : <>{book.title}. Searches Google Books, Open Library{isApp ? ", Audible, Apple Books and Hardcover (when it's connected)" : ""}. Your book file
-          isn't changed.</>}
+      </div>
+      {step && !step.onMove && (
+        <p className="fetch-step">
+          Book {step.at + 1} of {step.of}
         </p>
+      )}
+      <p className="muted add-dialog-book">
+        {music
+          ? `${book.title}. Searches MusicBrainz and Apple Music. Your file isn't changed.`
+          : <>{book.title}. Searches Google Books, Open Library{isApp ? ", Audible, Apple Books and Hardcover (when it's connected)" : ""}. Your book file
+        isn't changed.</>}
+      </p>
 
-        {!chosen ? (
-          <>
-            <form
-              className="fetch-search"
-              onSubmit={(e) => {
-                e.preventDefault();
-                search(query);
-              }}
-            >
+      {!chosen ? (
+        <>
+          <form
+            className="fetch-search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              search(query);
+            }}
+          >
+            <label className="field">
+              <span>Title</span>
+              <input value={query.title} onChange={(e) => setQuery({ ...query, title: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>{music ? "Artist" : "Author"}</span>
+              <input value={query.author} onChange={(e) => setQuery({ ...query, author: e.target.value })} />
+            </label>
+            {!music && (
               <label className="field">
-                <span>Title</span>
-                <input value={query.title} onChange={(e) => setQuery({ ...query, title: e.target.value })} />
+                <span>ISBN</span>
+                <input value={query.isbn} placeholder="Optional" onChange={(e) => setQuery({ ...query, isbn: e.target.value })} />
               </label>
-              <label className="field">
-                <span>{music ? "Artist" : "Author"}</span>
-                <input value={query.author} onChange={(e) => setQuery({ ...query, author: e.target.value })} />
-              </label>
-              {!music && (
-                <label className="field">
-                  <span>ISBN</span>
-                  <input value={query.isbn} placeholder="Optional" onChange={(e) => setQuery({ ...query, isbn: e.target.value })} />
-                </label>
-              )}
-              <button type="submit" className="btn btn-quiet" disabled={searching}>
-                <Icon name="search" size={16} /> Search
-              </button>
-            </form>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
             )}
-            <div className="fetch-results" aria-busy={searching}>
-              {searching ? (
-                <div className="library-loading" aria-label="Searching" />
-              ) : results && results.length === 0 ? (
-                !error && <p className="muted">{music ? "Nothing found. Try fewer words." : "Nothing found. Try fewer words, or just the ISBN."}</p>
-              ) : (
-                results?.map((r) => (
-                  <button key={r.id} type="button" className="fetch-result" onClick={() => void choose(r)}>
-                    <span className="fetch-thumb">
-                      {r.coverUrl ? <img className="private-picture" src={r.coverUrl} alt="" loading="lazy" /> : <Icon name="image" size={18} />}
-                    </span>
-                    <span className="fetch-result-text">
-                      <strong>{r.title}</strong>
-                      <span className="muted">
-                        {[r.authors.join(", "), r.published?.slice(0, 4), r.publisher].filter(Boolean).join(" · ")}
-                      </span>
-                      {(r.series || r.narrators?.length) && (
-                        <span className="muted">
-                          {[r.series && (music ? `${r.series}${r.seriesIndex ? `, track ${r.seriesIndex}` : ""}` : `${r.series}${r.seriesIndex ? ` #${r.seriesIndex}` : ""}`), r.narrators?.length && `Read by ${r.narrators.join(", ")}`]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      )}
-                      <span className="fetch-source">{SOURCE_NAME[r.source]}</span>
-                    </span>
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
-                {step ? "Stop" : "Cancel"}
-              </button>
-              {step?.onMove ? (
-                <>
-                  <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
-                    Previous
-                  </button>
-                  <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
-                    Next
-                  </button>
-                </>
-              ) : step && (
-                <button type="button" className="btn btn-quiet" onClick={step.onSkip}>
-                  {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
-                </button>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <p className="fetch-chosen">
-              From {SOURCE_NAME[chosen.source]}. Tick what to keep.
-              {details?.fields.some((f) => f.edited !== null && values[f.field]) &&
-                " A checked value replaces your manual edit for that field."}
+            <button type="submit" className="btn btn-quiet" disabled={searching}>
+              <Icon name="search" size={16} /> Search
+            </button>
+          </form>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
             </p>
-            <div className="fetch-compare" role="table" aria-label="Details found">
-              <div className="fetch-row fetch-row-head" role="row">
-                <span role="columnheader" />
-                <span role="columnheader">Now</span>
-                <span role="columnheader">Found</span>
-              </div>
-              {DETAIL_FIELDS.filter((f) => values[f.field] && (music ? MUSIC_FIELDS.includes(f.field) : !LISTENING_ONLY.includes(f.field) && f.field !== "series_index" && (isAudio(book.format) || !AUDIO_ONLY.includes(f.field)))).map(({ field, long }) => {
-                const current = details?.fields.find((x) => x.field === field);
-                if (field === "series" && !music) {
-                  const now = placesText(details ? placesFromFields(details.fields) : []);
-                  return (
-                    <div key={field} className="fetch-row fetch-row-series" role="row">
-                      <label role="cell" className="fetch-field">
-                        <input type="checkbox" checked={keep.has(field)} onChange={(e) => toggle(field, withShift(e))} />
-                        {detailLabel(field)}
-                      </label>
-                      <span role="cell" className="fetch-now">
-                        <span className="muted">Now: </span>
-                        {now || <em className="muted">Empty</em>}
+          )}
+          <div className="fetch-results" aria-busy={searching}>
+            {searching ? (
+              <div className="library-loading" aria-label="Searching" />
+            ) : results && results.length === 0 ? (
+              !error && <p className="muted">{music ? "Nothing found. Try fewer words." : "Nothing found. Try fewer words, or just the ISBN."}</p>
+            ) : (
+              results?.map((r) => (
+                <button key={r.id} type="button" className="fetch-result" onClick={() => void choose(r)}>
+                  <span className="fetch-thumb">
+                    {r.coverUrl ? <img className="private-picture" src={r.coverUrl} alt="" loading="lazy" /> : <Icon name="image" size={18} />}
+                  </span>
+                  <span className="fetch-result-text">
+                    <strong>{r.title}</strong>
+                    <span className="muted">
+                      {[r.authors.join(", "), r.published?.slice(0, 4), r.publisher].filter(Boolean).join(" · ")}
+                    </span>
+                    {(r.series || r.narrators?.length) && (
+                      <span className="muted">
+                        {[r.series && (music ? `${r.series}${r.seriesIndex ? `, track ${r.seriesIndex}` : ""}` : `${r.series}${r.seriesIndex ? ` #${r.seriesIndex}` : ""}`), r.narrators?.length && `Read by ${r.narrators.join(", ")}`]
+                          .filter(Boolean)
+                          .join(" · ")}
                       </span>
-                      <span role="cell" className="fetch-found fetch-series">
-                        <SeriesEditor rows={seriesRows} onChange={setSeriesRows} all={seriesNames} />
-                      </span>
-                    </div>
-                  );
-                }
+                    )}
+                    <span className="fetch-source">{SOURCE_NAME[r.source]}</span>
+                  </span>
+                </button>
+              ))
+            )}
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+              {step ? "Stop" : "Cancel"}
+            </button>
+            {step?.onMove ? (
+              <>
+                <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
+                  Previous
+                </button>
+                <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
+                  Next
+                </button>
+              </>
+            ) : step && (
+              <button type="button" className="btn btn-quiet" onClick={step.onSkip}>
+                {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="fetch-chosen">
+            From {SOURCE_NAME[chosen.source]}. Tick what to keep.
+            {details?.fields.some((f) => f.edited !== null && values[f.field]) &&
+              " A checked value replaces your manual edit for that field."}
+          </p>
+          <div className="fetch-compare" role="table" aria-label="Details found">
+            <div className="fetch-row fetch-row-head" role="row">
+              <span role="columnheader" />
+              <span role="columnheader">Now</span>
+              <span role="columnheader">Found</span>
+            </div>
+            {DETAIL_FIELDS.filter((f) => values[f.field] && (music ? MUSIC_FIELDS.includes(f.field) : !LISTENING_ONLY.includes(f.field) && f.field !== "series_index" && (isAudio(book.format) || !AUDIO_ONLY.includes(f.field)))).map(({ field, long }) => {
+              const current = details?.fields.find((x) => x.field === field);
+              if (field === "series" && !music) {
+                const now = placesText(details ? placesFromFields(details.fields) : []);
                 return (
-                  <div key={field} className="fetch-row" role="row">
+                  <div key={field} className="fetch-row fetch-row-series" role="row">
                     <label role="cell" className="fetch-field">
                       <input type="checkbox" checked={keep.has(field)} onChange={(e) => toggle(field, withShift(e))} />
                       {detailLabel(field)}
                     </label>
                     <span role="cell" className="fetch-now">
-                      {shown(field, current ? effective(current) : null) || <em className="muted">Empty</em>}
+                      <span className="muted">Now: </span>
+                      {now || <em className="muted">Empty</em>}
                     </span>
-                    <span role="cell" className="fetch-found">
-                      {long || isList(field) ? (
-                        <textarea aria-label={`Found ${detailLabel(field)}`} rows={long ? 4 : 2}
-                          value={edits[field] ?? (isList(field) ? listOf(values[field]).join("\n") : values[field])}
-                          onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
-                      ) : (
-                        <input aria-label={`Found ${detailLabel(field)}`} value={edits[field] ?? values[field]}
-                          onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
-                      )}
+                    <span role="cell" className="fetch-found fetch-series">
+                      <SeriesEditor rows={seriesRows} onChange={setSeriesRows} all={seriesNames} />
                     </span>
                   </div>
                 );
-              })}
-              {chosen.coverUrl && isApp && (
-                <label className="fetch-row" role="row">
-                  <span role="cell" className="fetch-field">
-                    <input type="checkbox" checked={cover} onChange={(e) => setCover(e.target.checked)} />
-                    Cover
-                  </span>
+              }
+              return (
+                <div key={field} className="fetch-row" role="row">
+                  <label role="cell" className="fetch-field">
+                    <input type="checkbox" checked={keep.has(field)} onChange={(e) => toggle(field, withShift(e))} />
+                    {detailLabel(field)}
+                  </label>
                   <span role="cell" className="fetch-now">
-                    {book.coverPath ? <BookCover book={book} size="s" /> : <em className="muted">None</em>}
+                    {shown(field, current ? effective(current) : null) || <em className="muted">Empty</em>}
                   </span>
                   <span role="cell" className="fetch-found">
-                    <img className="fetch-cover" src={chosen.coverUrl} alt="" />
+                    {long || isList(field) ? (
+                      <textarea aria-label={`Found ${detailLabel(field)}`} rows={long ? 4 : 2}
+                        value={edits[field] ?? (isList(field) ? listOf(values[field]).join("\n") : values[field])}
+                        onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
+                    ) : (
+                      <input aria-label={`Found ${detailLabel(field)}`} value={edits[field] ?? values[field]}
+                        onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
+                    )}
                   </span>
-                </label>
-              )}
-            </div>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
+                </div>
+              );
+            })}
+            {chosen.coverUrl && isApp && (
+              <label className="fetch-row" role="row">
+                <span role="cell" className="fetch-field">
+                  <input type="checkbox" checked={cover} onChange={(e) => setCover(e.target.checked)} />
+                  Cover
+                </span>
+                <span role="cell" className="fetch-now">
+                  {book.coverPath ? <BookCover book={book} size="s" /> : <em className="muted">None</em>}
+                </span>
+                <span role="cell" className="fetch-found">
+                  <img className="fetch-cover" src={chosen.coverUrl} alt="" />
+                </span>
+              </label>
             )}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => setChosen(null)}>
-                Back to results
-              </button>
-              {step?.onMove ? (
-                <>
-                  <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
-                    Previous
-                  </button>
-                  <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
-                    Next
-                  </button>
-                </>
-              ) : step && (
-                <button type="button" className="btn btn-quiet" disabled={saving} onClick={step.onSkip}>
-                  {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
+          </div>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setChosen(null)}>
+              Back to results
+            </button>
+            {step?.onMove ? (
+              <>
+                <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>
+                  Previous
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-primary"
-                disabled={saving || (!keep.size && !cover)}
-                onClick={() => void save(step?.onMove && step.at + 1 < step.of ? (changed) => step.onMove?.(1, changed) : undefined)}
-              >
-                {step && step.at + 1 < step.of ? "Keep and go to next" : "Keep ticked details"}
+                <button type="button" className="btn btn-quiet" disabled={!canMove(1)} onClick={() => move(1)}>
+                  Next
+                </button>
+              </>
+            ) : step && (
+              <button type="button" className="btn btn-quiet" disabled={saving} onClick={step.onSkip}>
+                {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
               </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || (!keep.size && !cover)}
+              onClick={() => void save(step?.onMove && step.at + 1 < step.of ? (changed) => step.onMove?.(1, changed) : undefined)}
+            >
+              {step && step.at + 1 < step.of ? "Keep and go to next" : "Keep ticked details"}
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }

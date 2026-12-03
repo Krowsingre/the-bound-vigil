@@ -6,6 +6,7 @@ import { api } from "../api";
 import type { NoteItem, WritingChapter, WritingProject } from "../api/types";
 import { useToast } from "../components/Toast";
 import { chapterTitle, quoteHtml } from "./fromNotes";
+import { Dialog } from "../components/Dialog";
 
 const NEW_CHAPTER = "";
 
@@ -64,69 +65,67 @@ export function NoteToBookDialog({ note, onClose, onGoToBooks }: { note: NoteIte
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <form
-        className="dialog writing-dialog"
-        role="dialog"
-        aria-label="Add to a book I'm writing"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog"
+      aria-label="Add to a book I'm writing"
+      onSubmit={(e) => {
           e.preventDefault();
           void add();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
-      >
-        <h2>Add to a book I'm writing</h2>
-        {projects && projects.length === 0 ? (
-          <p className="muted">You aren't writing a book yet. Start one in Scribe, then come back to add this note to it.</p>
-        ) : (
-          <>
-            <label className="field">
-              <span>Book</span>
-              <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={!projects}>
-                {(projects ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
-              <span>Where it goes</span>
-              <select value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
-                <option value={NEW_CHAPTER}>A new chapter at the end</option>
-                {chapters.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    The end of {c.title || "an untitled chapter"}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="muted">
-              {note.excerpt.trim() ? "The highlighted words go in as a quote with the book's title and author underneath. " : ""}
-              The note stays in your notes too.
-            </p>
-          </>
-        )}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
+      onClose={() => { if (!busy) onClose(); }}
+    >
+      <h2>Add to a book I'm writing</h2>
+      {projects && projects.length === 0 ? (
+        <p className="muted">You aren't writing a book yet. Start one in Scribe, then come back to add this note to it.</p>
+      ) : (
+        <>
+          <label className="field">
+            <span>Book</span>
+            <select value={projectId} onChange={(e) => setProjectId(e.target.value)} disabled={!projects}>
+              {(projects ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Where it goes</span>
+            <select value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
+              <option value={NEW_CHAPTER}>A new chapter at the end</option>
+              {chapters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  The end of {c.title || "an untitled chapter"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted">
+            {note.excerpt.trim() ? "The highlighted words go in as a quote with the book's title and author underneath. " : ""}
+            The note stays in your notes too.
           </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>
-            {projects?.length === 0 ? "Close" : "Cancel"}
+        </>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>
+          {projects?.length === 0 ? "Close" : "Cancel"}
+        </button>
+        {projects?.length === 0 ? (
+          <button type="button" className="btn btn-primary" onClick={onGoToBooks}>
+            Go to my books
           </button>
-          {projects?.length === 0 ? (
-            <button type="button" className="btn btn-primary" onClick={onGoToBooks}>
-              Go to my books
-            </button>
-          ) : (
-            <button type="submit" className="btn btn-primary" disabled={busy || !projectId}>
-              Add it
-            </button>
-          )}
-        </div>
-      </form>
-    </div>
+        ) : (
+          <button type="submit" className="btn btn-primary" disabled={busy || !projectId}>
+            Add it
+          </button>
+        )}
+      </div>
+    </Dialog>
   );
 }

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { emptySource, FIELD_LABELS, SOURCE_TYPES, citationFormats, citationLabel, type CitationStyle, type Source, type SourceType } from "./sources";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 const newId = () => `src-${crypto.randomUUID()}`;
 
@@ -98,99 +99,103 @@ export function SourcesDialog({
   const citing = !!onCite;
   const pick = chosen ? sources.find((s) => s.id === chosen) : undefined;
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog writing-dialog sources-dialog" role="dialog" aria-label={citing ? "Cite a source" : "Sources"} onKeyDown={(e) => e.key === "Escape" && (editing ? setEditing(null) : onClose())}>
-        <h2>{editing ? (sources.some((s) => s.id === editing.id) ? "Change source" : "Add a source") : citing ? "Cite a source" : "Sources"}</h2>
-        {editing ? (
-          <SourceForm source={editing} onSave={save} onCancel={() => setEditing(null)} />
-        ) : (
-          <>
-            <label className="field">
-              <span>Citation format</span>
-              <select value={style} onChange={(e) => onChange(sources, e.target.value as CitationStyle)}>
-                {citationFormats(style).map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label} · {s.hint}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="muted sources-note">The style sets how citations and the Sources page at the back are written. It doesn't change the rest of the book.</p>
-            <div className="sources-bar">
-              <SearchBox className="sources-search" placeholder="Find a source" aria-label="Find a source" value={search} onValue={setSearch} />
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => setEditing(emptySource(newId()))}>
-                <Icon name="plus" size={15} /> Add a source
+    <Dialog
+      className="dialog writing-dialog sources-dialog"
+      aria-label={citing ? "Cite a source" : "Sources"}
+      onKeyDown={(e) => e.key === "Escape" && (editing ? setEditing(null) : onClose())}
+      closeOnEscape={false}
+      onClose={onClose}
+    >
+      <h2>{editing ? (sources.some((s) => s.id === editing.id) ? "Change source" : "Add a source") : citing ? "Cite a source" : "Sources"}</h2>
+      {editing ? (
+        <SourceForm source={editing} onSave={save} onCancel={() => setEditing(null)} />
+      ) : (
+        <>
+          <label className="field">
+            <span>Citation format</span>
+            <select value={style} onChange={(e) => onChange(sources, e.target.value as CitationStyle)}>
+              {citationFormats(style).map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label} · {s.hint}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted sources-note">The style sets how citations and the Sources page at the back are written. It doesn't change the rest of the book.</p>
+          <div className="sources-bar">
+            <SearchBox className="sources-search" placeholder="Find a source" aria-label="Find a source" value={search} onValue={setSearch} />
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => setEditing(emptySource(newId()))}>
+              <Icon name="plus" size={15} /> Add a source
+            </button>
+          </div>
+          {sources.length === 0 ? (
+            <p className="muted sources-empty">No sources yet. Add the books, articles and pages you draw on, then cite them anywhere in the book.</p>
+          ) : (
+            <ul className="sources-list" role={citing ? "listbox" : undefined} aria-label="Sources">
+              {shown.map((s) => (
+                <li key={s.id} className={chosen === s.id ? "is-on" : ""}>
+                  <button
+                    type="button"
+                    className="sources-item"
+                    role={citing ? "option" : undefined}
+                    aria-selected={citing ? chosen === s.id : undefined}
+                    onClick={() => (citing ? setChosen(s.id) : setEditing(s))}
+                  >
+                    <strong>{s.title || "Untitled"}</strong>
+                    <span className="muted">
+                      {[s.authors.split("\n")[0], s.container, s.date].filter((x) => x.trim()).join(" · ") || SOURCE_TYPES.find((t) => t.value === s.type)?.label}
+                    </span>
+                  </button>
+                  <button type="button" className="icon-btn" aria-label={`Change ${s.title}`} title="Change" onClick={() => setEditing(s)}>
+                    <Icon name="edit" size={15} />
+                  </button>
+                  <button type="button" className="icon-btn" aria-label={`Remove ${s.title}`} title="Remove" onClick={() => setRemoving(s)}>
+                    <Icon name="trash" size={15} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {removing && (
+            <div className="sources-confirm" role="alert">
+              <span>Remove “{removing.title || "Untitled"}”? Citations of it in the text will show as a removed source.</span>
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => setRemoving(null)}>
+                Keep
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-small"
+                onClick={() => {
+                  onChange(
+                    sources.filter((x) => x.id !== removing.id),
+                    style,
+                  );
+                  if (chosen === removing.id) setChosen(null);
+                  setRemoving(null);
+                }}
+              >
+                Remove
               </button>
             </div>
-            {sources.length === 0 ? (
-              <p className="muted sources-empty">No sources yet. Add the books, articles and pages you draw on, then cite them anywhere in the book.</p>
-            ) : (
-              <ul className="sources-list" role={citing ? "listbox" : undefined} aria-label="Sources">
-                {shown.map((s) => (
-                  <li key={s.id} className={chosen === s.id ? "is-on" : ""}>
-                    <button
-                      type="button"
-                      className="sources-item"
-                      role={citing ? "option" : undefined}
-                      aria-selected={citing ? chosen === s.id : undefined}
-                      onClick={() => (citing ? setChosen(s.id) : setEditing(s))}
-                    >
-                      <strong>{s.title || "Untitled"}</strong>
-                      <span className="muted">
-                        {[s.authors.split("\n")[0], s.container, s.date].filter((x) => x.trim()).join(" · ") || SOURCE_TYPES.find((t) => t.value === s.type)?.label}
-                      </span>
-                    </button>
-                    <button type="button" className="icon-btn" aria-label={`Change ${s.title}`} title="Change" onClick={() => setEditing(s)}>
-                      <Icon name="edit" size={15} />
-                    </button>
-                    <button type="button" className="icon-btn" aria-label={`Remove ${s.title}`} title="Remove" onClick={() => setRemoving(s)}>
-                      <Icon name="trash" size={15} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          )}
+          <div className="dialog-actions">
+            {citing && (
+              <label className="field sources-locator">
+                <span>Page</span>
+                <input value={locator} onChange={(e) => setLocator(e.target.value)} placeholder="e.g. 12 or 45-47" maxLength={40} />
+              </label>
             )}
-            {removing && (
-              <div className="sources-confirm" role="alert">
-                <span>Remove “{removing.title || "Untitled"}”? Citations of it in the text will show as a removed source.</span>
-                <button type="button" className="btn btn-quiet btn-small" onClick={() => setRemoving(null)}>
-                  Keep
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger btn-small"
-                  onClick={() => {
-                    onChange(
-                      sources.filter((x) => x.id !== removing.id),
-                      style,
-                    );
-                    if (chosen === removing.id) setChosen(null);
-                    setRemoving(null);
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            )}
-            <div className="dialog-actions">
-              {citing && (
-                <label className="field sources-locator">
-                  <span>Page</span>
-                  <input value={locator} onChange={(e) => setLocator(e.target.value)} placeholder="e.g. 12 or 45-47" maxLength={40} />
-                </label>
-              )}
-              <button type="button" className="btn btn-quiet" onClick={onClose}>
-                {citing ? "Cancel" : "Done"}
+            <button type="button" className="btn btn-quiet" onClick={onClose}>
+              {citing ? "Cancel" : "Done"}
+            </button>
+            {citing && (
+              <button type="button" className="btn btn-primary" disabled={!pick} onClick={() => pick && onCite!(pick, locator)}>
+                {current ? "Change citation" : "Cite"}
               </button>
-              {citing && (
-                <button type="button" className="btn btn-primary" disabled={!pick} onClick={() => pick && onCite!(pick, locator)}>
-                  {current ? "Change citation" : "Cite"}
-                </button>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+            )}
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Menu } from "../components/Menu";
 import { liningUpPaused, liningUpPausedUntil, onPauseChange, pauseLiningUp, resumeLiningUp } from "./lineUp";
+import { Dialog } from "../components/Dialog";
 
 /** "until 6:30 pm", or with the day when it's not today. */
 export function pausedUntilText(until: number | null): string {
@@ -56,39 +57,37 @@ export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = 
         ]}
       />
       {asking && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setAsking(false)}>
-          <form
-            className="dialog pause-for"
-            role="dialog"
-            aria-label="Pause Confluence for"
-            onSubmit={(e) => {
+        <Dialog
+          as="form"
+          className="dialog pause-for"
+          aria-label="Pause Confluence for"
+          onSubmit={(e) => {
               e.preventDefault();
               const n = Number(hours);
               if (!(n > 0)) return;
               pauseLiningUp(unit === "days" ? n * 24 : n);
               setAsking(false);
             }}
-            onKeyDown={(e) => e.key === "Escape" && setAsking(false)}
-          >
-            <h2>Pause Confluence for</h2>
-            <div className="pause-for-row">
-              <input type="number" min={0.25} step={0.25} max={unit === "days" ? 365 : 8760} value={hours} onChange={(e) => setHours(e.target.value)} autoFocus aria-label="How long" />
-              <select value={unit} onChange={(e) => setUnit(e.target.value as "hours" | "days")} aria-label="Hours or days">
-                <option value="hours">hours</option>
-                <option value="days">days</option>
-              </select>
-            </div>
-            <p className="muted">It carries on by itself after that, even if TBV was closed in between.</p>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={!(Number(hours) > 0)}>
-                Pause
-              </button>
-            </div>
-          </form>
-        </div>
+          onClose={() => setAsking(false)}
+        >
+          <h2>Pause Confluence for</h2>
+          <div className="pause-for-row">
+            <input type="number" min={0.25} step={0.25} max={unit === "days" ? 365 : 8760} value={hours} onChange={(e) => setHours(e.target.value)} autoFocus aria-label="How long" />
+            <select value={unit} onChange={(e) => setUnit(e.target.value as "hours" | "days")} aria-label="Hours or days">
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+          <p className="muted">It carries on by itself after that, even if TBV was closed in between.</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={!(Number(hours) > 0)}>
+              Pause
+            </button>
+          </div>
+        </Dialog>
       )}
     </>
   );

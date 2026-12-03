@@ -8,6 +8,7 @@ import { CollectionPicture } from "./CollectionCards";
 import { GALLERY, galleryName, galleryUrl } from "./gallery";
 import { newRule, usable } from "./rules";
 import { RulesEditor } from "./RulesEditor";
+import { Dialog } from "../components/Dialog";
 
 type PictureTab = "gallery" | "covers" | "computer";
 
@@ -100,208 +101,206 @@ export function CollectionEditor({
   const title = collection ? `Edit ${shelf ? "shelf" : kind === "reading_list" ? "reading list" : "collection"}` : "New collection";
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog collection-editor"
-        role="dialog"
-        aria-label={title}
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog collection-editor"
+      aria-label={title}
+      onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <div className="editor-preview">
-          <CollectionPicture collection={preview} />
-          <span className="editor-preview-name">
-            <Badge name={badge} size={18} />
-            {name.trim() || "Untitled collection"}
-          </span>
-        </div>
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <div className="editor-preview">
+        <CollectionPicture collection={preview} />
+        <span className="editor-preview-name">
+          <Badge name={badge} size={18} />
+          {name.trim() || "Untitled collection"}
+        </span>
+      </div>
 
-        <div className="editor-body">
-          <h2>{title}</h2>
-          <label className="field">
-            <span>Name</span>
-            <input
-              ref={nameRef}
-              value={name}
-              maxLength={80}
-              disabled={shelf}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Winter reading, Gothic, Book club…"
-            />
-            {shelf && <small className="muted">The built-in shelves keep their names.</small>}
-          </label>
-          {!shelf && (
-            <>
-              <label className="field">
-                <span>Description</span>
-                <textarea
-                  value={description}
-                  maxLength={600}
-                  rows={2}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Optional. A line about what belongs here."
-                />
-              </label>
-              <fieldset className="field">
-                <legend>Books</legend>
-                <div className="segmented" role="radiogroup" aria-label="Books">
-                  <button type="button" role="radio" aria-checked={!byRules} onClick={() => setByRules(false)}>
-                    Chosen by hand
-                  </button>
-                  <button type="button" role="radio" aria-checked={byRules} onClick={() => setByRules(true)}>
-                    Filled by rules
-                  </button>
-                </div>
-                {byRules ? (
-                  <RulesEditor rules={rules} onChange={setRules} />
-                ) : (
-                  <small className="muted">You add books yourself, from any book’s menu.</small>
-                )}
-              </fieldset>
-              {!byRules && (
-              <fieldset className="field">
-                <legend>Type</legend>
-                <div className="segmented" role="radiogroup" aria-label="Type">
-                  {(
-                    [
-                      ["collection", "Collection"],
-                      ["reading_list", "Reading list"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}>
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <small className="muted">
-                  {kind === "reading_list"
-                    ? "A reading list keeps its books in the order you set."
-                    : "A collection lists its newest additions first."}
-                </small>
-              </fieldset>
+      <div className="editor-body">
+        <h2>{title}</h2>
+        <label className="field">
+          <span>Name</span>
+          <input
+            ref={nameRef}
+            value={name}
+            maxLength={80}
+            disabled={shelf}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Winter reading, Gothic, Book club…"
+          />
+          {shelf && <small className="muted">The built-in shelves keep their names.</small>}
+        </label>
+        {!shelf && (
+          <>
+            <label className="field">
+              <span>Description</span>
+              <textarea
+                value={description}
+                maxLength={600}
+                rows={2}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Optional. A line about what belongs here."
+              />
+            </label>
+            <fieldset className="field">
+              <legend>Books</legend>
+              <div className="segmented" role="radiogroup" aria-label="Books">
+                <button type="button" role="radio" aria-checked={!byRules} onClick={() => setByRules(false)}>
+                  Chosen by hand
+                </button>
+                <button type="button" role="radio" aria-checked={byRules} onClick={() => setByRules(true)}>
+                  Filled by rules
+                </button>
+              </div>
+              {byRules ? (
+                <RulesEditor rules={rules} onChange={setRules} />
+              ) : (
+                <small className="muted">You add books yourself, from any book’s menu.</small>
               )}
+            </fieldset>
+            {!byRules && (
+            <fieldset className="field">
+              <legend>Type</legend>
+              <div className="segmented" role="radiogroup" aria-label="Type">
+                {(
+                  [
+                    ["collection", "Collection"],
+                    ["reading_list", "Reading list"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button key={value} type="button" role="radio" aria-checked={kind === value} onClick={() => setKind(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <small className="muted">
+                {kind === "reading_list"
+                  ? "A reading list keeps its books in the order you set."
+                  : "A collection lists its newest additions first."}
+              </small>
+            </fieldset>
+            )}
+          </>
+        )}
+
+        <fieldset className="field">
+          <legend>Badge</legend>
+          <div className="badge-grid" role="radiogroup" aria-label="Badge">
+            <button type="button" role="radio" aria-checked={badge === null} className="badge-none" onClick={() => setBadge(null)}>
+              None
+            </button>
+            {BADGE_NAMES.map((b) => (
+              <button key={b} type="button" role="radio" aria-checked={badge === b} aria-label={b} title={b} onClick={() => setBadge(b)}>
+                <Badge name={b} size={20} />
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <fieldset className="field">
+          <legend>Picture</legend>
+          <div className="tabs picture-tabs" role="tablist">
+            {(
+              [
+                ["gallery", "TBV gallery"],
+                ["covers", "Book covers"],
+                ["computer", "From your computer"],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={tab === value}
+                className={`tab${tab === value ? " is-active" : ""}`}
+                onClick={() => setTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === "gallery" && (
+            <>
+              <div className="picture-grid">
+                {GALLERY.map((g) => {
+                  const value = `gallery:${g.name}`;
+                  return (
+                    <button
+                      key={g.name}
+                      type="button"
+                      aria-pressed={currentGallery === value}
+                      title={g.label}
+                      onClick={() => setPicture({ picture: value, picturePath: null })}
+                    >
+                      <img src={galleryUrl(g.name, "square") ?? undefined} alt={g.label} loading="lazy" draggable={false} />
+                    </button>
+                  );
+                })}
+              </div>
             </>
           )}
-
-          <fieldset className="field">
-            <legend>Badge</legend>
-            <div className="badge-grid" role="radiogroup" aria-label="Badge">
-              <button type="button" role="radio" aria-checked={badge === null} className="badge-none" onClick={() => setBadge(null)}>
-                None
-              </button>
-              {BADGE_NAMES.map((b) => (
-                <button key={b} type="button" role="radio" aria-checked={badge === b} aria-label={b} title={b} onClick={() => setBadge(b)}>
-                  <Badge name={b} size={20} />
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <fieldset className="field">
-            <legend>Picture</legend>
-            <div className="tabs picture-tabs" role="tablist">
-              {(
-                [
-                  ["gallery", "TBV gallery"],
-                  ["covers", "Book covers"],
-                  ["computer", "From your computer"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === value}
-                  className={`tab${tab === value ? " is-active" : ""}`}
-                  onClick={() => setTab(value)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {tab === "gallery" && (
-              <>
-                <div className="picture-grid">
-                  {GALLERY.map((g) => {
-                    const value = `gallery:${g.name}`;
-                    return (
-                      <button
-                        key={g.name}
-                        type="button"
-                        aria-pressed={currentGallery === value}
-                        title={g.label}
-                        onClick={() => setPicture({ picture: value, picturePath: null })}
-                      >
-                        <img src={galleryUrl(g.name, "square") ?? undefined} alt={g.label} loading="lazy" draggable={false} />
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-            {tab === "covers" &&
-              (books.length ? (
-                <div className="picture-grid picture-grid-covers">
-                  {books.map((b) => {
-                    const value = `cover:${b.id}`;
-                    return (
-                      <button
-                        key={b.id}
-                        type="button"
-                        aria-pressed={current === value}
-                        title={b.title}
-                        onClick={() => setPicture({ picture: value, picturePath: b.coverPath })}
-                      >
-                        <BookCover book={b} size="m" />
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="muted picture-empty">Add books first, then pick one of their covers.</p>
-              ))}
-            {tab === "computer" && (
-              <div className="picture-computer">
-                <button type="button" className="btn btn-quiet" onClick={() => void chooseFile()}>
-                  <Icon name="image" size={16} /> Choose a picture…
-                </button>
-                <small className="muted">
-                  {"file" in picture
-                    ? `Picked ${picture.file.split(/[\\/]/).pop()}. It's used when you save.`
-                    : "TBV keeps its own copy, and it goes to your other devices with sync."}
-                </small>
+          {tab === "covers" &&
+            (books.length ? (
+              <div className="picture-grid picture-grid-covers">
+                {books.map((b) => {
+                  const value = `cover:${b.id}`;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      aria-pressed={current === value}
+                      title={b.title}
+                      onClick={() => setPicture({ picture: value, picturePath: b.coverPath })}
+                    >
+                      <BookCover book={b} size="m" />
+                    </button>
+                  );
+                })}
               </div>
-            )}
-            {current && (
-              <button type="button" className="link-btn" onClick={() => setPicture({ picture: null, picturePath: null })}>
-                Use the book covers instead of a picture
+            ) : (
+              <p className="muted picture-empty">Add books first, then pick one of their covers.</p>
+            ))}
+          {tab === "computer" && (
+            <div className="picture-computer">
+              <button type="button" className="btn btn-quiet" onClick={() => void chooseFile()}>
+                <Icon name="image" size={16} /> Choose a picture…
               </button>
-            )}
-          </fieldset>
-
-          <label className="check-row">
-            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-            Pin to the top of Collections
-          </label>
-
-          {error && (
-            <p className="form-error" role="alert">
-              {error}
-            </p>
+              <small className="muted">
+                {"file" in picture
+                  ? `Picked ${picture.file.split(/[\\/]/).pop()}. It's used when you save.`
+                  : "TBV keeps its own copy, and it goes to your other devices with sync."}
+              </small>
+            </div>
           )}
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-              Cancel
+          {current && (
+            <button type="button" className="link-btn" onClick={() => setPicture({ picture: null, picturePath: null })}>
+              Use the book covers instead of a picture
             </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {collection ? "Save" : "Create"}
-            </button>
-          </div>
+          )}
+        </fieldset>
+
+        <label className="check-row">
+          <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+          Pin to the top of Collections
+        </label>
+
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {collection ? "Save" : "Create"}
+          </button>
         </div>
-      </form>
-    </div>
+      </div>
+    </Dialog>
   );
 }

@@ -25,6 +25,7 @@ import type { Route } from "../shell/routes";
 import { clickBook, type BookActions } from "./bookActions";
 import { searchItem } from "../library/missingMenu";
 import { EmptyNote, Section } from "./Section";
+import { Dialog } from "../components/Dialog";
 
 /** The publisher's list. Each entry: title, authors, cover (an address, or a
  * path beside the list), about, and a free `download` or a `buy` link;
@@ -325,40 +326,38 @@ export function SuggestedReading({
         />
       )}
       {all && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setAll(false)}>
-          <div className="dialog suggested-all" role="dialog" aria-label="Suggested reading" onKeyDown={(e) => e.key === "Escape" && setAll(false)}>
-            <header className="catalogues-head">
-              <h2>Suggested reading</h2>
-              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setAll(false)}>
-                <Icon name="close" size={18} />
-              </button>
-            </header>
-            {(Object.keys(SOURCE_TITLE) as Source[]).map((source) => {
-              const some = list.filter((s) => s.source === source);
-              if (!some.length) return null;
-              return (
-                <section key={source} className="suggested-group">
-                  <h3 className="section-title">{SOURCE_TITLE[source]}</h3>
-                  <ul className="shelf">
-                    {some.map((s) => (
-                      <SuggestionCard key={s.key} s={s} onOpen={() => (setAll(false), open(s))} menu={menu(s)} />
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-            {marked.length > 0 && (
-              <section className="suggested-group">
-                <h3 className="section-title">You've marked</h3>
+        <Dialog className="dialog suggested-all" aria-label="Suggested reading" onClose={() => setAll(false)}>
+          <header className="catalogues-head">
+            <h2>Suggested reading</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setAll(false)}>
+              <Icon name="close" size={18} />
+            </button>
+          </header>
+          {(Object.keys(SOURCE_TITLE) as Source[]).map((source) => {
+            const some = list.filter((s) => s.source === source);
+            if (!some.length) return null;
+            return (
+              <section key={source} className="suggested-group">
+                <h3 className="section-title">{SOURCE_TITLE[source]}</h3>
                 <ul className="shelf">
-                  {marked.map((s) => (
-                    <SuggestionCard key={s.key} s={s} onOpen={() => setChosen(s)} menu={menu(s)} mark={markOf(s)} />
+                  {some.map((s) => (
+                    <SuggestionCard key={s.key} s={s} onOpen={() => (setAll(false), open(s))} menu={menu(s)} />
                   ))}
                 </ul>
               </section>
-            )}
-          </div>
-        </div>
+            );
+          })}
+          {marked.length > 0 && (
+            <section className="suggested-group">
+              <h3 className="section-title">You've marked</h3>
+              <ul className="shelf">
+                {marked.map((s) => (
+                  <SuggestionCard key={s.key} s={s} onOpen={() => setChosen(s)} menu={menu(s)} mark={markOf(s)} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </Dialog>
       )}
     </Section>
   );
@@ -441,44 +440,42 @@ function SuggestionDialog({
     onNavigate("catalogs");
   };
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog suggestion-dialog" role="dialog" aria-label={s.title} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <OnlineCover s={s} />
-        <div className="suggestion-body">
-          <p className="eyebrow">{SOURCE_TITLE[s.source]}</p>
-          <h2>{s.title}</h2>
-          <p className="muted">{authorLine(s.authors)}</p>
-          {s.about && <p className="suggestion-about">{s.about}</p>}
-          <div className="suggestion-mark">
-            <span className="muted">Read it already?</span>
-            <StarRating value={now.stars} size={20} onChange={(r) => change({ stars: r })} />
-            <button type="button" className={`btn btn-small${now.status === "read" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "read" })}>
-              <Icon name="check" size={14} /> Finished
+    <Dialog className="dialog suggestion-dialog" aria-label={s.title} onClose={onClose}>
+      <OnlineCover s={s} />
+      <div className="suggestion-body">
+        <p className="eyebrow">{SOURCE_TITLE[s.source]}</p>
+        <h2>{s.title}</h2>
+        <p className="muted">{authorLine(s.authors)}</p>
+        {s.about && <p className="suggestion-about">{s.about}</p>}
+        <div className="suggestion-mark">
+          <span className="muted">Read it already?</span>
+          <StarRating value={now.stars} size={20} onChange={(r) => change({ stars: r })} />
+          <button type="button" className={`btn btn-small${now.status === "read" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "read" })}>
+            <Icon name="check" size={14} /> Finished
+          </button>
+          <button type="button" className={`btn btn-small${now.status === "dropped" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "dropped" })}>
+            Dropped
+          </button>
+        </div>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-quiet" onClick={onHide}>
+            Not interested
+          </button>
+          {s.download ? (
+            <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void add()}>
+              <Icon name="download" size={15} /> Add to library
             </button>
-            <button type="button" className={`btn btn-small${now.status === "dropped" ? " btn-primary" : " btn-quiet"}`} onClick={() => change({ status: "dropped" })}>
-              Dropped
+          ) : s.buy ? (
+            <button type="button" className="btn btn-primary" onClick={() => void openExternal(s.buy!)}>
+              Buy <Icon name="external" size={14} />
             </button>
-          </div>
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={onHide}>
-              Not interested
+          ) : s.page ? (
+            <button type="button" className="btn btn-primary" onClick={() => inDiscover(s.page!)}>
+              <Icon name="compass" size={15} /> Find it in Discover
             </button>
-            {s.download ? (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void add()}>
-                <Icon name="download" size={15} /> Add to library
-              </button>
-            ) : s.buy ? (
-              <button type="button" className="btn btn-primary" onClick={() => void openExternal(s.buy!)}>
-                Buy <Icon name="external" size={14} />
-              </button>
-            ) : s.page ? (
-              <button type="button" className="btn btn-primary" onClick={() => inDiscover(s.page!)}>
-                <Icon name="compass" size={15} /> Find it in Discover
-              </button>
-            ) : null}
-          </div>
+          ) : null}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

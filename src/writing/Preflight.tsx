@@ -8,6 +8,7 @@ import { IsbnGuide } from "./IsbnGuide";
 import { pagesKey } from "./PaperbackCover";
 import { preflight, STORES, type Finding, type Store } from "./preflightChecks";
 import { bookInput } from "./WritingDialogs";
+import { Dialog } from "../components/Dialog";
 
 const STORES_KEY = "tbv.preflight.stores";
 
@@ -68,57 +69,55 @@ export function PreflightDialog({ project, onFlush, onClose }: { project: Writin
   const problems = findings?.filter((f) => f.level === "problem").length ?? 0;
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog writing-dialog preflight" role="dialog" aria-label="Check before uploading" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2>Check before uploading</h2>
-        <p className="muted dialog-lede">Checks the book's pages and links, its details and cover, and each store's own rules, so nothing is turned away after you upload.</p>
-        <div className="preflight-stores" role="group" aria-label="Where it's going">
-          {STORES.map((s) => (
-            <button key={s.value} type="button" className={`chip${stores.includes(s.value) ? " is-active" : ""}`} aria-pressed={stores.includes(s.value)} onClick={() => toggle(s.value)}>
-              {s.label}
-            </button>
-          ))}
-        </div>
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : !findings ? (
-          <p className="muted">Checking the book…</p>
-        ) : (
-          <>
-            <p className={`preflight-summary${problems ? " is-problem" : " is-ready"}`}>
-              {problems ? `${problems} ${problems === 1 ? "thing needs" : "things need"} fixing before you upload.` : stores.length ? "Ready to upload." : "Choose where the book is going."}
-            </p>
-            {GROUPS.map((g) => {
-              const list = findings.filter((f) => f.level === g.level);
-              if (!list.length && !g.none) return null;
-              return (
-                <section key={g.level} className={`preflight-group is-${g.level}`}>
-                  <h3>{g.title}</h3>
-                  {!list.length && <p className="muted">{g.none}</p>}
-                  <ul>
-                    {list.map((f, i) => (
-                      <li key={i}>
-                        <strong>{f.title}</strong>
-                        {f.stores?.length ? <span className="preflight-for">{f.stores.map((s) => STORES.find((x) => x.value === s)!.label).join(" · ")}</span> : null}
-                        <p>{f.detail}</p>
-                        {f.where?.length ? <p className="muted preflight-where">On: {f.where.slice(0, 8).join(", ")}{f.where.length > 8 ? ` and ${f.where.length - 8} more` : ""}</p> : null}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-          </>
-        )}
-        <IsbnGuide />
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Done
+    <Dialog className="dialog writing-dialog preflight" aria-label="Check before uploading" onClose={onClose}>
+      <h2>Check before uploading</h2>
+      <p className="muted dialog-lede">Checks the book's pages and links, its details and cover, and each store's own rules, so nothing is turned away after you upload.</p>
+      <div className="preflight-stores" role="group" aria-label="Where it's going">
+        {STORES.map((s) => (
+          <button key={s.value} type="button" className={`chip${stores.includes(s.value) ? " is-active" : ""}`} aria-pressed={stores.includes(s.value)} onClick={() => toggle(s.value)}>
+            {s.label}
           </button>
-        </div>
+        ))}
       </div>
-    </div>
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : !findings ? (
+        <p className="muted">Checking the book…</p>
+      ) : (
+        <>
+          <p className={`preflight-summary${problems ? " is-problem" : " is-ready"}`}>
+            {problems ? `${problems} ${problems === 1 ? "thing needs" : "things need"} fixing before you upload.` : stores.length ? "Ready to upload." : "Choose where the book is going."}
+          </p>
+          {GROUPS.map((g) => {
+            const list = findings.filter((f) => f.level === g.level);
+            if (!list.length && !g.none) return null;
+            return (
+              <section key={g.level} className={`preflight-group is-${g.level}`}>
+                <h3>{g.title}</h3>
+                {!list.length && <p className="muted">{g.none}</p>}
+                <ul>
+                  {list.map((f, i) => (
+                    <li key={i}>
+                      <strong>{f.title}</strong>
+                      {f.stores?.length ? <span className="preflight-for">{f.stores.map((s) => STORES.find((x) => x.value === s)!.label).join(" · ")}</span> : null}
+                      <p>{f.detail}</p>
+                      {f.where?.length ? <p className="muted preflight-where">On: {f.where.slice(0, 8).join(", ")}{f.where.length > 8 ? ` and ${f.where.length - 8} more` : ""}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </>
+      )}
+      <IsbnGuide />
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Dialog>
   );
 }

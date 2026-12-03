@@ -85,6 +85,7 @@ import { useTabDrag } from "./useTabDrag";
 import { articleByline, articleEpub, articleFrom, cleanArticle, readerScript } from "./readerArticle";
 import { useShortcuts } from "../lib/shortcuts";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 /** The header's search box, on Discover, sends what's typed here. */
 export const BROWSER_NEW = "tbv:browser-new";
@@ -1908,130 +1909,133 @@ export function Browser({
       {panel === "site" && site && <SiteInfo url={url} actions={siteActions} />}
       {panel === "history" && <HistoryPanel onGo={(to) => (setPanel(null), go(to))} onClose={() => setPanel(null)} />}
       {panel === "downloads" && (
-        <div className="dialog-backdrop browser-downloads-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setPanel(null)}>
-          <div className="dialog browser-downloads" role="dialog" aria-label="Downloads" onKeyDown={(e) => e.key === "Escape" && setPanel(null)}>
-            <header className="catalogues-head">
-              <h2>Downloads</h2>
-              {fetched.filter(stoppable).length > 1 && (
-                <button type="button" className="btn btn-quiet btn-small btn-danger-text"
-                  onClick={() => void Promise.all(fetched.filter(stoppable).map(stopFetch)).then(() => downloadClose.current?.focus({ preventScroll: true }))}>
-                  Stop all
-                </button>
-              )}
-              <button type="button" className="btn btn-quiet btn-small" disabled={!fetched.some((d) => !isActiveDownload(d))}
-                onClick={(e) => void removeDownloadRows(fetched.map((d) => d.id), e.currentTarget)}>
-                Remove all
+        <Dialog
+          className="dialog browser-downloads"
+          aria-label="Downloads"
+          onClose={() => setPanel(null)}
+          backdropClassName="browser-downloads-backdrop"
+        >
+          <header className="catalogues-head">
+            <h2>Downloads</h2>
+            {fetched.filter(stoppable).length > 1 && (
+              <button type="button" className="btn btn-quiet btn-small btn-danger-text"
+                onClick={() => void Promise.all(fetched.filter(stoppable).map(stopFetch)).then(() => downloadClose.current?.focus({ preventScroll: true }))}>
+                Stop all
               </button>
-              <button ref={downloadClose} type="button" className="icon-btn" aria-label="Close" onClick={() => setPanel(null)}>
-                <Icon name="close" size={18} />
-              </button>
-            </header>
-            {fetched.length > 0 && (
-              <div className="scribe-chips browser-downloads-views" role="tablist" aria-label="Show downloads">
-                {([
-                  ["all", "All"],
-                  ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`],
-                  // By where they came from, once more than Nexus's are here.
-                  ...(fetched.some((d) => d.from) ? [["nexus", "Nexus"], ["cloud", "Cloud"], ["catalog", "Catalogues"], ["commune", "Commune"]] as const : []),
-                ] as const).filter(([view]) => view === "all" || view === "failed" || fetched.some((d) => downloadFrom(d) === view)).map(([view, label]) => (
-                  <button key={view} type="button" role="tab" aria-selected={downloadsView === view} className={`chip${downloadsView === view ? " is-active" : ""}`} onClick={() => setDownloadsView(view)}>{label}</button>
-                ))}
-              </div>
             )}
-            {fetched.length === 0 ? (
-              <p className="muted">Files you download (in Nexus, from the cloud, catalogues and Commune) show here, with the ones that didn't finish so you can try them again.</p>
-            ) : downloadsView === "failed" && !fetched.some(needsRetry) ? (
-              <p className="muted">Every download finished. Any that don't will wait here to be tried again.</p>
-            ) : (
-              <ul className="browser-download-list">
-                {fetched.filter((d) => downloadsView === "all" || (downloadsView === "failed" ? needsRetry(d) : downloadFrom(d) === downloadsView)).map((d) => (
-                  <li key={d.id}>
-                    <Icon name="file" size={18} />
-                    <span className="browser-download-name">
-                      <b title={d.name}>{d.name}</b>
-                      {d.state === "coming" && progress[d.id] && (
-                        <span className={`browser-download-bar${progressShare(progress[d.id]) === null ? " is-unsized" : ""}`} role="progressbar" aria-label={`${d.name} downloading`}
-                          aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressShare(progress[d.id]) === null ? undefined : Math.round(progressShare(progress[d.id])! * 100)}>
-                          <span style={{ width: `${(progressShare(progress[d.id]) ?? 1) * 100}%` }} />
-                        </span>
-                      )}
-                      <span className="muted">
-                        {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && ` · ${d.error}`}
-                        {d.state === "failed" && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
-                        {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}
+            <button type="button" className="btn btn-quiet btn-small" disabled={!fetched.some((d) => !isActiveDownload(d))}
+              onClick={(e) => void removeDownloadRows(fetched.map((d) => d.id), e.currentTarget)}>
+              Remove all
+            </button>
+            <button ref={downloadClose} type="button" className="icon-btn" aria-label="Close" onClick={() => setPanel(null)}>
+              <Icon name="close" size={18} />
+            </button>
+          </header>
+          {fetched.length > 0 && (
+            <div className="scribe-chips browser-downloads-views" role="tablist" aria-label="Show downloads">
+              {([
+                ["all", "All"],
+                ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`],
+                // By where they came from, once more than Nexus's are here.
+                ...(fetched.some((d) => d.from) ? [["nexus", "Nexus"], ["cloud", "Cloud"], ["catalog", "Catalogues"], ["commune", "Commune"]] as const : []),
+              ] as const).filter(([view]) => view === "all" || view === "failed" || fetched.some((d) => downloadFrom(d) === view)).map(([view, label]) => (
+                <button key={view} type="button" role="tab" aria-selected={downloadsView === view} className={`chip${downloadsView === view ? " is-active" : ""}`} onClick={() => setDownloadsView(view)}>{label}</button>
+              ))}
+            </div>
+          )}
+          {fetched.length === 0 ? (
+            <p className="muted">Files you download (in Nexus, from the cloud, catalogues and Commune) show here, with the ones that didn't finish so you can try them again.</p>
+          ) : downloadsView === "failed" && !fetched.some(needsRetry) ? (
+            <p className="muted">Every download finished. Any that don't will wait here to be tried again.</p>
+          ) : (
+            <ul className="browser-download-list">
+              {fetched.filter((d) => downloadsView === "all" || (downloadsView === "failed" ? needsRetry(d) : downloadFrom(d) === downloadsView)).map((d) => (
+                <li key={d.id}>
+                  <Icon name="file" size={18} />
+                  <span className="browser-download-name">
+                    <b title={d.name}>{d.name}</b>
+                    {d.state === "coming" && progress[d.id] && (
+                      <span className={`browser-download-bar${progressShare(progress[d.id]) === null ? " is-unsized" : ""}`} role="progressbar" aria-label={`${d.name} downloading`}
+                        aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressShare(progress[d.id]) === null ? undefined : Math.round(progressShare(progress[d.id])! * 100)}>
+                        <span style={{ width: `${(progressShare(progress[d.id]) ?? 1) * 100}%` }} />
                       </span>
+                    )}
+                    <span className="muted">
+                      {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && ` · ${d.error}`}
+                      {d.state === "failed" && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
+                      {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}
                     </span>
-                    {d.sourceUrl && /^https?:\/\//i.test(d.sourceUrl) && (
-                      <button type="button" className="btn btn-quiet btn-small" onClick={() => openInNewTab(d.sourceUrl!, false)}>Open source page</button>
-                    )}
-                    {d.state === "failed" && !d.securityBlocked && !d.direct && d.url && /^https?:\/\//i.test(d.url) && BOOK_FILE.test(d.url) && (
-                      <button type="button" className="btn btn-quiet btn-small" onClick={() => void api.downloadWebBook(d.url!, d.name, d.sourceUrl, undefined, d.tab).catch((error: unknown) => wasStopped(error) || toast(clean(error)))}>
-                        Download and add to library
-                      </button>
-                    )}
-                    {stoppable(d) && (
-                      <button
-                        type="button"
-                        className="btn btn-quiet btn-small btn-danger-text"
-                        onClick={(event) => {
-                          const button = event.currentTarget;
-                          void stopFetch(d).then(() => {
-                            if (document.activeElement === button || document.activeElement === document.body) downloadClose.current?.focus({ preventScroll: true });
-                          });
-                        }}
-                      >
-                        Stop
-                      </button>
-                    )}
-                    {d.state === "failed" && d.from && d.retry && (
+                  </span>
+                  {d.sourceUrl && /^https?:\/\//i.test(d.sourceUrl) && (
+                    <button type="button" className="btn btn-quiet btn-small" onClick={() => openInNewTab(d.sourceUrl!, false)}>Open source page</button>
+                  )}
+                  {d.state === "failed" && !d.securityBlocked && !d.direct && d.url && /^https?:\/\//i.test(d.url) && BOOK_FILE.test(d.url) && (
+                    <button type="button" className="btn btn-quiet btn-small" onClick={() => void api.downloadWebBook(d.url!, d.name, d.sourceUrl, undefined, d.tab).catch((error: unknown) => wasStopped(error) || toast(clean(error)))}>
+                      Download and add to library
+                    </button>
+                  )}
+                  {stoppable(d) && (
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-small btn-danger-text"
+                      onClick={(event) => {
+                        const button = event.currentTarget;
+                        void stopFetch(d).then(() => {
+                          if (document.activeElement === button || document.activeElement === document.body) downloadClose.current?.focus({ preventScroll: true });
+                        });
+                      }}
+                    >
+                      Stop
+                    </button>
+                  )}
+                  {d.state === "failed" && d.from && d.retry && (
+                    <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
+                  )}
+                  {d.state === "failed" && d.url && /^https?:/i.test(d.url) && !d.securityBlocked && (
+                    <>
                       <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
-                    )}
-                    {d.state === "failed" && d.url && /^https?:/i.test(d.url) && !d.securityBlocked && (
-                      <>
-                        <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
-                        {/^https?:/i.test(d.url) && <Menu label={"Download options for " + d.name} trigger={<Icon name="more" size={16} />} items={[
-                          { label: "Copy download link", icon: "copy", onSelect: () => void navigator.clipboard.writeText(d.url!).then(() => toast("Copied download link."), () => toast("Couldn't copy the download link.")) },
-                          { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(d.url!) },
-                        ]} />}
-                      </>
-                    )}
-                    {(d.state === "added" || (d.from === "cloud" && d.state === "done")) && d.bookId && (
-                      <>
-                        <button type="button" className="btn btn-primary btn-small" onClick={() => void readNow(d)}>
-                          Read now
-                        </button>
-                        <Menu
-                          label={`More for ${d.name}`}
-                          className="icon-btn"
-                          trigger={<Icon name="moreVertical" size={16} />}
-                          items={[{ label: "Send with Grimoire", icon: "upload", onSelect: () => void sendWithGrimoire(d) }]}
-                        />
-                      </>
-                    )}
-                    {d.asking && (
-                      <>
-                        {d.media !== "other" && (
-                          <button type="button" className="btn btn-primary btn-small" onClick={() => void answer(d, "add")}>
-                            {d.state === "importFailed" ? "Retry import" : d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
-                          </button>
-                        )}
-                        <button type="button" className="btn btn-quiet btn-small" onClick={() => void answer(d, "keep")}>
-                          Save
-                        </button>
-                      </>
-                    )}
-                    {!isActiveDownload(d) && (
-                      <button type="button" className="icon-btn" data-remove-download aria-label={`Remove ${d.name} from the list`}
-                        title="Remove from history" onClick={(e) => void removeDownloadRows([d.id], e.currentTarget)}>
-                        <Icon name="close" size={14} />
+                      {/^https?:/i.test(d.url) && <Menu label={"Download options for " + d.name} trigger={<Icon name="more" size={16} />} items={[
+                        { label: "Copy download link", icon: "copy", onSelect: () => void navigator.clipboard.writeText(d.url!).then(() => toast("Copied download link."), () => toast("Couldn't copy the download link.")) },
+                        { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(d.url!) },
+                      ]} />}
+                    </>
+                  )}
+                  {(d.state === "added" || (d.from === "cloud" && d.state === "done")) && d.bookId && (
+                    <>
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => void readNow(d)}>
+                        Read now
                       </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
+                      <Menu
+                        label={`More for ${d.name}`}
+                        className="icon-btn"
+                        trigger={<Icon name="moreVertical" size={16} />}
+                        items={[{ label: "Send with Grimoire", icon: "upload", onSelect: () => void sendWithGrimoire(d) }]}
+                      />
+                    </>
+                  )}
+                  {d.asking && (
+                    <>
+                      {d.media !== "other" && (
+                        <button type="button" className="btn btn-primary btn-small" onClick={() => void answer(d, "add")}>
+                          {d.state === "importFailed" ? "Retry import" : d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
+                        </button>
+                      )}
+                      <button type="button" className="btn btn-quiet btn-small" onClick={() => void answer(d, "keep")}>
+                        Save
+                      </button>
+                    </>
+                  )}
+                  {!isActiveDownload(d) && (
+                    <button type="button" className="icon-btn" data-remove-download aria-label={`Remove ${d.name} from the list`}
+                      title="Remove from history" onClick={(e) => void removeDownloadRows([d.id], e.currentTarget)}>
+                      <Icon name="close" size={14} />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Dialog>
       )}
       {redirects.length > 0 && (
         <ConfirmDialog

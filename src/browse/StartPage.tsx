@@ -19,6 +19,7 @@ import { onBrowserPrefs, readBrowserPrefs, siteOf } from "./browserPrefs";
 import { backgroundUrl, DiscoverBackgroundPicker } from "./DiscoverBackground";
 import { QuickLinksEditor, freePainting } from "./QuickLinksEditor";
 import { SiteBadge } from "./SiteBadge";
+import { Dialog } from "../components/Dialog";
 
 /** Paintings light enough on their left side (where the name sits) for dark text. */
 const LIGHT_PAINTINGS = new Set([
@@ -297,18 +298,16 @@ export function StartPage({
         )}
       </div>
       {choosing && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setChoosing(false)}>
-          <div className="dialog start-background-dialog" role="dialog" aria-label="Start page background" onKeyDown={(e) => e.key === "Escape" && setChoosing(false)}>
-            <header className="catalogues-head">
-              <h2>Background</h2>
-              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setChoosing(false)}>
-                <Icon name="close" size={18} />
-              </button>
-            </header>
-            <p className="muted">A picture behind the start page, on this device. It's also in Attunement › Discover.</p>
-            <DiscoverBackgroundPicker value={prefs.background} onError={toast} />
-          </div>
-        </div>
+        <Dialog className="dialog start-background-dialog" aria-label="Start page background" onClose={() => setChoosing(false)}>
+          <header className="catalogues-head">
+            <h2>Background</h2>
+            <button type="button" className="icon-btn" aria-label="Close" onClick={() => setChoosing(false)}>
+              <Icon name="close" size={18} />
+            </button>
+          </header>
+          <p className="muted">A picture behind the start page, on this device. It's also in Attunement › Discover.</p>
+          <DiscoverBackgroundPicker value={prefs.background} onError={toast} />
+        </Dialog>
       )}
       {editing && <QuickLinksEditor links={links} onChanged={reload} onClose={() => setEditing(false)} />}
       {clearingClosed && (

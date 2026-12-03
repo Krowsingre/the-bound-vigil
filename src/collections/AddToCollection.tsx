@@ -7,6 +7,7 @@ import { Badge } from "./badges";
 import { CollectionEditor } from "./CollectionEditor";
 import { bookCount } from "./collectionInfo";
 import { counted } from "../lib/counted";
+import { Dialog } from "../components/Dialog";
 
 // Any book's "…" menu, or a choice of books, can ask for this dialog; the
 // one host in App shows it.
@@ -132,54 +133,52 @@ function AddToCollectionDialog({ books, onClose }: { books: BookPreview[]; onClo
     );
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(changed)}>
-      <div className="dialog add-dialog" role="dialog" aria-label="Add to collection" onKeyDown={(e) => e.key === "Escape" && onClose(changed)}>
-        <h2>{one ? "Add to collection" : "Add to or take out of a collection"}</h2>
-        <p className="muted add-dialog-book">{one ? books[0].title : `${named} chosen`}</p>
-        {collections === null ? (
-          <div className="library-loading" aria-busy="true" />
-        ) : collections.length === 0 ? (
-          <p className="muted">You don't have any collections yet.</p>
-        ) : (
-          <ul className="add-list">
-            {collections.map((c) => {
-              const has = member.get(c.id)?.size ?? 0;
-              const all = has === books.length;
-              return (
-              <li key={c.id}>
-                <label className="check-row">
-                  <input
-                    type="checkbox"
-                    checked={all}
-                    // Some of the chosen books are in it: neither ticked nor clear.
-                    ref={(box) => {
-                      if (box) box.indeterminate = has > 0 && !all;
-                    }}
-                    disabled={working !== null}
-                    title={!one && has > 0 && !all ? `${has.toLocaleString()} of them are in it. Tick to add the rest.` : undefined}
-                    onChange={(e) => void changeFrom(c, !all, withShift(e))}
-                  />
-                  <Badge name={c.badge} size={16} />
-                  <span className="add-name">{c.name}</span>
-                  <span className="muted add-count">
-                    {!one && has > 0 && !all ? `${has.toLocaleString()} of these · ` : ""}
-                    {bookCount(c.count)}
-                  </span>
-                </label>
-              </li>
-              );
-            })}
-          </ul>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)}>
-            New collection…
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => onClose(changed)}>
-            Done
-          </button>
-        </div>
+    <Dialog className="dialog add-dialog" aria-label="Add to collection" onClose={() => onClose(changed)}>
+      <h2>{one ? "Add to collection" : "Add to or take out of a collection"}</h2>
+      <p className="muted add-dialog-book">{one ? books[0].title : `${named} chosen`}</p>
+      {collections === null ? (
+        <div className="library-loading" aria-busy="true" />
+      ) : collections.length === 0 ? (
+        <p className="muted">You don't have any collections yet.</p>
+      ) : (
+        <ul className="add-list">
+          {collections.map((c) => {
+            const has = member.get(c.id)?.size ?? 0;
+            const all = has === books.length;
+            return (
+            <li key={c.id}>
+              <label className="check-row">
+                <input
+                  type="checkbox"
+                  checked={all}
+                  // Some of the chosen books are in it: neither ticked nor clear.
+                  ref={(box) => {
+                    if (box) box.indeterminate = has > 0 && !all;
+                  }}
+                  disabled={working !== null}
+                  title={!one && has > 0 && !all ? `${has.toLocaleString()} of them are in it. Tick to add the rest.` : undefined}
+                  onChange={(e) => void changeFrom(c, !all, withShift(e))}
+                />
+                <Badge name={c.badge} size={16} />
+                <span className="add-name">{c.name}</span>
+                <span className="muted add-count">
+                  {!one && has > 0 && !all ? `${has.toLocaleString()} of these · ` : ""}
+                  {bookCount(c.count)}
+                </span>
+              </label>
+            </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)}>
+          New collection…
+        </button>
+        <button type="button" className="btn btn-primary" onClick={() => onClose(changed)}>
+          Done
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

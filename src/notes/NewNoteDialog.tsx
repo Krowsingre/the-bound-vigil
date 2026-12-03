@@ -5,6 +5,7 @@ import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { authorLine } from "../lib/format";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 /** Writing a note about a whole book. */
 export function NewNoteDialog({
@@ -35,58 +36,58 @@ export function NewNoteDialog({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog new-note-dialog"
-        role="dialog"
-        aria-label="New reading note"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog new-note-dialog"
+      aria-label="New reading note"
+      onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
-        onKeyDown={(e) => {
+      onKeyDown={(e) => {
           if (e.key === "Escape" && !busy) onCancel();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void save();
         }}
-      >
-        <h2>New reading note</h2>
-        {book ? (
-          <div className="picked-book">
-            <BookCover book={book} size="s" />
-            <span>
-              <strong>{book.title}</strong>
-              <span className="muted">{authorLine(book.authors)}</span>
-            </span>
-            {!initialBook && (
-              <button type="button" className="link-btn" onClick={() => setBook(null)}>
-                Change
-              </button>
-            )}
-          </div>
-        ) : (
-          <BookPicker onPick={setBook} />
-        )}
-        {book && (
-          <label className="field">
-            <span>Your thoughts on the whole book</span>
-            <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus placeholder="Write freely…" />
-          </label>
-        )}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Save note
-          </button>
+      closeOnEscape={false}
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>New reading note</h2>
+      {book ? (
+        <div className="picked-book">
+          <BookCover book={book} size="s" />
+          <span>
+            <strong>{book.title}</strong>
+            <span className="muted">{authorLine(book.authors)}</span>
+          </span>
+          {!initialBook && (
+            <button type="button" className="link-btn" onClick={() => setBook(null)}>
+              Change
+            </button>
+          )}
         </div>
-      </form>
-    </div>
+      ) : (
+        <BookPicker onPick={setBook} />
+      )}
+      {book && (
+        <label className="field">
+          <span>Your thoughts on the whole book</span>
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} autoFocus placeholder="Write freely…" />
+        </label>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          Save note
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

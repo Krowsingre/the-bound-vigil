@@ -9,6 +9,7 @@ import type { AiProvider, AiSetup, AiShown } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
+import { Dialog } from "../components/Dialog";
 
 export function TranslateSection({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   const phone = usePhone();
@@ -45,17 +46,15 @@ export function TranslateSection({ on, onChange }: { on: boolean; onChange: (on:
                 {shown ? "Edit" : "Set up"}
               </button>
               {open && (
-                <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-                  <div className="dialog kindle-dialog" role="dialog" aria-label="Your AI" onKeyDown={(e) => e.key === "Escape" && close()}>
-                    <div className="shortcuts-sheet-head">
-                      <h2>Your AI</h2>
-                      <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={close}>
-                        <Icon name="close" size={18} />
-                      </button>
-                    </div>
-                    <AiSetupForm shown={shown ?? null} onChange={setShown} onDone={close} />
+                <Dialog className="dialog kindle-dialog" aria-label="Your AI" onClose={close}>
+                  <div className="shortcuts-sheet-head">
+                    <h2>Your AI</h2>
+                    <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={close}>
+                      <Icon name="close" size={18} />
+                    </button>
                   </div>
-                </div>
+                  <AiSetupForm shown={shown ?? null} onChange={setShown} onDone={close} />
+                </Dialog>
               )}
             </AtRow>
           ))}

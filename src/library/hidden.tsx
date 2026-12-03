@@ -13,6 +13,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { makeBookActions } from "../home/bookActions";
 import { BookGrid } from "./BookViews";
+import { Dialog } from "../components/Dialog";
 
 const ROUNDS = 210_000;
 const MIN_LENGTH = 4;
@@ -108,20 +109,18 @@ export function HiddenDialogsHost() {
   }, [toast]);
   if (!ask) return null;
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setAsk(null)}>
-      <div className="dialog hidden-dialog" role="dialog" aria-label="Set a password for Hidden" onKeyDown={(e) => e.key === "Escape" && setAsk(null)}>
-        <h2>Set a password for Hidden</h2>
-        <PasswordSetup
-          books={ask.books}
-          onCancel={() => setAsk(null)}
-          onSet={() => {
-            const { books, after } = ask;
-            setAsk(null);
-            void hideNow(books, after);
-          }}
-        />
-      </div>
-    </div>
+    <Dialog className="dialog hidden-dialog" aria-label="Set a password for Hidden" onClose={() => setAsk(null)}>
+      <h2>Set a password for Hidden</h2>
+      <PasswordSetup
+        books={ask.books}
+        onCancel={() => setAsk(null)}
+        onSet={() => {
+          const { books, after } = ask;
+          setAsk(null);
+          void hideNow(books, after);
+        }}
+      />
+    </Dialog>
   );
 }
 
@@ -322,38 +321,36 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
     else setError(`${UNLOCK_NAME[unlockKind]} didn't work. Use the password instead.`);
   };
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog hidden-dialog" role="dialog" aria-label="Change the password for Hidden" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2>Change the password for Hidden</h2>
-        {passed ? (
-          <PasswordSetup
-            change
-            onCancel={onClose}
-            onSet={() => {
-              onClose();
-              toast("Password changed.");
-            }}
-          />
-        ) : (
-          <form className="hidden-setup" onSubmit={(e) => (e.preventDefault(), void tryPassword())}>
-            <label className="field">
-              <span>Current password</span>
-              <input ref={field} type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => (setPassword(e.target.value), setError(null))} />
-            </label>
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={onClose}>Cancel</button>
-              {unlockKind && (
-                <button type="button" className="btn btn-quiet" onClick={() => void tryDevice()}>
-                  Use {UNLOCK_NAME[unlockKind]}
-                </button>
-              )}
-              <button type="submit" className="btn btn-primary" disabled={busy || !lock || !password}>Next</button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+    <Dialog className="dialog hidden-dialog" aria-label="Change the password for Hidden" onClose={onClose}>
+      <h2>Change the password for Hidden</h2>
+      {passed ? (
+        <PasswordSetup
+          change
+          onCancel={onClose}
+          onSet={() => {
+            onClose();
+            toast("Password changed.");
+          }}
+        />
+      ) : (
+        <form className="hidden-setup" onSubmit={(e) => (e.preventDefault(), void tryPassword())}>
+          <label className="field">
+            <span>Current password</span>
+            <input ref={field} type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => (setPassword(e.target.value), setError(null))} />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={onClose}>Cancel</button>
+            {unlockKind && (
+              <button type="button" className="btn btn-quiet" onClick={() => void tryDevice()}>
+                Use {UNLOCK_NAME[unlockKind]}
+              </button>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy || !lock || !password}>Next</button>
+          </div>
+        </form>
+      )}
+    </Dialog>
   );
 }
 

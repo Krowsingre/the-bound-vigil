@@ -20,6 +20,7 @@ import { ChipInput } from "./ChipInput";
 import { bulkPlaces, emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
 import { SuggestInput, useSuggestions } from "./Suggest";
 import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace";
+import { Dialog } from "../components/Dialog";
 
 /** The details that make sense to set on many books at once. */
 const MASS_FIELDS: DetailFieldName[] = ["authors", "series", "genres", "publisher", "published", "language"];
@@ -544,264 +545,263 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
 
   return (
     <>
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
-      <div
-        className="dialog details-dialog"
-        role="dialog"
-        aria-label={many ? "Edit details of many books" : "Edit details"}
-        onKeyDown={(e) => {
+    <Dialog
+      className="dialog details-dialog"
+      aria-label={many ? "Edit details of many books" : "Edit details"}
+      onKeyDown={(e) => {
           if (e.key === "Escape") onClose(false);
           else keyMove(e);
         }}
-      >
-        <div className="details-head">
-          <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
-          {step && (
-            <span className="details-step" role="group" aria-label="Books being edited">
-              <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>
-                <Icon name="chevronLeft" size={16} />
-              </button>
-              <span className="details-step-count">
-                {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
-              </span>
-              <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={step.at + 1 >= step.of || saving} onClick={() => move(1)}>
-                <Icon name="chevronRight" size={16} />
-              </button>
+      closeOnEscape={false}
+      onClose={() => onClose(false)}
+    >
+      <div className="details-head">
+        <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
+        {step && (
+          <span className="details-step" role="group" aria-label="Books being edited">
+            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>
+              <Icon name="chevronLeft" size={16} />
+            </button>
+            <span className="details-step-count">
+              {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
             </span>
-          )}
-        </div>
-        <p className="muted add-dialog-book">
-          {many
-            ? "Tick the details to change. They're set the same on every book you chose; the rest stay as they are."
-            : books[0].title}
-        </p>
-        {fields === null || (many && each === null) ? (
-          <div className="library-loading" aria-busy="true" aria-label="Loading the details" />
-        ) : (
-          <div className="details-form">
-            {shownFields.map(({ field, label, long }) => {
-              const f = fields.find((x) => x.field === field);
-              const value = values[field] ?? (isList(field) ? [] : "");
-              const off = many && !chosen.has(field);
-              return (
-                <div key={field} className={`field details-field${off ? " is-off" : ""}`}>
-                  <span className="details-field-head">
-                    {many ? (
-                      <label className="check-row">
+            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={step.at + 1 >= step.of || saving} onClick={() => move(1)}>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          </span>
+        )}
+      </div>
+      <p className="muted add-dialog-book">
+        {many
+          ? "Tick the details to change. They're set the same on every book you chose; the rest stay as they are."
+          : books[0].title}
+      </p>
+      {fields === null || (many && each === null) ? (
+        <div className="library-loading" aria-busy="true" aria-label="Loading the details" />
+      ) : (
+        <div className="details-form">
+          {shownFields.map(({ field, label, long }) => {
+            const f = fields.find((x) => x.field === field);
+            const value = values[field] ?? (isList(field) ? [] : "");
+            const off = many && !chosen.has(field);
+            return (
+              <div key={field} className={`field details-field${off ? " is-off" : ""}`}>
+                <span className="details-field-head">
+                  {many ? (
+                    <label className="check-row">
+                      <input
+                        type="checkbox"
+                        checked={!off}
+                        onChange={(e) => {
+                          // Shift: every detail from the one ticked last takes the same tick.
+                          const next = new Set(chosen);
+                          for (const f of tickRange(shownFields.map((x) => x.field), field, withShift(e)) as DetailFieldName[]) {
+                            if (e.target.checked) next.add(f);
+                            else next.delete(f);
+                          }
+                          setChosen(next);
+                        }}
+                      />
+                      {label}
+                    </label>
+                  ) : (
+                    <label htmlFor={`detail-${field}`}>{label}</label>
+                  )}
+                  {(field !== "series" || plainSeries) && f?.edited !== null && f?.edited !== undefined && (
+                    <button type="button" className="view-all" onClick={() => undoEdit(f)}>
+                      Undo my edit
+                    </button>
+                  )}
+                </span>
+                {field === "series" && !plainSeries ? (
+                  many ? (
+                    <>
+                      {kind !== "music" && (
+                        <AddOrReplace mode={modeOf("series")} onChange={(m) => setModes((ms) => ({ ...ms, series: m }))} label="Add to their series or replace them" />
+                      )}
+                      <div className="series-bulk">
+                        <SuggestInput
+                          value={bulkName}
+                          onChange={(v) => { set("series", v); setBulkName(v); }}
+                          all={suggested.series ?? []}
+                          label={kind === "music" ? "Album" : "Series"}
+                          placeholder={differ("series") ? MULTIPLE : kind === "music" ? "Album name" : "Series name"}
+                        />
                         <input
-                          type="checkbox"
-                          checked={!off}
+                          inputMode="decimal"
+                          autoComplete="off"
+                          value={bulkStart}
+                          placeholder={kind === "music" ? "First track" : "Starting number"}
+                          aria-label={kind === "music" ? "First track" : "Starting number"}
                           onChange={(e) => {
-                            // Shift: every detail from the one ticked last takes the same tick.
-                            const next = new Set(chosen);
-                            for (const f of tickRange(shownFields.map((x) => x.field), field, withShift(e)) as DetailFieldName[]) {
-                              if (e.target.checked) next.add(f);
-                              else next.delete(f);
-                            }
-                            setChosen(next);
+                            set("series", bulkName);
+                            setBulkStart(e.target.value);
                           }}
                         />
-                        {label}
-                      </label>
-                    ) : (
-                      <label htmlFor={`detail-${field}`}>{label}</label>
-                    )}
-                    {(field !== "series" || plainSeries) && f?.edited !== null && f?.edited !== undefined && (
-                      <button type="button" className="view-all" onClick={() => undoEdit(f)}>
-                        Undo my edit
-                      </button>
-                    )}
-                  </span>
-                  {field === "series" && !plainSeries ? (
-                    many ? (
-                      <>
-                        {kind !== "music" && (
-                          <AddOrReplace mode={modeOf("series")} onChange={(m) => setModes((ms) => ({ ...ms, series: m }))} label="Add to their series or replace them" />
-                        )}
-                        <div className="series-bulk">
-                          <SuggestInput
-                            value={bulkName}
-                            onChange={(v) => { set("series", v); setBulkName(v); }}
-                            all={suggested.series ?? []}
-                            label={kind === "music" ? "Album" : "Series"}
-                            placeholder={differ("series") ? MULTIPLE : kind === "music" ? "Album name" : "Series name"}
-                          />
-                          <input
-                            inputMode="decimal"
-                            autoComplete="off"
-                            value={bulkStart}
-                            placeholder={kind === "music" ? "First track" : "Starting number"}
-                            aria-label={kind === "music" ? "First track" : "Starting number"}
-                            onChange={(e) => {
-                              set("series", bulkName);
-                              setBulkStart(e.target.value);
-                            }}
-                          />
-                        </div>
-                        <span className="details-origin">
-                          {kind === "music"
-                            ? "Becomes the album of every song you chose."
-                            : modeOf("series") === "add"
-                              ? "Joins the series each book is in; a book with none gets it as its main series."
-                              : "Becomes each book's only series."}
-                        </span>
-                        {bulkStart.trim() && Number.isFinite(Number(bulkStart.trim().replace(",", "."))) && (
-                          <div className="series-numbering">
-                            <label className="series-numbering-order">
-                              <span>Order</span>
-                              <select
-                                className="series-edit-kind series-numbering-select"
-                                value={numberOrder}
-                                onChange={(e) => {
-                                  setNumberOrder(e.target.value as NumberOrder);
-                                  set("series", bulkName);
-                                }}
-                              >
-                                {NUMBER_ORDERS.filter((o) => o.value !== "hand" || numberOrder === "hand").map((o) => (
-                                  <option key={o.value} value={o.value}>
-                                    {o.label}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-                            <ol
-                              ref={numberList}
-                              className="series-numbering-list"
-                              aria-label="How the books will be numbered"
-                              onPointerMove={moveNumberDrag}
-                              onPointerUp={endNumberDrag}
-                              onPointerCancel={endNumberDrag}
-                              onLostPointerCapture={endNumberDrag}
+                      </div>
+                      <span className="details-origin">
+                        {kind === "music"
+                          ? "Becomes the album of every song you chose."
+                          : modeOf("series") === "add"
+                            ? "Joins the series each book is in; a book with none gets it as its main series."
+                            : "Becomes each book's only series."}
+                      </span>
+                      {bulkStart.trim() && Number.isFinite(Number(bulkStart.trim().replace(",", "."))) && (
+                        <div className="series-numbering">
+                          <label className="series-numbering-order">
+                            <span>Order</span>
+                            <select
+                              className="series-edit-kind series-numbering-select"
+                              value={numberOrder}
+                              onChange={(e) => {
+                                setNumberOrder(e.target.value as NumberOrder);
+                                set("series", bulkName);
+                              }}
                             >
-                              {numbered.map((book, i) => (
-                                <li
-                                  key={book.id}
-                                  className={draggingAt === i ? "is-dragging" : undefined}
-                                  onPointerDown={(e) => startNumberDrag(e, i)}
-                                >
-                                  <span className="series-drag" data-drag-handle title="Drag to change the order" aria-hidden>
-                                    <Icon name="menu" size={14} />
-                                  </span>
-                                  <span className="series-numbering-number">{formatNumber(Number(bulkStart.trim().replace(",", ".")) + i)}</span>
-                                  <span className="series-numbering-title">{book.title}</span>
-                                  <span className="series-numbering-moves">
-                                    <button type="button" className="icon-btn" aria-label={`Move “${book.title}” up`} disabled={i === 0} onClick={() => {
-                                      const ids = numbered.map((b) => b.id);
-                                      [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
-                                      setHandOrder(ids);
-                                      setNumberOrder("hand");
-                                    }}>
-                                      <Icon name="chevronUp" size={14} />
-                                    </button>
-                                    <button type="button" className="icon-btn" aria-label={`Move “${book.title}” down`} disabled={i + 1 === numbered.length} onClick={() => {
-                                      const ids = numbered.map((b) => b.id);
-                                      [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
-                                      setHandOrder(ids);
-                                      setNumberOrder("hand");
-                                    }}>
-                                      <Icon name="chevronDown" size={14} />
-                                    </button>
-                                  </span>
-                                </li>
+                              {NUMBER_ORDERS.filter((o) => o.value !== "hand" || numberOrder === "hand").map((o) => (
+                                <option key={o.value} value={o.value}>
+                                  {o.label}
+                                </option>
                               ))}
-                            </ol>
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <SeriesEditor rows={seriesRows ?? []} onChange={setSeriesRows} all={suggested.series ?? []} />
-                    )
-                  ) : null}
-                  {(field !== "series" || plainSeries) && Array.isArray(value) && (
-                    <AddOrReplace mode={modeOf(field)} onChange={(m) => chooseMode(field, m)} label={`Add to or replace ${label.toLowerCase()}`} />
-                  )}
-                  {Array.isArray(value) && modeOf(field) === "add" && !many && listNow(books[0], field).length > 0 && (
-                    <span className="details-origin">Joins {listNow(books[0], field).join(", ")}.</span>
-                  )}
-                  {Array.isArray(value) && modeOf(field) === "add" && many && !!sharedList(field)?.length && (
-                    <span className="details-origin">Joins {sharedList(field)!.join(", ")}.</span>
-                  )}
-                  {field === "series" && !plainSeries ? null : Array.isArray(value) ? (
-                    <ChipInput
-                      value={value}
-                      onChange={(v) => set(field, v)}
-                      suggestions={suggested[field]}
-                      label={label}
-                      placeholder={differ(field) ? MULTIPLE : field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
-                    />
-                  ) : long ? (
-                    <textarea id={`detail-${field}`} rows={6} value={value} onChange={(e) => set(field, e.target.value)} />
-                  ) : suggested[field] ? (
-                    <SuggestInput
-                      id={`detail-${field}`}
-                      value={value}
-                      onChange={(v) => set(field, v)}
-                      all={suggested[field] ?? []}
-                      label={many ? label : undefined}
-                      placeholder={differ(field) ? MULTIPLE : field === "language" ? "Like en or English" : undefined}
-                    />
+                            </select>
+                          </label>
+                          <ol
+                            ref={numberList}
+                            className="series-numbering-list"
+                            aria-label="How the books will be numbered"
+                            onPointerMove={moveNumberDrag}
+                            onPointerUp={endNumberDrag}
+                            onPointerCancel={endNumberDrag}
+                            onLostPointerCapture={endNumberDrag}
+                          >
+                            {numbered.map((book, i) => (
+                              <li
+                                key={book.id}
+                                className={draggingAt === i ? "is-dragging" : undefined}
+                                onPointerDown={(e) => startNumberDrag(e, i)}
+                              >
+                                <span className="series-drag" data-drag-handle title="Drag to change the order" aria-hidden>
+                                  <Icon name="menu" size={14} />
+                                </span>
+                                <span className="series-numbering-number">{formatNumber(Number(bulkStart.trim().replace(",", ".")) + i)}</span>
+                                <span className="series-numbering-title">{book.title}</span>
+                                <span className="series-numbering-moves">
+                                  <button type="button" className="icon-btn" aria-label={`Move “${book.title}” up`} disabled={i === 0} onClick={() => {
+                                    const ids = numbered.map((b) => b.id);
+                                    [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+                                    setHandOrder(ids);
+                                    setNumberOrder("hand");
+                                  }}>
+                                    <Icon name="chevronUp" size={14} />
+                                  </button>
+                                  <button type="button" className="icon-btn" aria-label={`Move “${book.title}” down`} disabled={i + 1 === numbered.length} onClick={() => {
+                                    const ids = numbered.map((b) => b.id);
+                                    [ids[i + 1], ids[i]] = [ids[i], ids[i + 1]];
+                                    setHandOrder(ids);
+                                    setNumberOrder("hand");
+                                  }}>
+                                    <Icon name="chevronDown" size={14} />
+                                  </button>
+                                </span>
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                    </>
                   ) : (
-                    <input
-                      id={`detail-${field}`}
-                      value={value}
-                      autoComplete="off"
-                      inputMode={field === "series_index" || field === "disc" ? "decimal" : undefined}
-                      placeholder={
-                        differ(field)
-                          ? MULTIPLE
-                          : field === "published"
-                          ? "Like 1897 or 1897-05-26"
-                          : field === "language"
-                            ? "Like en or English"
-                            : undefined
-                      }
-                      aria-label={many ? label : undefined}
-                      onChange={(e) => set(field, e.target.value)}
-                    />
-                  )}
-                </div>
-              );
-            })}
-            {!many && (
-              <div className="field details-field">
-                <span className="details-field-head">
-                  <label>Tags</label>
-                </span>
-                <ChipInput value={tags} onChange={setTags} suggestions={allTags} label="Tags" placeholder="Type a tag and press Enter" />
+                    <SeriesEditor rows={seriesRows ?? []} onChange={setSeriesRows} all={suggested.series ?? []} />
+                  )
+                ) : null}
+                {(field !== "series" || plainSeries) && Array.isArray(value) && (
+                  <AddOrReplace mode={modeOf(field)} onChange={(m) => chooseMode(field, m)} label={`Add to or replace ${label.toLowerCase()}`} />
+                )}
+                {Array.isArray(value) && modeOf(field) === "add" && !many && listNow(books[0], field).length > 0 && (
+                  <span className="details-origin">Joins {listNow(books[0], field).join(", ")}.</span>
+                )}
+                {Array.isArray(value) && modeOf(field) === "add" && many && !!sharedList(field)?.length && (
+                  <span className="details-origin">Joins {sharedList(field)!.join(", ")}.</span>
+                )}
+                {field === "series" && !plainSeries ? null : Array.isArray(value) ? (
+                  <ChipInput
+                    value={value}
+                    onChange={(v) => set(field, v)}
+                    suggestions={suggested[field]}
+                    label={label}
+                    placeholder={differ(field) ? MULTIPLE : field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
+                  />
+                ) : long ? (
+                  <textarea id={`detail-${field}`} rows={6} value={value} onChange={(e) => set(field, e.target.value)} />
+                ) : suggested[field] ? (
+                  <SuggestInput
+                    id={`detail-${field}`}
+                    value={value}
+                    onChange={(v) => set(field, v)}
+                    all={suggested[field] ?? []}
+                    label={many ? label : undefined}
+                    placeholder={differ(field) ? MULTIPLE : field === "language" ? "Like en or English" : undefined}
+                  />
+                ) : (
+                  <input
+                    id={`detail-${field}`}
+                    value={value}
+                    autoComplete="off"
+                    inputMode={field === "series_index" || field === "disc" ? "decimal" : undefined}
+                    placeholder={
+                      differ(field)
+                        ? MULTIPLE
+                        : field === "published"
+                        ? "Like 1897 or 1897-05-26"
+                        : field === "language"
+                          ? "Like en or English"
+                          : undefined
+                    }
+                    aria-label={many ? label : undefined}
+                    onChange={(e) => set(field, e.target.value)}
+                  />
+                )}
               </div>
-            )}
-          </div>
-        )}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
-            Cancel
-          </button>
-          {step && (
-            <>
-              <button type="button" className="btn btn-quiet" disabled={step.at === 0 || saving || fields === null} onClick={() => move(-1)}>
-                Previous
-              </button>
-              <button type="button" className="btn btn-quiet" disabled={step.at + 1 >= step.of || saving || fields === null} onClick={() => move(1)}>
-                Next
-              </button>
-            </>
+            );
+          })}
+          {!many && (
+            <div className="field details-field">
+              <span className="details-field-head">
+                <label>Tags</label>
+              </span>
+              <ChipInput value={tags} onChange={setTags} suggestions={allTags} label="Tags" placeholder="Type a tag and press Enter" />
+            </div>
           )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={saving || fields === null || (many && (!chosen.size || !changing))}
-            onClick={save}
-          >
-            {many ? (chosen.size && !changing ? "Nothing to change" : `Change ${counted(books, changing)}`) : "Save"}
-          </button>
         </div>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+          Cancel
+        </button>
+        {step && (
+          <>
+            <button type="button" className="btn btn-quiet" disabled={step.at === 0 || saving || fields === null} onClick={() => move(-1)}>
+              Previous
+            </button>
+            <button type="button" className="btn btn-quiet" disabled={step.at + 1 >= step.of || saving || fields === null} onClick={() => move(1)}>
+              Next
+            </button>
+          </>
+        )}
+        <button
+          type="button"
+          className="btn btn-primary"
+          disabled={saving || fields === null || (many && (!chosen.size || !changing))}
+          onClick={save}
+        >
+          {many ? (chosen.size && !changing ? "Nothing to change" : `Change ${counted(books, changing)}`) : "Save"}
+        </button>
       </div>
-    </div>
+    </Dialog>
     {confirmation && (
       <ConfirmDialog
         title="Replace details found online?"

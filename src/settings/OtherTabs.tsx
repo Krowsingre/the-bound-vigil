@@ -31,6 +31,7 @@ import { groupVoices, pickVoice, primaryLang, RATE_RANGE } from "../reader/readA
 import { languageName } from "../lib/language";
 import { useShortcuts } from "../lib/shortcuts";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 const READING_FONTS = {
   lora: '"Lora", Georgia, serif',
@@ -916,40 +917,38 @@ function GoodreadsReport({ report, onClose }: { report: GoodreadsImport; onClose
     report.collectionBooks > 0 && `${books(report.collectionBooks)} added to collections.`,
   ].filter(Boolean) as string[];
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog goodreads-report" role="dialog" aria-label="Goodreads import" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2>Goodreads import</h2>
-        <p className="muted">
-          {report.matched} of the {report.rows} books in your export are in your library.
-        </p>
-        {lines.length > 0 ? (
-          <ul>
-            {lines.map((l) => (
-              <li key={l}>{l}</li>
+    <Dialog className="dialog goodreads-report" aria-label="Goodreads import" onClose={onClose}>
+      <h2>Goodreads import</h2>
+      <p className="muted">
+        {report.matched} of the {report.rows} books in your export are in your library.
+      </p>
+      {lines.length > 0 ? (
+        <ul>
+          {lines.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>TBV already had everything the export holds, so nothing changed.</p>
+      )}
+      {report.notFound.length > 0 && (
+        <RememberedDetails disclosure="preferences.goodreadsReport">
+          <summary>
+            {books(report.notFound.length)} from Goodreads aren't in your library
+          </summary>
+          <ul className="goodreads-missing">
+            {report.notFound.map((b) => (
+              <li key={b}>{b}</li>
             ))}
           </ul>
-        ) : (
-          <p>TBV already had everything the export holds, so nothing changed.</p>
-        )}
-        {report.notFound.length > 0 && (
-          <RememberedDetails disclosure="preferences.goodreadsReport">
-            <summary>
-              {books(report.notFound.length)} from Goodreads aren't in your library
-            </summary>
-            <ul className="goodreads-missing">
-              {report.notFound.map((b) => (
-                <li key={b}>{b}</li>
-              ))}
-            </ul>
-          </RememberedDetails>
-        )}
-        <div className="dialog-actions">
-          <button ref={close} type="button" className="btn btn-primary" onClick={onClose}>
-            Done
-          </button>
-        </div>
+        </RememberedDetails>
+      )}
+      <div className="dialog-actions">
+        <button ref={close} type="button" className="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -1714,7 +1713,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.224.0");
+  const [version, setVersion] = useState("0.225.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

@@ -10,6 +10,7 @@ import { editionName, editionOrFirst, type EditionInfo } from "./bookEditions";
 import { exportProblems, readExport } from "./epub";
 import { makeEpub } from "./WritingDialogs";
 import { isSample } from "./sampleBook";
+import { Dialog } from "../components/Dialog";
 
 export type LinkAs = "edition" | "draft";
 
@@ -95,77 +96,75 @@ export function LinkBookDialog({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog link-books"
-        role="dialog"
-        aria-label="Link another book"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog link-books"
+      aria-label="Link another book"
+      onSubmit={(e) => {
           e.preventDefault();
           void link();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <h2>Link another book</h2>
-        <p className="muted dialog-lede">For two books you started separately that are really one book: an earlier edition, a revised version, or a draft.</p>
-        {choices.length === 0 ? (
-          <p className="muted">There are no other books in Scribe to link.</p>
-        ) : (
-          <>
-            <label className="field">
-              <span>The other book</span>
-              <select value={otherId} onChange={(e) => setOtherId(e.target.value)}>
-                {choices.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.title}
-                    {b.author ? ` · ${b.author}` : ""}
-                  </option>
-                ))}
-              </select>
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>Link another book</h2>
+      <p className="muted dialog-lede">For two books you started separately that are really one book: an earlier edition, a revised version, or a draft.</p>
+      {choices.length === 0 ? (
+        <p className="muted">There are no other books in Scribe to link.</p>
+      ) : (
+        <>
+          <label className="field">
+            <span>The other book</span>
+            <select value={otherId} onChange={(e) => setOtherId(e.target.value)}>
+              {choices.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.title}
+                  {b.author ? ` · ${b.author}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="import-into" aria-label="Link it as">
+            <label className="check-row">
+              <input type="radio" name="link-as" checked={as === "edition"} onChange={() => setAs("edition")} />
+              <span>
+                <strong>Another edition or version</strong>
+                <span className="muted"> · both stay books you can write in, linked under Editions, each with its own ISBNs.</span>
+              </span>
             </label>
-            <fieldset className="import-into" aria-label="Link it as">
-              <label className="check-row">
-                <input type="radio" name="link-as" checked={as === "edition"} onChange={() => setAs("edition")} />
-                <span>
-                  <strong>Another edition or version</strong>
-                  <span className="muted"> · both stay books you can write in, linked under Editions, each with its own ISBNs.</span>
-                </span>
-              </label>
-              {as === "edition" && (
-                <div className="segmented link-books-place" role="radiogroup" aria-label="Which comes first">
-                  <button type="button" role="radio" aria-checked={place === "before"} className={place === "before" ? "is-active" : ""} onClick={() => setPlace("before")}>
-                    It came before this one
-                  </button>
-                  <button type="button" role="radio" aria-checked={place === "after"} className={place === "after" ? "is-active" : ""} onClick={() => setPlace("after")}>
-                    It came after this one
-                  </button>
-                </div>
-              )}
-              <label className="check-row">
-                <input type="radio" name="link-as" checked={as === "draft"} onChange={() => setAs("draft")} />
-                <span>
-                  <strong>A draft of this book</strong>
-                  <span className="muted"> · kept locked under Drafts, to read, highlight and make notes in.</span>
-                </span>
-              </label>
-            </fieldset>
-            {linked && as === "edition" && <p className="muted writing-export-note">These two are already editions of the same book.</p>}
-          </>
-        )}
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy || !other || (linked && as === "edition")}>
-            {busy ? "Linking…" : "Link"}
-          </button>
-        </div>
-      </form>
-    </div>
+            {as === "edition" && (
+              <div className="segmented link-books-place" role="radiogroup" aria-label="Which comes first">
+                <button type="button" role="radio" aria-checked={place === "before"} className={place === "before" ? "is-active" : ""} onClick={() => setPlace("before")}>
+                  It came before this one
+                </button>
+                <button type="button" role="radio" aria-checked={place === "after"} className={place === "after" ? "is-active" : ""} onClick={() => setPlace("after")}>
+                  It came after this one
+                </button>
+              </div>
+            )}
+            <label className="check-row">
+              <input type="radio" name="link-as" checked={as === "draft"} onChange={() => setAs("draft")} />
+              <span>
+                <strong>A draft of this book</strong>
+                <span className="muted"> · kept locked under Drafts, to read, highlight and make notes in.</span>
+              </span>
+            </label>
+          </fieldset>
+          {linked && as === "edition" && <p className="muted writing-export-note">These two are already editions of the same book.</p>}
+        </>
+      )}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy || !other || (linked && as === "edition")}>
+          {busy ? "Linking…" : "Link"}
+        </button>
+      </div>
+    </Dialog>
   );
 }

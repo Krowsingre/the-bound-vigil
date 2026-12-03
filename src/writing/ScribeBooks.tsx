@@ -25,6 +25,7 @@ import { latestOf, LinkedBookView, shelve, type Shelf } from "./LinkedBooks";
 import { useNarrow } from "../lib/useNarrow";
 import { DetailsDialog } from "./WritingDialogs";
 import { bookTypeLabel } from "./bookType";
+import { Dialog } from "../components/Dialog";
 
 export type Projects = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; list: WritingProject[] };
 
@@ -139,38 +140,36 @@ function Banner({ onCreate }: { onCreate: () => void }) {
         <Icon name="image" size={16} />
       </button>
       {choosing && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setChoosing(false)}>
-          <div className="dialog scribe-banner-dialog" role="dialog" aria-label="Banner picture" onKeyDown={(e) => e.key === "Escape" && setChoosing(false)}>
-            <h2>Banner picture</h2>
-            <div className="discover-backgrounds" role="radiogroup" aria-label="Banner picture">
-              <button type="button" role="radio" aria-checked={choice === ""} className="picture-choice discover-background-none" onClick={() => choose("")}>
-                <Icon name="shuffle" size={22} />
-                <span className="picture-choice-label">A different one each time</span>
-              </button>
-              {GALLERY.map((g) => {
-                const url = galleryUrl(g.name, "wide");
-                return (
-                  <button
-                    key={g.name}
-                    type="button"
-                    role="radio"
-                    aria-checked={choice === g.name}
-                    className="picture-choice"
-                    style={url ? { backgroundImage: `url(${url})` } : undefined}
-                    onClick={() => choose(g.name)}
-                  >
-                    <span className="picture-choice-label">{g.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setChoosing(false)}>
-                Done
-              </button>
-            </div>
+        <Dialog className="dialog scribe-banner-dialog" aria-label="Banner picture" onClose={() => setChoosing(false)}>
+          <h2>Banner picture</h2>
+          <div className="discover-backgrounds" role="radiogroup" aria-label="Banner picture">
+            <button type="button" role="radio" aria-checked={choice === ""} className="picture-choice discover-background-none" onClick={() => choose("")}>
+              <Icon name="shuffle" size={22} />
+              <span className="picture-choice-label">A different one each time</span>
+            </button>
+            {GALLERY.map((g) => {
+              const url = galleryUrl(g.name, "wide");
+              return (
+                <button
+                  key={g.name}
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === g.name}
+                  className="picture-choice"
+                  style={url ? { backgroundImage: `url(${url})` } : undefined}
+                  onClick={() => choose(g.name)}
+                >
+                  <span className="picture-choice-label">{g.label}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setChoosing(false)}>
+              Done
+            </button>
+          </div>
+        </Dialog>
       )}
     </section>
   );

@@ -11,6 +11,7 @@ import type { KindleImport, KindleMatch, KindleReview } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { useRangePick, withShift } from "../lib/rangePick";
+import { Dialog } from "../components/Dialog";
 
 const books = (n: number) => `${n.toLocaleString()} ${n === 1 ? "book" : "books"}`;
 const byLine = (title: string, authors: string | string[]) => {
@@ -54,91 +55,89 @@ export function KindleReviewDialog({ review, imported, onClose }: { review: Kind
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
-      <div className="dialog kindle-review" role="dialog" aria-label="Your Kindle books" onKeyDown={(e) => e.key === "Escape" && onClose(false)}>
-        <h2>Your Kindle books</h2>
-        {imported && (
-          <p className="muted">
-            {books(imported.total)} in the file
-            {imported.newPurchases < imported.total && `, ${imported.newPurchases.toLocaleString()} of them new`}.
-            {imported.borrowed > 0 && ` ${books(imported.borrowed)} were borrowed, not bought, so they won't be tagged or listed.`}
+    <Dialog className="dialog kindle-review" aria-label="Your Kindle books" onClose={() => onClose(false)}>
+      <h2>Your Kindle books</h2>
+      {imported && (
+        <p className="muted">
+          {books(imported.total)} in the file
+          {imported.newPurchases < imported.total && `, ${imported.newPurchases.toLocaleString()} of them new`}.
+          {imported.borrowed > 0 && ` ${books(imported.borrowed)} were borrowed, not bought, so they won't be tagged or listed.`}
+        </p>
+      )}
+      {nothing ? (
+        <p>No books in your library are waiting to be matched. {review.missing > 0 && `${books(review.missing)} are in the Compendium as Kindle, not in library.`}</p>
+      ) : (
+        <>
+          {review.matched.length > 0 && (
+            <RememberedDetails disclosure="kindle.inLibrary" className="kindle-group">
+              <summary>
+                <Icon name="check" size={15} /> <strong>In your library</strong> {books(review.matched.length)}, same title and author
+              </summary>
+              <ul className="kindle-list">
+                {review.matched.map((m) => (
+                  <li key={m.asin}>{byLine(m.bookTitle, m.bookAuthors)}</li>
+                ))}
+              </ul>
+            </RememberedDetails>
+          )}
+          {review.probable.length > 0 && (
+            <div className="kindle-group">
+              <div className="kindle-group-head">
+                <span>
+                  <strong>Probably in your library</strong> {books(review.probable.length)}. Tick each one that's the same book.
+                </span>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => setYes(yes.size === review.probable.length ? new Set() : new Set(review.probable.map((p) => p.asin)))}
+                >
+                  {yes.size === review.probable.length ? "Untick all" : "Tick all"}
+                </button>
+              </div>
+              <ul className="kindle-list kindle-probable">
+                {review.probable.map((p) => (
+                  <ProbableRow
+                    key={p.asin}
+                    match={p}
+                    checked={yes.has(p.asin)}
+                    onChange={(shift) => setYes(pickRange(yes, review.probable.map((x) => x.asin), p.asin, shift))}
+                  />
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="kindle-group kindle-missing-line">
+            <Icon name="collections" size={15} /> <strong>Not in your library</strong> {books(review.missing)}. They'll wait in the Compendium as Kindle, not
+            in library, and leave it by themselves when you add them.
           </p>
-        )}
+          {review.readToMark > 0 && (
+            <label className="kindle-mark-read">
+              <input type="checkbox" checked={markRead} onChange={(e) => setMarkRead(e.target.checked)} />
+              <span>
+                Mark the {books(review.readToMark)} you've read on Kindle as Finished
+                <span className="muted"> Books you've already started or finished in TBV stay as they are.</span>
+              </span>
+            </label>
+          )}
+        </>
+      )}
+      <div className="dialog-actions">
         {nothing ? (
-          <p>No books in your library are waiting to be matched. {review.missing > 0 && `${books(review.missing)} are in the Compendium as Kindle, not in library.`}</p>
+          <button ref={first} type="button" className="btn btn-primary" onClick={() => onClose(false)}>
+            Done
+          </button>
         ) : (
           <>
-            {review.matched.length > 0 && (
-              <RememberedDetails disclosure="kindle.inLibrary" className="kindle-group">
-                <summary>
-                  <Icon name="check" size={15} /> <strong>In your library</strong> {books(review.matched.length)}, same title and author
-                </summary>
-                <ul className="kindle-list">
-                  {review.matched.map((m) => (
-                    <li key={m.asin}>{byLine(m.bookTitle, m.bookAuthors)}</li>
-                  ))}
-                </ul>
-              </RememberedDetails>
-            )}
-            {review.probable.length > 0 && (
-              <div className="kindle-group">
-                <div className="kindle-group-head">
-                  <span>
-                    <strong>Probably in your library</strong> {books(review.probable.length)}. Tick each one that's the same book.
-                  </span>
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => setYes(yes.size === review.probable.length ? new Set() : new Set(review.probable.map((p) => p.asin)))}
-                  >
-                    {yes.size === review.probable.length ? "Untick all" : "Tick all"}
-                  </button>
-                </div>
-                <ul className="kindle-list kindle-probable">
-                  {review.probable.map((p) => (
-                    <ProbableRow
-                      key={p.asin}
-                      match={p}
-                      checked={yes.has(p.asin)}
-                      onChange={(shift) => setYes(pickRange(yes, review.probable.map((x) => x.asin), p.asin, shift))}
-                    />
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p className="kindle-group kindle-missing-line">
-              <Icon name="collections" size={15} /> <strong>Not in your library</strong> {books(review.missing)}. They'll wait in the Compendium as Kindle, not
-              in library, and leave it by themselves when you add them.
-            </p>
-            {review.readToMark > 0 && (
-              <label className="kindle-mark-read">
-                <input type="checkbox" checked={markRead} onChange={(e) => setMarkRead(e.target.checked)} />
-                <span>
-                  Mark the {books(review.readToMark)} you've read on Kindle as Finished
-                  <span className="muted"> Books you've already started or finished in TBV stay as they are.</span>
-                </span>
-              </label>
-            )}
+            <button type="button" className="btn btn-quiet" onClick={() => onClose(false)} disabled={busy}>
+              Later
+            </button>
+            <button ref={first} type="button" className="btn btn-primary" onClick={() => void apply()} disabled={busy}>
+              {busy ? "Tagging…" : `Tag ${books(tagging)} Kindle`}
+            </button>
           </>
         )}
-        <div className="dialog-actions">
-          {nothing ? (
-            <button ref={first} type="button" className="btn btn-primary" onClick={() => onClose(false)}>
-              Done
-            </button>
-          ) : (
-            <>
-              <button type="button" className="btn btn-quiet" onClick={() => onClose(false)} disabled={busy}>
-                Later
-              </button>
-              <button ref={first} type="button" className="btn btn-primary" onClick={() => void apply()} disabled={busy}>
-                {busy ? "Tagging…" : `Tag ${books(tagging)} Kindle`}
-              </button>
-            </>
-          )}
-        </div>
       </div>
-    </div>
+    </Dialog>
   );
 }
 
