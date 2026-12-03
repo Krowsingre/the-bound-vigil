@@ -116,7 +116,7 @@ it("fetches again, once, a book cut off by TBV closing", async () => {
   const first = await start();
   await vi.waitFor(() => expect(db.rows.get("d1")?.fellBack).toBe(true));
   // The same download, so it carries on from what came before.
-  expect(db.api.downloadWebBook).toHaveBeenCalledWith("https://example.org/c.epub", "Cut.epub", undefined, "d1");
+  expect(db.api.downloadWebBook).toHaveBeenCalledWith("https://example.org/c.epub", "Cut.epub", undefined, "d1", undefined);
   first.stop();
   vi.resetModules();
   const second = await start();
