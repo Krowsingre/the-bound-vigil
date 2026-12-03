@@ -152,15 +152,18 @@ export function Home({
       <div className="home home-desk">
         {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
         {activity}
-        <WatchNewsRow onOpenLink={openLink} />
         {goal && <div className="home-goal">{goal}</div>}
         {recent}
         {inProgress}
         {sigils}
         <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
         <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onViewAll={() => onNavigate("collections")} />
-        {/* A stripe under Suggested reading and Compendium (embre, 2 December). */}
-        {seriesNews}
+        {/* A stripe under Suggested reading and Compendium (embre, 2 December), split
+            with the watch news (embre, 3 December); either one alone takes it all. */}
+        <div className="home-news-split">
+          {seriesNews}
+          <WatchNewsRow onOpenLink={openLink} />
+        </div>
       </div>
     );
 

@@ -5,7 +5,7 @@
 // On a computer (embre, 2 December): one row, a series' books stacked into
 // one card, and View all opens the New in your series smart compendium.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Icon } from "../components/Icon";
 import { CLOTH } from "../components/BookCover";
 import { openContextMenu } from "../components/ContextMenu";
@@ -16,6 +16,7 @@ import { useNarrow } from "../lib/useNarrow";
 import { missingMenu } from "../library/missingMenu";
 import { ignoreSeriesNews, newsId, useLiveSeriesNews, type SeriesNews } from "../library/seriesCheck";
 import { Section } from "./Section";
+import { useSideScroll } from "./useSideScroll";
 
 export function NewsCover({ book, count }: { book: SeriesNews; count?: number }) {
   const [failed, setFailed] = useState(false);
@@ -73,27 +74,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   const toast = useToast();
   const { shown } = useLiveSeriesNews();
   // The computer's row scrolls sideways; the arrows move it a screen at a time (embre, 3 December).
-  const row = useRef<HTMLUListElement>(null);
-  const [ends, setEnds] = useState({ left: false, right: false });
-  const measure = useCallback(() => {
-    const el = row.current;
-    if (!el) return;
-    const left = el.scrollLeft > 2;
-    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
-    setEnds((was) => (was.left === left && was.right === right ? was : { left, right }));
-  }, []);
-  useEffect(() => {
-    const el = row.current;
-    if (!el) return;
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [measure, shown.length, narrow]);
-  const page = (direction: 1 | -1) => {
-    const el = row.current;
-    if (el) el.scrollBy({ left: direction * Math.max(120, el.clientWidth - 120), behavior: "smooth" });
-  };
+  const { row, ends, measure, page } = useSideScroll([shown.length, narrow]);
   if (!shown.length) return null;
   const open = (series: string) => onOpenSeries?.(series);
   const bookCard = (book: SeriesNews, caption: string) => (
@@ -111,16 +92,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
       className="series-news"
       onViewAll={onViewAll}
       action={
-        !narrow && (ends.left || ends.right) ? (
-          <span className="series-news-arrows">
-            <button type="button" className="icon-btn" aria-label="Scroll left" title="Scroll left" disabled={!ends.left} onClick={() => page(-1)}>
-              <Icon name="chevronLeft" size={16} />
-            </button>
-            <button type="button" className="icon-btn" aria-label="Scroll right" title="Scroll right" disabled={!ends.right} onClick={() => page(1)}>
-              <Icon name="chevronRight" size={16} />
-            </button>
-          </span>
-        ) : undefined
+        !narrow ? <ScrollArrows ends={ends} page={page} /> : undefined
       }
     >
       {narrow ? (
@@ -145,5 +117,20 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
         </ul>
       )}
     </Section>
+  );
+}
+
+/** The ‹ › beside a sideways row's heading, shown only when the row is wider than its room. */
+export function ScrollArrows({ ends, page }: { ends: { left: boolean; right: boolean }; page: (direction: 1 | -1) => void }) {
+  if (!ends.left && !ends.right) return null;
+  return (
+    <span className="series-news-arrows">
+      <button type="button" className="icon-btn" aria-label="Scroll left" title="Scroll left" disabled={!ends.left} onClick={() => page(-1)}>
+        <Icon name="chevronLeft" size={16} />
+      </button>
+      <button type="button" className="icon-btn" aria-label="Scroll right" title="Scroll right" disabled={!ends.right} onClick={() => page(1)}>
+        <Icon name="chevronRight" size={16} />
+      </button>
+    </span>
   );
 }
