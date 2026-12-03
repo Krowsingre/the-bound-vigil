@@ -1,4 +1,5 @@
 import { useHeldDraft } from "../lib/heldDraft";
+import { InstallUpdateButton } from "./InstallUpdateButton";
 import { RememberedDetails } from "../components/RememberedDetails";
 import { useEffect, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, openExternal } from "../api";
@@ -1625,9 +1626,7 @@ function Updates() {
       {ready?.notes && <p className="settings-row-hint update-notes">{ready.notes}</p>}
       <div className="settings-actions">
         {ready ? (
-          <button type="button" className="btn btn-primary" onClick={() => install(ready)}>
-            Install and restart
-          </button>
+          <InstallUpdateButton info={ready} install={install} label="Install and restart" />
         ) : (
           <button type="button" className="btn btn-quiet" disabled={state.step === "checking" || state.step === "installing"} onClick={check}>
             Check for updates
@@ -1715,7 +1714,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.217.0");
+  const [version, setVersion] = useState("0.218.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

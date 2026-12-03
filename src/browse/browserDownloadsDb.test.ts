@@ -114,6 +114,8 @@ it("fetches again, once, a book cut off by TBV closing", async () => {
   db.rows.set("d1", { id: "d1", name: "Cut.epub", state: "failed", error: "TBV closed or updated before it finished.", direct: true, url: "https://example.org/c.epub", at: 4 });
   const first = await start();
   await vi.waitFor(() => expect(db.rows.get("d1")?.fellBack).toBe(true));
+  // The same download, so it carries on from what came before.
+  expect(db.api.downloadWebBook).toHaveBeenCalledWith("https://example.org/c.epub", "Cut.epub", undefined, "d1");
   first.stop();
   vi.resetModules();
   const second = await start();

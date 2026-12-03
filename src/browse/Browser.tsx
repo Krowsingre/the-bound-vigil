@@ -1280,7 +1280,7 @@ export function Browser({
   const retry = (d: Fetched) => {
     if (!d.url || !/^https?:/i.test(d.url) || d.securityBlocked) return;
     if (d.direct) {
-      void api.downloadWebBook(d.url, d.name, d.sourceUrl).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
+      void api.downloadWebBook(d.url, d.name, d.sourceUrl, d.id).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
       return;
     }
     const tab = d.tab && made.current.has(d.tab) ? d.tab : made.current.has(active.id) && !onStart ? active.id : null;

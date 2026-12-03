@@ -881,9 +881,105 @@ impl<W: Write> Write for Counted<'_, W> {
 
 /// Brings a book down from any web address (Browse's Bible and browser),
 /// with no sign-in. Its format comes from what the site says it is.
+///
+/// What has come so far is kept in `folder` as it comes (`PART_FILE`, with
+/// `PART_NOTE` saying where from and which version of the file it is), so a
+/// download that stops (the connection drops, TBV closes or updates) carries
+/// on from the byte it reached when it's asked for again into the same folder.
+/// It starts over only if the site's file changed or the site can't send part
+/// of a file.
 pub fn download_book(url: &str, title: &str, folder: &Path) -> Result<PathBuf> {
-    let anyone = Saved { url: url.to_string(), ..Default::default() };
-    CatalogAccess(anyone).download(&OpdsFile { url: url.to_string(), mime: String::new(), format: None, label: None }, title, folder)
+    let note_path = folder.join(PART_NOTE);
+    let part_path = folder.join(PART_FILE);
+    let kept: Option<PartNote> = fs::read(&note_path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).filter(|n: &PartNote| n.url == url);
+    let have = kept.as_ref().and_then(|_| fs::metadata(&part_path).ok()).map(|m| m.len()).unwrap_or(0);
+    let mut request = agent().get(url).header("Accept", "*/*");
+    let validator = kept.as_ref().and_then(|n| n.etag.clone().filter(|e| !e.starts_with("W/")).or_else(|| n.last_modified.clone()));
+    let resuming = have > 0 && validator.is_some();
+    if let (true, Some(validator)) = (resuming, validator.as_deref()) {
+        request = request.header("Range", format!("bytes={have}-")).header("If-Range", validator);
+    }
+    let response = request.call().map_err(|e| Error::Unsuitable(format!("The site couldn't be reached ({e}).")))?;
+    let status = response.status().as_u16();
+    match status {
+        200..=299 => {}
+        401 | 403 => return Err(Error::Unsuitable("The site wants you to sign in before it sends this file.".into())),
+        404 | 410 => return Err(Error::Unsuitable("The site says that file isn't there any more.".into())),
+        code => return Err(Error::Unsuitable(format!("The site answered with an error ({code})."))),
+    }
+    let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
+    let mime = header("content-type").unwrap_or_default();
+    if mime.starts_with("text/html") {
+        return Err(Error::Unsuitable("The site sent a web page instead of the book. It may need you to sign in on its website.".into()));
+    }
+    // 206 for the bytes asked for: carry on. Anything else is the whole file: start over.
+    let carry_on = resuming && status == 206 && content_range_start(header("content-range").as_deref()) == Some(have);
+    let length = header("content-length").and_then(|v| v.trim().parse::<u64>().ok());
+    let total = if carry_on { length.map(|l| l + have) } else { length };
+    let filename = header("content-disposition").and_then(|d| d.split(';').find_map(|p| p.trim().strip_prefix("filename=").map(|f| f.trim_matches('"').to_string())));
+    let note = if carry_on {
+        kept.unwrap_or_default()
+    } else {
+        PartNote { url: url.to_string(), etag: header("etag"), last_modified: header("last-modified"), mime, filename }
+    };
+    let format = download_format(None, &note.mime, note.filename.as_deref(), url).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
+    let format = if format == "kepub" { "epub".to_string() } else { format };
+    fs::create_dir_all(folder)?;
+    fs::write(&note_path, serde_json::to_vec(&note).map_err(|e| Error::Unsuitable(e.to_string()))?)?;
+    let start = if carry_on { have } else { 0 };
+    let written = (|| -> Result<u64> {
+        let mut out = if carry_on { fs::OpenOptions::new().append(true).open(&part_path)? } else { fs::File::create(&part_path)? };
+        let mut counted = Counted { out: crate::stop::watched(&mut out), folder, so_far: start, length: total };
+        let copied = std::io::copy(&mut response.into_body().into_reader().take(MAX_BOOK_BYTES + 1 - start), &mut counted)?;
+        out.flush()?;
+        Ok(start + copied)
+    })();
+    if let Ok(mut all) = PROGRESS.lock() {
+        all.remove(folder);
+    }
+    match written {
+        Ok(n) if n > 0 && n <= MAX_BOOK_BYTES => {
+            // A site that said how much it would send and stopped short didn't finish.
+            if total.is_some_and(|t| n < t) {
+                return Err(Error::Unsuitable("The site stopped sending before the file was whole.".into()));
+            }
+            let path = folder.join(format!("{}.{format}", safe_name(title)));
+            fs::rename(&part_path, &path)?;
+            let _ = fs::remove_file(&note_path);
+            Ok(path)
+        }
+        Ok(n) => {
+            let _ = fs::remove_file(&part_path);
+            let _ = fs::remove_file(&note_path);
+            Err(Error::Unsuitable(if n == 0 { "The site sent an empty file.".into() } else { "That book is over 2 GB.".into() }))
+        }
+        // What came is kept, to carry on from.
+        Err(e) => Err(e),
+    }
+}
+
+/// What a download into a folder has brought so far, kept beside it.
+pub const PART_FILE: &str = "download.part";
+/// Where that came from, and which version of the file it is (`PartNote`).
+pub const PART_NOTE: &str = "download.part.json";
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+struct PartNote {
+    url: String,
+    etag: Option<String>,
+    last_modified: Option<String>,
+    mime: String,
+    filename: Option<String>,
+}
+
+/// Whether part of a download is kept in `folder`, to carry on from.
+pub fn has_partial_download(folder: &Path) -> bool {
+    folder.join(PART_NOTE).is_file() && fs::metadata(folder.join(PART_FILE)).is_ok_and(|m| m.len() > 0)
+}
+
+/// Where a "206 Partial Content" answer starts: `bytes 1000-1999/5000` → 1000.
+fn content_range_start(range: Option<&str>) -> Option<u64> {
+    range?.trim().strip_prefix("bytes ")?.split('-').next()?.trim().parse().ok()
 }
 
 /// A picture from a web page (for an article saved from the browser's reader

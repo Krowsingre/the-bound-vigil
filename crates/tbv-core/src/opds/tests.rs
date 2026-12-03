@@ -298,3 +298,67 @@ fn signing_out_of_audiobookshelf_keeps_the_server() {
     let again = library.save_abs_server(Some(&saved.id), "Home", "http://nas:13378", "embre", Some(("t2".into(), "r2".into()))).unwrap();
     assert_eq!((again.id, again.has_password), (saved.id, true));
 }
+
+/// A file server that sends `FILE`, answering `count` requests. The first
+/// stops after 4 bytes; later ones honour a Range only if `honour_range`.
+fn serve_file(count: usize, honour_range: bool) -> (String, std::sync::mpsc::Receiver<String>) {
+    const FILE: &[u8] = b"PK0123456789";
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for (n, stream) in listener.incoming().take(count).enumerate() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut range = String::new();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if line.to_ascii_lowercase().starts_with("range:") {
+                    range = line.trim().to_string();
+                }
+            }
+            let _ = tx.send(range.clone());
+            let from = range.split('=').nth(1).and_then(|r| r.trim_end_matches('-').parse::<usize>().ok()).filter(|_| honour_range && n > 0);
+            let head = "Content-Type: application/epub+zip\r\nETag: \"v1\"\r\nConnection: close\r\n";
+            match from {
+                Some(from) => {
+                    let _ = write!(stream, "HTTP/1.1 206 Partial Content\r\n{head}Content-Range: bytes {from}-{}/{}\r\nContent-Length: {}\r\n\r\n", FILE.len() - 1, FILE.len(), FILE.len() - from);
+                    let _ = stream.write_all(&FILE[from..]);
+                }
+                None => {
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\n{head}Content-Length: {}\r\n\r\n", FILE.len());
+                    let _ = stream.write_all(if n == 0 { &FILE[..4] } else { FILE });
+                }
+            }
+        }
+    });
+    (address, rx)
+}
+
+#[test]
+fn a_download_that_stopped_carries_on_from_where_it_got_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let (address, asked) = serve_file(2, true);
+    let url = format!("{address}/book.epub");
+    assert!(download_book(&url, "Ash", dir.path()).is_err());
+    assert!(has_partial_download(dir.path()));
+    assert_eq!(asked.recv().unwrap(), "");
+    let file = download_book(&url, "Ash", dir.path()).unwrap();
+    assert_eq!(asked.recv().unwrap().to_ascii_lowercase(), "range: bytes=4-");
+    assert_eq!(fs::read(&file).unwrap(), b"PK0123456789");
+    assert!(!has_partial_download(dir.path()));
+}
+
+#[test]
+fn a_site_that_cant_send_part_of_a_file_sends_it_all_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (address, _asked) = serve_file(2, false);
+    let url = format!("{address}/book.epub");
+    assert!(download_book(&url, "Ash", dir.path()).is_err());
+    let file = download_book(&url, "Ash", dir.path()).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"PK0123456789");
+}

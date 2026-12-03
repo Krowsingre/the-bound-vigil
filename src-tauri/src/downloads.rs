@@ -104,6 +104,11 @@ pub(crate) fn record(library: &Library, event: &Value) -> tbv_core::Result<bool>
             "sourceUrl": text(event, "sourceUrl"),
             "direct": true,
             "state": "coming",
+            // Asked for again: what the last try said no longer applies.
+            "error": null,
+            "path": null,
+            "bookId": null,
+            "asking": false,
             "at": now_ms(),
         }),
         Some("download") => {
