@@ -192,6 +192,31 @@
   border-radius: var(--radius-s);
 }
 
+/* The ≡ handle each page and section is dragged by. */
+.writing-grip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 28px;
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.writing-chapter-list li:hover .writing-grip,
+.writing-chapter-list li.is-dragging .writing-grip {
+  opacity: 1;
+}
+
+.writing-chapter-list li.is-dragging .writing-grip {
+  cursor: grabbing;
+}
+
 .writing-chapter-list li:hover {
   background: var(--surface-sunk);
 }
@@ -250,7 +275,7 @@
   gap: 8px;
   flex: 1;
   min-width: 0;
-  padding: 8px 4px 8px 10px;
+  padding: 8px 4px 8px 4px;
   border: 0;
   background: none;
   color: var(--text);
@@ -2608,19 +2633,16 @@
 }
 
 /* A page's link and sound, above the page; folds to one line. */
-.poem-sound-bar {
+/* Add link, from a page's ••• menu: a web link and a sound file. */
+.poem-sound-dialog {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 0 0 12px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-sunk);
+  gap: 14px;
+  width: min(480px, calc(100vw - 32px));
 }
 
-.poem-sound-bar.is-open {
-  padding-bottom: 12px;
+.poem-sound-dialog h2 {
+  margin: 0;
 }
 
 .poem-sound-row {
@@ -3142,9 +3164,46 @@
   background: var(--surface);
 }
 
+/* Contents keeps the width it's given: long titles end in "…" instead of widening it. */
 .is-wide .writing-chapters {
-  flex: 0 0 250px;
-  padding: 12px 6px 10px 12px;
+  position: relative;
+  flex: 0 1 var(--contents-width, 260px);
+  min-width: 200px;
+  padding: 12px 6px 10px 6px;
+}
+
+/* Drag Contents' right edge to resize it. */
+.writing-contents-edge {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: -9px;
+  z-index: 2;
+  width: 12px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.writing-contents-edge::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.writing-contents-edge:hover::after,
+.writing-contents-edge:focus-visible::after,
+.writing-contents-edge.is-dragging::after {
+  background: var(--accent);
+}
+
+.writing-contents-edge:focus-visible {
+  outline: none;
 }
 
 .is-wide .writing-chapters-head {
