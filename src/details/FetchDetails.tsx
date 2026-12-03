@@ -174,6 +174,17 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     }
   };
 
+  /** After Keep: still on this book, with what it says now and nothing ticked. */
+  // Kept here with Keep (only offered with Previous and Next, where closing never moves on).
+  const kept = useRef(false);
+  const stay = () => {
+    kept.current = true;
+    setSaving(false);
+    setKeep(new Set());
+    setCover(false);
+    api.bookDetails(book.id).then(setDetails, () => undefined);
+  };
+
   // Shift: every detail from the one ticked last takes the same tick.
   const tickRange = useTickRange();
   const toggle = (field: string, shift = false) => {
@@ -194,7 +205,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     if (!step?.onMove || !canMove(dir)) return;
     const go = step.onMove;
     if (chosen && (keep.size || cover)) void save((changed) => go(dir, changed));
-    else go(dir, false);
+    else go(dir, kept.current);
   };
 
   return (
@@ -202,7 +213,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       className="dialog fetch-dialog"
       aria-label="Find details online"
       onKeyDown={(e) => {
-          if (e.key === "Escape") return onClose(false);
+          if (e.key === "Escape") return onClose(kept.current);
           // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
           if (step?.onMove && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
             e.preventDefault();
@@ -210,7 +221,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
           }
         }}
       closeOnEscape={false}
-      onClose={() => onClose(false)}
+      onClose={() => onClose(kept.current)}
     >
       <div className="details-head">
         <h2>Find details online</h2>
@@ -302,7 +313,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             )}
           </div>
           <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+            <button type="button" className="btn btn-quiet" onClick={() => onClose(kept.current)}>
               {step ? "Stop" : "Cancel"}
             </button>
             {step?.onMove ? (
@@ -412,6 +423,12 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             ) : step && (
               <button type="button" className="btn btn-quiet" disabled={saving} onClick={step.onSkip}>
                 {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
+              </button>
+            )}
+            {/* Going on to the next book is a choice, never forced (embre, 3 December): Keep saves and stays on this book. */}
+            {step?.onMove && step.at + 1 < step.of && (
+              <button type="button" className="btn" disabled={saving || (!keep.size && !cover)} onClick={() => void save(stay)}>
+                Keep
               </button>
             )}
             <button
