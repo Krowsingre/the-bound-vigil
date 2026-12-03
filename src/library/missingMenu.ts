@@ -30,6 +30,9 @@ export function openSource(book: Missing): boolean {
   return true;
 }
 
+/** A book can turn up twice on one site (another edition); the menu names each site once, first found. */
+const onePerSite = (links: SourceLink[] = []) => links.filter((link, i) => links.findIndex((l) => l.site === link.site) === i);
+
 export function missingMenu(
   book: Missing,
   toast: ShowToast,
@@ -47,7 +50,7 @@ export function missingMenu(
           () => toast("Couldn't copy the title and author."),
         ),
     },
-    ...(book.links ?? []).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
+    ...onePerSite(book.links).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
   ];
   // The site set in Attunement › Nexus; nothing built in, so no item until one is set (embre, 3 December).
   const site = bookSearchSite();
