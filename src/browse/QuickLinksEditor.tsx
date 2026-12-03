@@ -9,6 +9,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { addressFor, isAddress, readableAddress } from "./browserPrefs";
 import { SiteBadge } from "./SiteBadge";
+import { Dialog } from "../components/Dialog";
 
 /** A painting no Quick Link has yet, or any when all are taken. */
 export function freePainting(used: string[]): string {
@@ -57,86 +58,90 @@ export function QuickLinksEditor({ links, onChanged, onClose }: { links: QuickLi
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog quick-links-editor" role="dialog" aria-label="Edit Sigils" onKeyDown={(e) => e.key === "Escape" && (draft ? setDraft(null) : onClose())}>
-        <header className="catalogues-head">
-          <h2>{draft ? (draft.id ? "Change sigil" : "Add a sigil") : "Sigils"}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <Icon name="close" size={18} />
-          </button>
-        </header>
-        {draft ? (
-          <form
-            className="quick-link-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save();
-            }}
-          >
-            <label className="field">
-              <span>Name</span>
-              <input value={draft.title} maxLength={80} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Standard Ebooks" />
-            </label>
-            <label className="field">
-              <span>Address</span>
-              <input value={draft.url} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="standardebooks.org" />
-            </label>
-            <fieldset className="field">
-              <legend>Painting</legend>
-              <div className="picture-grid">
-                {GALLERY.map((g) => (
-                  <button key={g.name} type="button" aria-pressed={draft.picture === g.name} title={g.label} onClick={() => setDraft({ ...draft, picture: g.name })}>
-                    <img src={galleryUrl(g.name, "square") ?? undefined} alt={g.label} loading="lazy" draggable={false} />
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => setDraft(null)}>
-                Back
-              </button>
-              <button type="submit" className="btn btn-primary" disabled={busy || !draft.url.trim()}>
-                {draft.id ? "Save" : "Add"}
-              </button>
-            </div>
-          </form>
-        ) : (
-          <>
-            <ul className="browser-download-list quick-links-list">
-              {links.map((l, i) => (
-                <li key={l.id}>
-                  <button type="button" className="browser-history-open" onClick={() => setDraft({ id: l.id, title: l.title, url: l.url, picture: l.picture })} title={`Change ${l.title}`}>
-                    <SiteBadge url={l.url} title={l.title} size={24} />
-                    <span className="browser-download-name">
-                      <b>{l.title}</b>
-                      <span className="muted">{readableAddress(l.url)}</span>
-                    </span>
-                    {galleryUrl(l.picture, "square") && <img className="quick-links-thumb" src={galleryUrl(l.picture, "square")!} alt="" />}
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Edit ${l.title}`} title="Edit" disabled={busy} onClick={() => setDraft({ id: l.id, title: l.title, url: l.url, picture: l.picture })}>
-                    <Icon name="edit" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${l.title} up`} disabled={busy || i === 0} onClick={() => void run(() => api.moveQuickLink(l.id, i - 1))}>
-                    <Icon name="chevronUp" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Move ${l.title} down`} disabled={busy || i === links.length - 1} onClick={() => void run(() => api.moveQuickLink(l.id, i + 1))}>
-                    <Icon name="chevronDown" size={16} />
-                  </button>
-                  <button type="button" className="icon-btn" aria-label={`Take ${l.title} off`} disabled={busy} onClick={() => void run(() => api.removeQuickLink(l.id))}>
-                    <Icon name="trash" size={16} />
-                  </button>
-                </li>
+    <Dialog
+      className="dialog quick-links-editor"
+      aria-label="Edit Sigils"
+      onKeyDown={(e) => e.key === "Escape" && (draft ? setDraft(null) : onClose())}
+      closeOnEscape={false}
+      onClose={onClose}
+    >
+      <header className="catalogues-head">
+        <h2>{draft ? (draft.id ? "Change sigil" : "Add a sigil") : "Sigils"}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      {draft ? (
+        <form
+          className="quick-link-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          <label className="field">
+            <span>Name</span>
+            <input value={draft.title} maxLength={80} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="Standard Ebooks" />
+          </label>
+          <label className="field">
+            <span>Address</span>
+            <input value={draft.url} inputMode="url" autoCapitalize="off" spellCheck={false} onChange={(e) => setDraft({ ...draft, url: e.target.value })} placeholder="standardebooks.org" />
+          </label>
+          <fieldset className="field">
+            <legend>Painting</legend>
+            <div className="picture-grid">
+              {GALLERY.map((g) => (
+                <button key={g.name} type="button" aria-pressed={draft.picture === g.name} title={g.label} onClick={() => setDraft({ ...draft, picture: g.name })}>
+                  <img src={galleryUrl(g.name, "square") ?? undefined} alt={g.label} loading="lazy" draggable={false} />
+                </button>
               ))}
-            </ul>
-            {links.length === 0 && <p className="muted">No sigils yet.</p>}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-primary" onClick={() => setDraft({ id: null, title: "", url: "", picture: freePainting(links.map((l) => l.picture)) })}>
-                <Icon name="plus" size={15} /> Add a sigil
-              </button>
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          </fieldset>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setDraft(null)}>
+              Back
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || !draft.url.trim()}>
+              {draft.id ? "Save" : "Add"}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <ul className="browser-download-list quick-links-list">
+            {links.map((l, i) => (
+              <li key={l.id}>
+                <button type="button" className="browser-history-open" onClick={() => setDraft({ id: l.id, title: l.title, url: l.url, picture: l.picture })} title={`Change ${l.title}`}>
+                  <SiteBadge url={l.url} title={l.title} size={24} />
+                  <span className="browser-download-name">
+                    <b>{l.title}</b>
+                    <span className="muted">{readableAddress(l.url)}</span>
+                  </span>
+                  {galleryUrl(l.picture, "square") && <img className="quick-links-thumb" src={galleryUrl(l.picture, "square")!} alt="" />}
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Edit ${l.title}`} title="Edit" disabled={busy} onClick={() => setDraft({ id: l.id, title: l.title, url: l.url, picture: l.picture })}>
+                  <Icon name="edit" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Move ${l.title} up`} disabled={busy || i === 0} onClick={() => void run(() => api.moveQuickLink(l.id, i - 1))}>
+                  <Icon name="chevronUp" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Move ${l.title} down`} disabled={busy || i === links.length - 1} onClick={() => void run(() => api.moveQuickLink(l.id, i + 1))}>
+                  <Icon name="chevronDown" size={16} />
+                </button>
+                <button type="button" className="icon-btn" aria-label={`Take ${l.title} off`} disabled={busy} onClick={() => void run(() => api.removeQuickLink(l.id))}>
+                  <Icon name="trash" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {links.length === 0 && <p className="muted">No sigils yet.</p>}
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setDraft({ id: null, title: "", url: "", picture: freePainting(links.map((l) => l.picture)) })}>
+              <Icon name="plus" size={15} /> Add a sigil
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }

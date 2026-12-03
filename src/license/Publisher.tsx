@@ -10,6 +10,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { api } from "../api";
 import type { LicenseView } from "../api/types";
 import { canBuyIn, OwnerCode, PurchaseLinks, shopName, useLicense } from "./License";
+import { Dialog } from "../components/Dialog";
 
 interface PublisherContext {
   /** Whether the publishing tools can be used now. */
@@ -125,24 +126,22 @@ function PublisherOffer({ tool, license, onClose }: { tool: string; license: Lic
   const { busy } = useLicense();
   const canBuy = canBuyIn(license);
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog publisher-offer" role="dialog" aria-label="TBV Publisher" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-        <p className="publisher-offer-kicker">{tool}</p>
-        <h2>Part of TBV Publisher</h2>
-        <p className="muted dialog-lede">Everything you need to publish, on top of all of TBV. Your writing and exports to EPUB, Word and text stay free to use either way.</p>
-        <PublisherTools />
-        {canBuy ? (
-          <PublisherPlans license={license} onDone={onClose} />
-        ) : (
-          <p className="muted">This copy didn't come from a store, so Publisher can't be bought in it. Get The Bound Vigil from {shopName("microsoft")}.</p>
-        )}
-        <OwnerCode />
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>
-            Not now
-          </button>
-        </div>
+    <Dialog className="dialog publisher-offer" aria-label="TBV Publisher" onClose={() => { if (!busy) onClose(); }}>
+      <p className="publisher-offer-kicker">{tool}</p>
+      <h2>Part of TBV Publisher</h2>
+      <p className="muted dialog-lede">Everything you need to publish, on top of all of TBV. Your writing and exports to EPUB, Word and text stay free to use either way.</p>
+      <PublisherTools />
+      {canBuy ? (
+        <PublisherPlans license={license} onDone={onClose} />
+      ) : (
+        <p className="muted">This copy didn't come from a store, so Publisher can't be bought in it. Get The Bound Vigil from {shopName("microsoft")}.</p>
+      )}
+      <OwnerCode />
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>
+          Not now
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

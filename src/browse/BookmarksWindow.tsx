@@ -16,6 +16,7 @@ import { readBookmarkHtml, writeBookmarkTree } from "./bookmarkHtml";
 import { SiteBadge } from "./SiteBadge";
 import { useBookmarkDrag, type Drop } from "./useBookmarkDrag";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 const LAST_FOLDER = "tbv.bookmarks.folder";
 const FOLDED = "tbv.bookmarks.folded";
@@ -542,31 +543,36 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
         </section>
       </div>
       {deleting && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && setDeleting(null)}>
-          <div className="dialog confirm-dialog" role="alertdialog" aria-label={"Delete " + deleting.name} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setDeleting(null))}>
-            <h2>Delete “{deleting.name}”?</h2>
-            <p className="muted">
-              {countIn(deleting.id) || inFolder(deleting.id).length
-                ? `It holds ${countIn(deleting.id) === 1 ? "1 bookmark" : `${countIn(deleting.id)} bookmarks`}${inFolder(deleting.id).length ? " and folders" : ""}. You can delete them too, or keep them and move them up a level.`
-                : "It's empty."}
-            </p>
-            <div className="dialog-actions bookmark-delete-actions">
-              <button type="button" className="btn btn-quiet" autoFocus onClick={() => setDeleting(null)}>Cancel</button>
-              {(countIn(deleting.id) > 0 || inFolder(deleting.id).length > 0) && (
-                <button type="button" className="btn btn-quiet" onClick={() => {
-                  const f = deleting;
-                  setDeleting(null);
-                  undoable(`Deleted ${f.name}; what was in it moved up.`, () => api.deleteBookmarkFolder(f.id, true));
-                }}>Keep what's in it</button>
-              )}
-              <button type="button" className="btn btn-danger" onClick={() => {
+        <Dialog
+          className="dialog confirm-dialog"
+          role="alertdialog"
+          aria-label={"Delete " + deleting.name}
+          onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setDeleting(null))}
+          closeOnEscape={false}
+          onClose={() => setDeleting(null)}
+        >
+          <h2>Delete “{deleting.name}”?</h2>
+          <p className="muted">
+            {countIn(deleting.id) || inFolder(deleting.id).length
+              ? `It holds ${countIn(deleting.id) === 1 ? "1 bookmark" : `${countIn(deleting.id)} bookmarks`}${inFolder(deleting.id).length ? " and folders" : ""}. You can delete them too, or keep them and move them up a level.`
+              : "It's empty."}
+          </p>
+          <div className="dialog-actions bookmark-delete-actions">
+            <button type="button" className="btn btn-quiet" autoFocus onClick={() => setDeleting(null)}>Cancel</button>
+            {(countIn(deleting.id) > 0 || inFolder(deleting.id).length > 0) && (
+              <button type="button" className="btn btn-quiet" onClick={() => {
                 const f = deleting;
                 setDeleting(null);
-                undoable(`Deleted ${f.name}.`, () => api.deleteBookmarkFolder(f.id, false));
-              }}>{countIn(deleting.id) || inFolder(deleting.id).length ? "Delete it all" : "Delete"}</button>
-            </div>
+                undoable(`Deleted ${f.name}; what was in it moved up.`, () => api.deleteBookmarkFolder(f.id, true));
+              }}>Keep what's in it</button>
+            )}
+            <button type="button" className="btn btn-danger" onClick={() => {
+              const f = deleting;
+              setDeleting(null);
+              undoable(`Deleted ${f.name}.`, () => api.deleteBookmarkFolder(f.id, false));
+            }}>{countIn(deleting.id) || inFolder(deleting.id).length ? "Delete it all" : "Delete"}</button>
           </div>
-        </div>
+        </Dialog>
       )}
     </Panel>
   );
@@ -574,17 +580,15 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
 
 export function Panel({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={"dialog browser-history" + (wide ? " bookmarks-wide" : "")} role="dialog" aria-label={title} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <header className="catalogues-head">
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <Icon name="close" size={18} />
-          </button>
-        </header>
-        {children}
-      </div>
-    </div>
+    <Dialog className={"dialog browser-history" + (wide ? " bookmarks-wide" : "")} aria-label={title} onClose={onClose}>
+      <header className="catalogues-head">
+        <h2>{title}</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </header>
+      {children}
+    </Dialog>
   );
 }
 

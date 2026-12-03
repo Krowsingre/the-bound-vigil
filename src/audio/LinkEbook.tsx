@@ -9,6 +9,7 @@ import { BookCover } from "../components/BookCover";
 import { useToast } from "../components/Toast";
 import { isAudio, isDocument } from "../lib/queryBooks";
 import { lookForPairs } from "../readAlong/lineUp";
+import { Dialog } from "../components/Dialog";
 
 const fold = (text: string) =>
   text
@@ -87,50 +88,43 @@ export function PairDialog({ book, onClose }: { book: BookPreview; onClose: (oth
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        className="dialog link-ebook"
-        role="dialog"
-        aria-label={listening ? "Pair with an ebook or document" : "Pair with an audiobook"}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-      >
-        <h2>{listening ? "Read along with an ebook or document" : "Listen along with an audiobook"}</h2>
-        <p className="muted add-dialog-book">
-          {listening
-            ? `Choose the ebook or document of “${book.title}”. While it plays, an ebook follows along page by page.`
-            : `Choose the audiobook of “${book.title}”. While it plays, ${isDocument(book.format) ? "you turn the pages yourself." : "the book follows along page by page."}`}
-        </p>
-        {(listening || isDocument(book.format)) && <p className="muted add-dialog-book">{DOCUMENT_PAIR_NOTE}</p>}
-        <label className="field">
-          <span>{listening ? "Search your books and documents" : "Search your audiobooks"}</span>
-          <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} />
-        </label>
-        <div className="fetch-results">
-          {books === null ? (
-            <div className="library-loading" aria-label="Searching" />
-          ) : books.length === 0 ? (
-            <p className="muted">
-              {listening ? "No books or documents match." : "No audiobooks match."} Import it first, or try fewer words.
-            </p>
-          ) : (
-            books.map((b) => (
-              <button key={b.id} type="button" className="fetch-result" onClick={() => void link(b)}>
-                <BookCover book={b} size="s" />
-                <span className="fetch-result-text">
-                  <strong>{b.title}</strong>
-                  <span className="muted">{[b.authors.map((a) => authorName(a, b.audioType)).join(", "), b.format.toUpperCase()].filter(Boolean).join(" · ")}</span>
-                </span>
-              </button>
-            ))
-          )}
-        </div>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => onClose()}>
-            Cancel
-          </button>
-        </div>
+    <Dialog className="dialog link-ebook" aria-label={listening ? "Pair with an ebook or document" : "Pair with an audiobook"} onClose={onClose}>
+      <h2>{listening ? "Read along with an ebook or document" : "Listen along with an audiobook"}</h2>
+      <p className="muted add-dialog-book">
+        {listening
+          ? `Choose the ebook or document of “${book.title}”. While it plays, an ebook follows along page by page.`
+          : `Choose the audiobook of “${book.title}”. While it plays, ${isDocument(book.format) ? "you turn the pages yourself." : "the book follows along page by page."}`}
+      </p>
+      {(listening || isDocument(book.format)) && <p className="muted add-dialog-book">{DOCUMENT_PAIR_NOTE}</p>}
+      <label className="field">
+        <span>{listening ? "Search your books and documents" : "Search your audiobooks"}</span>
+        <input autoFocus value={search} onChange={(e) => setSearch(e.target.value)} />
+      </label>
+      <div className="fetch-results">
+        {books === null ? (
+          <div className="library-loading" aria-label="Searching" />
+        ) : books.length === 0 ? (
+          <p className="muted">
+            {listening ? "No books or documents match." : "No audiobooks match."} Import it first, or try fewer words.
+          </p>
+        ) : (
+          books.map((b) => (
+            <button key={b.id} type="button" className="fetch-result" onClick={() => void link(b)}>
+              <BookCover book={b} size="s" />
+              <span className="fetch-result-text">
+                <strong>{b.title}</strong>
+                <span className="muted">{[b.authors.map((a) => authorName(a, b.audioType)).join(", "), b.format.toUpperCase()].filter(Boolean).join(" · ")}</span>
+              </span>
+            </button>
+          ))
+        )}
       </div>
-    </div>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => onClose()}>
+          Cancel
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

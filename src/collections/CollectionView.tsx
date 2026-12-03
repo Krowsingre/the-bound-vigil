@@ -23,6 +23,7 @@ import { bookCount, KIND_LABEL, SMART_INFO } from "./collectionInfo";
 import { saveSort, savedSort, SHOW_OPTIONS, SORT_OPTIONS, viewCompendium, type CompendiumShow, type CompendiumSort } from "./compendiumView";
 import { describeRules } from "./rules";
 import { SearchBox } from "../components/SearchBox";
+import { Dialog } from "../components/Dialog";
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -414,45 +415,43 @@ function AddBooksDialog({
     setPicked(pickRange(picked, (books ?? []).filter((b) => !already.has(b.id)).map((b) => b.id), id, shift));
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="dialog add-books-dialog" role="dialog" aria-label={`Add books to ${collectionName}`} onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-        <h2>Add books to {collectionName}</h2>
-        <label className="search add-books-search">
-          <Icon name="search" size={16} />
-          <SearchBox autoFocus placeholder="Search your library…" value={search} onValue={setSearch} aria-label="Search your library" />
-        </label>
-        <ul className="add-books-list">
-          {books === null ? (
-            <li className="library-loading" aria-busy="true" />
-          ) : books.length === 0 ? (
-            <li className="muted">No books match.</li>
-          ) : (
-            books.map((b) => {
-              const inIt = already.has(b.id);
-              return (
-                <li key={b.id}>
-                  <label className={`add-book${inIt ? " is-in" : ""}`}>
-                    <input type="checkbox" checked={inIt || picked.has(b.id)} disabled={inIt} onChange={(e) => toggle(b.id, withShift(e))} />
-                    <BookCover book={b} size="s" />
-                    <span className="add-book-text">
-                      <span className="add-book-title">{b.title}</span>
-                      <span className="muted">{inIt ? "Already in this collection" : authorLine(b.authors)}</span>
-                    </span>
-                  </label>
-                </li>
-              );
-            })
-          )}
-        </ul>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" disabled={picked.size === 0} onClick={() => onAdd([...picked])}>
-            {picked.size ? `Add ${bookCount(picked.size)}` : "Add books"}
-          </button>
-        </div>
+    <Dialog className="dialog add-books-dialog" aria-label={`Add books to ${collectionName}`} onClose={onCancel}>
+      <h2>Add books to {collectionName}</h2>
+      <label className="search add-books-search">
+        <Icon name="search" size={16} />
+        <SearchBox autoFocus placeholder="Search your library…" value={search} onValue={setSearch} aria-label="Search your library" />
+      </label>
+      <ul className="add-books-list">
+        {books === null ? (
+          <li className="library-loading" aria-busy="true" />
+        ) : books.length === 0 ? (
+          <li className="muted">No books match.</li>
+        ) : (
+          books.map((b) => {
+            const inIt = already.has(b.id);
+            return (
+              <li key={b.id}>
+                <label className={`add-book${inIt ? " is-in" : ""}`}>
+                  <input type="checkbox" checked={inIt || picked.has(b.id)} disabled={inIt} onChange={(e) => toggle(b.id, withShift(e))} />
+                  <BookCover book={b} size="s" />
+                  <span className="add-book-text">
+                    <span className="add-book-title">{b.title}</span>
+                    <span className="muted">{inIt ? "Already in this collection" : authorLine(b.authors)}</span>
+                  </span>
+                </label>
+              </li>
+            );
+          })
+        )}
+      </ul>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={picked.size === 0} onClick={() => onAdd([...picked])}>
+          {picked.size ? `Add ${bookCount(picked.size)}` : "Add books"}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

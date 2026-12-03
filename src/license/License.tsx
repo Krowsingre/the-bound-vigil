@@ -10,6 +10,7 @@ import type { LicensePlan, LicenseView } from "../api/types";
 import emblem from "../assets/emblem.svg?raw";
 import { useToast } from "../components/Toast";
 import { startupStep } from "../splash/startup";
+import { Dialog } from "../components/Dialog";
 
 /** TBV's own Terms of Use and License Agreement, in place of each store's standard one. */
 export const TERMS = "https://krowsingre.github.io/the-bound-vigil/terms/";
@@ -103,34 +104,32 @@ function KeepsChargingWarning({ license, plan, onGo, onCancel }: { license: Lice
   const sub = currentSubscription(license);
   const store = license.shop === "apple" ? "Apple" : "Microsoft";
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="dialog subscription-warning" role="alertdialog" aria-label="Your subscription keeps charging" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-        <h2>Your subscription will keep charging you</h2>
-        <p>
-          You're on the <b>{sub.name}</b>. Buying {PLAN_NAMES[plan]} <b>does not cancel it</b>. {store} will keep charging you <b>{sub.charge}</b> until you cancel it yourself.
-        </p>
-        <ul className="subscription-warning-list">
-          <li>Neither The Bound Vigil nor {shopName(license.shop)} cancels it for you.</li>
-          <li>What you've already paid for the subscription isn't refunded or taken off this price.</li>
-          <li>To stop it, cancel it in {whereToCancel(license.shop)}. You can do that now, before buying, and keep using TBV until the time you've paid for runs out.</li>
-        </ul>
-        <label className="check-row">
-          <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-          <span>I understand my current subscription keeps charging me until I cancel it myself.</span>
-        </label>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => void openExternal(SUBSCRIPTIONS[license.shop])}>
-            Open my subscriptions
-          </button>
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
-            Don't buy
-          </button>
-          <button type="button" className="btn btn-primary" disabled={!understood} onClick={onGo}>
-            {understood ? "Continue to payment" : "Tick the box to continue"}
-          </button>
-        </div>
+    <Dialog className="dialog subscription-warning" role="alertdialog" aria-label="Your subscription keeps charging" onClose={onCancel}>
+      <h2>Your subscription will keep charging you</h2>
+      <p>
+        You're on the <b>{sub.name}</b>. Buying {PLAN_NAMES[plan]} <b>does not cancel it</b>. {store} will keep charging you <b>{sub.charge}</b> until you cancel it yourself.
+      </p>
+      <ul className="subscription-warning-list">
+        <li>Neither The Bound Vigil nor {shopName(license.shop)} cancels it for you.</li>
+        <li>What you've already paid for the subscription isn't refunded or taken off this price.</li>
+        <li>To stop it, cancel it in {whereToCancel(license.shop)}. You can do that now, before buying, and keep using TBV until the time you've paid for runs out.</li>
+      </ul>
+      <label className="check-row">
+        <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
+        <span>I understand my current subscription keeps charging me until I cancel it myself.</span>
+      </label>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => void openExternal(SUBSCRIPTIONS[license.shop])}>
+          Open my subscriptions
+        </button>
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Don't buy
+        </button>
+        <button type="button" className="btn btn-primary" disabled={!understood} onClick={onGo}>
+          {understood ? "Continue to payment" : "Tick the box to continue"}
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

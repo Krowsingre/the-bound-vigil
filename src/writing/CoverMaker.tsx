@@ -12,6 +12,7 @@ import { CanvaLink } from "./CanvaLink";
 import { keepCoverPicture, keepDesign, keptCoverPicture, keptDesign } from "./coverStore";
 import { useShortcuts } from "../lib/shortcuts";
 import { readExport } from "./epub";
+import { Dialog } from "../components/Dialog";
 
 export const COVER_WIDTH = 1600;
 export const COVER_HEIGHT = 2560;
@@ -546,294 +547,135 @@ export function CoverMaker({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog cover-maker"
-        role="dialog"
-        aria-label="Make a cover"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog cover-maker"
+      aria-label="Make a cover"
+      onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <h2>Make a cover</h2>
-        <div className="cover-maker-templates" role="radiogroup" aria-label="Start from a look">
-          {COVER_TEMPLATES.map((t) => (
-            <div key={t.name} className="cover-maker-template-item">
-              <TemplatePreview
-                design={{ ...design, ...t.design, picture: design.picture }}
-                picked={false}
-                onPick={() => set({ ...t.design })}
-              />
-              <span>{t.name}</span>
-            </div>
-          ))}
-        </div>
-        <div className="cover-maker-grid">
-          <div className="cover-maker-stage">
-            <div className="cover-maker-canvas">
-              <canvas ref={canvas} className="cover-maker-preview" aria-label="The cover as it will look" />
-              {guides.x && <span className="cover-maker-guide across" aria-hidden="true" />}
-              {guides.y && <span className="cover-maker-guide down" aria-hidden="true" />}
-              {gaps.map((g, i) => (
-                <span
-                  key={i}
-                  className={`cover-maker-gap ${g.axis}`}
-                  aria-hidden="true"
-                  style={
-                    g.axis === "y"
-                      ? { top: `${g.a * 100}%`, height: `${(g.b - g.a) * 100}%`, left: `${g.at * 100}%` }
-                      : { left: `${g.a * 100}%`, width: `${(g.b - g.a) * 100}%`, top: `${g.at * 100}%` }
-                  }
-                />
-              ))}
-              {boxes &&
-                shown.map((block) => {
-                  const box = boxOf(block)!;
-                  return (
-                    <div
-                      key={block}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`${BLOCK_LABEL[block]}: drag to move, or use the arrow keys`}
-                      aria-pressed={selected.includes(block)}
-                      className={`cover-maker-block${selected.includes(block) ? " selected" : ""}`}
-                      style={{
-                        left: `${((box.x - 20) / COVER_WIDTH) * 100}%`,
-                        top: `${((box.y - 20) / boxes.height) * 100}%`,
-                        width: `${((box.width + 40) / COVER_WIDTH) * 100}%`,
-                        height: `${((box.height + 40) / boxes.height) * 100}%`,
-                      }}
-                      onPointerDown={(e) => pickUp(block, e)}
-                      onPointerMove={move}
-                      onPointerUp={letGo}
-                      onPointerCancel={letGo}
-                      onKeyDown={nudge}
-                      // Tabbing to a block picks it, unless it's already among those picked.
-                      onFocus={() => setSelected((s) => (s.includes(block) ? s : [block]))}
-                      onDoubleClick={() => {
-                        setSelected([block]);
-                        requestAnimationFrame(() => textBox.current?.focus());
-                      }}
-                    />
-                  );
-                })}
-            </div>
-            <p className="muted cover-maker-tip">
-              {keys
-                ? "Drag the words to move them. Hold Shift to move straight across or straight up and down. Ctrl-click (⌘ on a Mac) picks more than one. They snap to the middle and to even spacing; hold Alt to stop that."
-                : "Drag the words to move them. All picks every block to move together. They snap to the middle and to even spacing."}
-            </p>
-            <div className="cover-maker-centre">
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => centre("x")}>
-                Centre across
-              </button>
-              <button type="button" className="btn btn-quiet btn-small" onClick={() => centre("y")}>
-                Centre up and down
-              </button>
-            </div>
-            {moved && (
-              <button type="button" className="link-btn" onClick={() => set({ places: {} })}>
-                Put the words back in place
-              </button>
-            )}
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>Make a cover</h2>
+      <div className="cover-maker-templates" role="radiogroup" aria-label="Start from a look">
+        {COVER_TEMPLATES.map((t) => (
+          <div key={t.name} className="cover-maker-template-item">
+            <TemplatePreview
+              design={{ ...design, ...t.design, picture: design.picture }}
+              picked={false}
+              onPick={() => set({ ...t.design })}
+            />
+            <span>{t.name}</span>
           </div>
-          <div className="cover-maker-fields">
-            <div className="segmented" role="radiogroup" aria-label="Which words to change">
-              {BLOCKS.map((block) => (
-                <button key={block} type="button" role="radio" aria-checked={!several && primary === block} onClick={() => choose([block])}>
-                  {BLOCK_LABEL[block]}
-                </button>
-              ))}
-              <button type="button" role="radio" aria-checked={selected.length === shown.length && several} onClick={() => choose(shown)}>
-                All
-              </button>
-            </div>
-            {BLOCKS.filter((b) => selected.includes(b)).map((block) =>
-              block === "title" ? (
-                <label className="field" key={block}>
-                  <span>Title</span>
-                  <textarea ref={primary === block ? textBox : undefined} rows={2} value={design.title} onChange={(e) => set({ title: e.target.value })} maxLength={200} />
-                  <span className="settings-row-hint">Press Enter to start a new line.</span>
-                </label>
-              ) : (
-                <label className="field" key={block}>
-                  {block === "author" ? <AuthorLabel /> : <span>{BLOCK_LABEL[block]}</span>}
-                  <input
-                    ref={primary === block ? textBox : undefined}
-                    value={textOf[block].value}
-                    placeholder={block === "series" ? "None, e.g. Book One of The Ash Saga" : block === "subtitle" ? "None" : undefined}
-                    onChange={(e) => textOf[block].set(e.target.value)}
-                    maxLength={200}
-                  />
-                  {block === "series" && !seriesLine && <span className="settings-row-hint">Set the series and its number in Book details to fill this in.</span>}
-                </label>
-              ),
-            )}
-            <div className="cover-maker-format" aria-label={several ? "How the picked words look" : `How the ${BLOCK_LABEL[primary].toLowerCase()} looks`} role="group">
-              <label className="field">
-                <span>Lettering</span>
-                <select value={style.font ?? ""} onChange={(e) => setStyle({ font: (e.target.value || undefined) as CoverTextStyle["font"] })}>
-                  <option value="">Same as the cover ({COVER_FONTS.find((f) => f.value === design.font)?.label})</option>
-                  {COVER_FONTS.map((f) => (
-                    <option key={f.value} value={f.value}>
-                      {f.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="field">
-                <span>Size</span>
-                <div className="cover-maker-size">
-                  <input
-                    type="range"
-                    aria-label={`${BLOCK_LABEL[primary]} size`}
-                    min={sizeRange.min}
-                    max={sizeRange.max}
-                    step={2}
-                    value={style.size ?? sizeRange.auto}
-                    onChange={(e) => setStyle({ size: Number(e.target.value) })}
-                  />
-                  <button type="button" className="btn btn-quiet btn-small" disabled={style.size === undefined} onClick={() => setStyle({ size: undefined })}>
-                    {primary === "title" ? "Fit" : "Match title"}
-                  </button>
-                </div>
-              </div>
-              <div className="cover-maker-toggles">
-                <button
-                  type="button"
-                  className="cover-maker-toggle"
-                  aria-pressed={style.bold ?? primary === "title"}
-                  aria-label="Bold"
-                  title="Bold"
-                  onClick={() => setStyle({ bold: !(style.bold ?? primary === "title") })}
-                >
-                  <b>B</b>
-                </button>
-                <button type="button" className="cover-maker-toggle" aria-pressed={!!style.italic} aria-label="Italic" title="Italic" onClick={() => setStyle({ italic: !style.italic })}>
-                  <i>I</i>
-                </button>
-                <button type="button" className="cover-maker-toggle" aria-pressed={upper} aria-label="Capitals" title="Capitals" onClick={() => setStyle({ upper: !upper })}>
-                  AA
-                </button>
-                <span className="cover-maker-toggle-gap" />
-                {(
-                  [
-                    ["left", "Left"],
-                    ["center", "Centre"],
-                    ["right", "Right"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="cover-maker-toggle"
-                    aria-pressed={(style.align ?? "center") === value}
-                    aria-label={`Line up ${label.toLowerCase()}`}
-                    title={`Line up ${label.toLowerCase()}`}
-                    onClick={() => setStyle({ align: value })}
-                  >
-                    <span className={`cover-maker-align ${value}`} aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <div className="field">
-                <span>Colour</span>
-                <div className="cover-maker-swatches" role="radiogroup" aria-label={`${BLOCK_LABEL[primary]} colour`}>
-                  <button type="button" role="radio" aria-checked={!style.colour} className="btn btn-quiet btn-small" onClick={() => setStyle({ colour: undefined })}>
-                    Automatic
-                  </button>
-                  {COLOURS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      role="radio"
-                      aria-checked={style.colour === c}
-                      aria-label={c}
-                      className="cover-maker-colour"
-                      style={{ background: c }}
-                      onClick={() => setStyle({ colour: c })}
-                    />
-                  ))}
-                  <input
-                    type="color"
-                    className="cover-maker-colour-pick"
-                    aria-label="Another colour"
-                    title="Another colour"
-                    value={style.colour ?? "#f5f1ea"}
-                    onChange={(e) => setStyle({ colour: e.target.value })}
-                  />
-                </div>
-              </div>
-              {selected.includes("title") && (
-                <label className="check-row">
-                  <input type="checkbox" checked={design.rule !== false} onChange={(e) => set({ rule: e.target.checked })} />
-                  <span>A short line under the title</span>
-                </label>
-              )}
-            </div>
-            <div className="field">
-              <span>Background</span>
-              <div className="cover-maker-swatches" role="radiogroup" aria-label="Background colour">
-                {BACKGROUNDS.map((b, i) => (
-                  <button
-                    key={b.name}
-                    type="button"
-                    role="radio"
-                    aria-checked={!design.picture && design.background === i}
-                    aria-label={b.name}
-                    title={b.name}
-                    className="cover-maker-swatch"
-                    style={{ background: `linear-gradient(${b.top}, ${b.bottom})` }}
-                    onClick={() => {
-                      if (design.picture) void keepCoverPicture(project.id, null);
-                      set({ background: i, picture: null });
-                    }}
-                  />
-                ))}
-              </div>
-              <span className="cover-maker-picture">
-                <button type="button" className="btn btn-quiet btn-small" onClick={() => picking.current?.click()}>
-                  {design.picture ? "Change picture" : "Use a picture of my own"}
-                </button>
-                {design.picture && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      pictureFile.current = null;
-                      void keepCoverPicture(project.id, null);
-                      set({ picture: null });
-                    }}
-                  >
-                    Remove picture
-                  </button>
-                )}
-              </span>
-              <input
-                ref={picking}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    pictureFile.current = file;
-                    void keepCoverPicture(project.id, file);
-                    set({ picture: URL.createObjectURL(file) });
-                  }
-                  e.target.value = "";
-                }}
+        ))}
+      </div>
+      <div className="cover-maker-grid">
+        <div className="cover-maker-stage">
+          <div className="cover-maker-canvas">
+            <canvas ref={canvas} className="cover-maker-preview" aria-label="The cover as it will look" />
+            {guides.x && <span className="cover-maker-guide across" aria-hidden="true" />}
+            {guides.y && <span className="cover-maker-guide down" aria-hidden="true" />}
+            {gaps.map((g, i) => (
+              <span
+                key={i}
+                className={`cover-maker-gap ${g.axis}`}
+                aria-hidden="true"
+                style={
+                  g.axis === "y"
+                    ? { top: `${g.a * 100}%`, height: `${(g.b - g.a) * 100}%`, left: `${g.at * 100}%` }
+                    : { left: `${g.a * 100}%`, width: `${(g.b - g.a) * 100}%`, top: `${g.at * 100}%` }
+                }
               />
-            </div>
+            ))}
+            {boxes &&
+              shown.map((block) => {
+                const box = boxOf(block)!;
+                return (
+                  <div
+                    key={block}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${BLOCK_LABEL[block]}: drag to move, or use the arrow keys`}
+                    aria-pressed={selected.includes(block)}
+                    className={`cover-maker-block${selected.includes(block) ? " selected" : ""}`}
+                    style={{
+                      left: `${((box.x - 20) / COVER_WIDTH) * 100}%`,
+                      top: `${((box.y - 20) / boxes.height) * 100}%`,
+                      width: `${((box.width + 40) / COVER_WIDTH) * 100}%`,
+                      height: `${((box.height + 40) / boxes.height) * 100}%`,
+                    }}
+                    onPointerDown={(e) => pickUp(block, e)}
+                    onPointerMove={move}
+                    onPointerUp={letGo}
+                    onPointerCancel={letGo}
+                    onKeyDown={nudge}
+                    // Tabbing to a block picks it, unless it's already among those picked.
+                    onFocus={() => setSelected((s) => (s.includes(block) ? s : [block]))}
+                    onDoubleClick={() => {
+                      setSelected([block]);
+                      requestAnimationFrame(() => textBox.current?.focus());
+                    }}
+                  />
+                );
+              })}
+          </div>
+          <p className="muted cover-maker-tip">
+            {keys
+              ? "Drag the words to move them. Hold Shift to move straight across or straight up and down. Ctrl-click (⌘ on a Mac) picks more than one. They snap to the middle and to even spacing; hold Alt to stop that."
+              : "Drag the words to move them. All picks every block to move together. They snap to the middle and to even spacing."}
+          </p>
+          <div className="cover-maker-centre">
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => centre("x")}>
+              Centre across
+            </button>
+            <button type="button" className="btn btn-quiet btn-small" onClick={() => centre("y")}>
+              Centre up and down
+            </button>
+          </div>
+          {moved && (
+            <button type="button" className="link-btn" onClick={() => set({ places: {} })}>
+              Put the words back in place
+            </button>
+          )}
+        </div>
+        <div className="cover-maker-fields">
+          <div className="segmented" role="radiogroup" aria-label="Which words to change">
+            {BLOCKS.map((block) => (
+              <button key={block} type="button" role="radio" aria-checked={!several && primary === block} onClick={() => choose([block])}>
+                {BLOCK_LABEL[block]}
+              </button>
+            ))}
+            <button type="button" role="radio" aria-checked={selected.length === shown.length && several} onClick={() => choose(shown)}>
+              All
+            </button>
+          </div>
+          {BLOCKS.filter((b) => selected.includes(b)).map((block) =>
+            block === "title" ? (
+              <label className="field" key={block}>
+                <span>Title</span>
+                <textarea ref={primary === block ? textBox : undefined} rows={2} value={design.title} onChange={(e) => set({ title: e.target.value })} maxLength={200} />
+                <span className="settings-row-hint">Press Enter to start a new line.</span>
+              </label>
+            ) : (
+              <label className="field" key={block}>
+                {block === "author" ? <AuthorLabel /> : <span>{BLOCK_LABEL[block]}</span>}
+                <input
+                  ref={primary === block ? textBox : undefined}
+                  value={textOf[block].value}
+                  placeholder={block === "series" ? "None, e.g. Book One of The Ash Saga" : block === "subtitle" ? "None" : undefined}
+                  onChange={(e) => textOf[block].set(e.target.value)}
+                  maxLength={200}
+                />
+                {block === "series" && !seriesLine && <span className="settings-row-hint">Set the series and its number in Book details to fill this in.</span>}
+              </label>
+            ),
+          )}
+          <div className="cover-maker-format" aria-label={several ? "How the picked words look" : `How the ${BLOCK_LABEL[primary].toLowerCase()} looks`} role="group">
             <label className="field">
-              <span>Lettering for the cover</span>
-              <select value={design.font} onChange={(e) => set({ font: e.target.value as CoverDesign["font"] })}>
+              <span>Lettering</span>
+              <select value={style.font ?? ""} onChange={(e) => setStyle({ font: (e.target.value || undefined) as CoverTextStyle["font"] })}>
+                <option value="">Same as the cover ({COVER_FONTS.find((f) => f.value === design.font)?.label})</option>
                 {COVER_FONTS.map((f) => (
                   <option key={f.value} value={f.value}>
                     {f.label}
@@ -842,70 +684,227 @@ export function CoverMaker({
               </select>
             </label>
             <div className="field">
-              <span>Words</span>
-              <div className="segmented" role="radiogroup" aria-label="Where the words sit">
-                {(
-                  [
-                    ["top", "Top"],
-                    ["middle", "Middle"],
-                    ["bottom", "Bottom"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button key={value} type="button" role="radio" aria-checked={!moved && design.layout === value} onClick={() => set({ layout: value, places: {} })}>
-                    {label}
-                  </button>
-                ))}
+              <span>Size</span>
+              <div className="cover-maker-size">
+                <input
+                  type="range"
+                  aria-label={`${BLOCK_LABEL[primary]} size`}
+                  min={sizeRange.min}
+                  max={sizeRange.max}
+                  step={2}
+                  value={style.size ?? sizeRange.auto}
+                  onChange={(e) => setStyle({ size: Number(e.target.value) })}
+                />
+                <button type="button" className="btn btn-quiet btn-small" disabled={style.size === undefined} onClick={() => setStyle({ size: undefined })}>
+                  {primary === "title" ? "Fit" : "Match title"}
+                </button>
               </div>
             </div>
-            <CanvaLink
-              what="an e-book cover"
-              size="1600 × 2560 px"
-              canva={{
-                project,
-                for: "cover",
-                title: `${project.title} (cover)`,
-                width: COVER_WIDTH,
-                height: COVER_HEIGHT,
-                format: "jpg",
-                backLabel: "Use the Canva cover",
-                onBack: (bytes) => keepCover(bytes, "jpg"),
-              }}
-              extra={
-                <>
-                  <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => finished.current?.click()}>
-                    Use the finished cover
-                  </button>
-                  <input
-                    ref={finished}
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    hidden
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (file) void file.arrayBuffer().then((b) => keepCover(new Uint8Array(b), /png$/i.test(file.type) ? "png" : "jpg"));
-                    }}
+            <div className="cover-maker-toggles">
+              <button
+                type="button"
+                className="cover-maker-toggle"
+                aria-pressed={style.bold ?? primary === "title"}
+                aria-label="Bold"
+                title="Bold"
+                onClick={() => setStyle({ bold: !(style.bold ?? primary === "title") })}
+              >
+                <b>B</b>
+              </button>
+              <button type="button" className="cover-maker-toggle" aria-pressed={!!style.italic} aria-label="Italic" title="Italic" onClick={() => setStyle({ italic: !style.italic })}>
+                <i>I</i>
+              </button>
+              <button type="button" className="cover-maker-toggle" aria-pressed={upper} aria-label="Capitals" title="Capitals" onClick={() => setStyle({ upper: !upper })}>
+                AA
+              </button>
+              <span className="cover-maker-toggle-gap" />
+              {(
+                [
+                  ["left", "Left"],
+                  ["center", "Centre"],
+                  ["right", "Right"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="cover-maker-toggle"
+                  aria-pressed={(style.align ?? "center") === value}
+                  aria-label={`Line up ${label.toLowerCase()}`}
+                  title={`Line up ${label.toLowerCase()}`}
+                  onClick={() => setStyle({ align: value })}
+                >
+                  <span className={`cover-maker-align ${value}`} aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="field">
+              <span>Colour</span>
+              <div className="cover-maker-swatches" role="radiogroup" aria-label={`${BLOCK_LABEL[primary]} colour`}>
+                <button type="button" role="radio" aria-checked={!style.colour} className="btn btn-quiet btn-small" onClick={() => setStyle({ colour: undefined })}>
+                  Automatic
+                </button>
+                {COLOURS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    role="radio"
+                    aria-checked={style.colour === c}
+                    aria-label={c}
+                    className="cover-maker-colour"
+                    style={{ background: c }}
+                    onClick={() => setStyle({ colour: c })}
                   />
-                </>
-              }
-            />
-            <p className="muted">Made at 1600 × 2560, the size e-book stores ask for. It replaces the book's current cover.</p>
+                ))}
+                <input
+                  type="color"
+                  className="cover-maker-colour-pick"
+                  aria-label="Another colour"
+                  title="Another colour"
+                  value={style.colour ?? "#f5f1ea"}
+                  onChange={(e) => setStyle({ colour: e.target.value })}
+                />
+              </div>
+            </div>
+            {selected.includes("title") && (
+              <label className="check-row">
+                <input type="checkbox" checked={design.rule !== false} onChange={(e) => set({ rule: e.target.checked })} />
+                <span>A short line under the title</span>
+              </label>
+            )}
           </div>
+          <div className="field">
+            <span>Background</span>
+            <div className="cover-maker-swatches" role="radiogroup" aria-label="Background colour">
+              {BACKGROUNDS.map((b, i) => (
+                <button
+                  key={b.name}
+                  type="button"
+                  role="radio"
+                  aria-checked={!design.picture && design.background === i}
+                  aria-label={b.name}
+                  title={b.name}
+                  className="cover-maker-swatch"
+                  style={{ background: `linear-gradient(${b.top}, ${b.bottom})` }}
+                  onClick={() => {
+                    if (design.picture) void keepCoverPicture(project.id, null);
+                    set({ background: i, picture: null });
+                  }}
+                />
+              ))}
+            </div>
+            <span className="cover-maker-picture">
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => picking.current?.click()}>
+                {design.picture ? "Change picture" : "Use a picture of my own"}
+              </button>
+              {design.picture && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    pictureFile.current = null;
+                    void keepCoverPicture(project.id, null);
+                    set({ picture: null });
+                  }}
+                >
+                  Remove picture
+                </button>
+              )}
+            </span>
+            <input
+              ref={picking}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              hidden
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) {
+                  pictureFile.current = file;
+                  void keepCoverPicture(project.id, file);
+                  set({ picture: URL.createObjectURL(file) });
+                }
+                e.target.value = "";
+              }}
+            />
+          </div>
+          <label className="field">
+            <span>Lettering for the cover</span>
+            <select value={design.font} onChange={(e) => set({ font: e.target.value as CoverDesign["font"] })}>
+              {COVER_FONTS.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="field">
+            <span>Words</span>
+            <div className="segmented" role="radiogroup" aria-label="Where the words sit">
+              {(
+                [
+                  ["top", "Top"],
+                  ["middle", "Middle"],
+                  ["bottom", "Bottom"],
+                ] as const
+              ).map(([value, label]) => (
+                <button key={value} type="button" role="radio" aria-checked={!moved && design.layout === value} onClick={() => set({ layout: value, places: {} })}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <CanvaLink
+            what="an e-book cover"
+            size="1600 × 2560 px"
+            canva={{
+              project,
+              for: "cover",
+              title: `${project.title} (cover)`,
+              width: COVER_WIDTH,
+              height: COVER_HEIGHT,
+              format: "jpg",
+              backLabel: "Use the Canva cover",
+              onBack: (bytes) => keepCover(bytes, "jpg"),
+            }}
+            extra={
+              <>
+                <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => finished.current?.click()}>
+                  Use the finished cover
+                </button>
+                <input
+                  ref={finished}
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  hidden
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void file.arrayBuffer().then((b) => keepCover(new Uint8Array(b), /png$/i.test(file.type) ? "png" : "jpg"));
+                  }}
+                />
+              </>
+            }
+          />
+          <p className="muted">Made at 1600 × 2560, the size e-book stores ask for. It replaces the book's current cover.</p>
         </div>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            {busy ? "Saving…" : "Use this cover"}
-          </button>
-        </div>
-      </form>
-    </div>
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? "Saving…" : "Use this cover"}
+        </button>
+      </div>
+    </Dialog>
   );
 }

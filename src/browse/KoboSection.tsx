@@ -10,6 +10,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { AtRow, AtSection, usePhone } from "../settings/attune";
 import { DiscoverCard } from "./DiscoverPage";
+import { Dialog } from "../components/Dialog";
 
 const plain = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -138,30 +139,28 @@ function SignInDialog({ activation, error, phone, onOpen, onCancel }: { activati
       </div>
     );
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="dialog confirm-dialog kobo-dialog" role="dialog" aria-label="Sign in to Kobo" onKeyDown={(e) => e.key === "Escape" && onCancel()}>
-        <h2>Sign in to Kobo</h2>
-        <p className="muted">Go to kobo.com/activate, sign in to your Kobo account, and type this code.</p>
-        {codeBox}
-        {error ? (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        ) : (
-          <p className="muted kobo-waiting" role="status">
-            Waiting for Kobo…
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onOpen}>
-            <Icon name="globe" size={16} /> Open kobo.com/activate
-          </button>
-        </div>
+    <Dialog className="dialog confirm-dialog kobo-dialog" aria-label="Sign in to Kobo" onClose={onCancel}>
+      <h2>Sign in to Kobo</h2>
+      <p className="muted">Go to kobo.com/activate, sign in to your Kobo account, and type this code.</p>
+      {codeBox}
+      {error ? (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      ) : (
+        <p className="muted kobo-waiting" role="status">
+          Waiting for Kobo…
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onOpen}>
+          <Icon name="globe" size={16} /> Open kobo.com/activate
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

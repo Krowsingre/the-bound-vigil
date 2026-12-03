@@ -2447,3 +2447,8 @@
   height: 44px;
   font-size: 15px;
 }
+
+/* A dialog takes focus itself so the keyboard reaches it; no ring for that. */
+.dialog:focus {
+  outline: none;
+}

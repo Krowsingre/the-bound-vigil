@@ -14,6 +14,7 @@ import { usePublisher } from "../license/Publisher";
 import { canvaHere } from "../settings/CanvaSection";
 import { readCanva, type CanvaDesignRecord, type CanvaFor } from "./canvaDesigns";
 import { readExport } from "./epub";
+import { Dialog } from "../components/Dialog";
 
 export const CANVA_URL = "https://www.canva.com/";
 
@@ -234,41 +235,39 @@ export function CanvaPictureDialog({ projectId, chapterId, onPicture, onClose }:
   const [shape, setShape] = useState(0);
   const s = PICTURE_SHAPES[shape];
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog writing-dialog canva-picture" role="dialog" aria-label="A picture from Canva" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <h2>A picture from Canva</h2>
-        <div className="segmented" role="radiogroup" aria-label="Its shape">
-          {PICTURE_SHAPES.map((p, i) => (
-            <button key={p.label} type="button" role="radio" aria-checked={shape === i} onClick={() => setShape(i)}>
-              {p.label}
-            </button>
-          ))}
-        </div>
-        <CanvaLink
-          what="a picture"
-          size={`${s.width} × ${s.height} px`}
-          canva={{
-            project: { id: projectId },
-            for: `picture:${chapterId}`,
-            title: "Picture",
-            width: s.width,
-            height: s.height,
-            format: "png",
-            designLabel: "Design it in Canva",
-            backLabel: "Put it in the chapter",
-            onBack: async (bytes) => {
-              await onPicture(new File([bytes as BlobPart], "Picture from Canva.png", { type: "image/png" }));
-              onClose();
-            },
-          }}
-        />
-        <p className="muted writing-export-note">It goes in where the cursor was. A design you've already made opens again, whichever shape is picked; choose Start a new design for another.</p>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose}>
-            Close
+    <Dialog className="dialog writing-dialog canva-picture" aria-label="A picture from Canva" onClose={onClose}>
+      <h2>A picture from Canva</h2>
+      <div className="segmented" role="radiogroup" aria-label="Its shape">
+        {PICTURE_SHAPES.map((p, i) => (
+          <button key={p.label} type="button" role="radio" aria-checked={shape === i} onClick={() => setShape(i)}>
+            {p.label}
           </button>
-        </div>
+        ))}
       </div>
-    </div>
+      <CanvaLink
+        what="a picture"
+        size={`${s.width} × ${s.height} px`}
+        canva={{
+          project: { id: projectId },
+          for: `picture:${chapterId}`,
+          title: "Picture",
+          width: s.width,
+          height: s.height,
+          format: "png",
+          designLabel: "Design it in Canva",
+          backLabel: "Put it in the chapter",
+          onBack: async (bytes) => {
+            await onPicture(new File([bytes as BlobPart], "Picture from Canva.png", { type: "image/png" }));
+            onClose();
+          },
+        }}
+      />
+      <p className="muted writing-export-note">It goes in where the cursor was. A design you've already made opens again, whichever shape is picked; choose Start a new design for another.</p>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Dialog>
   );
 }

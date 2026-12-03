@@ -9,6 +9,7 @@ import { api, isWeb } from "../api";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { webLink, type PoemSound as Sound } from "./pages";
+import { Dialog } from "../components/Dialog";
 
 const ACCEPT = ".mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/flac";
 
@@ -92,58 +93,56 @@ export function PoemSound({ sound, onChange, onClose }: { sound: Sound | null; o
 
   const done = () => saveLink() && onClose();
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && done()}>
-      <div className="dialog poem-sound-dialog" role="dialog" aria-label="Add link" onKeyDown={(e) => e.key === "Escape" && done()}>
-        <h2>Add link</h2>
-        <label className="field poem-sound-link">
-          <span>Web link</span>
-          <input
-            type="url"
-            inputMode="url"
-            value={link}
-            placeholder="https://"
-            onChange={(e) => setLink(e.target.value)}
-            onBlur={saveLink}
-            onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
-          />
-        </label>
-        <div className="poem-sound-row">
-          <Icon name="headphones" size={18} className="poem-sound-icon" />
-          {file ? (
-            <>
-              <div className="poem-sound-what">
-                <strong title={sound?.name}>{sound?.name || "This page's sound"}</strong>
-                {url ? <audio controls src={url} preload="metadata" /> : <span className="muted">{missing ? "On another device. It comes here when your devices sync." : "Loading…"}</span>}
-              </div>
-              {!isWeb && (
-                <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => picker.current?.click()}>
-                  Replace…
-                </button>
-              )}
-              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void onChange(sound?.link ? { file: null, name: "", link: sound.link } : null)}>
-                Remove
+    <Dialog className="dialog poem-sound-dialog" aria-label="Add link" onClose={done}>
+      <h2>Add link</h2>
+      <label className="field poem-sound-link">
+        <span>Web link</span>
+        <input
+          type="url"
+          inputMode="url"
+          value={link}
+          placeholder="https://"
+          onChange={(e) => setLink(e.target.value)}
+          onBlur={saveLink}
+          onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+        />
+      </label>
+      <div className="poem-sound-row">
+        <Icon name="headphones" size={18} className="poem-sound-icon" />
+        {file ? (
+          <>
+            <div className="poem-sound-what">
+              <strong title={sound?.name}>{sound?.name || "This page's sound"}</strong>
+              {url ? <audio controls src={url} preload="metadata" /> : <span className="muted">{missing ? "On another device. It comes here when your devices sync." : "Loading…"}</span>}
+            </div>
+            {!isWeb && (
+              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => picker.current?.click()}>
+                Replace…
               </button>
-            </>
-          ) : (
-            <>
-              <div className="poem-sound-what">
-                <strong>Sound file</strong>
-              </div>
-              {!isWeb && (
-                <button type="button" className="btn btn-small" disabled={busy} onClick={() => picker.current?.click()}>
-                  <Icon name="plus" size={14} /> {busy ? "Adding…" : "Add sound…"}
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <input ref={picker} type="file" accept={ACCEPT} hidden onChange={(e) => void add(e.target.files?.[0])} />
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-primary" onClick={done}>
-            Done
-          </button>
-        </div>
+            )}
+            <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void onChange(sound?.link ? { file: null, name: "", link: sound.link } : null)}>
+              Remove
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="poem-sound-what">
+              <strong>Sound file</strong>
+            </div>
+            {!isWeb && (
+              <button type="button" className="btn btn-small" disabled={busy} onClick={() => picker.current?.click()}>
+                <Icon name="plus" size={14} /> {busy ? "Adding…" : "Add sound…"}
+              </button>
+            )}
+          </>
+        )}
       </div>
-    </div>
+      <input ref={picker} type="file" accept={ACCEPT} hidden onChange={(e) => void add(e.target.files?.[0])} />
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-primary" onClick={done}>
+          Done
+        </button>
+      </div>
+    </Dialog>
   );
 }

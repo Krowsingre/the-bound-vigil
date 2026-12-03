@@ -7,6 +7,7 @@ import type { WritingChapter } from "../api/types";
 import { Icon } from "../components/Icon";
 import { bookOrder } from "./epub";
 import { IMPORT_ACCEPT, readDocument, splitChapters } from "./importDoc";
+import { Dialog } from "../components/Dialog";
 
 /** Where the new page goes: just after `after`, in this role and section. */
 export interface ImportPlace {
@@ -70,41 +71,39 @@ export function ImportIntoBook({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div className="dialog writing-dialog" role="dialog" aria-label="Import into this book" onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}>
-        <h2>Import into this book</h2>
-        <p className="muted">The whole document comes in as one new page. Split page cuts it into more afterwards. EPUB, Word, OpenDocument, RTF, text and Markdown.</p>
-        <input ref={picker} type="file" hidden accept={IMPORT_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        <div className="field">
-          <span>Document</span>
-          <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => picker.current?.click()}>
-            <Icon name="importFile" size={16} /> {file ? file.name : "Choose a file…"}
-          </button>
-        </div>
-        <label className="field">
-          <span>Where it goes</span>
-          <select className="settings-select" value={where} disabled={busy} onChange={(e) => setWhere(e.target.value)}>
-            {options.map((o) => (
-              <option key={o.key} value={o.key}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" disabled={busy} onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" disabled={busy || !file} onClick={() => void run()}>
-            {busy ? "Importing…" : "Import"}
-          </button>
-        </div>
+    <Dialog className="dialog writing-dialog" aria-label="Import into this book" onClose={() => { if (!busy) onClose(); }}>
+      <h2>Import into this book</h2>
+      <p className="muted">The whole document comes in as one new page. Split page cuts it into more afterwards. EPUB, Word, OpenDocument, RTF, text and Markdown.</p>
+      <input ref={picker} type="file" hidden accept={IMPORT_ACCEPT} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      <div className="field">
+        <span>Document</span>
+        <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => picker.current?.click()}>
+          <Icon name="importFile" size={16} /> {file ? file.name : "Choose a file…"}
+        </button>
       </div>
-    </div>
+      <label className="field">
+        <span>Where it goes</span>
+        <select className="settings-select" value={where} disabled={busy} onChange={(e) => setWhere(e.target.value)}>
+          {options.map((o) => (
+            <option key={o.key} value={o.key}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" disabled={busy} onClick={onClose}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={busy || !file} onClick={() => void run()}>
+          {busy ? "Importing…" : "Import"}
+        </button>
+      </div>
+    </Dialog>
   );
 }

@@ -8,6 +8,7 @@ import type { BookPreview, Ereader, KindleEmailView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { destination, DESKTOP_ONLY, problemFor, summary, targetNote, type SendResult, type SendTarget } from "./ereaders";
+import { Dialog } from "../components/Dialog";
 
 let listener: ((books: BookPreview[]) => void) | null = null;
 /** Runs once sending starts (a selection closes then), never on Cancel. */
@@ -126,55 +127,48 @@ function SendDialog({
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div
-        className="dialog send-dialog"
-        role="dialog"
-        aria-label="Send to e-reader"
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-      >
-        <h2>Send to e-reader</h2>
-        <p className="muted add-dialog-book">{books.length === 1 ? books[0].title : `${books.length} books`}</p>
-        {!isApp && <p className="send-desktop-only">{DESKTOP_ONLY}</p>}
-        {readers === null ? (
-          <div className="library-loading" aria-busy="true" aria-label="Looking for e-readers" />
-        ) : (
-          <>
-            <ul className="send-list">
-              {named.map((r) => choice({ kind: "cable", reader: r }, "ereader", r.name))}
-              {email && choice({ kind: "email", kindle: email.kindle }, "email", "Kindle by email")}
-            </ul>
-            {!named.length && (
-              <p className="muted send-empty">
-                No e-readers are plugged in. Connect yours with its cable; if it asks, choose to connect it to the computer.
-              </p>
-            )}
-            {others.length > 0 && (
-              <>
-                <h3 className="send-heading">Other drives</h3>
-                <p className="settings-row-hint">These have a books folder. Choose one only if it's your e-reader.</p>
-                <ul className="send-list">{others.map((r) => choice({ kind: "cable", reader: r }, "folder", r.name))}</ul>
-              </>
-            )}
-            {!email && (
-              <p className="send-setup">
-                <Icon name="email" size={16} /> Send to your Kindle by email, even EPUB books.{" "}
-                <button type="button" className="link-button" onClick={onSetUp}>
-                  Set it up
-                </button>
-              </p>
-            )}
-          </>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" disabled={looking} onClick={look}>
-            <Icon name="sync" size={16} /> {looking ? "Looking…" : "Look again"}
-          </button>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Close
-          </button>
-        </div>
+    <Dialog className="dialog send-dialog" aria-label="Send to e-reader" onClose={onClose}>
+      <h2>Send to e-reader</h2>
+      <p className="muted add-dialog-book">{books.length === 1 ? books[0].title : `${books.length} books`}</p>
+      {!isApp && <p className="send-desktop-only">{DESKTOP_ONLY}</p>}
+      {readers === null ? (
+        <div className="library-loading" aria-busy="true" aria-label="Looking for e-readers" />
+      ) : (
+        <>
+          <ul className="send-list">
+            {named.map((r) => choice({ kind: "cable", reader: r }, "ereader", r.name))}
+            {email && choice({ kind: "email", kindle: email.kindle }, "email", "Kindle by email")}
+          </ul>
+          {!named.length && (
+            <p className="muted send-empty">
+              No e-readers are plugged in. Connect yours with its cable; if it asks, choose to connect it to the computer.
+            </p>
+          )}
+          {others.length > 0 && (
+            <>
+              <h3 className="send-heading">Other drives</h3>
+              <p className="settings-row-hint">These have a books folder. Choose one only if it's your e-reader.</p>
+              <ul className="send-list">{others.map((r) => choice({ kind: "cable", reader: r }, "folder", r.name))}</ul>
+            </>
+          )}
+          {!email && (
+            <p className="send-setup">
+              <Icon name="email" size={16} /> Send to your Kindle by email, even EPUB books.{" "}
+              <button type="button" className="link-button" onClick={onSetUp}>
+                Set it up
+              </button>
+            </p>
+          )}
+        </>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" disabled={looking} onClick={look}>
+          <Icon name="sync" size={16} /> {looking ? "Looking…" : "Look again"}
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Close
+        </button>
       </div>
-    </div>
+    </Dialog>
   );
 }

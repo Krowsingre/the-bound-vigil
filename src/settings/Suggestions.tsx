@@ -10,6 +10,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { rowPick, useRangePick, withShift } from "../lib/rangePick";
 import { AtRow, AtRows, AtSection } from "./attune";
+import { Dialog } from "../components/Dialog";
 
 export function SuggestionsSection() {
   const [count, setCount] = useState<number | null>(null);
@@ -65,55 +66,53 @@ function SuggestionsDialog({ onClose }: { onClose: () => void }) {
   const all = !!list?.length && chosen.size === list.length;
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog suggestions-dialog" role="dialog" aria-label="Suggestions" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <div className="shortcuts-sheet-head">
-          <h2>Suggestions</h2>
-          <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={onClose}>
-            <Icon name="close" size={18} />
+    <Dialog className="dialog suggestions-dialog" aria-label="Suggestions" onClose={onClose}>
+      <div className="shortcuts-sheet-head">
+        <h2>Suggestions</h2>
+        <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={onClose}>
+          <Icon name="close" size={18} />
+        </button>
+      </div>
+      {list && list.length > 0 && (
+        <div className="suggestions-bar">
+          <label className="suggestions-all">
+            <input type="checkbox" checked={all} onChange={() => setChosen(all ? new Set() : new Set(order))} />
+            <span>{chosen.size ? `${chosen.size.toLocaleString()} chosen` : "All"}</span>
+          </label>
+          <button type="button" className="btn btn-quiet" disabled={busy || !chosen.size} onClick={() => void answer([...chosen], "denied")}>
+            Deny
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy || !chosen.size} onClick={() => void answer([...chosen], "approved")}>
+            Approve
           </button>
         </div>
-        {list && list.length > 0 && (
-          <div className="suggestions-bar">
-            <label className="suggestions-all">
-              <input type="checkbox" checked={all} onChange={() => setChosen(all ? new Set() : new Set(order))} />
-              <span>{chosen.size ? `${chosen.size.toLocaleString()} chosen` : "All"}</span>
-            </label>
-            <button type="button" className="btn btn-quiet" disabled={busy || !chosen.size} onClick={() => void answer([...chosen], "denied")}>
-              Deny
-            </button>
-            <button type="button" className="btn btn-primary" disabled={busy || !chosen.size} onClick={() => void answer([...chosen], "approved")}>
-              Approve
-            </button>
-          </div>
-        )}
-        {list && !list.length && <p className="muted">None waiting.</p>}
-        <ul className="suggestions-list">
-          {list?.map((s) => {
-            const pick = (shift: boolean) => setChosen(new Set(pickRange(chosen, order, s.id, shift)));
-            return (
-              <li key={s.id} className={`suggestion is-pickable${chosen.has(s.id) ? " is-chosen" : ""}`} {...rowPick(pick)}>
-                <input type="checkbox" aria-label={`Choose ${s.title}`} checked={chosen.has(s.id)} onChange={(e) => pick(withShift(e))} />
-                <span className="suggestion-text">
-                  <strong>{s.title}</strong>
-                  <span className="suggestion-change">
-                    <span className="suggestion-reason">{s.reason}</span>
-                    <span className="suggestion-was">{s.was}</span>
-                    <Icon name="arrowRight" size={14} />
-                    <span className="suggestion-now">{s.now}</span>
-                  </span>
+      )}
+      {list && !list.length && <p className="muted">None waiting.</p>}
+      <ul className="suggestions-list">
+        {list?.map((s) => {
+          const pick = (shift: boolean) => setChosen(new Set(pickRange(chosen, order, s.id, shift)));
+          return (
+            <li key={s.id} className={`suggestion is-pickable${chosen.has(s.id) ? " is-chosen" : ""}`} {...rowPick(pick)}>
+              <input type="checkbox" aria-label={`Choose ${s.title}`} checked={chosen.has(s.id)} onChange={(e) => pick(withShift(e))} />
+              <span className="suggestion-text">
+                <strong>{s.title}</strong>
+                <span className="suggestion-change">
+                  <span className="suggestion-reason">{s.reason}</span>
+                  <span className="suggestion-was">{s.was}</span>
+                  <Icon name="arrowRight" size={14} />
+                  <span className="suggestion-now">{s.now}</span>
                 </span>
-                <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void answer([s.id], "denied")}>
-                  Deny
-                </button>
-                <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void answer([s.id], "approved")}>
-                  Approve
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </div>
+              </span>
+              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void answer([s.id], "denied")}>
+                Deny
+              </button>
+              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void answer([s.id], "approved")}>
+                Approve
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </Dialog>
   );
 }

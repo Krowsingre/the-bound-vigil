@@ -17,6 +17,7 @@ import { AtPage, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
 import { canvaHere } from "./CanvaSection";
 import { KindleEmailForm } from "./EreadersTab";
 import { useGoodreads } from "./OtherTabs";
+import { Dialog } from "../components/Dialog";
 
 export function DeskConnections() {
   const phone = usePhone();
@@ -261,21 +262,19 @@ function KindleRow() {
         {saved ? "Edit" : "Configure"}
       </button>
       {open && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-          <div className="dialog kindle-dialog" role="dialog" aria-label="Kindle by email" onKeyDown={(e) => e.key === "Escape" && close()}>
-            <div className="shortcuts-sheet-head">
-              <h2>Kindle by email</h2>
-              <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={close}>
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            <p className="settings-row-hint">
-              Amazon's Send to Kindle takes EPUB, PDF, Word and text books by email, and turns them into Kindle books. TBV sends them from your own email
-              account.
-            </p>
-            <KindleEmailForm onChange={setSaved} onDone={close} />
+        <Dialog className="dialog kindle-dialog" aria-label="Kindle by email" onClose={close}>
+          <div className="shortcuts-sheet-head">
+            <h2>Kindle by email</h2>
+            <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={close}>
+              <Icon name="close" size={18} />
+            </button>
           </div>
-        </div>
+          <p className="settings-row-hint">
+            Amazon's Send to Kindle takes EPUB, PDF, Word and text books by email, and turns them into Kindle books. TBV sends them from your own email
+            account.
+          </p>
+          <KindleEmailForm onChange={setSaved} onDone={close} />
+        </Dialog>
       )}
     </AtRow>
   );

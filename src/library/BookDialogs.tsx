@@ -9,6 +9,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { cleanTag } from "../lib/queryBooks";
 import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace";
+import { Dialog } from "../components/Dialog";
 
 type Ask =
   | { kind: "tags"; book: BookPreview }
@@ -199,66 +200,64 @@ export function TagsDialog({ books, onClose }: { books: BookPreview[]; onClose: 
       : books[0].title;
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
-      <div className="dialog tag-dialog" role="dialog" aria-label="Tags" onKeyDown={(e) => e.key === "Escape" && onClose(false)}>
-        <h2>{many ? `Tags for ${books.length} books` : "Tags"}</h2>
-        <AddOrReplace mode={mode} onChange={choose} label="Add to their tags or replace them" />
-        <p className="muted add-dialog-book">{note}</p>
-        <div className="tag-field" onClick={() => input.current?.focus()}>
-          {tags.map((t) => (
-            <span key={t} className="tag-chip">
-              {t}
-              <button type="button" aria-label={`Remove ${t}`} onClick={() => remove(t)}>
-                <Icon name="close" size={12} />
-              </button>
-            </span>
-          ))}
-          <input
-            ref={input}
-            value={typed}
-            maxLength={40}
-            placeholder={tags.length ? "Add another" : "Type a tag and press Enter"}
-            aria-label="New tag"
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            onChange={(e) => setTyped(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return;
-              // Tab finishes the tag from one you already have.
-              if (e.key === "Tab" && !e.shiftKey && q && suggestions.length) {
-                e.preventDefault();
-                add(suggestions[0].name);
-              } else if (e.key === "Enter" || e.key === ",") {
-                e.preventDefault();
-                if (typed.trim()) add(typed);
-                else if (e.key === "Enter") void save();
-              } else if (e.key === "Backspace" && !typed && tags.length) {
-                setTags(tags.slice(0, -1));
-              }
-            }}
-          />
-        </div>
-        {suggestions.length > 0 && (
-          <div className="tag-suggestions">
-            <span className="muted">Your tags</span>
-            {suggestions.map((t) => (
-              <button key={t.name} type="button" className="tag-chip tag-chip-add" onMouseDown={(e) => e.preventDefault()} onClick={() => { add(t.name); input.current?.focus(); }}>
-                <Icon name="plus" size={12} /> {t.name}
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
-            {mode === "add" ? "Add tags" : "Replace tags"}
-          </button>
-        </div>
+    <Dialog className="dialog tag-dialog" aria-label="Tags" onClose={() => onClose(false)}>
+      <h2>{many ? `Tags for ${books.length} books` : "Tags"}</h2>
+      <AddOrReplace mode={mode} onChange={choose} label="Add to their tags or replace them" />
+      <p className="muted add-dialog-book">{note}</p>
+      <div className="tag-field" onClick={() => input.current?.focus()}>
+        {tags.map((t) => (
+          <span key={t} className="tag-chip">
+            {t}
+            <button type="button" aria-label={`Remove ${t}`} onClick={() => remove(t)}>
+              <Icon name="close" size={12} />
+            </button>
+          </span>
+        ))}
+        <input
+          ref={input}
+          value={typed}
+          maxLength={40}
+          placeholder={tags.length ? "Add another" : "Type a tag and press Enter"}
+          aria-label="New tag"
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            // Tab finishes the tag from one you already have.
+            if (e.key === "Tab" && !e.shiftKey && q && suggestions.length) {
+              e.preventDefault();
+              add(suggestions[0].name);
+            } else if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              if (typed.trim()) add(typed);
+              else if (e.key === "Enter") void save();
+            } else if (e.key === "Backspace" && !typed && tags.length) {
+              setTags(tags.slice(0, -1));
+            }
+          }}
+        />
       </div>
-    </div>
+      {suggestions.length > 0 && (
+        <div className="tag-suggestions">
+          <span className="muted">Your tags</span>
+          {suggestions.map((t) => (
+            <button key={t.name} type="button" className="tag-chip tag-chip-add" onMouseDown={(e) => e.preventDefault()} onClick={() => { add(t.name); input.current?.focus(); }}>
+              <Icon name="plus" size={12} /> {t.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void save()}>
+          {mode === "add" ? "Add tags" : "Replace tags"}
+        </button>
+      </div>
+    </Dialog>
   );
 }

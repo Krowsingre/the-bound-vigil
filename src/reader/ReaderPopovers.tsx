@@ -31,6 +31,7 @@ import { liningUp, onLiningUp, type LiningUp } from "../readAlong/lineUp";
 import { PauseLiningUpButton, pausedUntilText, usePause } from "../readAlong/PauseLiningUp";
 import { useShortcuts } from "../lib/shortcuts";
 import type { ReadingDirection } from "./useReaderEngine";
+import { Dialog } from "../components/Dialog";
 
 function Choice<T extends string | number>({
   label,
@@ -666,33 +667,33 @@ export function NoteDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <form
-        className="dialog note-dialog"
-        role="dialog"
-        aria-label={initial ? "Edit note" : "Add a note"}
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog note-dialog"
+      aria-label={initial ? "Edit note" : "Add a note"}
+      onSubmit={(e) => {
           e.preventDefault();
           onSave(text);
         }}
-        onKeyDown={(e) => {
+      onKeyDown={(e) => {
           if (e.key === "Escape") onCancel();
           if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) onSave(text);
         }}
-      >
-        <h2>{initial ? "Edit note" : "Add a note"}</h2>
-        <blockquote>{excerpt}</blockquote>
-        <textarea ref={area} value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder="Your thoughts…" />
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary">
-            Save note
-          </button>
-        </div>
-      </form>
-    </div>
+      closeOnEscape={false}
+      onClose={onCancel}
+    >
+      <h2>{initial ? "Edit note" : "Add a note"}</h2>
+      <blockquote>{excerpt}</blockquote>
+      <textarea ref={area} value={text} onChange={(e) => setText(e.target.value)} rows={6} placeholder="Your thoughts…" />
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary">
+          Save note
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

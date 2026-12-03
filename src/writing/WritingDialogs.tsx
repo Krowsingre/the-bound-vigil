@@ -25,6 +25,7 @@ import { buildDocx } from "./docx";
 import { printHtml, TRIMS } from "./printBook";
 import { bookFileName, buildTxt } from "./txt";
 import { readPage, startingTitle, TEMPLATES, templateSections, type Template } from "./pages";
+import { Dialog } from "../components/Dialog";
 
 /** Everything an export is made from: the book, its cover, its sources and the fonts chosen. */
 export async function bookInput(project: WritingProject, chapters: WritingChapter[], settings: ExportSettings, withSounds = false): Promise<EpubInput> {
@@ -112,70 +113,68 @@ export function NewBookDialog({
     }
   };
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog new-book"
-        role="dialog"
-        aria-labelledby="new-book-heading"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog new-book"
+      aria-labelledby="new-book-heading"
+      onSubmit={(e) => {
           e.preventDefault();
           void create();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <div className="new-book-head">
-          <h2 id="new-book-heading">New Book</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onCancel} disabled={busy}>
-            <Icon name="close" size={20} />
-          </button>
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <div className="new-book-head">
+        <h2 id="new-book-heading">New Book</h2>
+        <button type="button" className="icon-btn" aria-label="Close" onClick={onCancel} disabled={busy}>
+          <Icon name="close" size={20} />
+        </button>
+      </div>
+      <div className="new-book-rule" aria-hidden="true">
+        <span>✦</span>
+      </div>
+      <label className="field new-book-field">
+        <span>Title</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus />
+      </label>
+      <label className="field new-book-field">
+        <span>
+          Subtitle <span className="new-book-optional">(optional)</span>
+        </span>
+        <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} maxLength={300} placeholder="A line under the title, like A Novel" />
+      </label>
+      <label className="field new-book-field">
+        <AuthorLabel />
+        <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Your name, or a pen name" />
+      </label>
+      <fieldset className="writing-templates new-book-frameworks">
+        <legend>
+          <span className="new-book-frameworks-title">Choose a Starting Framework</span>
+          <span className="new-book-frameworks-lede">Select a template to create your book's initial structure. You can customize it at any time.</span>
+        </legend>
+        <div className="writing-template-grid">
+          {TEMPLATES.map((t) => (
+            <label key={t.value} className={`writing-template${template === t.value ? " is-on" : ""}`}>
+              <input type="radio" name="writing-template" checked={template === t.value} onChange={() => setTemplate(t.value)} />
+              <strong>{t.name}</strong>
+              <span>{t.pitch}</span>
+            </label>
+          ))}
         </div>
-        <div className="new-book-rule" aria-hidden="true">
-          <span>✦</span>
-        </div>
-        <label className="field new-book-field">
-          <span>Title</span>
-          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} autoFocus />
-        </label>
-        <label className="field new-book-field">
-          <span>
-            Subtitle <span className="new-book-optional">(optional)</span>
-          </span>
-          <input value={subtitle} onChange={(e) => setSubtitle(e.target.value)} maxLength={300} placeholder="A line under the title, like A Novel" />
-        </label>
-        <label className="field new-book-field">
-          <AuthorLabel />
-          <input value={author} onChange={(e) => setAuthor(e.target.value)} placeholder="Your name, or a pen name" />
-        </label>
-        <fieldset className="writing-templates new-book-frameworks">
-          <legend>
-            <span className="new-book-frameworks-title">Choose a Starting Framework</span>
-            <span className="new-book-frameworks-lede">Select a template to create your book's initial structure. You can customize it at any time.</span>
-          </legend>
-          <div className="writing-template-grid">
-            {TEMPLATES.map((t) => (
-              <label key={t.value} className={`writing-template${template === t.value ? " is-on" : ""}`}>
-                <input type="radio" name="writing-template" checked={template === t.value} onChange={() => setTemplate(t.value)} />
-                <strong>{t.name}</strong>
-                <span>{t.pitch}</span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Start Writing
-          </button>
-        </div>
-      </form>
-    </div>
+      </fieldset>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          Start Writing
+        </button>
+      </div>
+    </Dialog>
   );
 }
 
@@ -618,178 +617,176 @@ export function ExportDialog({
   const styled = format === "epub" || format === "pdf" || format === "docx";
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <form
-        className="dialog writing-dialog writing-export"
-        role="dialog"
-        aria-label="Export"
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog writing-export"
+      aria-label="Export"
+      onSubmit={(e) => {
           e.preventDefault();
           void make();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onClose()}
-      >
-        <h2>Export</h2>
-        <div className="segmented writing-export-formats" role="radiogroup" aria-label="Format">
-          {FORMATS.map((f) => (
-            <button key={f.value} type="button" role="radio" aria-checked={format === f.value} onClick={() => (f.value === "pdf" ? publisher.check("Print-ready PDF", () => pick(f.value)) : pick(f.value))}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <p className="muted dialog-lede">{lede}</p>
+      onClose={() => { if (!busy) onClose(); }}
+    >
+      <h2>Export</h2>
+      <div className="segmented writing-export-formats" role="radiogroup" aria-label="Format">
+        {FORMATS.map((f) => (
+          <button key={f.value} type="button" role="radio" aria-checked={format === f.value} onClick={() => (f.value === "pdf" ? publisher.check("Print-ready PDF", () => pick(f.value)) : pick(f.value))}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+      <p className="muted dialog-lede">{lede}</p>
 
-        {styled && (
-          <p className="muted writing-export-style">
-            Book style: <b>{BOOK_STYLES.find((s) => s.id === settings.bookStyle)?.label ?? "Your own"}</b>.{" "}
-            {layoutBeside ? "Change it, and the fonts, headings and paragraphs, in the Style and Layout tabs beside the page." : "Choose and compare styles in Preview, before exporting."}
+      {styled && (
+        <p className="muted writing-export-style">
+          Book style: <b>{BOOK_STYLES.find((s) => s.id === settings.bookStyle)?.label ?? "Your own"}</b>.{" "}
+          {layoutBeside ? "Change it, and the fonts, headings and paragraphs, in the Style and Layout tabs beside the page." : "Choose and compare styles in Preview, before exporting."}
+        </p>
+      )}
+
+      {styled && !layoutBeside && (
+        <RememberedDetails disclosure="writing.exportOptions" className="writing-export-more">
+          <summary>Fonts, headings and paragraphs</summary>
+          {select("Font", settings.font, FONTS, (font) => set({ font }), true)}
+          {select("Scene breaks", settings.sceneBreak, BREAKS, (sceneBreak) => set({ sceneBreak }))}
+          {format === "epub" && select("Table of contents", settings.tocDepth, DEPTHS, (tocDepth) => set({ tocDepth }))}
+          <div className="writing-export-styles">
+            {select("Paragraphs", settings.paragraphs, [{ value: "indent", label: "Indented" }, { value: "space", label: "Spaced" }], (paragraphs) => set({ paragraphs }))}
+            {select("Lines", settings.align, [{ value: "justify", label: "Justified" }, { value: "left", label: "Ragged right" }], (align) => set({ align }))}
+            {select("Chapter titles", settings.titles, [{ value: "center", label: "Centred" }, { value: "left", label: "On the left" }], (titles) => set({ titles }))}
+          </div>
+          {check("Start each chapter on a new page", settings.newPage, (newPage) => set({ newPage }))}
+          <div className="writing-export-styles">
+            {select(
+              "Chapter headings",
+              settings.chapterHeading,
+              [
+                { value: "title", label: "The title only" },
+                { value: "number", label: "Chapter 1, then the title" },
+                { value: "words", label: "Chapter One, then the title" },
+                { value: "numeral", label: "1, then the title" },
+              ],
+              (chapterHeading) => set({ chapterHeading }),
+            )}
+            {hasParts &&
+              select(
+                "Chapter numbers",
+                settings.numbering,
+                [
+                  { value: "restart", label: "Start again in each section" },
+                  { value: "continuous", label: "Run on through the book" },
+                ],
+                (numbering) => set({ numbering }),
+              )}
+          </div>
+          {check("A large first letter at the start of each chapter", settings.dropCap, (dropCap) => set({ dropCap }))}
+          {check("The first line of each chapter in small capitals", settings.smallCaps, (smallCaps) => set({ smallCaps }))}
+        </RememberedDetails>
+      )}
+
+      {format === "pdf" && (
+        <fieldset className="writing-export-group">
+          <legend>Pages</legend>
+          {select("Trim size", settings.print.trim, TRIMS.map((t) => ({ value: t.value, label: t.label })), (trim) => setPrint({ trim }))}
+          {check("Mirrored margins, wider on the inside (grows with the page count)", settings.print.mirrored, (mirrored) => setPrint({ mirrored }))}
+          {check("Start chapters on a right-hand page", settings.print.chaptersRight, (chaptersRight) => setPrint({ chaptersRight }))}
+          {check("Running heads: the book's title on the left, the chapter's on the right", settings.print.runningHeads, (runningHeads) => setPrint({ runningHeads }))}
+          {check("Page numbers", settings.print.pageNumbers, (pageNumbers) => setPrint({ pageNumbers }))}
+          {check("Bleed: an extra eighth of an inch for pictures that run to the edge", settings.print.bleed, (bleed) => setPrint({ bleed }))}
+          <CanvaPages project={project} settings={settings} onFlush={onFlush} input={input} />
+          <p className="muted writing-export-note">
+            {isWindows
+              ? "The PDF is saved where you choose, at the trim size, with its fonts inside it."
+              : isApp
+                ? "The pages open in a window with the print dialog. Choose Save as PDF there."
+                : "The pages open in a new tab with the print dialog. Choose Save as PDF there, with margins set to None."}
           </p>
-        )}
+        </fieldset>
+      )}
 
-        {styled && !layoutBeside && (
-          <RememberedDetails disclosure="writing.exportOptions" className="writing-export-more">
-            <summary>Fonts, headings and paragraphs</summary>
-            {select("Font", settings.font, FONTS, (font) => set({ font }), true)}
-            {select("Scene breaks", settings.sceneBreak, BREAKS, (sceneBreak) => set({ sceneBreak }))}
-            {format === "epub" && select("Table of contents", settings.tocDepth, DEPTHS, (tocDepth) => set({ tocDepth }))}
-            <div className="writing-export-styles">
-              {select("Paragraphs", settings.paragraphs, [{ value: "indent", label: "Indented" }, { value: "space", label: "Spaced" }], (paragraphs) => set({ paragraphs }))}
-              {select("Lines", settings.align, [{ value: "justify", label: "Justified" }, { value: "left", label: "Ragged right" }], (align) => set({ align }))}
-              {select("Chapter titles", settings.titles, [{ value: "center", label: "Centred" }, { value: "left", label: "On the left" }], (titles) => set({ titles }))}
-            </div>
-            {check("Start each chapter on a new page", settings.newPage, (newPage) => set({ newPage }))}
-            <div className="writing-export-styles">
-              {select(
-                "Chapter headings",
-                settings.chapterHeading,
-                [
-                  { value: "title", label: "The title only" },
-                  { value: "number", label: "Chapter 1, then the title" },
-                  { value: "words", label: "Chapter One, then the title" },
-                  { value: "numeral", label: "1, then the title" },
-                ],
-                (chapterHeading) => set({ chapterHeading }),
-              )}
-              {hasParts &&
-                select(
-                  "Chapter numbers",
-                  settings.numbering,
-                  [
-                    { value: "restart", label: "Start again in each section" },
-                    { value: "continuous", label: "Run on through the book" },
-                  ],
-                  (numbering) => set({ numbering }),
-                )}
-            </div>
-            {check("A large first letter at the start of each chapter", settings.dropCap, (dropCap) => set({ dropCap }))}
-            {check("The first line of each chapter in small capitals", settings.smallCaps, (smallCaps) => set({ smallCaps }))}
-          </RememberedDetails>
-        )}
-
-        {format === "pdf" && (
-          <fieldset className="writing-export-group">
-            <legend>Pages</legend>
-            {select("Trim size", settings.print.trim, TRIMS.map((t) => ({ value: t.value, label: t.label })), (trim) => setPrint({ trim }))}
-            {check("Mirrored margins, wider on the inside (grows with the page count)", settings.print.mirrored, (mirrored) => setPrint({ mirrored }))}
-            {check("Start chapters on a right-hand page", settings.print.chaptersRight, (chaptersRight) => setPrint({ chaptersRight }))}
-            {check("Running heads: the book's title on the left, the chapter's on the right", settings.print.runningHeads, (runningHeads) => setPrint({ runningHeads }))}
-            {check("Page numbers", settings.print.pageNumbers, (pageNumbers) => setPrint({ pageNumbers }))}
-            {check("Bleed: an extra eighth of an inch for pictures that run to the edge", settings.print.bleed, (bleed) => setPrint({ bleed }))}
-            <CanvaPages project={project} settings={settings} onFlush={onFlush} input={input} />
-            <p className="muted writing-export-note">
-              {isWindows
-                ? "The PDF is saved where you choose, at the trim size, with its fonts inside it."
-                : isApp
-                  ? "The pages open in a window with the print dialog. Choose Save as PDF there."
-                  : "The pages open in a new tab with the print dialog. Choose Save as PDF there, with margins set to None."}
-            </p>
-          </fieldset>
-        )}
-
-        {format === "manuscript" && (
-          <fieldset className="writing-export-group">
-            <legend>Manuscript</legend>
-            <div className="writing-export-styles">
-              {select(
-                "Layout",
-                settings.manuscript.layout,
-                [
-                  { value: "shunn", label: "Prose (Shunn standard)" },
-                  { value: "poetry", label: "Poetry (standard poetry)" },
-                ],
-                (layout) => setManuscript({ layout }),
-                true,
-              )}
-              {select(
-                "Font",
-                settings.manuscript.font,
-                [
-                  { value: "times", label: "Times New Roman, 12 pt" },
-                  { value: "courier", label: "Courier New, 12 pt" },
-                ],
-                (font) => setManuscript({ font }),
-              )}
-            </div>
-            <p className="muted writing-export-note">Your details go at the top of the first page. Your surname, the title and the page number head every page after it.</p>
+      {format === "manuscript" && (
+        <fieldset className="writing-export-group">
+          <legend>Manuscript</legend>
+          <div className="writing-export-styles">
+            {select(
+              "Layout",
+              settings.manuscript.layout,
+              [
+                { value: "shunn", label: "Prose (Shunn standard)" },
+                { value: "poetry", label: "Poetry (standard poetry)" },
+              ],
+              (layout) => setManuscript({ layout }),
+              true,
+            )}
+            {select(
+              "Font",
+              settings.manuscript.font,
+              [
+                { value: "times", label: "Times New Roman, 12 pt" },
+                { value: "courier", label: "Courier New, 12 pt" },
+              ],
+              (font) => setManuscript({ font }),
+            )}
+          </div>
+          <p className="muted writing-export-note">Your details go at the top of the first page. Your surname, the title and the page number head every page after it.</p>
+          <label className="field">
+            <span>Your name (legal name, if you write under a pen name)</span>
+            <input value={settings.manuscript.name} placeholder={project.author ?? ""} onChange={(e) => setManuscript({ name: e.target.value })} />
+          </label>
+          <label className="field">
+            <span>Address</span>
+            <textarea rows={2} value={settings.manuscript.address} onChange={(e) => setManuscript({ address: e.target.value })} />
+          </label>
+          <div className="writing-export-styles">
             <label className="field">
-              <span>Your name (legal name, if you write under a pen name)</span>
-              <input value={settings.manuscript.name} placeholder={project.author ?? ""} onChange={(e) => setManuscript({ name: e.target.value })} />
+              <span>Phone</span>
+              <input value={settings.manuscript.phone} onChange={(e) => setManuscript({ phone: e.target.value })} />
             </label>
             <label className="field">
-              <span>Address</span>
-              <textarea rows={2} value={settings.manuscript.address} onChange={(e) => setManuscript({ address: e.target.value })} />
+              <span>Email</span>
+              <input type="email" value={settings.manuscript.email} onChange={(e) => setManuscript({ email: e.target.value })} />
             </label>
-            <div className="writing-export-styles">
-              <label className="field">
-                <span>Phone</span>
-                <input value={settings.manuscript.phone} onChange={(e) => setManuscript({ phone: e.target.value })} />
-              </label>
-              <label className="field">
-                <span>Email</span>
-                <input type="email" value={settings.manuscript.email} onChange={(e) => setManuscript({ email: e.target.value })} />
-              </label>
-            </div>
-          </fieldset>
-        )}
+          </div>
+        </fieldset>
+      )}
 
-        {format === "epub" && (
-          <div className="writing-export-where">
-            <strong>Where it goes</strong>
-            {!isWeb && check("Add it to my library, where it can be read or sent to a Kindle", addToLibrary, setAddToLibrary)}
-            {check(isWeb ? "Download the EPUB" : "Save a copy on this device", saveCopy, setSaveCopy)}
-            <p className="muted writing-export-note">
-              Every EPUB made here notes, inside the file where readers don't see it, that it was made with The Bound Vigil. The "Made with" line on the copyright page can be turned off there.
-            </p>
-          </div>
-        )}
-        {(format === "txt" || format === "docx" || format === "manuscript") && !isWeb && (
-          <div className="writing-export-where">
-            <strong>Where it goes</strong>
-            {check("Add it to my Documents in the Archive", addToLibrary, setAddToLibrary)}
-            {check("Save a copy on this device", saveCopy, setSaveCopy)}
-          </div>
-        )}
-        {format === "pdf" && isWindows && (
-          <div className="writing-export-where">
-            <strong>Where it goes</strong>
-            {check("Also add it to my Documents in the Archive", addToLibrary, setAddToLibrary)}
-          </div>
-        )}
-        {(error || problems.length > 0) && (
-          <p className="form-error" role="alert">
-            {error ?? problems[0]}
+      {format === "epub" && (
+        <div className="writing-export-where">
+          <strong>Where it goes</strong>
+          {!isWeb && check("Add it to my library, where it can be read or sent to a Kindle", addToLibrary, setAddToLibrary)}
+          {check(isWeb ? "Download the EPUB" : "Save a copy on this device", saveCopy, setSaveCopy)}
+          <p className="muted writing-export-note">
+            Every EPUB made here notes, inside the file where readers don't see it, that it was made with The Bound Vigil. The "Made with" line on the copyright page can be turned off there.
           </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={onClose} disabled={!!busy}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={!!busy || problems.length > 0}>
-            {busy ?? (format === "pdf" && !isWindows ? "Lay out and print" : "Export")}
-          </button>
         </div>
-      </form>
-    </div>
+      )}
+      {(format === "txt" || format === "docx" || format === "manuscript") && !isWeb && (
+        <div className="writing-export-where">
+          <strong>Where it goes</strong>
+          {check("Add it to my Documents in the Archive", addToLibrary, setAddToLibrary)}
+          {check("Save a copy on this device", saveCopy, setSaveCopy)}
+        </div>
+      )}
+      {format === "pdf" && isWindows && (
+        <div className="writing-export-where">
+          <strong>Where it goes</strong>
+          {check("Also add it to my Documents in the Archive", addToLibrary, setAddToLibrary)}
+        </div>
+      )}
+      {(error || problems.length > 0) && (
+        <p className="form-error" role="alert">
+          {error ?? problems[0]}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onClose} disabled={!!busy}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={!!busy || problems.length > 0}>
+          {busy ?? (format === "pdf" && !isWindows ? "Lay out and print" : "Export")}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

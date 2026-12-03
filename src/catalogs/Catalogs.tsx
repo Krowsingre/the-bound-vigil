@@ -15,6 +15,7 @@ import { useToast } from "../components/Toast";
 import { formatLabel } from "../lib/queryBooks";
 import { Bible } from "../browse/Bible";
 import { sameAddress, SUGGESTED_GROUPS } from "./suggested";
+import { Dialog } from "../components/Dialog";
 
 /** The Bibles' place in the list, ahead of the catalogues. */
 const BIBLES = "bibles";
@@ -93,155 +94,153 @@ function CatalogDialog({
     }
   };
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onCancel()}>
-      <form
-        className="dialog writing-dialog catalog-dialog"
-        role="dialog"
-        aria-label={catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog writing-dialog catalog-dialog"
+      aria-label={catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}
+      onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
-        onKeyDown={(e) => e.key === "Escape" && !busy && onCancel()}
-      >
-        <h2>{catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}</h2>
-        {!sourcesOnly && (
-          <>
-            {!catalog && <p className="muted dialog-lede">An Audiobookshelf server is signed in to in Discover › Commune, and then shows here.</p>}
-            {abs ? (
-              <p className="muted dialog-lede">
-                Sign in with the username and password you use for Audiobookshelf. You can look through its libraries here and bring audiobooks and ebooks
-                into TBV, and where you are in an audiobook stays the same in both.
-              </p>
-            ) : (
-              <p className="muted dialog-lede">
-                Any OPDS catalogue works. For your own Calibre library, start Calibre's content server (Connect/share › Start Content server) and enter its
-                address with /opds at the end, like http://192.168.1.20:8080/opds.
-              </p>
-            )}
+      onClose={() => { if (!busy) onCancel(); }}
+    >
+      <h2>{catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}</h2>
+      {!sourcesOnly && (
+        <>
+          {!catalog && <p className="muted dialog-lede">An Audiobookshelf server is signed in to in Discover › Commune, and then shows here.</p>}
+          {abs ? (
+            <p className="muted dialog-lede">
+              Sign in with the username and password you use for Audiobookshelf. You can look through its libraries here and bring audiobooks and ebooks
+              into TBV, and where you are in an audiobook stays the same in both.
+            </p>
+          ) : (
+            <p className="muted dialog-lede">
+              Any OPDS catalogue works. For your own Calibre library, start Calibre's content server (Connect/share › Start Content server) and enter its
+              address with /opds at the end, like http://192.168.1.20:8080/opds.
+            </p>
+          )}
+          <label className="field">
+            <span>Address</span>
+            <input
+              value={form.url}
+              onChange={(e) => setForm({ ...form, url: e.target.value })}
+              placeholder={abs ? "http://192.168.1.20:13378" : "https://…"}
+              autoFocus={!!catalog}
+              inputMode="url"
+            />
+          </label>
+          <label className="field">
+            <span>Name</span>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Optional" />
+          </label>
+          <div className="writing-details-row">
             <label className="field">
-              <span>Address</span>
+              <span>User name</span>
               <input
-                value={form.url}
-                onChange={(e) => setForm({ ...form, url: e.target.value })}
-                placeholder={abs ? "http://192.168.1.20:13378" : "https://…"}
-                autoFocus={!!catalog}
-                inputMode="url"
+                value={form.username ?? ""}
+                onChange={(e) => setForm({ ...form, username: e.target.value })}
+                placeholder={abs ? "" : "Only if it asks"}
+                autoComplete="off"
               />
             </label>
             <label className="field">
-              <span>Name</span>
-              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Optional" />
+              <span>Password</span>
+              <input
+                type="password"
+                value={form.password ?? ""}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder={catalog?.hasPassword ? (abs ? "Signed in" : "Saved") : ""}
+                autoComplete="new-password"
+              />
             </label>
-            <div className="writing-details-row">
-              <label className="field">
-                <span>User name</span>
-                <input
-                  value={form.username ?? ""}
-                  onChange={(e) => setForm({ ...form, username: e.target.value })}
-                  placeholder={abs ? "" : "Only if it asks"}
-                  autoComplete="off"
-                />
-              </label>
-              <label className="field">
-                <span>Password</span>
-                <input
-                  type="password"
-                  value={form.password ?? ""}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder={catalog?.hasPassword ? (abs ? "Signed in" : "Saved") : ""}
-                  autoComplete="new-password"
-                />
-              </label>
-            </div>
-            <p className="muted writing-hint">
-              {abs
-                ? "TBV keeps only the server's sign-in, never the password, on this device."
-                : "The password stays on this computer and is never put in a backup."}
+          </div>
+          <p className="muted writing-hint">
+            {abs
+              ? "TBV keeps only the server's sign-in, never the password, on this device."
+              : "The password stays on this computer and is never put in a backup."}
+          </p>
+          {error && (
+            <p className="form-error" role="alert">
+              {error}
             </p>
-            {error && (
-              <p className="form-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={busy || !form.url.trim() || (abs && (!form.username?.trim() || (!catalog?.hasPassword && !form.password)))}
-              >
-                {busy && abs ? "Signing in…" : abs && form.password ? "Sign in" : "Save"}
-              </button>
-            </div>
-          </>
-        )}
-        {!catalog && (
-          <>
-            {!sourcesOnly && <strong className="catalog-own">Or start with a free source</strong>}
-            <p className="muted dialog-lede">Suggestions only: all free and legal, and nothing is added until you choose it.</p>
-            {SUGGESTED_GROUPS.map((group) => {
-              const items = group.items.filter((s) =>
-                s.kind === "bibles" ? !!onAddBibles : s.kind === "site" || !existing.some((u) => sameAddress(u, s.url)),
-              );
-              if (!items.length) return null;
-              return (
-                <section key={group.title} className="catalog-suggested" aria-label={group.title}>
-                  <strong>{group.title}</strong>
-                  <span className="muted">{group.about}</span>
-                  <ul>
-                    {items.map((s) => (
-                      <li key={s.url}>
-                        <span>
-                          <b>{s.name}</b>
-                          <span className="muted">{s.about}</span>
-                        </span>
-                        {s.kind === "bibles" ? (
-                          <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={onAddBibles}>
-                            <Icon name="plus" size={14} /> Add
-                          </button>
-                        ) : s.kind === "opds" ? (
-                          <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void addSuggested(s.name, s.url)}>
-                            <Icon name="plus" size={14} /> Add
-                          </button>
-                        ) : (
-                          <span className="catalog-site-actions">
-                            <button
-                              type="button"
-                              className="icon-btn icon-btn-s"
-                              aria-label={`Bookmark ${s.name}`}
-                              title="Save to your Discover bookmarks"
-                              disabled={busy}
-                              onClick={() => void bookmark(s.name, s.url)}
-                            >
-                              <Icon name="bookmark" size={15} />
-                            </button>
-                            {onOpenSite && (
-                              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onOpenSite(s.url)}>
-                                <Icon name="globe" size={14} /> Open
-                              </button>
-                            )}
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              );
-            })}
-          </>
-        )}
-        {sourcesOnly && (
+          )}
           <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={onCancel}>
-              Close
+            <button type="button" className="btn btn-quiet" onClick={onCancel} disabled={busy}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={busy || !form.url.trim() || (abs && (!form.username?.trim() || (!catalog?.hasPassword && !form.password)))}
+            >
+              {busy && abs ? "Signing in…" : abs && form.password ? "Sign in" : "Save"}
             </button>
           </div>
-        )}
-      </form>
-    </div>
+        </>
+      )}
+      {!catalog && (
+        <>
+          {!sourcesOnly && <strong className="catalog-own">Or start with a free source</strong>}
+          <p className="muted dialog-lede">Suggestions only: all free and legal, and nothing is added until you choose it.</p>
+          {SUGGESTED_GROUPS.map((group) => {
+            const items = group.items.filter((s) =>
+              s.kind === "bibles" ? !!onAddBibles : s.kind === "site" || !existing.some((u) => sameAddress(u, s.url)),
+            );
+            if (!items.length) return null;
+            return (
+              <section key={group.title} className="catalog-suggested" aria-label={group.title}>
+                <strong>{group.title}</strong>
+                <span className="muted">{group.about}</span>
+                <ul>
+                  {items.map((s) => (
+                    <li key={s.url}>
+                      <span>
+                        <b>{s.name}</b>
+                        <span className="muted">{s.about}</span>
+                      </span>
+                      {s.kind === "bibles" ? (
+                        <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={onAddBibles}>
+                          <Icon name="plus" size={14} /> Add
+                        </button>
+                      ) : s.kind === "opds" ? (
+                        <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => void addSuggested(s.name, s.url)}>
+                          <Icon name="plus" size={14} /> Add
+                        </button>
+                      ) : (
+                        <span className="catalog-site-actions">
+                          <button
+                            type="button"
+                            className="icon-btn icon-btn-s"
+                            aria-label={`Bookmark ${s.name}`}
+                            title="Save to your Discover bookmarks"
+                            disabled={busy}
+                            onClick={() => void bookmark(s.name, s.url)}
+                          >
+                            <Icon name="bookmark" size={15} />
+                          </button>
+                          {onOpenSite && (
+                            <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onOpenSite(s.url)}>
+                              <Icon name="globe" size={14} /> Open
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </>
+      )}
+      {sourcesOnly && (
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-quiet" onClick={onCancel}>
+            Close
+          </button>
+        </div>
+      )}
+    </Dialog>
   );
 }
 

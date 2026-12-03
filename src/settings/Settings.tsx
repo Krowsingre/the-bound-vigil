@@ -23,6 +23,7 @@ import { AtWindow } from "./AtWindow";
 import { AttunePhone, PhoneSubPage, type PhoneSub } from "./attune";
 import { useShortcuts } from "../lib/shortcuts";
 import { useNarrow } from "../lib/useNarrow";
+import { Dialog } from "../components/Dialog";
 
 /** The pages the web version has: the rest are about files and features on a computer. */
 const WEB_TABS = new Set<SettingsTab>(["appearance", "reading", "collections", "sync", "activity", "accessibility", "about", "profile"]);
@@ -533,19 +534,17 @@ export function Settings({
         <PrefsDesk.Provider value={desk}>{content}</PrefsDesk.Provider>
       </div>
       {planOpen && (
-        <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onTab("about")}>
-          <div className="dialog plan-sheet" role="dialog" aria-label="Your plan" onKeyDown={(e) => e.key === "Escape" && onTab("about")}>
-            <div className="shortcuts-sheet-head">
-              <h2>Your plan</h2>
-              <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={() => onTab("about")}>
-                <Icon name="close" size={18} />
-              </button>
-            </div>
-            <PrefsDesk.Provider value={desk}>
-              <PlanTab />
-            </PrefsDesk.Provider>
+        <Dialog className="dialog plan-sheet" aria-label="Your plan" onClose={() => onTab("about")}>
+          <div className="shortcuts-sheet-head">
+            <h2>Your plan</h2>
+            <button type="button" className="icon-btn" aria-label="Close" autoFocus onClick={() => onTab("about")}>
+              <Icon name="close" size={18} />
+            </button>
           </div>
-        </div>
+          <PrefsDesk.Provider value={desk}>
+            <PlanTab />
+          </PrefsDesk.Provider>
+        </Dialog>
       )}
     </div>
   );

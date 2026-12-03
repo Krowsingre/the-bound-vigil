@@ -15,6 +15,7 @@ import { Menu } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { rowPick, useRangePick, withShift } from "../lib/rangePick";
 import { useNarrow } from "../lib/useNarrow";
+import { Dialog } from "../components/Dialog";
 
 /** A title as it compares with a list found online: no subtitle, case, punctuation or leading article. */
 export function titleKey(title: string): string {
@@ -129,129 +130,127 @@ export function FindAlike({ kind, from = [], onClose, onChanged }: { kind: ItemK
   const group = open ? shown.find((g) => sameGroup(g, open)) ?? null : null;
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog duplicates-dialog alike-dialog" role="dialog" aria-label="Find alike" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        {group ? (
-          <GroupView
-            key={group.keys.join(" ")}
-            group={{ ...group, books: shownBooks(group) }}
-            onBack={() => setOpen(null)}
-            onNotHere={(id) => setNotHere((s) => new Set(s).add(`${group.keys[0]}|${id}`))}
-            onKeepOut={async (book) => {
-              try {
-                await api.keepOutOfAlike?.([book.id], group.keys, true);
-                again();
-                toast(`“${book.title}” is kept out of this group.`, {
-                  label: "Undo",
-                  run: () => void api.keepOutOfAlike?.([book.id], group.keys, false).then(again),
-                });
-              } catch (e) {
-                toast(String(e));
-              }
-            }}
-            onChanged={again}
-            onIgnore={api.ignoreAlike ? async (hours) => {
-              try {
-                const made = await api.ignoreAlike!(kind, group.name, group.author, group.keys, hours);
-                setOpen(null);
-                again();
-                toast(`“${group.name}” is ignored.`, { label: "Undo", run: () => void api.unignoreAlike?.(made.id).then(again) });
-              } catch (e) {
-                toast(String(e));
-              }
-            } : undefined}
-          />
-        ) : showIgnored ? (
-          <Ignored list={ignored} onBack={() => setShowIgnored(false)} onBringBack={async (g) => {
-            await api.unignoreAlike?.(g.id);
-            again();
-          }} />
-        ) : showKeptOut ? (
-          <KeptOut books={keptOut ?? []} onBack={() => setShowKeptOut(false)} onLetIn={async (book) => {
-            await api.includeInAlike?.(book.id);
-            again();
-          }} />
-        ) : (
-          <>
-            <div className="alike-head">
-              <h2>Find alike</h2>
-              <button type="button" className={`btn btn-quiet btn-small${showOptions ? " is-lit" : ""}`} aria-expanded={showOptions} onClick={() => setShowOptions((o) => !o)}>
-                <Icon name="filter" size={14} /> Options
-              </button>
-            </div>
-            <p className="muted alike-summary">
-              Matching by {options.matchBy.map((f) => ALIKE_FIELDS.find((x) => x.field === f)?.label.toLowerCase()).join(", ")}
-              {options.only.some((f) => f.value.trim())
-                ? `; only ${options.only.filter((f) => f.value.trim()).map((f) => `${ALIKE_FIELDS.find((x) => x.field === f.field)?.only.toLowerCase()} “${f.value.trim()}”`).join(", ")}`
-                : ""}
-              .
+    <Dialog className="dialog duplicates-dialog alike-dialog" aria-label="Find alike" onClose={onClose}>
+      {group ? (
+        <GroupView
+          key={group.keys.join(" ")}
+          group={{ ...group, books: shownBooks(group) }}
+          onBack={() => setOpen(null)}
+          onNotHere={(id) => setNotHere((s) => new Set(s).add(`${group.keys[0]}|${id}`))}
+          onKeepOut={async (book) => {
+            try {
+              await api.keepOutOfAlike?.([book.id], group.keys, true);
+              again();
+              toast(`“${book.title}” is kept out of this group.`, {
+                label: "Undo",
+                run: () => void api.keepOutOfAlike?.([book.id], group.keys, false).then(again),
+              });
+            } catch (e) {
+              toast(String(e));
+            }
+          }}
+          onChanged={again}
+          onIgnore={api.ignoreAlike ? async (hours) => {
+            try {
+              const made = await api.ignoreAlike!(kind, group.name, group.author, group.keys, hours);
+              setOpen(null);
+              again();
+              toast(`“${group.name}” is ignored.`, { label: "Undo", run: () => void api.unignoreAlike?.(made.id).then(again) });
+            } catch (e) {
+              toast(String(e));
+            }
+          } : undefined}
+        />
+      ) : showIgnored ? (
+        <Ignored list={ignored} onBack={() => setShowIgnored(false)} onBringBack={async (g) => {
+          await api.unignoreAlike?.(g.id);
+          again();
+        }} />
+      ) : showKeptOut ? (
+        <KeptOut books={keptOut ?? []} onBack={() => setShowKeptOut(false)} onLetIn={async (book) => {
+          await api.includeInAlike?.(book.id);
+          again();
+        }} />
+      ) : (
+        <>
+          <div className="alike-head">
+            <h2>Find alike</h2>
+            <button type="button" className={`btn btn-quiet btn-small${showOptions ? " is-lit" : ""}`} aria-expanded={showOptions} onClick={() => setShowOptions((o) => !o)}>
+              <Icon name="filter" size={14} /> Options
+            </button>
+          </div>
+          <p className="muted alike-summary">
+            Matching by {options.matchBy.map((f) => ALIKE_FIELDS.find((x) => x.field === f)?.label.toLowerCase()).join(", ")}
+            {options.only.some((f) => f.value.trim())
+              ? `; only ${options.only.filter((f) => f.value.trim()).map((f) => `${ALIKE_FIELDS.find((x) => x.field === f.field)?.only.toLowerCase()} “${f.value.trim()}”`).join(", ")}`
+              : ""}
+            .
+          </p>
+          {!!startFrom.length && (
+            <p className="alike-from">
+              <span>Alike to {fromText}, from the whole library.</span>
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => setStartFrom([])}>Show every group</button>
             </p>
-            {!!startFrom.length && (
-              <p className="alike-from">
-                <span>Alike to {fromText}, from the whole library.</span>
-                <button type="button" className="btn btn-quiet btn-small" onClick={() => setStartFrom([])}>Show every group</button>
-              </p>
-            )}
-            {showOptions && <OptionsPanel options={options} onChange={setOptions} />}
-            {error ? (
-              <p className="form-error" role="alert">{error}</p>
-            ) : !groups ? (
-              <div className="library-loading" aria-busy="true" aria-label="Looking for alike books" />
-            ) : shown.length === 0 ? (
+          )}
+          {showOptions && <OptionsPanel options={options} onChange={setOptions} />}
+          {error ? (
+            <p className="form-error" role="alert">{error}</p>
+          ) : !groups ? (
+            <div className="library-loading" aria-busy="true" aria-label="Looking for alike books" />
+          ) : shown.length === 0 ? (
+            <p className="muted">
+              {startFrom.length
+                ? `Nothing alike found for ${fromText}. Try other details under Options.`
+                : "Nothing alike found. Books that share what they're matched by show up here."}
+            </p>
+          ) : (
+            <>
               <p className="muted">
-                {startFrom.length
-                  ? `Nothing alike found for ${fromText}. Try other details under Options.`
-                  : "Nothing alike found. Books that share what they're matched by show up here."}
+                {shown.length.toLocaleString()} {shown.length === 1 ? "group" : "groups"}. Open one to make a series.
               </p>
-            ) : (
-              <>
-                <p className="muted">
-                  {shown.length.toLocaleString()} {shown.length === 1 ? "group" : "groups"}. Open one to make a series.
-                </p>
-                <ul className="alike-groups">
-                  {shown.map((g) => {
-                    const list = shownBooks(g);
-                    const series = new Set(list.map((b) => b.book.series?.trim()).filter(Boolean));
-                    const loose = list.filter((b) => !b.book.series?.trim()).length;
-                    return (
-                      <li key={g.keys.join(" ")}>
-                        <button type="button" className="alike-group" onClick={() => setOpen(g.keys)}>
-                          <BookCover book={list[0].book} size="s" />
-                          <span className="alike-group-text">
-                            <strong>{g.name}</strong>
-                            <span className="muted">{g.author} · {books(list.length)}</span>
-                            <span className="muted">
-                              {[series.size ? `${series.size} series` : null, loose ? `${loose} not in a series` : null].filter(Boolean).join(" · ")}
-                            </span>
+              <ul className="alike-groups">
+                {shown.map((g) => {
+                  const list = shownBooks(g);
+                  const series = new Set(list.map((b) => b.book.series?.trim()).filter(Boolean));
+                  const loose = list.filter((b) => !b.book.series?.trim()).length;
+                  return (
+                    <li key={g.keys.join(" ")}>
+                      <button type="button" className="alike-group" onClick={() => setOpen(g.keys)}>
+                        <BookCover book={list[0].book} size="s" />
+                        <span className="alike-group-text">
+                          <strong>{g.name}</strong>
+                          <span className="muted">{g.author} · {books(list.length)}</span>
+                          <span className="muted">
+                            {[series.size ? `${series.size} series` : null, loose ? `${loose} not in a series` : null].filter(Boolean).join(" · ")}
                           </span>
-                          <Icon name="chevronRight" size={16} />
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            )}
-            <div className="dialog-actions">
-              {!!ignored.length && (
-                <button type="button" className="btn btn-quiet" onClick={() => setShowIgnored(true)}>
-                  Ignored ({ignored.length})
-                </button>
-              )}
-              {!!keptOut?.length && (
-                <button type="button" className="btn btn-quiet" onClick={() => setShowKeptOut(true)}>
-                  Kept out ({keptOut.length})
-                </button>
-              )}
-              <button type="button" className="btn btn-quiet" onClick={() => (setNotHere(new Set()), setGroups(null), setReload((n) => n + 1))}>
-                Run again
+                        </span>
+                        <Icon name="chevronRight" size={16} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          <div className="dialog-actions">
+            {!!ignored.length && (
+              <button type="button" className="btn btn-quiet" onClick={() => setShowIgnored(true)}>
+                Ignored ({ignored.length})
               </button>
-              <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
+            )}
+            {!!keptOut?.length && (
+              <button type="button" className="btn btn-quiet" onClick={() => setShowKeptOut(true)}>
+                Kept out ({keptOut.length})
+              </button>
+            )}
+            <button type="button" className="btn btn-quiet" onClick={() => (setNotHere(new Set()), setGroups(null), setReload((n) => n + 1))}>
+              Run again
+            </button>
+            <button type="button" className="btn btn-primary" onClick={onClose}>Done</button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

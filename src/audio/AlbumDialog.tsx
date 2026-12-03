@@ -9,6 +9,7 @@ import type { BookPreview } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { placeChanges } from "../details/SeriesEditor";
+import { Dialog } from "../components/Dialog";
 
 /** The album most of these songs are already on, else the first one's title. */
 export function albumNameFor(books: BookPreview[]): string {
@@ -85,39 +86,37 @@ export function AlbumDialog({ books, ungroup, onClose }: { books: BookPreview[];
   };
 
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose(false)}>
-      <form
-        className="dialog album-dialog"
-        role="dialog"
-        aria-label="Group as album"
-        onKeyDown={(e) => e.key === "Escape" && onClose(false)}
-        onSubmit={(e) => {
+    <Dialog
+      as="form"
+      className="dialog album-dialog"
+      aria-label="Group as album"
+      onSubmit={(e) => {
           e.preventDefault();
           void group();
         }}
-      >
-        <h2>Group as album</h2>
-        <p className="muted">
-          Keeps {songs} together as one album in Music, numbered as tracks. Each song stays an item of its own.
+      onClose={() => onClose(false)}
+    >
+      <h2>Group as album</h2>
+      <p className="muted">
+        Keeps {songs} together as one album in Music, numbered as tracks. Each song stays an item of its own.
+      </p>
+      <label className="field">
+        <span>Album</span>
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
         </p>
-        <label className="field">
-          <span>Album</span>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
-            Cancel
-          </button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>
-            Group
-          </button>
-        </div>
-      </form>
-    </div>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+          Cancel
+        </button>
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          Group
+        </button>
+      </div>
+    </Dialog>
   );
 }

@@ -10,6 +10,7 @@ import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { useToast } from "../components/Toast";
 import { kindOf } from "../lib/queryBooks";
+import { Dialog } from "../components/Dialog";
 
 let listener: ((books: BookPreview[]) => void) | null = null;
 
@@ -77,39 +78,37 @@ export function SendWithLocalSendHost() {
   const what = books.length === 1 ? books[0].title : `${books.length} ${wordFor(books)}`;
   const close = () => (stage.at === "sending" ? setShown(false) : finish());
   return (
-    <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="dialog send-dialog" role="dialog" aria-label="Send with Grimoire" onKeyDown={(e) => e.key === "Escape" && close()}>
-        <h2>Send with Grimoire</h2>
-        <p className="muted add-dialog-book">{what}</p>
-        {stage.at === "choosing" ? (
-          <Devices onSend={send} onClose={close} />
-        ) : (
-          <>
-            {stage.progress ? (
-              <div className="localsend-progress">
-                <p>
-                  {stage.progress.books > 1 && `${stage.progress.book} of ${stage.progress.books}: `}
-                  {stage.progress.title}
-                </p>
-                <ProgressBar value={stage.progress.size ? stage.progress.bytes / stage.progress.size : null} label={`Sending to ${stage.to.alias}`} />
-              </div>
-            ) : (
-              <p className="localsend-waiting">
-                Waiting for {stage.to.alias} to accept. Tap <strong>Accept</strong> on that device.
+    <Dialog className="dialog send-dialog" aria-label="Send with Grimoire" onClose={close}>
+      <h2>Send with Grimoire</h2>
+      <p className="muted add-dialog-book">{what}</p>
+      {stage.at === "choosing" ? (
+        <Devices onSend={send} onClose={close} />
+      ) : (
+        <>
+          {stage.progress ? (
+            <div className="localsend-progress">
+              <p>
+                {stage.progress.books > 1 && `${stage.progress.book} of ${stage.progress.books}: `}
+                {stage.progress.title}
               </p>
-            )}
-            <div className="dialog-actions">
-              <button type="button" className="btn btn-quiet" onClick={() => void api.stopSendingWithLocalSend()}>
-                <Icon name="stop" size={16} /> Stop
-              </button>
-              <button type="button" className="btn btn-primary" onClick={close}>
-                Hide
-              </button>
+              <ProgressBar value={stage.progress.size ? stage.progress.bytes / stage.progress.size : null} label={`Sending to ${stage.to.alias}`} />
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          ) : (
+            <p className="localsend-waiting">
+              Waiting for {stage.to.alias} to accept. Tap <strong>Accept</strong> on that device.
+            </p>
+          )}
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => void api.stopSendingWithLocalSend()}>
+              <Icon name="stop" size={16} /> Stop
+            </button>
+            <button type="button" className="btn btn-primary" onClick={close}>
+              Hide
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 

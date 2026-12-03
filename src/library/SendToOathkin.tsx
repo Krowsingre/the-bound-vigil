@@ -11,6 +11,7 @@ import { api } from "../api";
 import type { BookPreview, Friend, OathAsked } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
+import { Dialog } from "../components/Dialog";
 
 let listener: ((books: BookPreview[], collection?: string) => void) | null = null;
 
@@ -118,20 +119,18 @@ export function SendToOathkinHost() {
     // Outside the box, or Escape: asked again next time.
     const later = () => setAsked((all) => all.slice(1));
     return (
-      <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && later()}>
-        <div className="dialog confirm-dialog" role="alertdialog" aria-label={`${who} wants to bind oaths`} onKeyDown={(e) => e.key === "Escape" && later()}>
-          <h2>{who} wants to bind oaths</h2>
-          <p className="muted">{oath.code}</p>
-          <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" disabled={answering} onClick={() => answer(false)}>
-              Decline
-            </button>
-            <button type="button" className="btn btn-primary" disabled={answering} onClick={() => answer(true)}>
-              Accept
-            </button>
-          </div>
+      <Dialog className="dialog confirm-dialog" role="alertdialog" aria-label={`${who} wants to bind oaths`} onClose={later}>
+        <h2>{who} wants to bind oaths</h2>
+        <p className="muted">{oath.code}</p>
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-quiet" disabled={answering} onClick={() => answer(false)}>
+            Decline
+          </button>
+          <button type="button" className="btn btn-primary" disabled={answering} onClick={() => answer(true)}>
+            Accept
+          </button>
         </div>
-      </div>
+      </Dialog>
     );
   }
   if (!books) return null;
