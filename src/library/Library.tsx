@@ -482,7 +482,8 @@ export function Library({
           kind, shelf: "all", sort: "series", search: null, formats: [], location, audioType: view.audioType,
           groupSeries: true, mixSeries: true, page: p, pageSize: 200, omitFacets: true,
         });
-        for (const b of got.books) if (got.seriesCounts?.[b.id] && b.series?.trim()) found.add(b.series.trim().toLowerCase());
+        // A series with one book there shows as that book, so any book in a series counts.
+        for (const b of got.books) if (b.series?.trim()) found.add(b.series.trim().toLowerCase());
         if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
       }
       return found;
@@ -1137,7 +1138,9 @@ export function Library({
   const pinCount = pins.length + (pinnedStacks?.books.length ?? 0);
   const pinnedCover = pins[0] ?? pinnedStacks?.books[0];
   const pinnedNames = (pinnedStacks?.books ?? []).flatMap((b) => (pinnedStacks?.seriesCounts?.[b.id] && b.series?.trim() ? [b.series.trim()] : []));
-  const pinnedAllChosen = pinCount > 0 && pins.every((b) => selected?.has(b.id)) && pinnedNames.every((n) => !!selection?.hasSeries?.(n));
+  // A pinned series with one book the filters keep shows as that book (Downloaded, say).
+  const pinnedSingles = (pinnedStacks?.books ?? []).filter((b) => !pinnedStacks?.seriesCounts?.[b.id]);
+  const pinnedAllChosen = pinCount > 0 && [...pins, ...pinnedSingles].every((b) => selected?.has(b.id)) && pinnedNames.every((n) => !!selection?.hasSeries?.(n));
   /** Every pinned book, and every book of every pinned series, as the filters show them (as choosing one stack does). */
   const choosePinned = async () => {
     setBusy("Choosing…");
@@ -1150,7 +1153,7 @@ export function Library({
       });
       setSelected((s) => {
         const next = new Map(s ?? []);
-        for (const b of [...pins, ...lists.flatMap(([, books]) => books)]) next.set(b.id, b);
+        for (const b of [...pins, ...pinnedSingles, ...lists.flatMap(([, books]) => books)]) next.set(b.id, b);
         return next;
       });
     } catch (e) {
