@@ -1,12 +1,11 @@
 import { useDownloadsChanging } from "../library/cloudDownloads";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
-import { Icon } from "../components/Icon";
-import { Menu } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { authorLine, percent } from "../lib/format";
-import { bookContextMenu, bookMenu, clickBook, type BookActions } from "./bookActions";
+import { bookContextMenu, clickBook, type BookActions } from "./bookActions";
 import { EmptyNote, Section } from "./Section";
+import { BookMore } from "./BookMore";
 
 /** Books under way, with their title, author and how far along: covers on a
  * phone, and on a computer a list with a ••• menu for each. */
@@ -31,7 +30,7 @@ export function InProgress({ books, actions, onViewAll, list = false }: { books:
                   </span>
                 </span>
               </button>
-              <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round book-more" trigger={<Icon name="more" size={16} />} items={() => bookMenu(book, actions, books)} />
+              <BookMore book={book} actions={actions} around={books} className="icon-btn icon-btn-round book-more" size={16} />
             </li>
           ))}
         </ul>

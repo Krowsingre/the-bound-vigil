@@ -19,7 +19,7 @@ import { SeriesMatches } from "../library/SeriesPanel";
 import { holdForMenu } from "../components/ContextMenu";
 import { previewCover } from "../components/CoverPreview";
 import type { MenuEntry } from "../components/Menu";
-import { bookContextMenu, type BookActions } from "../home/bookActions";
+import { bookContextMenu, clickBook, type BookActions } from "../home/bookActions";
 import { isAudio, kindOf } from "../lib/queryBooks";
 import { NO_FILTERS } from "../library/libraryView";
 import { missingMenu } from "../library/missingMenu";
@@ -118,7 +118,7 @@ export function SeriesRow({
               <button
                 type="button"
                 className="series-strip-book"
-                onClick={() => showBookDetails(item.owned.book.id)}
+                onClick={() => (actions ? clickBook(item.owned.book, actions) : showBookDetails(item.owned.book.id))}
                 disabled={item.owned.book.id === bookId}
               >
                 <BookCover book={item.owned.book} size="s" />
@@ -139,7 +139,7 @@ export function SeriesRow({
               const here = inLibrary(item.missing.key);
               return here ? (
                 <li key={`missing-${item.missing.key}`} {...ownedMenu(here)}>
-                  <button type="button" className="series-strip-book" onClick={() => showBookDetails(here.id)}>
+                  <button type="button" className="series-strip-book" onClick={() => (actions ? clickBook(here, actions) : showBookDetails(here.id))}>
                     <BookCover book={here} size="s" />
                     <span className="series-strip-title" title={here.title}>
                       {here.title}
