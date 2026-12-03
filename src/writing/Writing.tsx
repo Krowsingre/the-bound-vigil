@@ -315,8 +315,25 @@ const PANELS: { panel: Panel; label: string }[] = [
 const LIST_OPEN = "tbv.scribe.contentsOpen";
 /** The width beside the page that Contents (250) and the tools (340) need, with a page of at least 360 to write in. */
 const ROOM_FOR_ALL = 250 + 340 + 360 + 24;
+/** Contents' width beside the page: dragged by its edge, remembered on this device. */
+const CONTENTS_WIDTH = "tbv.scribe.contentsWidth";
+export const CONTENTS_DEFAULT = 260;
+export const CONTENTS_MIN = 200;
+export const CONTENTS_MAX = 520;
+export function contentsWidthIn(width: number): number {
+  return Math.round(Math.min(CONTENTS_MAX, Math.max(CONTENTS_MIN, Number.isFinite(width) ? width : CONTENTS_DEFAULT)));
+}
+function rememberedWidth(): number {
+  try {
+    const saved = localStorage.getItem(CONTENTS_WIDTH);
+    return saved === null ? CONTENTS_DEFAULT : contentsWidthIn(Number(saved));
+  } catch {
+    return CONTENTS_DEFAULT;
+  }
+}
 const ROOM_FOR_TOOLS = 34 + 340 + 360 + 24;
-const TOOLS_OPEN = "tbv.scribe.toolsOpen";
+/** Format and the other tools start folded (embre, 3 Dec 2026); a new key so earlier "open" choices don't keep them open. */
+const TOOLS_OPEN = "tbv.scribe.toolsOpen.v2";
 function remembered(key: string, fallback: boolean): boolean {
   try {
     const saved = localStorage.getItem(key);
@@ -416,6 +433,8 @@ function ProjectView({
   const publisher = usePublisher();
   const [deletingChapter, setDeletingChapter] = useState<WritingChapter | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  // The page whose link and sound are open, from its ••• menu.
+  const [linkFor, setLinkFor] = useState<string | null>(null);
   // The row a dragged page or section would land on, marked with a line.
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [dropWhere, setDropWhere] = useState<DropWhere>("above");
@@ -446,7 +465,42 @@ function ProjectView({
     setListOpenNow(open);
     if (wide) remember(LIST_OPEN, open);
   };
-  const [toolsOpen, setToolsOpenNow] = useState(() => remembered(TOOLS_OPEN, true));
+  const [contentsWidth, setContentsWidthNow] = useState(rememberedWidth);
+  const setContentsWidth = (width: number) => {
+    const next = contentsWidthIn(width);
+    setContentsWidthNow(next);
+    try {
+      localStorage.setItem(CONTENTS_WIDTH, String(next));
+    } catch {
+      /* remembered for now only */
+    }
+  };
+  // Drag Contents' right edge to make it wider or narrower; double-click puts it back.
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const edge = e.currentTarget;
+    edge.setPointerCapture?.(e.pointerId);
+    const from = e.clientX;
+    const start = contentsWidth;
+    let width = start;
+    edge.classList.add("is-dragging");
+    const move = (ev: PointerEvent) => {
+      width = contentsWidthIn(start + ev.clientX - from);
+      setContentsWidthNow(width);
+    };
+    const end = () => {
+      edge.classList.remove("is-dragging");
+      edge.removeEventListener("pointermove", move);
+      edge.removeEventListener("pointerup", end);
+      edge.removeEventListener("pointercancel", end);
+      setContentsWidth(width);
+    };
+    edge.addEventListener("pointermove", move);
+    edge.addEventListener("pointerup", end);
+    edge.addEventListener("pointercancel", end);
+  };
+  const [toolsOpen, setToolsOpenNow] = useState(() => remembered(TOOLS_OPEN, false));
   const setToolsOpen = (open: boolean) => {
     setToolsOpenNow(open);
     remember(TOOLS_OPEN, open);
@@ -946,6 +1000,7 @@ function ProjectView({
           onSelect: () => void changeFrontPageType(c, kind),
         })),
       }] as MenuEntry[]) : []),
+      { label: page.sound?.link || page.sound?.file ? "Edit link…" : "Add link…", icon: "link", onSelect: () => setLinkFor(c.id) },
       { label: "Show in the contents", checked: page.inContents, onSelect: () => void setPage(c, { inContents: !page.inContents }) },
       { label: "Show its title", checked: page.showTitle, onSelect: () => void setPage(c, { showTitle: !page.showTitle }) },
       {
@@ -994,46 +1049,95 @@ function ProjectView({
   const saveLabel = { saved: "Saved", saving: "Saving…", unsaved: "Saving soon", failed: "Not saved yet. Trying again with your next change." }[save.state];
   const current = chapter ? readPage(chapter.page, chapter.role) : null;
 
+  // Moving a page or section by its ≡ handle, with a mouse, pen or finger alike.
+  const startDrag = (c: WritingChapter, e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const grip = e.currentTarget;
+    grip.setPointerCapture?.(e.pointerId);
+    const list = grip.closest("ol");
+    const inside = new Set(blockOf(c).map((x) => x.id));
+    let target: DropTarget | null = null;
+    let y = e.clientY;
+    let x = e.clientX;
+    let frame = 0;
+    setDragging(c.id);
+    const aim = () => {
+      const under = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-row],[data-area]");
+      target = null;
+      if (under?.dataset.area) {
+        target = { area: under.dataset.area as Area };
+        setDropOn(`area:${under.dataset.area}`);
+        return;
+      }
+      const s = under?.dataset.row ? chapters.find((ch) => ch.id === under.dataset.row) : undefined;
+      if (!under || !s || inside.has(s.id)) {
+        setDropOn(null);
+        return;
+      }
+      // The top of a row drops above it, the bottom below; the middle of a section drops into it.
+      const box = under.getBoundingClientRect();
+      const at = (y - box.top) / Math.max(1, box.height);
+      const where: DropWhere = s.role === "part" && c.role !== "part" ? (at < 0.3 ? "above" : at > 0.7 && folded.has(s.id) ? "below" : "into") : at < 0.5 ? "above" : "below";
+      target = { section: s, where };
+      setDropOn(s.id);
+      setDropWhere(where);
+    };
+    // Near the top or bottom of Contents, the list scrolls to reach pages out of sight.
+    const scroll = () => {
+      frame = requestAnimationFrame(scroll);
+      if (!list) return;
+      const box = list.getBoundingClientRect();
+      const step = y < box.top + 36 ? -8 : y > box.bottom - 36 ? 8 : 0;
+      if (step && list.scrollTop + step >= 0 && list.scrollTop + step <= list.scrollHeight - list.clientHeight + 8) {
+        list.scrollTop += step;
+        aim();
+      }
+    };
+    frame = requestAnimationFrame(scroll);
+    const move = (ev: PointerEvent) => {
+      x = ev.clientX;
+      y = ev.clientY;
+      aim();
+    };
+    const end = (ev: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
+      setDragging(null);
+      setDropOn(null);
+      if (ev.type === "pointerup" && target) void moveTo(c.id, target);
+    };
+    grip.addEventListener("pointermove", move);
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
+  };
   const row = (c: WritingChapter) => {
     const page = readPage(c.page, c.role);
     const inPart = !!partOf(c);
     const number =
       c.role === "part" ? romanOf(parts.findIndex((p) => p.id === c.id) + 1) : numbers.has(c.id) ? numbers.get(c.id) : KINDS[page.kind].made && !page.byHand ? "◇" : "·";
     const words = c.role === "part" ? chapters.filter((x) => partOf(x) === c.id).reduce((n, x) => n + x.words, 0) : c.words;
-    const dragged = dragging ? chapters.find((x) => x.id === dragging) : undefined;
-    // Anything can be dropped anywhere but into itself (a section into its own pages).
-    const canDrop = !!dragged && !blockOf(dragged).some((x) => x.id === c.id);
     const isFolded = c.role === "part" && folded.has(c.id);
     const inside = c.role === "part" ? chapters.filter((x) => partOf(x) === c.id).length : 0;
     return (
       <li
         key={c.id}
-        draggable
+        data-row={c.id}
         className={`${c.id === chapter?.id ? "is-current" : ""}${chosen.length > 1 && chosen.includes(c.id) ? " is-chosen" : ""}${dragging === c.id ? " is-dragging" : ""}${inPart ? " is-in-part" : ""}${c.role === "part" ? " is-part" : ""}${dropOn === c.id ? ` is-drop-${dropWhere}` : ""}`}
-        onDragStart={(e) => {
-          setDragging(c.id);
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", c.id);
-        }}
-        onDragEnd={() => (setDragging(null), setDropOn(null))}
-        onDragOver={(e) => {
-          if (!canDrop) return;
-          e.preventDefault();
-          // The top of a row drops above it, the bottom below; the middle of a section drops into it.
-          const box = e.currentTarget.getBoundingClientRect();
-          const y = (e.clientY - box.top) / Math.max(1, box.height);
-          const where: DropWhere = c.role === "part" && dragged?.role !== "part" ? (y < 0.3 ? "above" : y > 0.7 && isFolded ? "below" : "into") : y < 0.5 ? "above" : "below";
-          if (dropOn !== c.id) setDropOn(c.id);
-          if (dropWhere !== where) setDropWhere(where);
-        }}
-        onDragLeave={() => dropOn === c.id && setDropOn(null)}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (dragging && canDrop) void moveTo(dragging, { section: c, where: dropWhere });
-          setDragging(null);
-          setDropOn(null);
-        }}
       >
+        <span
+          className="writing-grip"
+          role="button"
+          aria-label={`Drag ${c.title || (c.role === "part" ? "this section" : "this page")} to move it`}
+          title="Drag to move"
+          onPointerDown={(e) => startDrag(c, e)}
+          onTouchStart={(e) => e.stopPropagation()}
+        >
+          <Icon name="menu" size={14} />
+        </span>
         {c.role === "part" && (
           <button type="button" className="writing-fold" aria-expanded={!isFolded} aria-label={isFolded ? `Show what's in ${c.title || "this section"}` : `Fold ${c.title || "this section"}`}
             title={isFolded ? `Show its ${inside} ${inside === 1 ? "page" : "pages"}` : "Fold"} onClick={() => toggleFold(c.id)}>
@@ -1072,21 +1176,7 @@ function ProjectView({
     );
   };
   const areaHead = (area: Area) => (
-    <li
-      className={`writing-area${dropOn === `area:${area}` ? " is-drop-target" : ""}`}
-      onDragOver={(e) => {
-        if (!dragging) return;
-        e.preventDefault();
-        if (dropOn !== `area:${area}`) setDropOn(`area:${area}`);
-      }}
-      onDragLeave={() => dropOn === `area:${area}` && setDropOn(null)}
-      onDrop={(e) => {
-        e.preventDefault();
-        if (dragging) void moveTo(dragging, { area });
-        setDragging(null);
-        setDropOn(null);
-      }}
-    >
+    <li className={`writing-area${dropOn === `area:${area}` ? " is-drop-target" : ""}`} data-area={area}>
       <span>{AREA_NAMES[area]}</span>
       <Menu label={`Add to ${AREA_NAMES[area].toLowerCase()}`} className="writing-area-add" align="end" trigger={<Icon name="plus" size={15} />} items={addMenus[area]} />
     </li>
@@ -1097,6 +1187,11 @@ function ProjectView({
 
   const dialogs = (
     <>
+      {linkFor &&
+        (() => {
+          const c = chapters.find((x) => x.id === linkFor);
+          return c ? <PoemSound key={c.id} sound={readPage(c.page, c.role).sound} onChange={(sound) => setPage(c, { sound })} onClose={() => setLinkFor(null)} /> : null;
+        })()}
       {dialog === "sources" && (
         <SourcesDialog
           sources={settings.sources}
@@ -1289,7 +1384,28 @@ function ProjectView({
   const editorTools: "toolbar" | HTMLElement | null = !wide ? "toolbar" : toolsOpen && panel === "format" && side !== "quotes" ? formatHost : null;
 
   const contents = (
-    <aside className="writing-chapters" aria-label="The book's pages">
+    <aside className="writing-chapters" aria-label="The book's pages" style={wide ? ({ "--contents-width": `${contentsWidth}px` } as React.CSSProperties) : undefined}>
+      {wide && (
+        <div
+          className="writing-contents-edge"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Contents width"
+          aria-valuemin={CONTENTS_MIN}
+          aria-valuemax={CONTENTS_MAX}
+          aria-valuenow={contentsWidth}
+          tabIndex={0}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={startResize}
+          onDoubleClick={() => setContentsWidth(CONTENTS_DEFAULT)}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              setContentsWidth(contentsWidth + (e.key === "ArrowLeft" ? -16 : 16));
+            }
+          }}
+        />
+      )}
       <div className="writing-chapters-head">
         <strong>{found ? `Found on ${found.length} ${found.length === 1 ? "page" : "pages"}` : "Contents"}</strong>
         <button type="button" className="writing-list-toggle" aria-label="Hide the contents" title="Hide the contents" onClick={() => setListOpen(false)}>
@@ -1332,13 +1448,6 @@ function ProjectView({
           {back.map(row)}
         </ol>
       )}
-      <p className="muted writing-hint">
-        {found
-          ? "Pick a page to open it. Empty the search box to see Contents again."
-          : keys
-            ? `Drag pages and sections to put them in order. Each area's + adds a page. ${SHORTCUT_NEW} adds a page like the one you're on.${wide ? " Shift-click chooses a run of pages." : ""}`
-            : "Hold and drag pages and sections to put them in order. Each area's + adds a page."}
-      </p>
     </aside>
   );
 
@@ -1373,7 +1482,6 @@ function ProjectView({
       ) : (
         chapter && (
           <>
-            {current && <PoemSound key={`sound-${chapter.id}`} sound={current.sound} onChange={(sound) => setPage(chapter, { sound })} />}
             <ChapterEditor
               key={chapter.id}
               chapter={chapter}
