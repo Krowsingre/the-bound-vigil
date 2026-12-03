@@ -2962,6 +2962,7 @@ pub async fn download_web_book(
     url: String,
     title: String,
     source_url: Option<String>,
+    again: Option<String>,
 ) -> CommandResult<()> {
     let url = web_url(&url)?.to_string();
     let source_url = source_url.and_then(|source| web_url(&source).ok()).map(|source| source.to_string());
@@ -2970,7 +2971,9 @@ pub async fn download_web_book(
     let downloads = tauri_plugin_tbv_ios::browser_downloads_dir().unwrap_or(downloads);
     let (library, imports) = (state.0.clone(), imports.inner().clone());
     tauri::async_runtime::spawn_blocking(move || {
-        let id = tbv_core::ids::new_record_id();
+        // Asked for again (Retry, or cut off by TBV closing): the same download, carrying on
+        // from what came before if that was kept.
+        let id = again.filter(|id| !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or_else(tbv_core::ids::new_record_id);
         let hold = DownloadHold::new(&id)?;
         let folder = downloads.join(&id);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -2978,7 +2981,7 @@ pub async fn download_web_book(
         if let Ok(mut waiting) = WAITING_TURN.lock() {
             waiting.push(id.clone());
         }
-        let (fetch_url, fetch_title, fetch_folder, watched, leftover) = (url.clone(), title.clone(), folder.clone(), folder.clone(), folder.clone());
+        let (fetch_url, fetch_title, fetch_folder, watched) = (url.clone(), title.clone(), folder.clone(), folder.clone());
         let ran = crate::stops::run_in_turn(
             &format!("web:{id}"),
             &WEB_TURNS,
@@ -2986,9 +2989,8 @@ pub async fn download_web_book(
             || not_waiting(&id),
             move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
             move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
-            move || {
-                let _ = std::fs::remove_dir_all(leftover);
-            },
+            // A transfer given up on stops writing; its folder may be the next try's.
+            || (),
         );
         not_waiting(&id);
         match ran {
@@ -3003,10 +3005,13 @@ pub async fn download_web_book(
                 }
             }
             Err(e) => {
-                let _ = std::fs::remove_dir_all(folder);
-                // Stopped: its row is already gone from Downloads.
+                // Stopped: nothing is kept. Otherwise what came is kept, to carry on from.
                 if crate::stops::was_stopped(&e.to_string()) {
+                    let _ = std::fs::remove_dir_all(folder);
                     return Err(e.to_string());
+                }
+                if !tbv_core::opds::has_partial_download(&folder) {
+                    let _ = std::fs::remove_dir_all(&folder);
                 }
                 tell(&app, Event::Download { tab: String::new(), id, path: String::new(), name: title, ok: false, error: Some(e.to_string()), security_blocked: false });
                 Err(e.to_string())

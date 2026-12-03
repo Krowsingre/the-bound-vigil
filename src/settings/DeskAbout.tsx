@@ -2,6 +2,7 @@
 // with Windows' own choices (starting with Windows, closing to the tray) beside the shortcuts;
 // About: TBV itself and its updates, the plan, and troubleshooting. Phones keep their pages.
 
+import { InstallUpdateButton } from "./InstallUpdateButton";
 import { useEffect, useState } from "react";
 import { api, isApp, isWindows, openExternal } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -162,7 +163,7 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.217.0");
+  const [version, setVersion] = useState("0.218.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
@@ -327,9 +328,7 @@ function Updates() {
         <AtRow label="Updates">
           {status && <span className="at-count">{status}</span>}
           {ready ? (
-            <button type="button" className="btn btn-primary" onClick={() => install(ready)}>
-              Install {ready.version}
-            </button>
+            <InstallUpdateButton info={ready} install={install} label={`Install ${ready.version}`} />
           ) : (
             <button type="button" className="btn btn-quiet" disabled={state.step === "checking" || state.step === "installing"} onClick={check}>
               Check now

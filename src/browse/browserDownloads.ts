@@ -371,7 +371,8 @@ function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
   // Many book sites' links don't end in .epub or the like, but the file they send is named as a book.
   if (!row.url || !/^https?:\/\//i.test(row.url) || !(BOOK_FILE.test(row.url) || BOOK_FILE.test(row.name))) return;
   void updateDownload(row.id, { fellBack: true });
-  void api.downloadWebBook(row.url, row.name, row.sourceUrl).then(
+  // TBV's own download carries on where it stopped; a page's starts over in TBV's own.
+  void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id) : api.downloadWebBook(row.url, row.name, row.sourceUrl)).then(
     () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
     () => undefined,
   );
