@@ -320,6 +320,14 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
           const start = typed ? Number(typed) : null;
           if (start !== null && (!Number.isFinite(start) || start < 0 || start >= 100_000))
             throw new Error("The starting number should be a number, like 1.");
+          // A number typed for one book that isn't one is asked about, never quietly counted over.
+          const wrong = start === null ? undefined : numbered.find((b) => {
+            const raw = (typedNumbers[b.id] ?? "").trim().replace(",", ".");
+            if (!raw) return false;
+            const n = Number(raw);
+            return !Number.isFinite(n) || n < 0 || n >= 100_000;
+          });
+          if (wrong) throw new Error(`The number for “${wrong.title}” should be a number, like 3.`);
           const number = start === null ? null : numbers[numbered.findIndex((b) => b.id === book.id)] ?? null;
           return placeChanges(bulkPlaces(book, name, number, modeOf("series") === "add"));
         }
