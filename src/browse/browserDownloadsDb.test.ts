@@ -94,7 +94,8 @@ it("adds the page a download came from, and fetches a failed book once", async (
   db.engine("w2", { state: "failed" });
   await vi.waitFor(() => expect(db.rows.get("w2")?.fellBack).toBe(true));
   expect(db.api.downloadWebBook).toHaveBeenCalledTimes(1);
-  expect(db.api.downloadWebBook).toHaveBeenCalledWith(url, "Star.epub", "https://example.org/title");
+  // Signed in as the tab it came from.
+  expect(db.api.downloadWebBook).toHaveBeenCalledWith(url, "Star.epub", "https://example.org/title", undefined, "t");
   stop();
 });
 

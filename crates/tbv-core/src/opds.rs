@@ -889,17 +889,61 @@ impl<W: Write> Write for Counted<'_, W> {
 /// It starts over only if the site's file changed or the site can't send part
 /// of a file.
 pub fn download_book(url: &str, title: &str, folder: &Path) -> Result<PathBuf> {
+    download_book_signed_in(url, title, folder, &PageSignIn::default())
+}
+
+/// The sign-in of the page a download came from: its cookies for the file's
+/// address and the browser's user agent, so a site that needs a sign-in sends
+/// TBV's own download what it sent the page.
+#[derive(Debug, Clone, Default)]
+pub struct PageSignIn {
+    /// A `Cookie` header's value, for the file's own site only.
+    pub cookie: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Asks for `url`, following redirects by hand so the page's cookies go only
+/// to the site they belong to.
+fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) -> Result<ureq::http::Response<ureq::Body>> {
+    let home = Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+    let mut at = url.to_string();
+    for _ in 0..10 {
+        let mut request = agent().get(&at).header("Accept", "*/*");
+        if let Some(agent) = &sign_in.user_agent {
+            request = request.header("User-Agent", agent.as_str());
+        }
+        let here = Url::parse(&at).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        if let (Some(cookie), true) = (&sign_in.cookie, here.is_some() && here == home) {
+            request = request.header("Cookie", cookie.as_str());
+        }
+        if let Some((from, validator)) = range {
+            request = request.header("Range", format!("bytes={from}-")).header("If-Range", validator);
+        }
+        let response = request.config().max_redirects(0).build().call().map_err(|e| Error::Unsuitable(format!("The site couldn't be reached ({e}).")))?;
+        if response.status().is_redirection() {
+            let next = response.headers().get("location").and_then(|v| v.to_str().ok()).and_then(|l| Url::parse(&at).ok()?.join(l).ok());
+            match next {
+                Some(next) if matches!(next.scheme(), "http" | "https") => {
+                    at = next.to_string();
+                    continue;
+                }
+                _ => return Err(Error::Unsuitable("The site sent the download somewhere TBV can't follow.".into())),
+            }
+        }
+        return Ok(response);
+    }
+    Err(Error::Unsuitable("The site sent the download round in circles.".into()))
+}
+
+/// As `download_book`, with the page's sign-in.
+pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &PageSignIn) -> Result<PathBuf> {
     let note_path = folder.join(PART_NOTE);
     let part_path = folder.join(PART_FILE);
     let kept: Option<PartNote> = fs::read(&note_path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).filter(|n: &PartNote| n.url == url);
     let have = kept.as_ref().and_then(|_| fs::metadata(&part_path).ok()).map(|m| m.len()).unwrap_or(0);
-    let mut request = agent().get(url).header("Accept", "*/*");
     let validator = kept.as_ref().and_then(|n| n.etag.clone().filter(|e| !e.starts_with("W/")).or_else(|| n.last_modified.clone()));
     let resuming = have > 0 && validator.is_some();
-    if let (true, Some(validator)) = (resuming, validator.as_deref()) {
-        request = request.header("Range", format!("bytes={have}-")).header("If-Range", validator);
-    }
-    let response = request.call().map_err(|e| Error::Unsuitable(format!("The site couldn't be reached ({e}).")))?;
+    let response = ask_signed_in(url, sign_in, validator.as_deref().filter(|_| resuming).map(|v| (have, v)))?;
     let status = response.status().as_u16();
     match status {
         200..=299 => {}

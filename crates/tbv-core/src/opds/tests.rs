@@ -362,3 +362,50 @@ fn a_site_that_cant_send_part_of_a_file_sends_it_all_again() {
     let file = download_book(&url, "Ash", dir.path()).unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"PK0123456789");
 }
+
+#[test]
+fn the_pages_cookies_go_to_the_files_site_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    // The same server under another name: a different site to the download.
+    let other = address.replace("127.0.0.1", "localhost");
+    let (tx, rx) = std::sync::mpsc::channel::<(String, String, String)>();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(2) {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let (mut first, mut cookie, mut agent) = (String::new(), String::new(), String::new());
+            reader.read_line(&mut first).unwrap();
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                let lower = line.to_ascii_lowercase();
+                if lower.starts_with("cookie:") {
+                    cookie = line.trim().to_string();
+                }
+                if lower.starts_with("user-agent:") {
+                    agent = line.trim().to_string();
+                }
+            }
+            let _ = tx.send((first.clone(), cookie, agent));
+            if first.contains("/get ") {
+                let _ = write!(stream, "HTTP/1.1 302 Found\r\nLocation: {other}/file.epub\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            } else {
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/epub+zip\r\nContent-Length: 4\r\nConnection: close\r\n\r\nPK!!");
+            }
+        }
+    });
+    let sign_in = PageSignIn { cookie: Some("session=abc".into()), user_agent: Some("Edg/1".into()) };
+    let file = download_book_signed_in(&format!("{address}/get"), "Ash", dir.path(), &sign_in).unwrap();
+    assert_eq!(fs::read(file).unwrap(), b"PK!!");
+    let (_, cookie, agent) = rx.recv().unwrap();
+    assert_eq!(cookie.to_ascii_lowercase(), "cookie: session=abc");
+    assert_eq!(agent.to_ascii_lowercase(), "user-agent: edg/1");
+    let (_, cookie, agent) = rx.recv().unwrap();
+    assert_eq!(cookie, "", "not sent on to another site");
+    assert_eq!(agent.to_ascii_lowercase(), "user-agent: edg/1");
+}

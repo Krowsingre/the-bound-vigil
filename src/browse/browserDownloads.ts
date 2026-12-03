@@ -372,7 +372,7 @@ function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
   if (!row.url || !/^https?:\/\//i.test(row.url) || !(BOOK_FILE.test(row.url) || BOOK_FILE.test(row.name))) return;
   void updateDownload(row.id, { fellBack: true });
   // TBV's own download carries on where it stopped; a page's starts over in TBV's own.
-  void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id) : api.downloadWebBook(row.url, row.name, row.sourceUrl)).then(
+  void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id) : api.downloadWebBook(row.url, row.name, row.sourceUrl, undefined, row.tab)).then(
     () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
     () => undefined,
   );
