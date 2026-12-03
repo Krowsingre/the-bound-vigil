@@ -824,6 +824,12 @@ export interface Api {
   /** A picture from the web, for an article saved to the library. */
   browserFetchPicture(url: string): Promise<Uint8Array>;
   onBrowserEvent(listener: (event: BrowserEvent) => void): () => void;
+  /** Nexus's Downloads, kept in the library database (from 0.217). */
+  downloadsList?(): Promise<unknown[]>;
+  downloadUpdate?(id: string, change: Record<string, unknown>): Promise<unknown>;
+  downloadsRemove?(ids: string[]): Promise<void>;
+  downloadsAdopt?(rows: unknown[]): Promise<number>;
+  onDownloadsChanged?(listener: () => void): () => void;
   /** Adds a file the browser brought down to the library; resolves to the id the book will have. */
   browserAddDownload(path: string, id: string): Promise<void>;
   /** How large the tab's page is drawn (1 is the site's own size). */
@@ -1702,6 +1708,11 @@ function appApi(): Api {
     browserCancelDownload: async (id) => (await core).invoke("browser_cancel_download", { id }),
     browserFetchPicture: async (url) => new Uint8Array(await (await core).invoke<ArrayBuffer>("browser_fetch_picture", { url })),
     onBrowserEvent: (listener) => onEvent<BrowserEvent>("browser-event", listener),
+    downloadsList: async () => (await core).invoke<unknown[]>("downloads_list"),
+    downloadUpdate: async (id, change) => (await core).invoke("download_update", { id, change }),
+    downloadsRemove: async (ids) => (await core).invoke("downloads_remove", { ids }),
+    downloadsAdopt: async (rows) => (await core).invoke<number>("downloads_adopt", { rows }),
+    onDownloadsChanged: (listener) => onEvent<null>("downloads-changed", () => listener()),
     browserAddDownload: async (path, id) => (await core).invoke("browser_add_download", { path, id }),
     browserZoom: async (tab, zoom) => (await core).invoke("browser_zoom", { tab, zoom }),
     browserDesktopSites: async (hosts) => (await core).invoke("browser_desktop_sites", { hosts }),

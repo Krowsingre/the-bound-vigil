@@ -8,6 +8,7 @@ mod audio;
 mod background_sync;
 mod blocklists;
 mod eject;
+mod downloads;
 mod errlog;
 mod browser;
 mod canva;
@@ -2725,6 +2726,8 @@ pub fn run() {
                 .map(|r| Arc::new(Mutex::new(r)))
                 .unwrap_or_else(|| library.clone());
             app.manage(AppLibrary(library, reader));
+            // Nexus's Downloads list, one record per download, kept in the library.
+            downloads::start(app.handle());
             app.manage(Arc::new(hardcover::Sends::default()));
             let imports = Arc::new(imports::Imports::default());
             app.manage(imports.clone());
@@ -2765,6 +2768,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            downloads::downloads_list,
+            downloads::download_update,
+            downloads::downloads_remove,
+            downloads::downloads_adopt,
             widgets::widget_links,
             widgets::widget_refresh,
             look_up::look_up_word,

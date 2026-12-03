@@ -300,6 +300,9 @@ pub(crate) fn tell(app: &tauri::AppHandle, event: Event) {
     if matches!(&event, Event::Download { .. } | Event::DownloadImport { .. }) {
         if let Ok(value) = serde_json::to_value(&event) { remember_transfer(&value); }
     }
+    if matches!(&event, Event::DownloadStart { .. } | Event::DirectDownloadStart { .. } | Event::Download { .. } | Event::DownloadImport { .. }) {
+        if let Ok(value) = serde_json::to_value(&event) { crate::downloads::note(&value); }
+    }
     let _ = app.emit_to(EventTarget::webview("main"), "browser-event", event);
 }
 
@@ -2063,6 +2066,7 @@ pub fn listen(app: tauri::AppHandle) {
         match tauri_plugin_tbv_ios::browser_event() {
             Some(event) => {
                 remember_transfer(&event);
+                crate::downloads::note(&event);
                 let _ = app.emit_to(EventTarget::webview("main"), "browser-event", event);
             }
             // Not ready yet, or nothing happened: ask again shortly.
