@@ -269,8 +269,18 @@ export function Library({
     // Edit a whole series or album at once, without choosing it first (embre, 20 November).
     const withBooks = (then: (books: BookPreview[]) => void) => () =>
       void wholeSeries(name).then((books) => books.length && then(books), (e: unknown) => toast(String(e)));
+    // A stack's menu (embre, 3 December): no Select, Tags or Remove from library, and plainer names.
+    const plainer: Record<string, string> = {
+      "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
+      "Mark as unread": "Unread", "Mark as unplayed": "Unplayed", "Mark as dropped": "Dropped",
+    };
     const stackActions = withSubmenus(groupActions
-      .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly))
+      .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags" && a.label !== "Remove from library"))
+      .map((a) => (a === "divider" ? a : {
+        ...a,
+        label: plainer[a.label] ?? a.label,
+        group: a.group === statusGroup ? { ...statusGroup, label: "Mark as" } : a.group,
+      }))
       .map((a) => {
         if (a === "divider") return a;
         // A stack's downloads cover the whole series, whatever the filters show.
@@ -306,8 +316,6 @@ export function Library({
     return [
       // On a computer a click fans the stack out; the series page is a menu choice away (embre, 27 November).
       ...(!narrow ? [{ label: albums ? "Open album page" : "Open series page", icon: "chevronRight" as const, onSelect: () => goToSeries(name) }] : []),
-      // Start choosing with this whole stack, without going back to the top (embre, 21 November).
-      { label: "Select", icon: "check", onSelect: () => void chooseSeries([name], true) },
       ...favouriteItems,
       rating,
       ...stackActions,
@@ -355,11 +363,8 @@ export function Library({
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
       editAround: (book: BookPreview) => editAround.current(book),
-      // Start choosing from the book itself, wherever it is on the page (embre, 21 November).
-      select: (book: BookPreview) => setSelected((s) => new Map(s ?? []).set(book.id, book)),
-      ...(canFindAlike && !narrow ? { findAlike: (book: BookPreview) => setFindingAlike([book]) } : {}),
     }),
-    [toast, onOpenBook, canFindAlike, narrow],
+    [toast, onOpenBook],
   );
 
   const shelf = view.tab === "collections" ? "all" : view.tab;

@@ -240,7 +240,7 @@ export function SeriesEditor({ rows, onChange, all }: { rows: PlaceRow[]; onChan
         </div>
       ))}
       <button type="button" className="view-all series-add" onClick={() => onChange([...rows, emptyRow()])}>
-        <Icon name="plus" size={14} /> Add series
+        <Icon name="plus" size={14} /> {rows.length ? "Add another series" : "Add series"}
       </button>
     </div>
   );

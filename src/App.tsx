@@ -61,6 +61,7 @@ import type { SettingsTab } from "./settings/settingsIndex";
 import { Header } from "./shell/Header";
 import { useSideBySide } from "./lib/useSideBySide";
 import { navFor, navRouteOf, routesFor, type Route } from "./shell/routes";
+import { useArrowScroll } from "./lib/arrowScroll";
 import { Sidebar } from "./shell/Sidebar";
 import { Icon } from "./components/Icon";
 import { PairHost } from "./audio/LinkEbook";
@@ -93,6 +94,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   compactReader?: boolean;
 } = {}) {
   const [route, setRoute] = useState<Route>(initialRoute);
+  useArrowScroll(route === "library" || route === "documents" || route === "audiobooks");
   const [collapsedWide, setCollapsed] = useState(readCollapsed);
   // On a phone the sidebar is a menu opened from the header, always with names.
   const narrow = useNarrow();

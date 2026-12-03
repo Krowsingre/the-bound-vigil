@@ -273,6 +273,15 @@ impl Library {
             )?,
         };
         self.remember_reading(book_id)?;
+        // An omnibus finished or dropped marks the books it holds the same (embre, 3 December).
+        // Dropping leaves a book already finished as it is.
+        if matches!(status, ReadStatus::Read | ReadStatus::Dropped) {
+            for held in self.books_held_by(book_id)? {
+                if held.status != status && !(status == ReadStatus::Dropped && held.status == ReadStatus::Read) {
+                    self.set_status(&held.id, status)?;
+                }
+            }
+        }
         Ok(())
     }
 

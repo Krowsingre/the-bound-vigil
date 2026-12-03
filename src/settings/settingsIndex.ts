@@ -290,8 +290,8 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   {
     tab: "library",
     section: "blocked",
-    label: "Blocked authors",
-    words: "block blocked authors writer import skip leave out ban hide",
+    label: "Ignored authors",
+    words: "ignore ignored block blocked authors writer import skip leave out ban hide",
   },
   {
     tab: "library",
