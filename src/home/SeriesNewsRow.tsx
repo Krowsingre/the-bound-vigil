@@ -5,7 +5,8 @@
 // On a computer (embre, 2 December): one row, a series' books stacked into
 // one card, and View all opens the New in your series smart compendium.
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "../components/Icon";
 import { CLOTH } from "../components/BookCover";
 import { openContextMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
@@ -71,6 +72,28 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   const narrow = useNarrow();
   const toast = useToast();
   const { shown } = useLiveSeriesNews();
+  // The computer's row scrolls sideways; the arrows move it a screen at a time (embre, 3 December).
+  const row = useRef<HTMLUListElement>(null);
+  const [ends, setEnds] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = row.current;
+    if (!el) return;
+    const left = el.scrollLeft > 2;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+    setEnds((was) => (was.left === left && was.right === right ? was : { left, right }));
+  }, []);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [measure, shown.length, narrow]);
+  const page = (direction: 1 | -1) => {
+    const el = row.current;
+    if (el) el.scrollBy({ left: direction * Math.max(120, el.clientWidth - 120), behavior: "smooth" });
+  };
   if (!shown.length) return null;
   const open = (series: string) => onOpenSeries?.(series);
   const bookCard = (book: SeriesNews, caption: string) => (
@@ -83,14 +106,29 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
     </li>
   );
   return (
-    <Section title="New in your series" className="series-news" onViewAll={onViewAll}>
+    <Section
+      title="New in your series"
+      className="series-news"
+      onViewAll={onViewAll}
+      action={
+        !narrow && (ends.left || ends.right) ? (
+          <span className="series-news-arrows">
+            <button type="button" className="icon-btn" aria-label="Scroll left" title="Scroll left" disabled={!ends.left} onClick={() => page(-1)}>
+              <Icon name="chevronLeft" size={16} />
+            </button>
+            <button type="button" className="icon-btn" aria-label="Scroll right" title="Scroll right" disabled={!ends.right} onClick={() => page(1)}>
+              <Icon name="chevronRight" size={16} />
+            </button>
+          </span>
+        ) : undefined
+      }
+    >
       {narrow ? (
         <ul className="shelf">{shown.slice(0, 12).map((book) => bookCard(book, [book.series, bookNumber(book)].filter(Boolean).join(", ")))}</ul>
       ) : (
-        // One row; cards past the end of it are cut off (home.css), and View all shows the rest.
-        <ul className="shelf series-news-row">
+        // One row that never wraps, holding every series and book; it scrolls sideways (home.css).
+        <ul ref={row} className="shelf series-news-row" onScroll={measure}>
           {groupNews(shown)
-            .slice(0, 24)
             .map(({ series, books }) =>
               books.length === 1 ? (
                 bookCard(books[0], [series, bookNumber(books[0])].filter(Boolean).join(", "))
