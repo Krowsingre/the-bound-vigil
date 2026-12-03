@@ -400,7 +400,14 @@ export class View {
         } else {
             const side = this.#vertical ? 'width' : 'height'
             const otherSide = this.#vertical ? 'height' : 'width'
-            const contentSize = documentElement.getBoundingClientRect()[side]
+            // TBV: the text's own extent counts too. A book's negative margins
+            // (a Chinese book's `margin-bottom: -0.8em` on every paragraph) let
+            // the last lines hang below the page's box; longer text, as a
+            // translation is, then got cut off at the end of the chapter.
+            const rootRect = documentElement.getBoundingClientRect()
+            const textRect = this.#contentRange.getBoundingClientRect()
+            const textSize = this.#vertical ? rootRect.right - textRect.left : textRect.bottom - rootRect.top
+            const contentSize = Math.ceil(Math.max(rootRect[side], textSize))
             const expandedSize = contentSize
             const { margin } = this.#layout
             const padding = this.#vertical ? `0 ${margin}px` : `${margin}px 0`

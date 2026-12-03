@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appleLanguage } from "./translation";
+import { APPLE_PIECE, appleLanguage, pieceGap, splitText } from "./translation";
 
 describe("appleLanguage", () => {
   it("turns what books say into codes Apple Translate takes", () => {
@@ -21,5 +21,48 @@ describe("appleLanguage", () => {
     expect(appleLanguage(null)).toBe("");
     expect(appleLanguage("und")).toBe("");
     expect(appleLanguage("Klingonish")).toBe("");
+  });
+});
+
+describe("splitText", () => {
+  const long = "盗墓不是请客吃饭，不是做文章。".repeat(30);
+  it("leaves short blocks whole", () => {
+    expect(splitText("A short line.")).toEqual(["A short line."]);
+  });
+  it("cuts long blocks at sentence ends, losing nothing", () => {
+    const pieces = splitText(long);
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join("")).toBe(long);
+    for (const piece of pieces) {
+      expect(piece.length).toBeLessThanOrEqual(APPLE_PIECE);
+      expect(piece.endsWith("。")).toBe(true);
+    }
+  });
+  it("cuts English after full stops followed by a space, not inside numbers", () => {
+    const text = "It cost 3.5 coins. ".repeat(40).trim();
+    const pieces = splitText(text, 60);
+    expect(pieces.join("")).toBe(text);
+    for (const piece of pieces) expect(piece.trimEnd().endsWith("coins.")).toBe(true);
+  });
+  it("cuts a sentence with no ends at commas, then anywhere", () => {
+    const commas = "很多诡异离奇的事迹，".repeat(40);
+    expect(splitText(commas, 50).every((p) => p.length <= 50 && p.endsWith("，"))).toBe(true);
+    const none = "字".repeat(130);
+    expect(splitText(none, 50)).toEqual(["字".repeat(50), "字".repeat(50), "字".repeat(30)]);
+  });
+  it("keeps closing quotes with their sentence", () => {
+    const text = "他说：“走吧。”".repeat(30);
+    const pieces = splitText(text, 40);
+    expect(pieces.join("")).toBe(text);
+    for (const piece of pieces) expect(piece.endsWith("”")).toBe(true);
+  });
+});
+
+describe("pieceGap", () => {
+  it("joins Chinese and Japanese pieces with nothing, others with a space", () => {
+    expect(pieceGap("zh-Hans")).toBe("");
+    expect(pieceGap("ja")).toBe("");
+    expect(pieceGap("en")).toBe(" ");
+    expect(pieceGap("ko")).toBe(" ");
   });
 });
