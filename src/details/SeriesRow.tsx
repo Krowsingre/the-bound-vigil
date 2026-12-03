@@ -94,22 +94,8 @@ export function SeriesRow({
       sort: "series",
     });
   const ownedMenu = (book: OwnedBook["book"]) => (actions ? bookContextMenu(book, actions) : {});
-  const missingItems = (m: MissingBook): MenuEntry[] => {
-    const items = missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onOpenSeries: openSeries });
-    const own: MenuEntry[] = [
-      "divider",
-      { label: m.read ? "Not finished after all" : "Mark as finished", icon: "check", hint: m.read ? undefined : "Read somewhere else", onSelect: () => run(() => api.markSeriesBookRead(name, m.key, !m.read)) },
-      { label: "Hide", icon: "eyeOff", hint: "A short story or another edition, say", onSelect: () => run(() => api.hideSeriesBook(name, m.key, true)) },
-      m.source === "you"
-        ? { label: "Take it off the list", icon: "trash", onSelect: () => run(() => api.removeSeriesBook(name, m.key)) }
-        : { label: "Not in this series", icon: "close", hint: "A wrong match online", onSelect: () => run(() => api.removeListedSeriesBook(name, m.key, true)) },
-    ];
-    // Before the Ignore at the end, when there is one.
-    const ignoreAt = items.findIndex((e) => typeof e !== "string" && "label" in e && (e.label === "Ignore" || e.label === "Stop ignoring"));
-    if (ignoreAt > 0) items.splice(ignoreAt - 1, 0, ...own);
-    else items.push(...own);
-    return items;
-  };
+  const missingItems = (m: MissingBook): MenuEntry[] =>
+    missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onOpenSeries: openSeries, listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run } });
   // A listed book that's already in the library under other details.
   const inLibrary = (key: string) => review.matches.find((m) => m.forKey === key)?.book ?? null;
 
@@ -180,7 +166,7 @@ export function SeriesRow({
         )}
       </ul>
       {review.checkedAt && items.length <= 1 && <p className="muted">No other books of this series were found online.</p>}
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} />
+      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
       {canLook && (
         <button type="button" className="view-all" disabled={busy} onClick={find}>
           <Icon name="search" size={14} /> {busy ? "Looking…" : review.checkedAt ? "Check again" : "Find the rest of the series online"}

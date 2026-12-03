@@ -4,7 +4,7 @@
 // off Sanctum), and the series page still lists it as missing.
 
 import { useState } from "react";
-import { openContextMenu } from "../components/ContextMenu";
+import { holdForMenu } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { NewsCover, bookNumber, groupNews, stackMenu } from "../home/SeriesNewsRow";
@@ -49,7 +49,8 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
       <li
         key={id}
         className={on ? "is-selected" : undefined}
-        onContextMenu={(e) => openContextMenu(e, book.title, missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series) }))}
+        // Right-click, or a held finger on a phone or iPad (embre, 3 December).
+        {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series) }))}
       >
         <button
           type="button"
@@ -146,7 +147,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
                 type="button"
                 className="series-news-name"
                 onClick={() => (chosen ? toggle(books.map(newsId)) : onOpenSeries(series))}
-                onContextMenu={(e) => !showIgnored && openContextMenu(e, series, stackMenu(books, () => onOpenSeries(series)))}
+                {...(showIgnored ? {} : holdForMenu(series, () => stackMenu(books, () => onOpenSeries(series))))}
               >
                 <h2>{series}</h2>
                 <span className="muted">{bookCount(books.length)}</span>

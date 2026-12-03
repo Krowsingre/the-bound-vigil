@@ -1,4 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { holdForMenu } from "../components/ContextMenu";
+import { useToast } from "../components/Toast";
+import { bookContextMenu, makeBookActions } from "../home/bookActions";
 import { api } from "../api";
 import type { CollectionDetail, CollectionRef, SeriesSummary } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -30,6 +33,10 @@ export function CollectionPanel({
   const [detail, setDetail] = useState<CollectionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(selected);
+  const toast = useToast();
+  const [reload, setReload] = useState(0);
+  // Each book has its usual right-click menu, as everywhere else (embre, 3 December).
+  const actions = useMemo(() => makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook), [toast, onOpenBook]);
 
   useEffect(() => {
     let current = true;
@@ -43,7 +50,7 @@ export function CollectionPanel({
     };
     // `key` stands for `selected`, which is a fresh object on each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, refreshKey]);
+  }, [key, refreshKey, reload]);
 
   if (error) return <aside className="collection-panel muted">{error}</aside>;
   if (!detail) return <aside className="collection-panel" aria-busy="true" />;
@@ -64,11 +71,14 @@ export function CollectionPanel({
 
   return (
     <aside className="collection-panel" aria-label={`${name}, selected`}>
-      <CollectionPicture
-        collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
-        className="panel-picture"
-        shape="square"
-      />
+      {/* The picture's right-click is the collection's menu. */}
+      <div className="hero-picture-hold" {...holdForMenu(name, () => (menu.length ? menu : [{ label: "View collection", onSelect: onOpen }]))}>
+        <CollectionPicture
+          collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
+          className="panel-picture"
+          shape="square"
+        />
+      </div>
       <div className="panel-title" data-item-menu>
         <Badge name={badge} size={22} />
         <h2>{name}</h2>
@@ -90,7 +100,7 @@ export function CollectionPanel({
       ) : (
         <ul className="panel-books">
           {detail.books.slice(0, PANEL_BOOKS).map((b) => (
-            <li key={b.id}>
+            <li key={b.id} {...bookContextMenu(b, actions)}>
               <button type="button" className="panel-book" onClick={() => onOpenBook(b.id)} title={`Open ${b.title}`}>
                 <BookCover book={b} size="s" />
                 <span className="panel-book-text">

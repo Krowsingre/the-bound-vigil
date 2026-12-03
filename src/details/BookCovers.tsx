@@ -10,7 +10,9 @@ import type { BookCoverChoice, BookCoverGroup, BookCovers, BookPreview } from ".
 import { BookCover } from "../components/BookCover";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
-import { Menu } from "../components/Menu";
+import { Menu, type MenuEntry } from "../components/Menu";
+import { holdForMenu } from "../components/ContextMenu";
+import { previewCover } from "../components/CoverPreview";
 import { useToast } from "../components/Toast";
 
 /** The group whose covers show now: the book inside being read, else the book itself. */
@@ -86,8 +88,26 @@ export function CoverWithArrows({
 function CoverTile({ bookId, cover, alone, onChanged, onRename }: { bookId: string; cover: BookCoverChoice; /** The only cover in its group. */ alone: boolean; onChanged: () => void; onRename: (c: BookCoverChoice) => void }) {
   const toast = useToast();
   const choose = () => api.chooseBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't change the cover: ${String(e)}`));
+  const options: MenuEntry[] = [
+    { label: "Show this cover", icon: "check", disabled: cover.chosen, onSelect: () => void choose() },
+    ...(cover.original ? [] : [{ label: "Rename…", icon: "edit" as const, onSelect: () => onRename(cover) }]),
+    "divider",
+    {
+      label: "Remove",
+      icon: "trash",
+      hint: cover.original ? "Reset to the file's details brings it back" : undefined,
+      danger: true,
+      onSelect: () => api.removeBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't remove it: ${String(e)}`)),
+    },
+  ];
+  const removable = !cover.original || !alone;
+  // Right-click: TBV's menu, never the system's image menu (embre, 3 December).
+  const held = (): MenuEntry[] => [
+    ...(cover.path ? [{ label: "View large", icon: "focus" as const, onSelect: () => previewCover(api.coverUrl(cover.path!), cover.label || "Cover") }] : []),
+    ...(removable ? options : [{ label: "Show this cover", icon: "check" as const, disabled: cover.chosen, onSelect: () => void choose() }]),
+  ];
   return (
-    <div className={`cover-tile${cover.chosen ? " is-chosen" : ""}`}>
+    <div className={`cover-tile${cover.chosen ? " is-chosen" : ""}`} {...holdForMenu(cover.label || "Cover", held)}>
       <button type="button" className="cover-tile-pick" aria-pressed={cover.chosen} title={cover.chosen ? "Showing" : "Show this cover"} onClick={choose}>
         {cover.path ? <img src={api.coverUrl(cover.path)} alt="" draggable={false} /> : <span className="cover-tile-wait">On its way</span>}
         {cover.chosen && (
@@ -101,23 +121,12 @@ function CoverTile({ bookId, cover, alone, onChanged, onRename }: { bookId: stri
           {cover.label || "Cover"}
         </span>
         {/* The original can be removed too, while there's another (embre, 2 December). */}
-        {(!cover.original || !alone) && (
+        {removable && (
           <Menu
             label={`Options for ${cover.label || "this cover"}`}
             className="icon-btn cover-tile-more"
             trigger={<Icon name="more" size={14} />}
-            items={[
-              { label: "Show this cover", icon: "check", disabled: cover.chosen, onSelect: () => void choose() },
-              ...(cover.original ? [] : [{ label: "Rename…", icon: "edit" as const, onSelect: () => onRename(cover) }]),
-              "divider",
-              {
-                label: "Remove",
-                icon: "trash",
-                hint: cover.original ? "Reset to the file's details brings it back" : undefined,
-                danger: true,
-                onSelect: () => api.removeBookCover(bookId, cover.id).then(onChanged, (e: unknown) => toast(`Couldn't remove it: ${String(e)}`)),
-              },
-            ]}
+            items={options}
           />
         )}
       </div>
