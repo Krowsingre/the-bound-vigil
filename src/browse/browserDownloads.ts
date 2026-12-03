@@ -33,11 +33,31 @@ export interface Fetched {
   at: number;
   /** TBV already fetched it itself after the page's download failed. */
   fellBack?: boolean;
+  /** Didn't finish, but the same file came down later, so nothing is left to try again. */
+  retried?: boolean;
 }
 
 const KEY = "tbv.browser.downloads";
-export const MOST_DOWNLOADS = 50;
+/** The history keeps this many finished rows, failed ones included (embre, 3 December). */
+export const MOST_DOWNLOADS = 200;
 const interrupted = "The transfer is no longer running.";
+/** What a download someone stopped says, in the history. */
+export const STOPPED_BY_YOU = "You stopped it.";
+/** How long a page's download may go with nothing new before TBV takes it over. */
+export const STALL_MS = 90_000;
+
+/** Didn't finish, and nothing since brought the same file down: one to try again. */
+export const needsRetry = (d: Fetched) => (d.state === "failed" || d.state === "importFailed") && !d.retried;
+
+const SUCCEEDED = new Set<Fetched["state"]>(["done", "added", "kept"]);
+/** Marks failures whose file came down later from the same address. */
+function markRetried(rows: Fetched[]): Fetched[] {
+  const got = new Map<string, number>();
+  for (const row of rows) {
+    if (row.url && SUCCEEDED.has(row.state)) got.set(row.url, Math.max(got.get(row.url) ?? 0, row.at));
+  }
+  return rows.map((row) => row.state === "failed" && !row.retried && row.url && (got.get(row.url) ?? -1) >= row.at ? { ...row, retried: true } : row);
+}
 
 export function readDownloads(): Fetched[] {
   try {
@@ -95,10 +115,10 @@ export function hasActiveTransfer(tab: string) {
 // Switching screens
 // leaves this store and its native event subscription in place.
 function snapshot(): Fetched[] {
-  return store.downloads ??= readDownloads().map((d) => {
+  return store.downloads ??= markRetried(readDownloads().map((d) => {
     if (d.state === "importing") return { ...d, state: "importFailed", asking: !!d.path, error: "The app closed during import." };
     return d;
-  });
+  }));
 }
 
 function subscribe(listener: () => void) {
@@ -111,7 +131,7 @@ export function useDownloads() {
 }
 
 export function setDownloads(update: (rows: Fetched[]) => Fetched[]) {
-  const next = update(snapshot());
+  const next = markRetried(update(snapshot()));
   store.downloads = [...next.filter((d) => isActiveDownload(d) || d.asking), ...next.filter((d) => !isActiveDownload(d) && !d.asking).slice(0, MOST_DOWNLOADS)]
     .sort((a, b) => b.at - a.at);
   writeDownloads(store.downloads);
@@ -202,7 +222,8 @@ async function finishDownload(row: Fetched, toast: (message: string) => void) {
  * (that was one click saving the same book 5 or 6 times).
  */
 function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
-  if (!row || row.state !== "failed" || row.fellBack || row.securityBlocked || row.direct) return;
+  // TBV's own downloads have no page to fall back from, unless TBV closed under them.
+  if (!row || row.state !== "failed" || row.fellBack || row.retried || row.securityBlocked || row.direct) return;
   // Many book sites' links don't end in .epub or the like, but the file they send is named as a book.
   if (!row.url || !/^https?:\/\//i.test(row.url) || !(BOOK_FILE.test(row.url) || BOOK_FILE.test(row.name))) return;
   updateDownload(row.id, { fellBack: true });
@@ -258,10 +279,42 @@ export function listenForDownloads(toast: (message: string) => void) {
     }
   }
   const missing = new Set<string>();
+  /** A page's download: what had come when it last moved, and when. */
+  const moved = new Map<string, { received: number; at: number }>();
+  /**
+   * A page's download with nothing new for 90 seconds (a site that stopped
+   * sending, or one waiting behind others to the same site) is taken over:
+   * the page's transfer stops and a book file comes down through TBV's own
+   * downloads, which take turns (embre, 3 December: "downloads appear to stall").
+   */
+  const watchStalls = async () => {
+    if (!api.browserDownloadProgress) return;
+    const pages = snapshot().filter((row) => row.state === "coming" && !row.direct);
+    for (const id of moved.keys()) if (!pages.some((row) => row.id === id)) moved.delete(id);
+    if (!pages.length) return;
+    const now = Date.now();
+    const got = new Map((await api.browserDownloadProgress(pages.map((row) => row.id))).map((p) => [p.id, p.received]));
+    if (disposed) return;
+    for (const row of pages) {
+      const received = got.get(row.id) ?? 0;
+      const last = moved.get(row.id);
+      if (!last || received !== last.received) {
+        moved.set(row.id, { received, at: now });
+        continue;
+      }
+      if (now - last.at < STALL_MS) continue;
+      moved.delete(row.id);
+      await api.browserCancelDownload(row.id).catch(() => undefined);
+      if (disposed) return;
+      updateDownload(row.id, { state: "failed", error: `Nothing came for ${STALL_MS / 1000} seconds, so the page's download was stopped.` });
+      fallBack(snapshot().find((d) => d.id === row.id), toast);
+    }
+  };
   let disposed = false;
   let checking = false;
   const reconcile = async () => {
     if (checking || !api.browserDownloadStatus) return;
+    void watchStalls().catch(() => undefined);
     const pending = snapshot().filter((row) => row.state === "coming" || (row.direct && row.state === "importing"));
     if (!pending.length) return;
     checking = true;
@@ -310,7 +363,7 @@ export function downloadState(d: Fetched): string {
     case "checking":
       return "Checking file…";
     case "failed":
-      return "Didn't finish";
+      return d.retried ? "Didn't finish, came down later" : d.error === STOPPED_BY_YOU ? "Stopped" : "Didn't finish";
     case "importing":
       return "Adding to your library…";
     case "importFailed":
@@ -331,6 +384,8 @@ export interface Progress {
   total: number | null;
   /** Bytes a second over the last few seconds; null until there's enough to tell. */
   speed: number | null;
+  /** Waiting for its turn: TBV's own downloads go three at a time. */
+  waiting?: boolean;
 }
 
 /** Sizes as other browsers show them: 820 KB, 3.2 MB, 1.4 GB. */
@@ -356,6 +411,7 @@ function timeLeft(seconds: number): string {
 
 /** "3.2 of 15 MB · 2.1 MB/s · 6 sec left", leaving out what isn't known. */
 export function progressText(p: Progress): string {
+  if (p.waiting) return "Waiting for its turn…";
   const parts: string[] = [];
   if (p.total) {
     const [got, whole] = [bytesText(p.received), bytesText(p.total)];
@@ -403,7 +459,7 @@ export function useDownloadProgress(ids: string[]): Record<string, Progress> {
             samples.set(row.id, seen);
             const first = seen[0];
             const span = (now - first.at) / 1000;
-            next[row.id] = { received: row.received, total: row.total, speed: span >= 0.9 ? Math.max(0, (row.received - first.received) / span) : null };
+            next[row.id] = { received: row.received, total: row.total, waiting: row.waiting, speed: span >= 0.9 ? Math.max(0, (row.received - first.received) / span) : null };
           }
           setProgress(next);
         },

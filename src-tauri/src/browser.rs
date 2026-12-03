@@ -28,6 +28,13 @@ fn remember_transfer(event: &serde_json::Value) {
     }
 }
 
+/// A download's address written as Tauri writes it (parsed, then printed), so
+/// WebView2's own copy of it and Tauri's are the same key.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn download_address(raw: &str) -> String {
+    tauri::Url::parse(raw).map(|url| url.to_string()).unwrap_or_else(|_| raw.to_string())
+}
+
 #[derive(Serialize)]
 pub struct DownloadStatus {
     active: Vec<String>,
@@ -76,6 +83,9 @@ pub struct DownloadProgress {
     id: String,
     received: u64,
     total: Option<u64>,
+    /// Waiting for its turn (TBV's own downloads go three at a time).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    waiting: bool,
 }
 
 /// How far each of these downloads has come, for the bars in Downloads.
@@ -90,24 +100,29 @@ pub async fn browser_download_progress(app: tauri::AppHandle, ids: Vec<String>) 
         .await
         .map_err(|e| e.to_string())?
         .into_iter()
-        .map(|(id, received, total)| DownloadProgress { id, received, total })
+        .map(|(id, received, total)| DownloadProgress { id, received, total, waiting: false })
         .collect();
     let mut found = Vec::new();
+    let waiting = WAITING_TURN.lock().map(|w| w.clone()).unwrap_or_default();
     for id in ids {
+        if waiting.contains(&id) {
+            found.push(DownloadProgress { id, received: 0, total: None, waiting: true });
+            continue;
+        }
         // Fetched by TBV itself (when the page's own download failed, or the Bible).
         if let Some((received, total)) = tbv_core::opds::download_progress(&folder.join(&id)) {
-            found.push(DownloadProgress { id, received, total });
+            found.push(DownloadProgress { id, received, total, waiting: false });
             continue;
         }
         #[cfg(target_os = "ios")]
         if let Some(p) = native.iter().find(|p| p.id == id) {
-            found.push(DownloadProgress { id, received: p.received, total: p.total });
+            found.push(DownloadProgress { id, received: p.received, total: p.total, waiting: false });
             continue;
         }
         #[cfg(desktop)]
         if let Some(key) = view::download_key(&id) {
             if let Some((received, total)) = WEB_PROGRESS.lock().ok().and_then(|all| all.as_ref()?.get(&key).copied()) {
-                found.push(DownloadProgress { id, received, total });
+                found.push(DownloadProgress { id, received, total, waiting: false });
             }
         }
     }
@@ -986,7 +1001,7 @@ mod windows {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
-        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
@@ -1291,7 +1306,11 @@ mod windows {
                     if let Some(operation) = args.and_then(|a| a.DownloadOperation().ok()) {
                         let mut uri = PWSTR::null();
                         if operation.Uri(&mut uri).is_ok() {
-                            let uri = take_pwstr(uri);
+                            // Keyed as Tauri hands the address to track_download (parsed and
+                            // written out again), or an address with a space or an accent never
+                            // matched: no progress, no reason when it failed, and Stop couldn't
+                            // find it (embre, 3 December: "downloads appear to stall").
+                            let uri = super::download_address(&take_pwstr(uri));
                             // How far it has come, for the progress bar in Downloads.
                             let key = (download_tab.clone(), uri.clone());
                             let mut progress_token = 0;
@@ -1315,6 +1334,22 @@ mod windows {
                 &mut token,
             )?;
         }
+        // Many files from one page (a list of books queued together): allowed, never
+        // left waiting on a prompt nobody sees in a hidden tab (embre, 3 December:
+        // "downloads get dropped entirely"). Every file still lands in Downloads to answer.
+        let mut permission_token = 0;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                if kind == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS {
+                    args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                }
+                Ok(())
+            })),
+            &mut permission_token,
+        )?;
         Ok(())
     }
 
@@ -2900,6 +2935,21 @@ pub async fn browser_temporary_downloads(app: tauri::AppHandle, active: Vec<Stri
 
 /// Brings a book down from a web address (a Bible from the Bible tab, or
 /// the book a browser page shows) and adds it through the import queue.
+/// TBV's own downloads (Retry, a book whose page download failed, the Bible)
+/// take turns, three at a time, so a long list queued together doesn't have a
+/// site refuse or stall them all (embre, 3 December).
+static WEB_TURNS: crate::stops::Turns = crate::stops::Turns::new(3);
+/// How long a download may go with nothing new before it counts as stalled.
+const WEB_STALL: std::time::Duration = std::time::Duration::from_secs(90);
+/// TBV's own downloads still waiting for their turn, for "Waiting…" in Downloads.
+static WAITING_TURN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn not_waiting(id: &str) {
+    if let Ok(mut waiting) = WAITING_TURN.lock() {
+        waiting.retain(|item| item != id);
+    }
+}
+
 #[tauri::command]
 pub async fn download_web_book(
     app: tauri::AppHandle,
@@ -2921,7 +2971,23 @@ pub async fn download_web_book(
         let folder = downloads.join(&id);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         tell(&app, Event::DirectDownloadStart { id: id.clone(), name: title.clone(), url: url.clone(), source_url });
-        match crate::stops::run(&format!("web:{id}"), || tbv_core::opds::download_book(&url, &title, &folder)) {
+        if let Ok(mut waiting) = WAITING_TURN.lock() {
+            waiting.push(id.clone());
+        }
+        let (fetch_url, fetch_title, fetch_folder, watched, leftover) = (url.clone(), title.clone(), folder.clone(), folder.clone(), folder.clone());
+        let ran = crate::stops::run_in_turn(
+            &format!("web:{id}"),
+            &WEB_TURNS,
+            WEB_STALL,
+            || not_waiting(&id),
+            move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
+            move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
+            move || {
+                let _ = std::fs::remove_dir_all(leftover);
+            },
+        );
+        not_waiting(&id);
+        match ran {
             Ok(path) => {
                 tell(&app, Event::Download { tab: String::new(), id: id.clone(), path: path.to_string_lossy().into_owned(), name: title, ok: true, error: None, security_blocked: false });
                 if imports.queue_browser_download(&app, &library, path, id.clone(), hold) {
