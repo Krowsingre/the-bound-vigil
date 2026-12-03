@@ -49,6 +49,10 @@ fn contents_key(book_id: &str) -> String {
     format!("omnibus.contents.{book_id}")
 }
 
+/// A cover going with a book to Oathkin: its group, label, picture, and
+/// whether it's the one picked for its group.
+pub(crate) type CoverToSend = (String, String, Vec<u8>, bool);
+
 /// One of a book's covers.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -462,6 +466,49 @@ impl Library {
         }
         self.show_chosen_cover(book_id)?;
         Ok(id)
+    }
+
+    /// The covers added to a book (not its own), for sending it to Oathkin:
+    /// each one's group, label and picture, and whether it's the one picked
+    /// for its group.
+    pub(crate) fn covers_to_send(&self, book_id: &str) -> Result<Vec<CoverToSend>> {
+        let original = original_id(book_id);
+        let rows = self.cover_rows(book_id)?;
+        let mut out = Vec::new();
+        for row in rows.iter().filter(|r| r.id != original) {
+            let Some(bytes) = self.cover_picture_file(&row.picture).and_then(|f| fs::read(f).ok()) else { continue };
+            let picked = Self::chosen_in(&rows, &row.part, false).is_some_and(|c| c.id == row.id);
+            out.push((row.part.clone(), row.label.clone(), bytes, picked));
+        }
+        Ok(out)
+    }
+
+    /// Adds a cover that came with a book from Oathkin, picked as it was
+    /// picked there, without showing it yet (see `show_chosen_cover`).
+    pub(crate) fn add_sent_cover(&self, book_id: &str, part: &str, label: &str, picture: &[u8], picked: bool) -> Result<()> {
+        let picture = self.save_cover_picture(picture)?;
+        self.keep_original(book_id)?;
+        let exists: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM book_covers WHERE book_id = ?1 AND part = ?2 AND picture = ?3 AND deleted_at IS NULL)",
+            params![book_id, part, picture],
+            |r| r.get(0),
+        )?;
+        if exists {
+            return Ok(());
+        }
+        let now = now_utc();
+        let label: String = label.trim().chars().take(60).collect();
+        self.conn.execute(
+            "INSERT INTO book_covers (id, book_id, part, label, picture, chosen_at, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+            params![new_record_id(), book_id, part, label, picture, picked.then(|| now.clone()), now],
+        )?;
+        Ok(())
+    }
+
+    /// Whether a book has covers of its own besides the one in its file.
+    pub(crate) fn has_added_covers(&self, book_id: &str) -> Result<bool> {
+        let original = original_id(book_id);
+        Ok(self.cover_rows(book_id)?.iter().any(|r| r.id != original))
     }
 
     /// Adds a picture from this device (the computer's files, or Photos).

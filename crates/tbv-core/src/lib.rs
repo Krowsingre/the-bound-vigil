@@ -58,6 +58,7 @@ pub mod reader;
 pub mod remember;
 pub mod rules;
 pub mod series;
+pub mod sent;
 pub mod series_sources;
 pub mod servers;
 pub mod stop;
