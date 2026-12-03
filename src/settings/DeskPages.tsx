@@ -866,7 +866,7 @@ function Duplicates() {
   );
 }
 
-/** Management: Archive folder, Tags, Duplicates | Scribe, Deleted books, Blocked authors, Reading history. */
+/** Management: Archive folder, Tags, Duplicates | Scribe, Deleted books, Ignored authors, Reading history. */
 export function DeskManagement() {
   const info = useLibraryInfo();
   const { settings, change } = useAppSettings();
