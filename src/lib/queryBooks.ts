@@ -169,7 +169,14 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (!seriesCounts[book.id]) continue;
     const name = seriesKey(book);
     const chosen = name && q.seriesCoverChoices?.[name];
-    const candidates = everything.filter((b) => seriesKey(b) === name && sameShelf(b, q.kind));
+    // With Downloaded or Cloud only on, a stack is only its books that are there (embre, 3 December).
+    const there = (b: BookPreview) =>
+      q.location === "on_device" ? b.availability === "local" : q.location === "cloud_only" ? b.availability === "cloud" : true;
+    const candidates = everything.filter((b) => seriesKey(b) === name && sameShelf(b, q.kind) && there(b));
+    if (q.location && candidates.length < 2) {
+      delete seriesCounts[book.id];
+      continue;
+    }
     seriesCounts[book.id] = candidates.length;
     const cover = seriesCover(candidates, chosen || undefined);
     if (cover) seriesCovers[book.id] = cover;

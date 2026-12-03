@@ -154,6 +154,18 @@ export function Library({
     return detail.books.filter((book) => sameShelf(book, kind));
   };
   const downloadSeries = (name: string) => downloads.download(() => seriesBooks(name));
+  /**
+   * An open stack's books: with Downloaded (or Cloud only) on, just the ones
+   * there, as its card counts them, so the stack never fans out books the
+   * filter leaves out (embre, 3 December).
+   */
+  const fanBooks = async (name: string) => {
+    const books = await seriesBooks(name);
+    const where = view.location;
+    if (where === "on_device") return books.filter((book) => book.availability === "local");
+    if (where === "cloud_only") return books.filter((book) => book.availability === "cloud");
+    return books;
+  };
   /** The search and filters everything was last chosen for. */
   const toast = useToast();
   /**
@@ -241,7 +253,7 @@ export function Library({
       return;
     }
     setFanned((f) => ({ ...f, [name]: null }));
-    void seriesBooks(name).then(
+    void fanBooks(name).then(
       (books) => setFanned((f) => (name in f ? { ...f, [name]: books } : f)),
       (e: unknown) => {
         setFanned(({ [name]: _gone, ...rest }) => rest);
@@ -439,7 +451,7 @@ export function Library({
       return;
     }
     for (const name of Object.keys(fannedNow.current)) {
-      void seriesBooks(name).then(
+      void fanBooks(name).then(
         (books) => setFanned((f) => (name in f ? { ...f, [name]: books } : f)),
         () => {},
       );
