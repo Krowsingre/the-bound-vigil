@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./Icon";
 import { ProgressBar } from "./ProgressBar";
 import { justClosed, menusFloat, openMenuPopup } from "./menuPopups";
+import { noteMenuClosed, scrolledByPerson } from "./userScroll";
 
 export interface MenuItem {
   label: string;
@@ -147,8 +148,12 @@ export function Menu({
     };
     // The dropdown is pinned to the window, so it closes rather than drift
     // away from its button when the page scrolls or the window changes size.
+    // Only your own scrolling: the page shifting by itself after a refresh leaves it open.
     const away = (e: Event) => {
-      if (!inside(e.target)) closeMenu();
+      if (inside(e.target)) return;
+      if (!scrolledByPerson()) return noteMenuClosed("kept open: the page moved by itself");
+      noteMenuClosed("you scrolled");
+      closeMenu();
     };
     const shut = closeMenu;
     document.addEventListener("pointerdown", close);

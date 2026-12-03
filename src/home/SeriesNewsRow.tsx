@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { Icon } from "../components/Icon";
 import { CLOTH } from "../components/BookCover";
-import { openContextMenu } from "../components/ContextMenu";
+import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { authorLine, hashOf } from "../lib/format";
@@ -78,7 +78,8 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   if (!shown.length) return null;
   const open = (series: string) => onOpenSeries?.(series);
   const bookCard = (book: SeriesNews, caption: string) => (
-    <li key={newsId(book)} onContextMenu={(e) => openContextMenu(e, book.title, missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series) }))}>
+    // Right-click, or a held finger on a phone (embre, 3 December), opens its menu.
+    <li key={newsId(book)} {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series) }))}>
       <button type="button" className="shelf-book" title={`${book.title}, not in your library`} onClick={() => open(book.series)}>
         <NewsCover book={book} />
         <span className="book-title">{book.title}</span>
@@ -105,7 +106,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
               books.length === 1 ? (
                 bookCard(books[0], [series, bookNumber(books[0])].filter(Boolean).join(", "))
               ) : (
-                <li key={series} className="series-stack" onContextMenu={(e) => openContextMenu(e, series, stackMenu(books, () => open(series)))}>
+                <li key={series} className="series-stack" {...holdForMenu(series, () => stackMenu(books, () => open(series)))}>
                   <button type="button" className="shelf-book" aria-label={`Open series ${series}, ${books.length} new books`} onClick={() => open(series)}>
                     <NewsCover book={books[0]} count={books.length} />
                     <span className="book-title">{series}</span>

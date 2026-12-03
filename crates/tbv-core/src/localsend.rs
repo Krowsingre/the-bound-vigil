@@ -93,7 +93,7 @@ impl Identity {
         json!({
             "alias": self.alias,
             "version": "2.1",
-            "deviceModel": "The Bound Vigil",
+            "deviceModel": TBV_MODEL,
             "deviceType": "desktop",
             "fingerprint": self.fingerprint,
             "port": self.port,
@@ -406,6 +406,12 @@ fn prepare(state: &State, body: Option<Value>) -> (u16, Value) {
     if accepted && fs::create_dir_all(&folder).is_err() {
         return (500, json!({ "message": "TBV couldn't make room for the files." }));
     }
+    // Another TBV sends each book's series, edits and covers along.
+    if accepted {
+        if let Some(details) = body.get("tbvDetails").filter(|d| d.is_object()) {
+            let _ = fs::write(folder.join(DETAILS_FILE), details.to_string());
+        }
+    }
     let mut taken = HashMap::new();
     for f in files.into_iter().filter(|f| f.importable) {
         if !accepted {
@@ -681,9 +687,26 @@ pub struct Nearby {
     pub address: String,
     pub port: u16,
     pub https: bool,
+    /// The app, as the device says ("The Bound Vigil" for another TBV).
+    #[serde(default)]
+    pub device_model: String,
 }
 
-/// Devices heard lately, newest last.
+impl Nearby {
+    /// Another TBV, which keeps the details sent with books (`DETAILS_FILE`).
+    pub fn is_tbv(&self) -> bool {
+        self.device_model == TBV_MODEL
+    }
+}
+
+/// How TBV names itself to LocalSend devices.
+const TBV_MODEL: &str = "The Bound Vigil";
+
+/// Where a delivery from another TBV keeps the details sent with its books
+/// (crate::sent): their series, edits and covers (embre, 3 December). They
+/// come in the offer itself, as `tbvDetails`, which LocalSend apps ignore.
+/// Hidden, so it's never taken for a book.
+pub const DETAILS_FILE: &str = ".details.json";
 static HEARD: Mutex<Vec<(Nearby, Instant)>> = Mutex::new(Vec::new());
 
 /// What the last look for devices nearby did, so the Sync activity page can
@@ -715,6 +738,7 @@ fn note_heard(info: &Value, from: IpAddr, me: &str) {
         address: from.to_string(),
         port: info["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT),
         https: info["protocol"].as_str() != Some("http"),
+        device_model: info["deviceModel"].as_str().unwrap_or("").to_string(),
     };
     if let Ok(mut heard) = HEARD.lock() {
         heard.retain(|(d, _)| d.fingerprint != device.fingerprint);
@@ -945,7 +969,12 @@ impl<R: Read> Read for Counting<'_, R> {
 /// Sends `files` to `to`, which first asks its person to accept them.
 /// `told(file, bytes)` follows each file's progress. Returns how many the
 /// other device took (it may already have some). `stop` gives up.
-pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>, mut told: impl FnMut(usize, u64)) -> Result<usize> {
+pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>, told: impl FnMut(usize, u64)) -> Result<usize> {
+    send_with(me, to, files, None, stop, told)
+}
+
+/// As `send`, with the books' details (crate::sent) in the offer for another TBV.
+pub fn send_with(me: &Identity, to: &Nearby, files: &[ToSend], details: Option<Value>, stop: &Arc<AtomicBool>, mut told: impl FnMut(usize, u64)) -> Result<usize> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         // The other device waits for its person to accept before answering.
@@ -980,7 +1009,10 @@ pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>
     let (answered, answer) = std::sync::mpsc::channel();
     {
         let (agent, base, stop) = (agent.clone(), base.clone(), stop.clone());
-        let offer = json!({ "info": me.info(), "files": listed });
+        let mut offer = json!({ "info": me.info(), "files": listed });
+        if let Some(details) = details {
+            offer["tbvDetails"] = details;
+        }
         thread::spawn(move || {
             let response = agent.post(&format!("{base}/prepare-upload")).send_json(offer);
             if stop.load(Ordering::SeqCst) {
@@ -1224,6 +1256,7 @@ mod tests {
             address: "127.0.0.1".into(),
             port: desk.port(),
             https: false,
+            device_model: String::new(),
         };
         let files = [ToSend { path: book, name: "Dracula - Bram Stoker.epub".into(), size: 7 }];
         let mut progress = Vec::new();
@@ -1232,6 +1265,15 @@ mod tests {
         assert_eq!(progress.last(), Some(&(0, 7)));
         assert_eq!(host.offers.lock().unwrap()[0].from, "TBV sender");
         assert_eq!(host.row("Dracula - Bram Stoker.epub").0, FileState::Arrived);
+
+        // To another TBV, the books' details go in the offer and are kept
+        // beside them (embre, 3 December: a series sent with Grimoire was lost).
+        let details = json!({ "version": 1, "books": { "abc": { "edited": { "series": "Dracula Tales" } } } });
+        assert_eq!(send_with(&me, &to, &files, Some(details.clone()), &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
+        let arrived = host.arrived.lock().unwrap().last().cloned().unwrap();
+        let kept: Value = serde_json::from_str(&fs::read_to_string(arrived.parent().unwrap().join(DETAILS_FILE)).unwrap()).unwrap();
+        assert_eq!(kept, details);
+        assert!(!host.rows.lock().unwrap().contains_key(DETAILS_FILE), "never shown as a file");
 
         // Turned down: said plainly.
         let (_dir2, _host2, refusing) = receiver(false);
@@ -1380,7 +1422,7 @@ mod tests {
         let book = dir.path().join("book.mobi");
         fs::write(&book, b"mobi").unwrap();
         let me = Identity { alias: "Desk".into(), fingerprint: "desk".into(), port: 1, tls: None };
-        let to = Nearby { alias: "Tvb-iPad".into(), fingerprint: "ipad".into(), device_type: "tablet".into(), address: "127.0.0.1".into(), port, https: false };
+        let to = Nearby { alias: "Tvb-iPad".into(), fingerprint: "ipad".into(), device_type: "tablet".into(), address: "127.0.0.1".into(), port, https: false, device_model: String::new() };
         let files = [ToSend { path: book, name: "Wife for Hire - Janet Evanovich.mobi".into(), size: 4 }];
         assert_eq!(send(&me, &to, &files, &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
         assert_eq!(*uploads.lock().unwrap(), 2, "tried again after the first failed");

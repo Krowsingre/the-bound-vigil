@@ -12,7 +12,7 @@ import { describeStructuredContent, type StructuredContent, type StructuredTarge
 import type { ReaderSource } from "./formats";
 import { noteKey } from "../lib/shortcuts";
 import { DEFAULT_SETTINGS, highlightHex, readerCss, type PageColors, type ReaderSettings } from "./settings";
-import { swapText } from "./translation";
+import { swapText, turnAcross } from "./translation";
 
 /** Phones and tablets, which select a word by pressing and holding it. */
 /** How long a finger may stay down for it to count as a tap. */
@@ -241,7 +241,10 @@ export function useReaderEngine({
   events,
   direction = null,
   translated,
+  across,
 }: {
+  /** Whether the translation shown reads across the page (turnAcross). */
+  across?: () => boolean;
   /** Whole-book Translate: a section's translated blocks while a translation is shown, else null. */
   translated?: (index: number) => string[] | null;
   /** The reader's own choice of direction for this book; null keeps the book's. */
@@ -278,6 +281,8 @@ export function useReaderEngine({
   styleRef.current = { settings, colors };
   const translatedRef = useRef(translated);
   translatedRef.current = translated;
+  const acrossRef = useRef(across);
+  acrossRef.current = across;
 
   useEffect(() => {
     const container = host.current;
@@ -362,6 +367,8 @@ export function useReaderEngine({
             applyReaderOverrides(doc);
             const blocks = translatedRef.current?.(index);
             if (blocks) swapText(doc, blocks);
+            // Before the page is laid out, so it's laid out across.
+            turnAcross(doc, !!blocks && !!acrossRef.current?.());
           }
           if (supportsStructuredContent) doc.addEventListener("load", inspect, true);
           inspect();
@@ -590,11 +597,15 @@ export function useReaderEngine({
       const view = viewRef.current;
       if (!view || view.isFixedLayout) return;
       let changed = false;
+      let turned = false;
       for (const { doc, index } of view.renderer.getContents?.() ?? []) {
-        if (swapText(doc, translatedRef.current?.(index) ?? null)) changed = true;
+        const blocks = translatedRef.current?.(index) ?? null;
+        if (swapText(doc, blocks)) changed = true;
+        if (turnAcross(doc, !!blocks && !!acrossRef.current?.())) turned = true;
       }
-      // Laid out again for the new text's length.
-      if (changed) view.renderer.setStyles?.(readerCss(styleRef.current.settings, styleRef.current.colors));
+      // Laid out again for the new text's length, or the other way round.
+      if (turned) view.renderer.refreshDirection?.();
+      if (changed || turned) view.renderer.setStyles?.(readerCss(styleRef.current.settings, styleRef.current.colors));
     }, []),
     scrollStep: useCallback((direction: 1 | -1) => {
       viewRef.current?.renderer.scrollStep?.(direction);

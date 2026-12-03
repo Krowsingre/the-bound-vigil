@@ -839,7 +839,7 @@
 }
 
 /* On a phone the picture sits as a short banner above the form, which gets the full width. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .collection-editor {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 96px minmax(0, 1fr);
@@ -1381,7 +1381,7 @@
 }
 
 /* Phones, iPad upright and the Duo folded: the Top five scrolls sideways. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1100px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1100px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .top-five-row {
     display: flex;
     overflow-x: auto;

@@ -42,6 +42,8 @@ export interface FoliateBook {
 export interface Paginator extends HTMLElement {
   /** Only the flowing renderers have this; fixed-layout books do not. */
   setStyles?(css: string | [string, string]): void;
+  /** Reads the pages' writing direction again and lays them out for it (a translation turned across). */
+  refreshDirection?(): void;
   getContents(): { doc: Document; index: number; overlayer?: import("./overlayer.js").Overlayer }[];
   next(): Promise<void>;
   prev(): Promise<void>;

@@ -2411,6 +2411,29 @@ struct SentWithLocalSend {
     skipped: Vec<(String, String)>,
 }
 
+/// The details sent with books over Grimoire, as JSON for the offer. Another
+/// TBV reads at most 4 MB of an offer, so covers stay behind once they'd go
+/// past that, the biggest first; the series and edits always fit.
+fn grimoire_details(library: &Mutex<Library>, ids: &[String]) -> Option<serde_json::Value> {
+    const ROOM: usize = 3 * 1024 * 1024;
+    let mut sent = {
+        let library = library.lock().ok()?;
+        let books = ids.iter().filter_map(|id| library.details_to_send(id).ok().map(|d| (id.clone(), d))).collect();
+        tbv_core::sent::SentBooks { version: tbv_core::sent::VERSION, books }
+    };
+    let size = |sent: &tbv_core::sent::SentBooks| serde_json::to_vec(sent).map(|b| b.len()).unwrap_or(usize::MAX);
+    while size(&sent) > ROOM {
+        let biggest = sent
+            .books
+            .values_mut()
+            .filter(|d| !d.covers.is_empty() || d.filled_cover.is_some())
+            .max_by_key(|d| d.covers.iter().map(|c| c.picture.len()).sum::<usize>() + d.filled_cover.as_ref().map_or(0, String::len))?;
+        biggest.covers.clear();
+        biggest.filled_cover = None;
+    }
+    serde_json::to_value(&sent).ok()
+}
+
 /// Sends books to a device nearby with LocalSend. Cloud-only books are
 /// fetched first; the library's own copies are only read.
 #[tauri::command]
@@ -2422,10 +2445,14 @@ async fn localsend_send(
     book_ids: Vec<String>,
 ) -> CommandResult<SentWithLocalSend> {
     let mut books = Vec::new();
+    let mut sending_ids = Vec::new();
     let mut skipped = Vec::new();
     for id in book_ids {
         match outgoing(state.clone(), id.clone()).await {
-            Ok(book) => books.push((book.title, tbv_core::localsend::ToSend { path: book.path, name: book.file_name, size: book.size })),
+            Ok(book) => {
+                sending_ids.push(id.clone());
+                books.push((book.title, tbv_core::localsend::ToSend { path: book.path, name: book.file_name, size: book.size }))
+            }
             Err(e) => {
                 let title = with_library(state.clone(), move |l| Ok(l.book_facts(&id)?.map(|f| f.title))).await.ok().flatten().unwrap_or_else(|| "A book".into());
                 skipped.push((title, e));
@@ -2438,7 +2465,17 @@ async fn localsend_send(
     let (library, localsend) = (state.0.clone(), localsend.inner().clone());
     let to = device.alias.clone();
     let count = books.len();
-    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string());
+    // To another TBV, each book's series, edits and covers go along, as they
+    // do to Oathkin (embre, 3 December). A book whose details can't be read
+    // still goes, with its file alone.
+    let details = if device.is_tbv() {
+        let ids: Vec<String> = sending_ids;
+        let library = library.clone();
+        tauri::async_runtime::spawn_blocking(move || grimoire_details(&library, &ids)).await.ok().flatten()
+    } else {
+        None
+    };
+    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books, details)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string());
     let what = if count == 1 { format!("Sharing 1 book with {to} in Grimoire") } else { format!("Sharing {count} books with {to} in Grimoire") };
     crate::activity::note(what, sent.as_ref().err().cloned());
     Ok(SentWithLocalSend { sent: sent?, skipped })

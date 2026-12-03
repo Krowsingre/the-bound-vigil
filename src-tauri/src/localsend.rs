@@ -107,8 +107,9 @@ struct AppHost {
 
 impl AppHost {
     fn import(&self, sources: Vec<PathBuf>) {
+        let sent = sources.first().and_then(|f| f.parent()).and_then(sent_details);
         let sources = sources.into_iter().map(|f| (f.clone(), Some(Arc::new(Inbox(f)) as Hold))).collect();
-        self.imports.queue_received(&self.app, &self.library, sources);
+        self.imports.queue_received(&self.app, &self.library, sources, sent);
     }
 }
 
@@ -147,7 +148,10 @@ impl Host for AppHost {
     }
 
     fn finished(&self, folder: PathBuf, audio: Vec<PathBuf>) {
+        let sent = sent_details(&folder);
         if audio.is_empty() {
+            // The details were read as each book came; the books now hold them.
+            let _ = std::fs::remove_file(folder.join(tbv_core::localsend::DETAILS_FILE));
             // Empty once its books are in; until then they remove it.
             let _ = std::fs::remove_dir(&folder);
             return;
@@ -167,8 +171,18 @@ impl Host for AppHost {
         let found = tbv_core::library::find_book_files(std::slice::from_ref(&parts), &books_dir);
         let hold: Hold = Arc::new(Inbox(parts));
         let sources = found.into_iter().map(|f| (f, Some(hold.clone()))).collect();
-        self.imports.queue_sources(&self.app, &self.library, sources);
+        self.imports.queue_received(&self.app, &self.library, sources, sent);
     }
+}
+
+/// The series, edits and covers another TBV sent with a delivery's books
+/// (embre, 3 December), if it sent any.
+fn sent_details(folder: &std::path::Path) -> Option<Arc<tbv_core::sent::SentBooks>> {
+    std::fs::read_to_string(folder.join(tbv_core::localsend::DETAILS_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<tbv_core::sent::SentBooks>(&text).ok())
+        .filter(|sent| sent.version <= tbv_core::sent::VERSION)
+        .map(Arc::new)
 }
 
 /// This device's name, for Grimoire's list (and LocalSend's).
@@ -282,7 +296,7 @@ impl LocalSend {
     }
 
     /// Sends books' files to a device nearby, telling the window how it goes.
-    pub fn send(&self, app: &AppHandle, library: &Mutex<Library>, to: &Nearby, books: &[(String, ToSend)]) -> tbv_core::Result<usize> {
+    pub fn send(&self, app: &AppHandle, library: &Mutex<Library>, to: &Nearby, books: &[(String, ToSend)], details: Option<serde_json::Value>) -> tbv_core::Result<usize> {
         let me = self.identity(library)?;
         // A fresh flag each time: an earlier send that's still winding down keeps its own.
         let stop = Arc::new(AtomicBool::new(false));
@@ -291,7 +305,7 @@ impl LocalSend {
         }
         let files: Vec<ToSend> = books.iter().map(|(_, f)| f.clone()).collect();
         let mut last = Instant::now() - Duration::from_secs(1);
-        localsend::send(&me, to, &files, &stop, |i, bytes| {
+        localsend::send_with(&me, to, &files, details, &stop, |i, bytes| {
             let size = files[i].size;
             if bytes < size && last.elapsed() < Duration::from_millis(150) {
                 return;
@@ -348,9 +362,10 @@ impl AppHost {
                 let _ = std::fs::remove_dir_all(&delivery);
                 continue;
             }
+            let sent = sent_details(&delivery);
             let hold: Hold = Arc::new(Inbox(delivery));
             let sources = found.into_iter().map(|f| (f, Some(hold.clone()))).collect();
-            self.imports.queue_sources(&self.app, &self.library, sources);
+            self.imports.queue_received(&self.app, &self.library, sources, sent);
         }
     }
 }

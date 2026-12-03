@@ -11,13 +11,13 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import type { ReaderEngine } from "./useReaderEngine";
 import { INTO_LANGUAGES, firstInto, languageName, translateBook } from "./translation";
+import { INTO_KEY, SECTION_TRANSLATED, handOverToReader, showKey, type SectionTranslated } from "./translateInBackground";
 
 export type TranslateSide = "book" | TranslateEngine;
 
 /** Opens Attunement at Reading (the reader's own AI), leaving the book. */
 export const OPEN_ATTUNEMENT = "tbv:open-attunement";
 
-const INTO_KEY = "tbv.translate.into";
 
 const readLocal = (key: string): string | null => {
   try {
@@ -34,7 +34,6 @@ const writeLocal = (key: string, value: string | null) => {
     // Only remembered for next time.
   }
 };
-const showKey = (bookId: string) => `tbv.translate.show.${bookId}`;
 
 interface Job {
   engine: TranslateEngine;
@@ -110,7 +109,9 @@ export function useBookTranslation({
       stopRef.current = flag;
       const total = view.book.sections.length;
       setJob({ engine, into: lang, done: 0, total, running: true });
-      void translateBook({
+      // Begun from the book's menu: the reader carries on once that has finished
+      // the section it's on, so no section is translated twice.
+      void handOverToReader(keptAs).then(() => flag.stop ? undefined : translateBook({
         sections: view.book.sections,
         bookId: keptAs,
         engine,
@@ -126,7 +127,7 @@ export function useBookTranslation({
             engineRef.current?.retranslate();
           }
         },
-      })
+      }))
         .then(() => {
           if (flag.stop) return;
           setJob(null);
@@ -186,6 +187,19 @@ export function useBookTranslation({
       gone = true;
     };
   }, [ready, show, into, keptAs, engineRef, start, toast, ai, apple]);
+
+  // Sections translated from the book's menu while the book is open show as they're done.
+  useEffect(() => {
+    const heard = (e: Event) => {
+      const { bookId: id, engine, into: lang, index, blocks } = (e as CustomEvent<SectionTranslated>).detail;
+      const now = shownRef.current;
+      if (id !== now.file || engine !== now.show || lang !== now.into) return;
+      cache.current.set(index, blocks);
+      engineRef.current?.retranslate();
+    };
+    window.addEventListener(SECTION_TRANSLATED, heard);
+    return () => window.removeEventListener(SECTION_TRANSLATED, heard);
+  }, [engineRef]);
 
   // Leaving the book stops translating; what's done is kept.
   useEffect(() => () => {

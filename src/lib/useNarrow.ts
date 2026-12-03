@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
 
-/** Phones held either way, and tablets (touch screens up to an iPad's width), where the layout folds into one column with the menu of pages sliding in (see styles/web.css). */
-export const NARROW = "(max-width: 760px), (pointer: coarse) and (max-width: 1400px)";
+/**
+ * Where the layout folds into one column with the menu of pages sliding in (see styles/web.css):
+ * phones held either way, and a tablet held upright. A tablet held sideways (an iPad, or the Duo
+ * open) has the computer's layout, sidebar and all (embre, confirmed 3 December). A phone held
+ * sideways is short, whatever its width, so it stays a phone. The style sheets repeat these lines.
+ */
+export const NARROW = "(max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px)";
 
 /** iPhone, portrait iPad and a Duo that's closed or upright (embre, 20 November): Covers is an on/off
  *  button and the list is just names. An iPad or open Duo on its side works like a computer here;

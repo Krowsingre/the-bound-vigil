@@ -663,7 +663,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .writing-project:not(.is-wide) {
     height: auto;
   }
@@ -895,7 +895,7 @@
   gap: 10px;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .writing-export-styles {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1054,7 +1054,7 @@
   font-size: 12px;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .book-styles {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1260,7 +1260,7 @@
   background: transparent;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .cover-maker-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1622,7 +1622,7 @@
   }
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .book-preview-stage {
     min-height: 70vh;
   }
@@ -2683,7 +2683,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   /* The player gets the whole width; its buttons go under it. */
   .poem-sound-what {
     flex-basis: calc(100% - 40px);

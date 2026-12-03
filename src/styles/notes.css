@@ -551,7 +551,7 @@
 }
 
 /* On a phone the kinds of note scroll sideways instead of hiding. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .notes-page .library-toolbar {
     flex-wrap: wrap;
   }
@@ -737,7 +737,7 @@
   font: 400 16px/1.5 var(--font-serif);
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .scribe-chips {
     flex-wrap: nowrap;
   }

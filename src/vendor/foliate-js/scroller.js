@@ -142,7 +142,12 @@ export class Scroller extends HTMLElement {
         // the same spacing sum as the paginator's, so the text sits alike in both modes
         const gap = -g / (g - 1) * width
         const shift = parseFloat(this.getAttribute('shift') ?? '0') || 0
-        return { flow: 'scrolled', width, height, margin, gap, columnWidth, shift }
+        // stack: vertical text is laid out as pages one under another (View.#stackPages)
+        return { flow: 'scrolled', width, height, margin, gap, columnWidth, shift, stack: true }
+    }
+    // TBV: a translation turned the text across (or back): laid out again for it
+    refreshDirection() {
+        if (this.#entries.map(({ view }) => view.readDirection()).some(Boolean)) this.#render()
     }
     #render() {
         if (!this.#entries.length) return

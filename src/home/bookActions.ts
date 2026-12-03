@@ -23,6 +23,7 @@ import { bookDownload, isDownloading, tracked, wasStopped } from "../library/clo
 import { watchMenu } from "../library/watchList";
 import { blockMenu } from "../library/blockedAuthors";
 import { askHide } from "../library/hidden";
+import { canTranslate, translateInBackground } from "../reader/translateInBackground";
 
 /** The PWA transfer controls are hidden while the PWA is disabled. */
 export const phoneChoiceShown = () => false;
@@ -40,6 +41,8 @@ export interface BookActions {
   setPinned?: (book: BookPreview, pinned: boolean) => void;
   /** Fetches a cloud-only book onto this device. */
   download?: (book: BookPreview) => void;
+  /** Translates the book in the background, so it opens translated. */
+  translate?: (book: BookPreview) => void;
   /** Send to Oathkin: iCloud carries the books to the one chosen. */
   sendToFriend?: (books: BookPreview[]) => void;
   /** Stops the book's download while it's coming down. */
@@ -147,6 +150,10 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
     "divider",
     { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, actions.editAround?.(book)) },
+    // Translates the whole book in the background (embre, 3 December).
+    ...(!audio && actions.translate && canTranslate(book)
+      ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
+      : []),
     {
       label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
       icon: "headphones",
@@ -307,6 +314,7 @@ export function makeBookActions(
     removeDownload: api.removeDownload && ((book) =>
       void run(book, api.removeDownload!(book.id).then(() => toast(`Removed the copy of “${book.title}” here. It's still in the cloud.`)))),
     sendToFriend: api.sendToFriend ? (books) => askOathkin(books) : undefined,
+    translate: isWeb ? undefined : (book) => void translateInBackground(book, toast),
     setPhoneWanted: api.setPhoneWanted && ((books, wanted) => {
       const what = books.length === 1 ? `“${books[0].title}”` : `${books.length} books`;
       void api.setPhoneWanted!(books.map((b) => b.id), wanted).then(

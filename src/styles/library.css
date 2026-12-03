@@ -194,15 +194,35 @@
   color: var(--accent);
 }
 
-.grid-card.is-lead .grid-open > .cover {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+/* In a card of its own, as Sanctum's are (embre, 3 December), so it reads as
+   where you left off, not as a second copy of a book in the list. The grid's
+   card reaches into the gap around it, so its cover stays the others' size. */
+.grid-card.is-lead,
+.list-row.is-lead,
+.phone-row.is-lead {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.grid-card.is-lead {
+  margin: -9px;
+  padding: 8px;
 }
 
 .list-row.is-lead,
-.book-table tr.is-lead,
 .phone-row.is-lead {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  margin-bottom: 10px;
+}
+
+.list-row.is-lead {
+  padding-inline: 12px;
+}
+
+.book-table tr.is-lead {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--border), var(--shadow);
 }
 
 .book-table tr.is-lead .lead-label {
@@ -1952,7 +1972,7 @@ button.missing-cover:disabled {
   color: var(--accent-text);
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .library-title-row .library-title {
     font-size: 40px;
   }

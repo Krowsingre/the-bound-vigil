@@ -537,7 +537,7 @@
 }
 
 /* Phones: three covers to a row, as in the design. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .home-top > .hero,
   .home-top > .activity,
   .home-middle > .section {
@@ -1426,7 +1426,7 @@
 }
 
 /* Phones and touch tablets: smaller arrows close to the edge (swiping works too). */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .hero.is-turning {
     padding-inline: 38px;
   }
@@ -1809,6 +1809,33 @@
 /* The arrows sit at the card's edges, never over what's in it. */
 .home-phone > .hero.is-turning {
   padding-inline: 40px;
+}
+/* The card keeps one height whatever it shows (embre, 3 December): the
+   height it has with a square audiobook cover. Every line stays one line,
+   a long title slides along by itself (useMarquee), and the dots sit below
+   the Continue button, never on it. */
+.home-phone > .hero.is-turning {
+  padding-bottom: 34px;
+}
+.home-phone .hero-dots {
+  bottom: 4px;
+}
+.home-phone .hero-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+.home-phone .hero-title-text {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+}
+.home-phone .hero-author,
+.home-phone .hero-where {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .home-phone .hero-where {
   display: block;

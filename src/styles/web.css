@@ -59,7 +59,7 @@
 
 /* Phones: the sidebar becomes a menu that slides in from the left, opened
    from the button beside the search box. */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   :root {
     --header-h: 52px;
     /* Nothing sits along the bottom; only the home bar's room is kept. */
@@ -361,10 +361,10 @@
   padding-right: env(safe-area-inset-right);
 }
 
-/* A phone held sideways, or a tablet held sideways, keeps the phone layout
-   (see useNarrow.ts), with more covers to a row and a menu of pages wide
-   enough for its captions. */
-@media (pointer: coarse) and (max-width: 1400px) and (orientation: landscape) {
+/* A phone held sideways keeps the phone layout (see useNarrow.ts), with more
+   covers to a row and a menu of pages wide enough for its captions. A tablet
+   held sideways has the computer's layout (embre, 3 December). */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
   .sidebar {
     padding-left: env(safe-area-inset-left);
     width: min(380px, 60vw);
@@ -402,7 +402,7 @@
   display: none;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .pull-home {
     position: fixed;
     z-index: 60;

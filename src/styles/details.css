@@ -494,7 +494,7 @@
   background: var(--surface-sunk);
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .book-details {
     height: auto;
     display: block;
@@ -1084,7 +1084,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
   .details-side .cover-switch {
     grid-row: span 3;
   }

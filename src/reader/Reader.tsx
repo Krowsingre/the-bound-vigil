@@ -35,6 +35,7 @@ import { PictureViewer } from "./PictureViewer";
 import type { StructuredContent } from "./structuredContent";
 import { useReaderEngine, type ReadingDirection, type TextSelection } from "./useReaderEngine";
 import { TranslateChoices, TranslateSheet, useBookTranslation } from "./TranslateBook";
+import { writesAcross } from "./translation";
 
 /** No highlights drawn: while a translation is shown, they'd mark the wrong words. */
 const NO_ANNOTATIONS: Annotation[] = [];
@@ -355,9 +356,12 @@ export function Reader({
   const [translationShown, setTranslationShown] = useState(false);
   const translatedRef = useRef<(index: number) => string[] | null>(() => null);
   const translated = useCallback((index: number) => translatedRef.current(index), []);
+  const acrossRef = useRef(false);
+  const across = useCallback(() => acrossRef.current, []);
   const engine = useReaderEngine({
     direction,
     translated,
+    across,
     host,
     file,
     startCfi: usable(info?.book.resumeLocator) ? info!.book.resumeLocator!.cfi! : null,
@@ -424,6 +428,7 @@ export function Reader({
   engineRef.current = engine;
   const translation = useBookTranslation({ bookId, fileId: openedFile?.id ?? null, bookLang, engineRef, ready: engine.ready && !engine.fixed });
   translatedRef.current = translation.translated;
+  acrossRef.current = translation.showing && writesAcross(translation.into);
   useEffect(() => setTranslationShown(translation.showing), [translation.showing]);
   const [translateOpen, setTranslateOpen] = useState(false);
   const canTranslate = settings.wholeBookTranslate && !engine.fixed && !!api.translatedSections && translation.sides.length > 1;
