@@ -1810,6 +1810,33 @@
 .home-phone > .hero.is-turning {
   padding-inline: 40px;
 }
+/* The card keeps one height whatever it shows (embre, 3 December): the
+   height it has with a square audiobook cover. Every line stays one line,
+   a long title slides along by itself (useMarquee), and the dots sit below
+   the Continue button, never on it. */
+.home-phone > .hero.is-turning {
+  padding-bottom: 34px;
+}
+.home-phone .hero-dots {
+  bottom: 4px;
+}
+.home-phone .hero-title {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+.home-phone .hero-title-text {
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform;
+}
+.home-phone .hero-author,
+.home-phone .hero-where {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .home-phone .hero-where {
   display: block;
   font-size: 13px;

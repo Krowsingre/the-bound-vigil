@@ -11,13 +11,13 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import type { ReaderEngine } from "./useReaderEngine";
 import { INTO_LANGUAGES, firstInto, languageName, translateBook } from "./translation";
+import { INTO_KEY, handOverToReader, showKey } from "./translateInBackground";
 
 export type TranslateSide = "book" | TranslateEngine;
 
 /** Opens Attunement at Reading (the reader's own AI), leaving the book. */
 export const OPEN_ATTUNEMENT = "tbv:open-attunement";
 
-const INTO_KEY = "tbv.translate.into";
 
 const readLocal = (key: string): string | null => {
   try {
@@ -34,7 +34,6 @@ const writeLocal = (key: string, value: string | null) => {
     // Only remembered for next time.
   }
 };
-const showKey = (bookId: string) => `tbv.translate.show.${bookId}`;
 
 interface Job {
   engine: TranslateEngine;
@@ -106,6 +105,8 @@ export function useBookTranslation({
       const view = engineRef.current?.getView();
       if (!view || !api.translatedSections) return;
       stopRef.current && (stopRef.current.stop = true);
+      // Begun from the book's menu: the reader carries on from where that got to.
+      handOverToReader(keptAs);
       const flag = { stop: false };
       stopRef.current = flag;
       const total = view.book.sections.length;

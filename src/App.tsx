@@ -688,8 +688,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   };
 
   // Phone swipes: left to the Archive, right opens the sidebar; a long pull
-  // down from the top bar goes to Sanctum. The Reader keeps its swipes for
-  // turning pages.
+  // down from the top bar, or past the top of any page but Nexus, goes to
+  // Sanctum. The Reader keeps its swipes for turning pages.
   const appRoot = useRef<HTMLDivElement>(null);
   const pullHome = useRef<HTMLDivElement>(null);
   const toLibrary = useCallback(() => navigate("library"), [navigate]);
@@ -719,6 +719,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     onLeft: route !== "library" ? toLibrary : undefined,
     onRight: openMenu,
     onPullDown: route !== "home" ? toHome : undefined,
+    // Nexus reloads when pulled (embre, 3 December).
+    pullPastTop: route !== "catalogs",
   });
   // With the menu of pages open, a swipe left closes it, back to the page underneath.
   const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -777,8 +779,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     <div ref={appRoot} className={`app${collapsed ? " sidebar-collapsed" : ""}${workspaceSplit ? " workspace-rail" : ""}${player.book ? " has-player" : ""}`}>
       {narrow && !workspaceSplit && route !== "home" && (
         <div ref={pullHome} className="pull-home" aria-hidden>
-          <Icon name="home" size={16} /> <span className="pull-home-far">Keep pulling for Home</span>
-          <span className="pull-home-ready">Let go for Home</span>
+          <Icon name="home" size={16} /> <span className="pull-home-far">Keep pulling for Sanctum</span>
+          <span className="pull-home-ready">Let go for Sanctum</span>
         </div>
       )}
       {sidebar}

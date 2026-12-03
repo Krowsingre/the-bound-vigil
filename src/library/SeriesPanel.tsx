@@ -6,7 +6,8 @@ import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
-import { openContextMenu } from "../components/ContextMenu";
+import { holdForMenu } from "../components/ContextMenu";
+import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
 import { previewCover } from "../components/CoverPreview";
 import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
@@ -221,7 +222,7 @@ export function SeriesPanel({
                   book={m}
                   isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
-                  onMenu={(e) => openContextMenu(e, m.title, missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }) }))}
+                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }) })}
                   onHide={(hidden) => void run(() => api.hideSeriesBook(name, m.key, hidden))}
                   onRead={(read) => void run(() => api.markSeriesBookRead(name, m.key, read))}
                   onNotInSeries={m.source === "you" ? undefined : (removed) => void run(() => api.removeListedSeriesBook(name, m.key, removed))}
@@ -350,11 +351,11 @@ function MissingCard({
   onRead,
   onRemove,
   onNotInSeries,
-  onMenu,
+  menu,
 }: {
   book: MissingBook;
-  /** Its right-click menu. */
-  onMenu: (e: React.MouseEvent) => void;
+  /** Its menu, on a right-click or a held finger. */
+  menu: () => MenuEntry[];
   /** Found by the last series check. */
   isNew?: boolean;
   busy: boolean;
@@ -369,7 +370,7 @@ function MissingCard({
   useWatch(); // shown again when the watch list changes
   const watching = isWatchingBook(book.title);
   return (
-    <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`} onContextMenu={onMenu}>
+    <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`} {...holdForMenu(book.title, menu)}>
       {/* A click shows the cover large, in its own colours; a second click closes it. Right-click searches or opens it online (embre, 3 December). */}
       <button
         type="button"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { useDownloadsChanging } from "../library/cloudDownloads";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
@@ -16,6 +16,53 @@ import { bookContextMenu, bookMenu, type BookActions } from "./bookActions";
 export const TURN_MS = 8000;
 /** How far a finger has to move sideways to count as a swipe. */
 const SWIPE_PX = 50;
+/** A title too long for its line slides along by itself (embre, 3 December):
+ *  it rests at the start, slides at this speed, rests at the end. */
+const MARQUEE_PX_PER_S = 30;
+const MARQUEE_REST_MS = 1800;
+
+/**
+ * Slides a one-line title that's too long sideways, slowly, while its side of
+ * the card shows: rest, slide to the end, rest, slide back. Answers how long one
+ * trip to the end and its rest takes (0 when the title fits), so the card waits
+ * for it before turning. Nothing moves for people who ask for less motion.
+ */
+function useMarquee(box: RefObject<HTMLElement | null>, on: boolean): number {
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    const outer = box.current;
+    const inner = outer?.firstElementChild as HTMLElement | null;
+    if (!outer || !inner) return;
+    const measure = () => setShift(Math.max(0, Math.ceil(inner.scrollWidth - outer.clientWidth)));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(outer);
+    watch.observe(inner);
+    return () => watch.disconnect();
+  }, [box]);
+  const still = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const moving = shift > 4 && !still;
+  const slideMs = (shift / MARQUEE_PX_PER_S) * 1000;
+  useEffect(() => {
+    const inner = box.current?.firstElementChild as HTMLElement | null;
+    if (!moving || !on || !inner || typeof inner.animate !== "function") return;
+    const total = 2 * (MARQUEE_REST_MS + slideMs);
+    const at = (ms: number) => ms / total;
+    const run = inner.animate(
+      [
+        { transform: "translateX(0)", offset: 0 },
+        { transform: "translateX(0)", offset: at(MARQUEE_REST_MS), easing: "ease-in-out" },
+        { transform: `translateX(${-shift}px)`, offset: at(MARQUEE_REST_MS + slideMs) },
+        { transform: `translateX(${-shift}px)`, offset: at(2 * MARQUEE_REST_MS + slideMs), easing: "ease-in-out" },
+        { transform: "translateX(0)", offset: 1 },
+      ],
+      { duration: total, iterations: Infinity },
+    );
+    return () => run.cancel();
+  }, [box, moving, on, shift, slideMs]);
+  return moving ? 2 * MARQUEE_REST_MS + slideMs : 0;
+}
 
 /** The audiobook listened to most recently, still in progress. */
 function useListening(refresh: number): BookPreview | null {
@@ -85,11 +132,18 @@ export function ResumeHero({
   const count = slides.length;
   const showing = count ? at % count : 0;
 
+  // How long each side's title needs to slide to its end, so the card doesn't
+  // turn before it has (embre, 3 December).
+  const [titleMs, setTitleMs] = useState<Record<string, number>>({});
+  const titleTime = useCallback((kind: string, ms: number) => setTitleMs((all) => (all[kind] === ms ? all : { ...all, [kind]: ms })), []);
+  const showingKind = slides[showing]?.kind;
+  const stay = Math.max(TURN_MS, (showingKind && titleMs[showingKind]) || 0);
+
   useEffect(() => {
     if (count < 2 || resting || held || focused) return;
-    const timer = window.setInterval(() => setAt((n) => (n + 1) % count), TURN_MS);
-    return () => window.clearInterval(timer);
-  }, [count, resting, held, focused]);
+    const timer = window.setTimeout(() => setAt((n) => (n + 1) % count), stay);
+    return () => window.clearTimeout(timer);
+  }, [count, resting, held, focused, at, stay]);
 
   const go = useCallback(
     (to: number) => {
@@ -156,6 +210,7 @@ export function ResumeHero({
             actions={actions}
             on={i === showing}
             label={turning ? `${i + 1} of ${count}` : undefined}
+            onTitleTime={titleTime}
           />
         ))}
       </div>
@@ -191,13 +246,18 @@ function Slide({
   actions,
   on,
   label,
+  onTitleTime,
 }: {
   kind: "read" | "listen";
   book: BookPreview;
   actions: BookActions;
   on: boolean;
   label?: string;
+  onTitleTime?: (kind: string, ms: number) => void;
 }) {
+  const titleBox = useRef<HTMLHeadingElement>(null);
+  const titleMs = useMarquee(titleBox, on);
+  useEffect(() => onTitleTime?.(kind, titleMs), [onTitleTime, kind, titleMs]);
   // The book's own cover, enlarged and softened, behind the card (embre's choice).
   const backdrop = book.coverPath ? api.coverUrl(book.coverPath) : "";
   const chapter = book.resumeLocator?.chapter?.trim();
@@ -230,12 +290,12 @@ function Slide({
         <div className="hero-body">
           <p className="eyebrow">{reading ? "Continue reading" : "Continue listening"}</p>
           {reading ? (
-            <h1 id={titleId} className="hero-title">
-              {book.title}
+            <h1 id={titleId} ref={titleBox} className="hero-title">
+              <span className="hero-title-text">{book.title}</span>
             </h1>
           ) : (
-            <h2 id={titleId} className="hero-title">
-              {book.title}
+            <h2 id={titleId} ref={titleBox} className="hero-title">
+              <span className="hero-title-text">{book.title}</span>
             </h2>
           )}
           <p className="hero-author">{authorLine(book.authors)}</p>
