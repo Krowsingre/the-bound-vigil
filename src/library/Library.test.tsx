@@ -346,8 +346,8 @@ test("the book menu can add a favourite", async () => {
   renderLibrary();
   await screen.findAllByText("Book 7");
   fireEvent.click(screen.getByRole("button", { name: "More for Book 7" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Organize" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /Add to favourites/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Favourites" }));
   expect(setFavorite).toHaveBeenCalledWith("sha256:7", true);
 });
 
@@ -417,8 +417,8 @@ test("Undo restores reading status after dismissing the download prompt", async 
   setBookStatus.mockClear();
   renderLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "More for Book 4" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Reading status" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as finished" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Finished" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep on device" }));
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
   expect(setBookStatus.mock.calls).toEqual([[reading.id, "read"], [reading.id, "in_progress"]]);
@@ -438,8 +438,12 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
   expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
   // A stack's menu offers what the selection's Actions do, without choosing first.
-  for (const name of ["Edit details", "Find details online", "Tags", "Remove from library", "Delete"]) {
+  for (const name of ["Edit details", "Find info online", "Mark as", "Delete"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
+  }
+  // Not in an item's menu (embre, 3 December).
+  for (const name of ["Select", "Tags", "Remove from library", "Reading status"]) {
+    expect(screen.queryByRole("menuitem", { name })).toBeNull();
   }
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove download" }));
   const confirm = await screen.findByRole("button", { name: "Remove downloads" });
