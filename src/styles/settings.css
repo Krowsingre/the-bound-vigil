@@ -4426,3 +4426,76 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* Missing book searches (embre, 3 December): a radio list, each editable and deletable. */
+.at-row:has(> .at-row-control > .book-searches) {
+  grid-template-columns: 1fr;
+  gap: var(--at-label-gap);
+}
+.book-searches {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.book-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.book-search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.book-search-pick {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.book-search-pick > input {
+  accent-color: var(--accent);
+  flex: none;
+}
+.book-search-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.book-search-site {
+  font-weight: 500;
+}
+.book-search-address {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.book-search-edit {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.book-search-edit > input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.book-search-none {
+  margin: 0;
+  font-size: 13px;
+}

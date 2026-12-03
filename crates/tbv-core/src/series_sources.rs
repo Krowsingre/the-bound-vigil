@@ -38,7 +38,9 @@ fn same_author(authors: &[String], author: &str) -> bool {
 }
 
 // Wikidata: books say which series they're "part of" (P179), with their
-// number in it as a "series ordinal" (P1545).
+// number in it as a "series ordinal" (P1545). Only items with an author (P50)
+// count: a series of games and novels ("Perfect Dark") would otherwise list its
+// games as missing books (embre, 3 December).
 
 /// The SPARQL query for the books of every series with this name.
 pub fn wikidata_query(name: &str) -> String {
@@ -54,7 +56,8 @@ pub fn wikidata_query(name: &str) -> String {
          ?series rdfs:label|skos:altLabel ?name . \
          ?book p:P179 ?statement . ?statement ps:P179 ?series . \
          OPTIONAL {{ ?statement pq:P1545 ?ordinal . }} \
-         OPTIONAL {{ ?book wdt:P50 ?author . }} \
+         ?book wdt:P50 ?author . \
+         FILTER NOT EXISTS {{ ?book wdt:P31 wd:Q7889 . }} \
          SERVICE wikibase:label {{ bd:serviceParam wikibase:language \"en\". }} \
          }} LIMIT 1000",
         names.join(" ")
@@ -99,7 +102,7 @@ pub fn wikidata_series_from(data: &Value, author: &str) -> Vec<SeriesEntry> {
     }
     series
         .into_iter()
-        .map(|(_, books)| books.into_iter().map(|(_, e)| e).filter(|e| same_author(&e.authors, author)).collect::<Vec<_>>())
+        .map(|(_, books)| books.into_iter().map(|(_, e)| e).filter(|e| !e.authors.is_empty() && same_author(&e.authors, author)).collect::<Vec<_>>())
         .max_by_key(Vec::len)
         .unwrap_or_default()
 }
@@ -320,6 +323,7 @@ mod tests {
             row("s1", "http://www.wikidata.org/entity/Q42", "Mort", Some("4"), "Terry Pratchett"),
             row("s1", "b3", "Q12345", Some("5"), "Terry Pratchett"),
             row("s2", "b9", "Discworld Noir", None, "A Studio"),
+            json!({ "series": { "value": "s1" }, "book": { "value": "g1" }, "bookLabel": { "value": "Discworld (video game)" } }),
         ]}});
         let found = wikidata_series_from(&data, "Terry Pratchett");
         assert_eq!(found.iter().map(|e| (e.title.as_str(), e.position)).collect::<Vec<_>>(), [("The Colour of Magic", Some(1.0)), ("Mort", Some(4.0))]);

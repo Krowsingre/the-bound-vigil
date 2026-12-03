@@ -58,6 +58,10 @@ export const LINKS_OPEN: { value: LinksOpen; label: string }[] = [
 
 export interface BrowserPrefs {
   search: SearchEngine;
+  /** Missing-book searches, each a site's search address with %s for the title and author (embre, 3 December). */
+  bookSearches: string[];
+  /** The one in use (one of bookSearches), or "" for none. */
+  bookSearch: string;
   home: string;
   /** Ebook downloads join the library without asking first. */
   addWithoutAsking: boolean;
@@ -146,6 +150,7 @@ export function readBrowserPrefs(): BrowserPrefs {
   const home = typeof saved.home === "string" && /^https?:\/\//i.test(saved.home) ? saved.home : oldHome ?? DEFAULT_HOME;
   return {
     search: SEARCH_ENGINES.some((e) => e.value === saved.search) ? (saved.search as SearchEngine) : "duckduckgo",
+    ...bookSearchesFrom(saved),
     home,
     addWithoutAsking: saved.addWithoutAsking === true,
     deleteTemporaryWithHistory: saved.deleteTemporaryWithHistory !== false,
@@ -208,6 +213,25 @@ export function onBrowserPrefs(listener: () => void): () => void {
 }
 
 /** What was typed, as an address: a web address as is, anything else searched for. */
+/** The missing-book search to start with; it can be edited or deleted like any other (embre, 3 December). */
+export const HARDCOVER_SEARCH = "https://hardcover.app/search?q=%s";
+
+function bookSearchesFrom(saved: Partial<BrowserPrefs>): Pick<BrowserPrefs, "bookSearches" | "bookSearch"> {
+  if (!Array.isArray(saved.bookSearches)) return { bookSearches: [HARDCOVER_SEARCH], bookSearch: HARDCOVER_SEARCH };
+  const bookSearches = [...new Set(saved.bookSearches.filter((a): a is string => typeof a === "string" && /^https?:\/\//i.test(a)))];
+  const bookSearch = typeof saved.bookSearch === "string" && bookSearches.includes(saved.bookSearch) ? saved.bookSearch : "";
+  return { bookSearches, bookSearch };
+}
+
+/** A missing book's search address: the words go where %s is, or on the end when there's none. */
+export function bookSearchAddress(words: string, address: string = readBrowserPrefs().bookSearch): string {
+  const text = encodeURIComponent(words.trim());
+  return address.includes("%s") ? address.split("%s").join(text) : address + text;
+}
+
+/** The missing-book search's site, as its menu item names it ("audible.com"). */
+export const bookSearchSite = (address: string = readBrowserPrefs().bookSearch) => siteOf(address.split("%s").join("x"));
+
 /** Whether what's typed is a web address rather than words to search for. */
 export function isAddress(typed: string): boolean {
   const text = typed.trim();

@@ -30,6 +30,7 @@ import {
   type RedirectMode,
   type SearchEngine,
 } from "../browse/browserPrefs";
+import { BookSearches } from "./BookSearches";
 import { AtChoice, AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
 import { AtWindow } from "./AtWindow";
 import { formatBytes, Select } from "./controls";
@@ -149,6 +150,9 @@ function StartAndSearch({ prefs }: { prefs: BrowserPrefs }) {
         />
       </AtRow>
       <AtSwitch label="Suggestions" checked={prefs.suggest} onChange={(suggest) => writeBrowserPrefs({ suggest })} />
+      <AtRow label="Missing book search" hint="The one picked is used. %s marks the title and author.">
+        <BookSearches prefs={prefs} />
+      </AtRow>
     </>
   );
   const start = (

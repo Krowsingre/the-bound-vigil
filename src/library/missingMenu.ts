@@ -5,7 +5,7 @@ import type { SourceLink } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 import type { ShowToast } from "../components/Toast";
 import { openInNexus } from "../browse/discoverQueue";
-import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
+import { bookSearchAddress, bookSearchSite } from "../browse/browserPrefs";
 import { authorLine } from "../lib/format";
 import { ignoreSeriesNews, newsId, type SeriesNews } from "./seriesCheck";
 import { watchMenu } from "./watchList";
@@ -47,16 +47,11 @@ export function missingMenu(
           () => toast("Couldn't copy the title and author."),
         ),
     },
-    {
-      label: "Search in Nexus",
-      icon: "search",
-      onSelect: () => {
-        const url = addressFor(titleAndAuthor(book), readBrowserPrefs().search);
-        if (url) openInNexus(url);
-      },
-    },
     ...(book.links ?? []).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
   ];
+  // The site set in Attunement › Nexus; nothing built in, so no item until one is set (embre, 3 December).
+  const site = bookSearchSite();
+  if (site) items.splice(1, 0, { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))) });
   const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series });
   if (watch) items.push(watch);
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });

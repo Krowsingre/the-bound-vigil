@@ -24,6 +24,7 @@ import {
   type ProtectionLevel,
   type SearchEngine,
 } from "../browse/browserPrefs";
+import { BookSearches } from "./BookSearches";
 import { Columns, Row, Section, SectionGroup, Select, Toggle, useDeskPrefs } from "./controls";
 import { temporaryDownloads } from "../browse/browserDownloads";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -215,6 +216,9 @@ export function BrowserTab() {
               }))}
               onChange={(search) => writeBrowserPrefs({ search })}
             />
+          </Row>
+          <Row label="Missing book search" hint="The one picked is used. %s marks the title and author." stack>
+            <BookSearches prefs={prefs} />
           </Row>
         </Section>
         <Section id="home" title="Home page" lede="Where new tabs start, and where Discover's home button goes.">
