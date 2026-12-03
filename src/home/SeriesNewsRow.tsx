@@ -63,7 +63,7 @@ export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void): MenuE
   items.push({
     label: books.length === 1 ? "Ignore" : `Ignore all ${books.length}`,
     icon: "eyeOff",
-    hint: "Off New in your series only",
+    hint: "Off Missing from your library only",
     onSelect: () => ignoreSeriesNews(books.map(newsId), true),
   });
   return items;
@@ -89,7 +89,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   );
   return (
     <Section
-      title="New in your series"
+      title="Missing from your library"
       className="series-news"
       onViewAll={onViewAll}
       action={

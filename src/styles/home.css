@@ -693,7 +693,7 @@
   grid-column: span 12;
 }
 
-/* New in your series and Watching share the bottom stripe, half each; one alone
+/* Missing from your library and Coming soon share the bottom stripe, half each; one alone
    takes all of it, and when both are empty the stripe isn't there. */
 .home-news-split {
   display: flex;
@@ -708,6 +708,14 @@
 .home-news-split > .section {
   flex: 1 1 0;
   min-width: 0;
+  /* Framed like Sanctum's other cards (embre, 3 December). */
+  position: relative;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
 }
 
 .home-desk > .recent {
@@ -857,18 +865,25 @@
   display: block;
 }
 
-/* New in your series: one row that never wraps and scrolls sideways (embre,
+/* Missing from your library: one row that never wraps and scrolls sideways (embre,
    2-3 December), with every series and book in it; View all stays. */
 .home-desk .series-news .series-news-row {
   grid-template-columns: none;
   grid-auto-flow: column;
-  grid-auto-columns: 132px;
+  /* Four whole cards fill the row, as in Suggested reading (embre, 3 December):
+     none is cut at the edge, and ‹ › move four at a time (useSideScroll.ts). */
+  grid-auto-columns: calc((100% - 3 * 16px) / 4);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  /* Room for the stacked look of a series' card, and for the scroll bar. */
-  padding: 0 6px 10px 0;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  /* Room for the stacked look of a series' card. */
+  padding: 0 6px 6px 0;
+}
+
+.home-desk .series-news .series-news-row::-webkit-scrollbar {
+  display: none;
 }
 
 .home-desk .series-news .series-news-row > li {

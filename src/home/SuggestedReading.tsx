@@ -4,7 +4,8 @@
 //    new book shows without an update;
 // 2. other books by the authors you read most, found on Open Library (only
 //    author names are sent; off in Attune › Appearance › Sanctum);
-// 3. books you own and haven't started, Up next first.
+// 3. books you own and haven't started, Up next first (View all only:
+//    Sanctum shows just books you don't have, from series you have none of).
 // The online ones are looked up once a day and kept here till the next.
 // One you've read or dropped elsewhere can be marked so, and rated: it goes
 // into Reading history (synced) and leaves the row; View all lists them.
@@ -241,6 +242,23 @@ export function SuggestedReading({
     const seen = new Set<string>();
     return [...online, ...own].filter((s) => !hidden.includes(s.key) && (!!s.book || !marks.has(s.key)) && !seen.has(s.key) && (seen.add(s.key), true));
   }, [online, shelves, hidden, marks]);
+  // Sanctum shows only books you don't have, from no series you have a book
+  // of (embre, 3 December); View all still lists them all.
+  const [skip, setSkip] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    const online = list.filter((s) => !s.book);
+    if (!online.length) return setSkip(new Set());
+    let current = true;
+    const check = api.ownedOrOwnedSeries ?? api.ownedTitles;
+    check(online.map((s) => s.title)).then(
+      (flags) => current && setSkip(new Set(online.filter((_, i) => flags[i]).map((s) => s.key))),
+      () => current && setSkip(new Set(online.filter((s) => s.source === "publisher").map((s) => s.key))),
+    );
+    return () => {
+      current = false;
+    };
+  }, [list]);
+  const onSanctum = useMemo(() => (skip ? list.filter((s) => !s.book && !skip.has(s.key)) : []), [list, skip]);
   /** The ones you've marked from here, newest first, with a cover when the row still has it. */
   const marked = useMemo(
     () =>
@@ -284,12 +302,12 @@ export function SuggestedReading({
   };
 
   return (
-    <Section title="Suggested reading" className="suggested" onViewAll={list.length > SHOWN ? () => setAll(true) : undefined}>
-      {list.length === 0 ? (
-        <EmptyNote>Books you might like to read next will appear here.</EmptyNote>
+    <Section title="Suggested reading" className="suggested" onViewAll={list.length > Math.min(SHOWN, onSanctum.length) ? () => setAll(true) : undefined}>
+      {!skip ? null : onSanctum.length === 0 ? (
+        <EmptyNote>{list.length ? "Nothing new to suggest right now." : "Books you might like to read next will appear here."}</EmptyNote>
       ) : (
         <ul className="shelf">
-          {list.slice(0, SHOWN).map((s) => (
+          {onSanctum.slice(0, SHOWN).map((s) => (
             <SuggestionCard key={s.key} s={s} onOpen={() => open(s)} menu={menu(s)} />
           ))}
         </ul>

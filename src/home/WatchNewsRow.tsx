@@ -8,6 +8,10 @@ import { CLOTH } from "../components/BookCover";
 import { authorLine, hashOf } from "../lib/format";
 import { clearWatchNews, useWatch, whenLine, type WatchNews } from "../library/watchList";
 import { useNarrow } from "../lib/useNarrow";
+import { holdForMenu } from "../components/ContextMenu";
+import type { MenuEntry } from "../components/Menu";
+import { useToast } from "../components/Toast";
+import { missingMenu } from "../library/missingMenu";
 import { ScrollArrows } from "./SeriesNewsRow";
 import { Section } from "./Section";
 import { useSideScroll } from "./useSideScroll";
@@ -32,6 +36,15 @@ function NewsCover({ book }: { book: WatchNews }) {
 export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => void }) {
   const { news } = useWatch();
   const narrow = useNarrow();
+  const toast = useToast();
+  // Right-click (or a held finger): the same menu as Missing from your library's
+  // books, plus taking just this one off (embre, 3 December).
+  const menu = (book: WatchNews): MenuEntry[] => [
+    ...(book.link && onOpenLink ? [{ label: "Open its page", icon: "globe" as const, onSelect: () => onOpenLink(book.link!) }, "divider" as const] : []),
+    ...missingMenu(book, toast),
+    "divider",
+    { label: "Take off Coming soon", icon: "close", onSelect: () => clearWatchNews(book.key) },
+  ];
   const { row, ends, measure, page } = useSideScroll([news.length, narrow]);
   if (!news.length) return null;
   const sorted = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
@@ -51,7 +64,7 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
     >
       <ul ref={narrow ? undefined : row} className={narrow ? "shelf" : "shelf series-news-row"} onScroll={narrow ? undefined : measure}>
         {shown.map((book) => (
-          <li key={book.key}>
+          <li key={book.key} {...holdForMenu(book.title, () => menu(book))}>
             <button
               type="button"
               className="shelf-book"

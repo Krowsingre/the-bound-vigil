@@ -1,7 +1,13 @@
 // A row of covers on the computer that scrolls sideways (embre, 3 December):
-// the ‹ › arrows move it a screen at a time and grey out at the ends.
+// the ‹ › arrows move it a screen at a time and grey out at the ends. Four
+// whole cards fill the row, as in Suggested reading (embre, 3 December), so
+// none is cut at the edge; the arrows move four at a time.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+
+/** The gap between cards, and the room kept for a series' stacked look (home.css). */
+const GAP = 16;
+const STACK_ROOM = 6;
 
 export function useSideScroll(deps: unknown[]) {
   const row = useRef<HTMLUListElement>(null);
@@ -24,7 +30,7 @@ export function useSideScroll(deps: unknown[]) {
   }, [measure, ...deps]);
   const page = (direction: 1 | -1) => {
     const el = row.current;
-    if (el) el.scrollBy({ left: direction * Math.max(120, el.clientWidth - 120), behavior: "smooth" });
+    if (el) el.scrollBy({ left: direction * (el.clientWidth - STACK_ROOM + GAP), behavior: "smooth" });
   };
   return { row, ends, measure, page };
 }

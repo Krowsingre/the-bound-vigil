@@ -371,7 +371,7 @@ export function BookDetailsPage({
           {covers?.omnibus && <BooksInside book={book} covers={covers} onChanged={refresh} hidePictures={privacy.on} />}
 
           {kind !== "music" && groupPlaces(placesOf(book)).map(({ name }, _, all) => (
-            <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled={all.length > 1} />
+            <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled={all.length > 1} actions={actions} />
           ))}
 
           {covers && !privacy.on && <CoversSection book={book} covers={covers} onChanged={refresh} />}

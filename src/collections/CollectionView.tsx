@@ -8,6 +8,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { useToast } from "../components/Toast";
 import { bookContextMenu, clickBook, makeBookActions } from "../home/bookActions";
+import { holdForMenu } from "../components/ContextMenu";
 import { BookGrid, BookList } from "../library/BookViews";
 import { downloadable, useBatchDownloads } from "../library/BatchDownloads";
 import { PageSwitch } from "../library/Library";
@@ -155,10 +156,13 @@ export function CollectionView({
           picture don't fit there. */}
       <header className={`collection-hero${plainHero ? " is-plain" : ""}`}>
         {!plainHero && (
-          <CollectionPicture
-            collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
-            className="hero-picture"
-          />
+          // The picture's right-click is the collection's menu (embre, 3 December).
+          <span className="hero-picture-hold" {...holdForMenu(name, () => menu)}>
+            <CollectionPicture
+              collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
+              className="hero-picture"
+            />
+          </span>
         )}
         <div className="collection-hero-text">
           <BackLink onBack={onBack} />

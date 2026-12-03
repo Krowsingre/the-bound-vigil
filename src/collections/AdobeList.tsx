@@ -3,7 +3,11 @@
 // they can't be opened in TBV. Found by looking inside each file; nothing is
 // changed. Each opens its own book page.
 
+import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
+import { Menu } from "../components/Menu";
+import { useToast } from "../components/Toast";
+import { bookMenu, makeBookActions } from "../home/bookActions";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -32,7 +36,7 @@ export function useAdobeLocked(refreshKey: number) {
 
 export function AdobeCard({ books, layout, onOpen }: { books: BookPreview[]; layout: "grid" | "list"; onOpen: () => void }) {
   return (
-    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(ADOBE_NAME) % 4}>
+    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(ADOBE_NAME) % 4} {...holdForMenu(ADOBE_NAME, () => [{ label: "Open", onSelect: onOpen }])}>
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
@@ -53,6 +57,9 @@ export function AdobeCard({ books, layout, onOpen }: { books: BookPreview[]; lay
 
 export function AdobeView({ books, filter, onBack, onOpenBook }: { books: BookPreview[]; filter: string; onBack: () => void; onOpenBook: (bookId: string) => void }) {
   const q = filter.trim().toLowerCase();
+  const toast = useToast();
+  // Locked books can't be read here, so opening one shows its page.
+  const actions = useMemo(() => makeBookActions(api, toast, () => undefined, onOpenBook), [toast, onOpenBook]);
   const matching = useMemo(
     () => books.filter((b) => !q || b.title.toLowerCase().includes(q) || b.authors.some((a) => a.toLowerCase().includes(q))),
     [books, q],
@@ -90,6 +97,11 @@ export function AdobeView({ books, filter, onBack, onOpenBook }: { books: BookPr
                 {b.title}
               </span>
               <span className="kindle-author muted">{b.authors.join(", ") || "Unknown author"}</span>
+              {/* A ••• menu, as the Kindle list has; right-click opens it too (embre, 3 December). */}
+              <span className="missing-meta">
+                <span />
+                <Menu label={"More for " + b.title} trigger={<Icon name="more" size={16} />} items={() => bookMenu(b, actions)} />
+              </span>
             </li>
           ))}
         </ul>

@@ -782,6 +782,8 @@ export interface Api {
   moveSanctumLink(id: string, to: number): Promise<void>;
   /** For each title, whether a book of that name is in the library. */
   ownedTitles(titles: string[]): Promise<boolean[]>;
+  /** Which titles Sanctum's Suggested reading leaves out: owned, or of a series you have a book of. */
+  ownedOrOwnedSeries?(titles: string[]): Promise<boolean[]>;
   /** A website's own small icon, as a data address. */
   siteIcon(url: string): Promise<string>;
   /** Shows tab `tab` over `frame` (made at `url` if it's new), with the others hidden. App only. */
@@ -1675,6 +1677,7 @@ function appApi(): Api {
     removeSanctumLink: async (id) => (await core).invoke("remove_sanctum_link", { id }),
     moveSanctumLink: async (id, to) => (await core).invoke("move_sanctum_link", { id, to }),
     ownedTitles: async (titles) => (await core).invoke<boolean[]>("owned_titles", { titles }),
+    ownedOrOwnedSeries: async (titles) => (await core).invoke<boolean[]>("owned_or_owned_series", { titles }),
     siteIcon: async (url) => (await core).invoke<string>("site_icon", { url }),
     browserShow: async (tab, url, frame, protection, privately, background) => (await core).invoke("browser_show", { tab, url, frame, protection: protection ?? null, private: privately ?? false, background: background ?? false }),
     browserPlace: async (frame) => (await core).invoke("browser_place", { frame }),

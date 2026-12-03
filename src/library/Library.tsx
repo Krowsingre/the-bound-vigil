@@ -1493,6 +1493,7 @@ export function Library({
           refreshKey={refreshKey + reload}
           onChanged={() => setReload((n) => n + 1)}
           state={seriesCheck}
+          actions={actions}
         />
       )}
     </div>
