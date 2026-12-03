@@ -1418,6 +1418,20 @@ button.missing-cover:disabled {
 }
 
 /* A book's details: the rest of its series. */
+.series-strip-head {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.series-strip-head:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .series-strip {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));

@@ -9,6 +9,8 @@ import { authorLine } from "../lib/format";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
+import { bookMenu, type BookActions } from "../home/bookActions";
+import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
 import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
@@ -95,6 +97,7 @@ export function SeriesPanel({
   onChanged,
   state: given,
   withFind = false,
+  actions,
 }: {
   name: string;
   /** Narrows the online search. */
@@ -105,6 +108,8 @@ export function SeriesPanel({
   /** The check, when the page holds it (its Find button is elsewhere). */
   state?: SeriesState;
   withFind?: boolean;
+  /** The page's book actions, for the books' usual menus. */
+  actions?: BookActions;
 }) {
   const own = useSeriesReview(given ? null : name, author, refreshKey, onChanged);
   const { review, busy, run } = given ?? own;
@@ -169,7 +174,7 @@ export function SeriesPanel({
         {withFind && <FindMissingButton state={given ?? own} />}
       </header>
 
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} />
+      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
 
       {review.checkedAt && stillMissing === 0 && <p className="muted series-done">You have every book in the list.</p>}
       {(review.missing.length > 0 || review.checkedAt) && (
@@ -222,7 +227,7 @@ export function SeriesPanel({
                   book={m}
                   isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
-                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }) })}
+                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
                   onHide={(hidden) => void run(() => api.hideSeriesBook(name, m.key, hidden))}
                   onRead={(read) => void run(() => api.markSeriesBookRead(name, m.key, read))}
                   onNotInSeries={m.source === "you" ? undefined : (removed) => void run(() => api.removeListedSeriesBook(name, m.key, removed))}
@@ -474,11 +479,14 @@ export function SeriesMatches({
   busy,
   onApprove,
   onDeny,
+  actions,
 }: {
   matches: SeriesMatch[];
   busy: boolean;
   onApprove: (matches: SeriesMatch[]) => void;
   onDeny: (matches: SeriesMatch[]) => void;
+  /** The page's book actions, for each book's usual menu. */
+  actions?: BookActions;
 }) {
   if (!matches.length) return null;
   return (
@@ -499,7 +507,17 @@ export function SeriesMatches({
       </div>
       <ul>
         {matches.map((m) => (
-          <li key={m.book.id} className="duplicate-book">
+          // Right-click: Approve or Deny, then the book's usual menu (embre, 3 December).
+          <li
+            key={m.book.id}
+            className="duplicate-book"
+            {...holdForMenu(m.book.title, (): MenuEntry[] => [
+              { label: "Approve", icon: "check", hint: "It's in this series", disabled: busy, onSelect: () => onApprove([m]) },
+              { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
+              "divider",
+              ...(actions ? bookMenu(m.book, actions) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
+            ])}
+          >
             <BookCover book={m.book} size="s" />
             <span className="duplicate-text">
               <strong>{m.book.title}</strong>

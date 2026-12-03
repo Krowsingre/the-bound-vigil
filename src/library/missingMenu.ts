@@ -1,7 +1,8 @@
 // The right-click menu of a book missing from a series (embre, 2 December):
 // on the series page and in New in your series.
 
-import type { SourceLink } from "../api/types";
+import { api } from "../api";
+import type { SeriesReview, SourceLink } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 import type { ShowToast } from "../components/Toast";
 import { openInNexus } from "../browse/discoverQueue";
@@ -36,9 +37,16 @@ const onePerSite = (links: SourceLink[] = []) => links.filter((link, i) => links
 export function missingMenu(
   book: Missing,
   toast: ShowToast,
-  extra: { news?: SeriesNews | null; series?: string; onOpenSeries?: () => void; onAddFromArchive?: () => void } = {},
+  extra: {
+    news?: SeriesNews | null;
+    series?: string;
+    onOpenSeries?: () => void;
+    onAddFromArchive?: () => void;
+    /** Its place on the series' list, where the list is shown: Mark as finished, Hide and Not in this series act on it there. */
+    listed?: { key: string; read?: boolean; hidden?: boolean; source?: string; run: (work: () => Promise<SeriesReview>) => void };
+  } = {},
 ): MenuEntry[] {
-  const { news, onOpenSeries, onAddFromArchive } = extra;
+  const { news, onOpenSeries, onAddFromArchive, listed } = extra;
   extra = { ...extra, series: extra.series ?? news?.series };
   const items: MenuEntry[] = [
     {
@@ -59,12 +67,33 @@ export function missingMenu(
   if (watch) items.push(watch);
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries });
+  // The same three everywhere a missing book shows (embre, 3 December). Away
+  // from the series page they also take it off Missing from your library.
+  const name = extra.series;
+  const key = listed?.key ?? news?.key;
+  if (name && key) {
+    const act = (work: () => Promise<SeriesReview>) => {
+      if (listed) listed.run(work);
+      else void work().then(() => news && ignoreSeriesNews([newsId(news)], true), (e: unknown) => toast(String(e).replace(/^Error: /, "")));
+    };
+    const read = !!listed?.read;
+    items.push(
+      "divider",
+      { label: read ? "Not finished after all" : "Mark as finished", icon: "check", hint: read ? undefined : "Read somewhere else", onSelect: () => act(() => api.markSeriesBookRead(name, key, !read)) },
+      listed?.hidden
+        ? { label: "Show it again", icon: "eye", onSelect: () => act(() => api.hideSeriesBook(name, key, false)) }
+        : { label: "Hide", icon: "eyeOff", hint: "A short story or another edition, say", onSelect: () => act(() => api.hideSeriesBook(name, key, true)) },
+      listed?.source === "you"
+        ? { label: "Take it off the list", icon: "trash", onSelect: () => act(() => api.removeSeriesBook(name, key)) }
+        : { label: "Not in this series", icon: "close", hint: "A wrong match online", onSelect: () => act(() => api.removeListedSeriesBook(name, key, true)) },
+    );
+  }
   if (news)
     items.push(
       "divider",
       news.ignored
         ? { label: "Stop ignoring", icon: "eye", onSelect: () => ignoreSeriesNews([newsId(news)], false) }
-        : { label: "Ignore", icon: "eyeOff", hint: "Off New in your series only", onSelect: () => ignoreSeriesNews([newsId(news)], true) },
+        : { label: "Ignore", icon: "eyeOff", hint: "Off Missing from your library only", onSelect: () => ignoreSeriesNews([newsId(news)], true) },
     );
   return items;
 }

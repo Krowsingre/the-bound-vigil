@@ -2,10 +2,13 @@
 // that are copy-protected, so TBV doesn't bring them in. Each one opens in
 // Kobo instead. The list goes once the account is signed out.
 
+import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
 import { api, openExternal } from "../api";
 import type { KoboLockedBook } from "../api/types";
 import { Icon } from "../components/Icon";
+import { Menu, type MenuEntry } from "../components/Menu";
+import { missingMenu } from "../library/missingMenu";
 import { useToast } from "../components/Toast";
 import { hashOf } from "../lib/format";
 import { CoverStrip } from "./CollectionCards";
@@ -31,7 +34,7 @@ export function useKoboLocked(refreshKey: number) {
 
 export function KoboCard({ books, layout, onOpen }: { books: KoboLockedBook[]; layout: "grid" | "list"; onOpen: () => void }) {
   return (
-    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(KOBO_NAME) % 4}>
+    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(KOBO_NAME) % 4} {...holdForMenu(KOBO_NAME, () => [{ label: "Open", onSelect: onOpen }])}>
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
@@ -88,6 +91,12 @@ function KoboBook({ book }: { book: KoboLockedBook }) {
   const toast = useToast();
   const [failed, setFailed] = useState(false);
   const read = () => void openExternal(book.link ?? "https://www.kobo.com").catch(() => toast("Kobo couldn't be opened."));
+  // A ••• menu, as the Kindle list has (embre, 3 December); right-click opens it too.
+  const menu = (): MenuEntry[] => [
+    { label: "Read in Kobo", icon: "bookOpen", onSelect: read },
+    "divider",
+    ...missingMenu({ title: book.title, authors: book.author ? [book.author] : [] }, toast),
+  ];
   return (
     <li className="missing-card">
       <button type="button" className="cover cover-m missing-cover kindle-cover kobo-cover" title={`Read ${book.title} in Kobo`} onClick={read}>
@@ -110,6 +119,7 @@ function KoboBook({ book }: { book: KoboLockedBook }) {
         <button type="button" className="btn btn-quiet btn-small" onClick={read}>
           Read in Kobo
         </button>
+        <Menu label={"More for " + book.title} trigger={<Icon name="more" size={16} />} items={menu} />
       </span>
     </li>
   );

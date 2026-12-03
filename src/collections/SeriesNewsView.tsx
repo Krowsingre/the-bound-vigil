@@ -4,7 +4,7 @@
 // off Sanctum), and the series page still lists it as missing.
 
 import { useState } from "react";
-import { openContextMenu } from "../components/ContextMenu";
+import { holdForMenu } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { NewsCover, bookNumber, groupNews, stackMenu } from "../home/SeriesNewsRow";
@@ -14,7 +14,7 @@ import { Badge } from "./badges";
 import { bookCount } from "./collectionInfo";
 
 export const SERIES_NEWS_INFO = {
-  name: "New in your series",
+  name: "Missing from your library",
   badge: "sparkle",
   description: "Books found online in your series that aren't in your library yet.",
 };
@@ -36,7 +36,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
   const act = (ignore: boolean) => {
     if (!chosen?.size) return;
     ignoreSeriesNews(chosen, ignore);
-    toast(ignore ? `Ignored ${bookCount(chosen.size)}.` : `${bookCount(chosen.size)} back in New in your series.`);
+    toast(ignore ? `Ignored ${bookCount(chosen.size)}.` : `${bookCount(chosen.size)} back in Missing from your library.`);
     setChosen(null);
   };
   const allIds = list.map(newsId);
@@ -49,7 +49,8 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
       <li
         key={id}
         className={on ? "is-selected" : undefined}
-        onContextMenu={(e) => openContextMenu(e, book.title, missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series) }))}
+        // Right-click, or a held finger on a phone or iPad (embre, 3 December).
+        {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series) }))}
       >
         <button
           type="button"
@@ -133,7 +134,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
 
       {list.length === 0 ? (
         <div className="library-empty">
-          <h2>{showIgnored ? "No ignored books" : "Nothing new in your series"}</h2>
+          <h2>{showIgnored ? "No ignored books" : "Nothing missing from your library"}</h2>
           <p className="muted">
             {showIgnored ? "Books you ignore show here." : "When the series check finds a book in one of your series that you don't have, it shows here."}
           </p>
@@ -146,7 +147,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
                 type="button"
                 className="series-news-name"
                 onClick={() => (chosen ? toggle(books.map(newsId)) : onOpenSeries(series))}
-                onContextMenu={(e) => !showIgnored && openContextMenu(e, series, stackMenu(books, () => onOpenSeries(series)))}
+                {...(showIgnored ? {} : holdForMenu(series, () => stackMenu(books, () => onOpenSeries(series))))}
               >
                 <h2>{series}</h2>
                 <span className="muted">{bookCount(books.length)}</span>

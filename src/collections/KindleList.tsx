@@ -2,6 +2,7 @@
 // Kindle that aren't in the library yet. A book leaves the list by itself
 // once it's added to the library, or by hand, which is remembered.
 
+import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
 import { Menu } from "../components/Menu";
 import { askBrowser } from "../browse/browserAsk";
@@ -21,7 +22,7 @@ const AT_ONCE = 120;
 
 export function KindleCard({ summary, layout, onOpen }: { summary: KindleSummary; layout: "grid" | "list"; onOpen: () => void }) {
   return (
-    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(KINDLE_NAME) % 4}>
+    <li className={`collection-card collection-card-${layout} kindle-card`} data-tone={hashOf(KINDLE_NAME) % 4} {...holdForMenu(KINDLE_NAME, () => [{ label: "Open", onSelect: onOpen }])}>
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">

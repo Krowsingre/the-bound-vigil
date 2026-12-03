@@ -2,6 +2,11 @@
 // the library are greyed out, as on the series' own page. A book of the list
 // that's in Archive or Resonance under another series (or none) shows in its
 // place, marked In your library, and is offered under the strip to approve.
+//
+// As on the series page (embre, 3 December): a book you have has its usual
+// right-click menu, a missing one has the series page's (with Mark as
+// finished, Hide and Not in this series), a missing cover's click shows it
+// large, and the heading opens the series page.
 
 import { useEffect, useState } from "react";
 import { api, isHome, isWeb } from "../api";
@@ -11,7 +16,15 @@ import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { SeriesMatches } from "../library/SeriesPanel";
-import { showBookDetails } from "./openDetails";
+import { holdForMenu } from "../components/ContextMenu";
+import { previewCover } from "../components/CoverPreview";
+import type { MenuEntry } from "../components/Menu";
+import { bookContextMenu, type BookActions } from "../home/bookActions";
+import { isAudio, kindOf } from "../lib/queryBooks";
+import { NO_FILTERS } from "../library/libraryView";
+import { missingMenu } from "../library/missingMenu";
+import { useSeriesNews } from "../library/seriesCheck";
+import { showBookDetails, showInLibrary } from "./openDetails";
 
 type Item = { owned: OwnedBook } | { missing: MissingBook };
 
@@ -23,6 +36,7 @@ export function SeriesRow({
   bookId,
   refreshKey,
   titled = false,
+  actions,
 }: {
   name: string;
   author: string;
@@ -30,8 +44,11 @@ export function SeriesRow({
   refreshKey: number;
   /** In several series: each row says which. */
   titled?: boolean;
+  /** For a book you have: its usual right-click menu. */
+  actions?: BookActions;
 }) {
   const toast = useToast();
+  const { news } = useSeriesNews();
   const [review, setReview] = useState<SeriesReview | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -65,13 +82,29 @@ export function SeriesRow({
   const approve = (matches: SeriesMatch[]) =>
     run(() => api.approveSeriesMatches(name, matches.map((m) => ({ bookId: m.book.id, position: m.position }))));
   const deny = (matches: SeriesMatch[]) => run(() => api.denySeriesMatches(name, matches.map((m) => m.book.id)));
+  const newsFor = new Map(news.filter((n) => n.series === name).map((n) => [n.key, n]));
+  // The series page, in Archive or Resonance as this book is.
+  const thisBook = review.ownedBooks.find((o) => o.book.id === bookId)?.book;
+  const openSeries = () =>
+    showInLibrary(thisBook ? kindOf(thisBook.format) : "books", {
+      ...NO_FILTERS,
+      ...(thisBook && isAudio(thisBook.format) ? { audioType: thisBook.audioType ?? "audiobook" } : {}),
+      tab: "all",
+      series: [name],
+      sort: "series",
+    });
+  const ownedMenu = (book: OwnedBook["book"]) => (actions ? bookContextMenu(book, actions) : {});
+  const missingItems = (m: MissingBook): MenuEntry[] =>
+    missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onOpenSeries: openSeries, listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run } });
   // A listed book that's already in the library under other details.
   const inLibrary = (key: string) => review.matches.find((m) => m.forKey === key)?.book ?? null;
 
   return (
     <section className="details-section">
       <h2>
-        {titled ? name : "In this series"}
+        <button type="button" className="series-strip-head" title={`Open the ${name} series`} onClick={openSeries}>
+          {titled ? name : "In this series"}
+        </button>
         {review.checkedAt && (
           <span className="details-origin">
             You have {review.owned} of {review.listed}
@@ -81,7 +114,7 @@ export function SeriesRow({
       <ul className="series-strip">
         {items.map((item) =>
           "owned" in item ? (
-            <li key={item.owned.book.id} className={item.owned.book.id === bookId ? "is-current" : undefined}>
+            <li key={item.owned.book.id} className={item.owned.book.id === bookId ? "is-current" : undefined} {...ownedMenu(item.owned.book)}>
               <button
                 type="button"
                 className="series-strip-book"
@@ -105,7 +138,7 @@ export function SeriesRow({
             (() => {
               const here = inLibrary(item.missing.key);
               return here ? (
-                <li key={`missing-${item.missing.key}`}>
+                <li key={`missing-${item.missing.key}`} {...ownedMenu(here)}>
                   <button type="button" className="series-strip-book" onClick={() => showBookDetails(here.id)}>
                     <BookCover book={here} size="s" />
                     <span className="series-strip-title" title={here.title}>
@@ -117,7 +150,7 @@ export function SeriesRow({
                   </button>
                 </li>
               ) : (
-                <li key={`missing-${item.missing.key}`} className="is-missing">
+                <li key={`missing-${item.missing.key}`} className="is-missing" {...holdForMenu(item.missing.title, () => missingItems(item.missing))}>
                   <MissingCover book={item.missing} />
                   <span className="series-strip-title" title={item.missing.title}>
                     {item.missing.title}
@@ -133,7 +166,7 @@ export function SeriesRow({
         )}
       </ul>
       {review.checkedAt && items.length <= 1 && <p className="muted">No other books of this series were found online.</p>}
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} />
+      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
       {canLook && (
         <button type="button" className="view-all" disabled={busy} onClick={find}>
           <Icon name="search" size={14} /> {busy ? "Looking…" : review.checkedAt ? "Check again" : "Find the rest of the series online"}
@@ -145,15 +178,24 @@ export function SeriesRow({
 
 function MissingCover({ book }: { book: MissingBook }) {
   const [failed, setFailed] = useState(false);
+  const shown = !!book.coverUrl && !failed;
+  // A click shows the cover large, as on the series page.
   return (
-    <div className="cover cover-s missing-cover" title={`${book.title} (not in your library)`}>
-      {book.coverUrl && !failed ? (
-        <img className="private-picture" src={book.coverUrl} alt="" draggable={false} onError={() => setFailed(true)} />
+    <button
+      type="button"
+      className="cover cover-s missing-cover"
+      title={`${book.title} (not in your library)`}
+      aria-label={shown ? `Show the cover of ${book.title}` : book.title}
+      disabled={!shown}
+      onClick={() => previewCover(book.coverUrl, book.title)}
+    >
+      {shown ? (
+        <img className="private-picture" src={book.coverUrl!} alt="" draggable={false} onError={() => setFailed(true)} />
       ) : (
         <div className="cover-generated missing-blank">
           <span className="cover-title">{book.title}</span>
         </div>
       )}
-    </div>
+    </button>
   );
 }
