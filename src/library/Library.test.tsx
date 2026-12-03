@@ -509,3 +509,23 @@ test("a series' Download and Remove download grey out when there's nothing for t
   expect(screen.getByRole("button", { name: /Select/ })).toBeInTheDocument();
   expect(screen.queryByText("In progress")).toBeNull();
 });
+
+test("a new filter never shows the books asked for under the old one", async () => {
+  let release: (page: LibraryPage) => void = () => {};
+  const page = (books: BookPreview[]): LibraryPage => ({
+    books, total: books.length, page: 0, pageSize: 24, counts, formats: ["epub"],
+    tags: [], genres: [], authors: [], narrators: [], languages: [],
+  });
+  getLibrary.mockImplementation((query) =>
+    query?.location === "on_device" && query.pinned === false && !query.ids
+      ? new Promise((resolve) => { release = resolve; })
+      : Promise.resolve(page([book(9, { availability: "cloud" })])));
+  const props = { search: "", refreshKey: 0, onChange: vi.fn(), onClearSearch: () => {}, onImportBooks: () => {}, onImportFolder: () => {}, onOpenBook: () => {}, onOpenCollection: () => {} };
+  const { rerender } = render(<ToastProvider><Library view={view} {...props} /></ToastProvider>);
+  expect(await screen.findByRole("button", { name: "More for Book 9" })).toBeInTheDocument();
+  // Downloaded is turned on: while its list comes, the old books go.
+  rerender(<ToastProvider><Library view={{ ...view, location: "on_device" }} {...props} /></ToastProvider>);
+  await waitFor(() => expect(screen.queryByRole("button", { name: "More for Book 9" })).toBeNull());
+  release(page([book(1)]));
+  expect(await screen.findByRole("button", { name: "More for Book 1" })).toBeInTheDocument();
+});

@@ -231,6 +231,15 @@ impl Filters<'_> {
     }
 }
 
+/// Downloaded or Cloud only, as a condition (None: wherever the book is).
+fn location_condition(location: Option<Location>) -> Option<&'static str> {
+    match location {
+        Some(Location::OnDevice) => Some("tbv_file_exists(lf.path)"),
+        Some(Location::CloudOnly) => Some("lf.path IS NULL"),
+        None => None,
+    }
+}
+
 /// The books on a shelf, as a condition (None: every book).
 fn shelf_condition(shelf: Shelf) -> Option<&'static str> {
     match shelf {
@@ -353,10 +362,8 @@ impl Library {
             conditions.push(if ids.is_empty() { "0".into() } else { format!("b.id IN ({})", slots.join(", ")) });
         }
 
-        match query.location {
-            Some(Location::OnDevice) => conditions.push("tbv_file_exists(lf.path)".into()),
-            Some(Location::CloudOnly) => conditions.push("lf.path IS NULL".into()),
-            None => {}
+        if let Some(condition) = location_condition(query.location) {
+            conditions.push(condition.into());
         }
 
         let filter: String = conditions.iter().map(|c| format!(" AND {c}")).collect();
@@ -475,6 +482,11 @@ impl Library {
         let choices = serde_json::to_string(&query.series_cover_choices).unwrap_or_else(|_| "{}".into());
         let keys = serde_json::to_string(&names.keys().collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into());
         let kind = query.kind.map(|kind| format!(" AND {}", stack_kind_condition(kind))).unwrap_or_default();
+        // With Downloaded (or Cloud only) on, a stack is only its books that are
+        // there: its count, its cover and its author come from them, so a
+        // downloaded book never shows as another book of its series that
+        // isn't downloaded (embre, 3 December). Other filters keep the whole series.
+        let only = location_condition(query.location).map(|c| format!(" AND {c}")).unwrap_or_default();
         let series = format!("tbv_fold(trim({SERIES}))");
         let order = sort_title();
         let sql = format!(
@@ -484,7 +496,7 @@ impl Library {
                  ORDER BY (b.id IS NOT COALESCE((SELECT value FROM json_each(?2) WHERE key = {series}), '')),
                           b.status IN ('read', 'dropped'), {SERIES_INDEX} IS NULL, {SERIES_INDEX}, {order}, b.id
                ) AS pick
-               {BOOK_FROM}{kind} AND {series} IN (SELECT value FROM json_each(?1))
+               {BOOK_FROM}{kind}{only} AND {series} IN (SELECT value FROM json_each(?1))
              )
              {BOOK_COLUMNS}, (SELECT owned FROM candidates WHERE id = b.id) AS owned_count,
              (SELECT COUNT(*) FROM (
@@ -514,7 +526,14 @@ impl Library {
                 result.insert(id.clone(), book);
             }
         }
-        Ok((result, published, self.stack_authors(&names, &kind)?))
+        // There, a series with just one of its books there shows as that book.
+        if !only.is_empty() {
+            counts.retain(|id, owned| !(names.values().any(|n| n == id) && *owned < 2));
+            result.retain(|id, _| counts.contains_key(id));
+            published.retain(|id, _| counts.contains_key(id));
+        }
+        let names = names.into_iter().filter(|(_, id)| counts.contains_key(id)).collect();
+        Ok((result, published, self.stack_authors(&names, &format!("{kind}{only}"))?))
     }
 
     /// Each stack's main author: who wrote the most books of the series, and
@@ -1608,6 +1627,47 @@ mod tests {
             .library_page(&query(|q| q.location = Some(Location::OnDevice)))
             .unwrap();
         assert_eq!(local.total, 2);
+    }
+
+    #[test]
+    fn downloaded_stacks_are_only_their_downloaded_books() {
+        let (dir, mut library) = open_temp_library();
+        let volume = |number| format!(
+            r#"<meta name="calibre:series" content="Saga"/><meta name="calibre:series_index" content="{number}"/>"#
+        );
+        let one = add_with(&mut library, dir.path(), "Saga One", "X", &volume(1));
+        let two = add_with(&mut library, dir.path(), "Saga Two", "X", &volume(2));
+        let three = add_with(&mut library, dir.path(), "Saga Three", "X", &volume(3));
+        let alone = add(&mut library, dir.path(), "Alone", "Y");
+        // Saga One is only in the cloud.
+        library.conn.execute("UPDATE local_files SET path = NULL WHERE book_id = ?1", params![one]).unwrap();
+        let downloaded = |library: &Library| library.library_page(&query(|q| {
+            q.group_series = true;
+            q.mix_series = true;
+            q.sort = SortOrder::Title;
+            q.location = Some(Location::OnDevice);
+        })).unwrap();
+
+        // Two of the saga are here: a stack of two, its cover a downloaded book.
+        let page = downloaded(&library);
+        assert_eq!(page.total, 2);
+        let stack = page.books.iter().find(|b| b.id != alone).unwrap().id.clone();
+        assert_eq!(page.series_counts[&stack], 2);
+        assert_eq!(page.series_covers[&stack].id, two);
+
+        // Only one is here: it shows as itself, not as its series.
+        library.conn.execute("UPDATE local_files SET path = NULL WHERE book_id = ?1", params![two]).unwrap();
+        let page = downloaded(&library);
+        assert_eq!(page.total, 2);
+        assert!(page.books.iter().any(|b| b.id == three));
+        assert!(page.series_counts.is_empty());
+        assert!(page.series_covers.is_empty());
+
+        // Without the filter the stack is the whole series again.
+        let all = library.library_page(&query(|q| q.group_series = true)).unwrap();
+        let stack = all.books.iter().find(|b| all.series_counts.contains_key(&b.id)).unwrap();
+        assert_eq!(all.series_counts[&stack.id], 3);
+        assert_eq!(all.series_covers[&stack.id].id, one);
     }
 
     #[test]

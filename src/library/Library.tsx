@@ -33,7 +33,8 @@ import { askHide } from "./hidden";
 import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
 import { useAppSettings } from "../settings/appSettings";
 
-type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: T };
+/** `key` names the filters and sort the data was asked for (see `filterKey`). */
+type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: T; key?: string };
 
 const WORDS = {
   books: { title: "Archive", one: "book", many: "books", total: "Total" },
@@ -154,6 +155,18 @@ export function Library({
     return detail.books.filter((book) => sameShelf(book, kind));
   };
   const downloadSeries = (name: string) => downloads.download(() => seriesBooks(name));
+  /**
+   * An open stack's books: with Downloaded (or Cloud only) on, just the ones
+   * there, as its card counts them, so the stack never fans out books the
+   * filter leaves out (embre, 3 December).
+   */
+  const fanBooks = async (name: string) => {
+    const books = await seriesBooks(name);
+    const where = view.location;
+    if (where === "on_device") return books.filter((book) => book.availability === "local");
+    if (where === "cloud_only") return books.filter((book) => book.availability === "cloud");
+    return books;
+  };
   /** The search and filters everything was last chosen for. */
   const toast = useToast();
   /**
@@ -241,7 +254,7 @@ export function Library({
       return;
     }
     setFanned((f) => ({ ...f, [name]: null }));
-    void seriesBooks(name).then(
+    void fanBooks(name).then(
       (books) => setFanned((f) => (name in f ? { ...f, [name]: books } : f)),
       (e: unknown) => {
         setFanned(({ [name]: _gone, ...rest }) => rest);
@@ -431,6 +444,13 @@ export function Library({
     seriesCoverChoices: coverChoices,
   };
   const queryKey = JSON.stringify(query);
+  // The filters, shelf and sort without the search: books asked for under other
+  // filters are never shown under these ones while the new list comes (embre,
+  // 3 December: Downloaded showed the series looked at before). A new search
+  // keeps the last list up while typing.
+  const filterKey = JSON.stringify({ ...query, search: null });
+  const queryNow = useRef(queryKey);
+  queryNow.current = queryKey;
   // A new search, filter, sort or page folds every stack back.
   useEffect(() => setFanned({}), [queryKey, view.page]);
   // A change to the library (a book marked read, a favourite, an edit elsewhere) refreshes
@@ -444,7 +464,7 @@ export function Library({
       return;
     }
     for (const name of Object.keys(fannedNow.current)) {
-      void seriesBooks(name).then(
+      void fanBooks(name).then(
         (books) => setFanned((f) => (name in f ? { ...f, [name]: books } : f)),
         () => {},
       );
@@ -475,7 +495,8 @@ export function Library({
           kind, shelf: "all", sort: "series", search: null, formats: [], location, audioType: view.audioType,
           groupSeries: true, mixSeries: true, page: p, pageSize: 200, omitFacets: true,
         });
-        for (const b of got.books) if (got.seriesCounts?.[b.id] && b.series?.trim()) found.add(b.series.trim().toLowerCase());
+        // A series with one book there shows as that book, so any book in a series counts.
+        for (const b of got.books) if (b.series?.trim()) found.add(b.series.trim().toLowerCase());
         if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
       }
       return found;
@@ -520,7 +541,7 @@ export function Library({
           if (!current) return;
           window.clearTimeout(indicator);
           loadedView.current = requestKey;
-          setLoad({ state: "ready", data });
+          setLoad({ state: "ready", data, key: filterKey });
           setSearching(false);
         },
         (error: unknown) => {
@@ -577,9 +598,11 @@ export function Library({
     if (!endless || pages < 2) return;
     let current = true;
     loadingMore.current = true;
+    const asked = queryKey;
     Promise.all(Array.from({ length: pages - 1 }, (_, i) => api.getLibrary({ ...query, page: i + 1, pageSize: PAGE_SIZE })))
       .then(
-        (got) => current && setLater(got.filter((p, i) => p.page === i + 1)),
+        // Pages asked for under other filters are dropped.
+        (got) => current && asked === queryNow.current && setLater(got.filter((p, i) => p.page === i + 1)),
         () => {},
       )
       .finally(() => {
@@ -597,10 +620,11 @@ export function Library({
     let current = true;
     loadingMore.current = true;
     const want = pages - 1;
+    const asked = queryKey;
     api
       .getLibrary({ ...query, page: want, pageSize: PAGE_SIZE })
       .then(
-        (p) => current && setLater((l) => (l.length === want - 1 && p.page === want ? [...l, p] : l)),
+        (p) => current && asked === queryNow.current && setLater((l) => (l.length === want - 1 && p.page === want ? [...l, p] : l)),
         () => {},
       )
       .finally(() => {
@@ -676,7 +700,7 @@ export function Library({
     if (!endless || inSeries) pageScroller(libraryRoot.current)?.scrollTo({ top: 0 });
   }, [view.page, endless, inSeries]);
 
-  const first = load.state === "ready" ? load.data : null;
+  const first = load.state === "ready" && load.key === filterKey ? load.data : null;
   // On a phone, the first page with every later one loaded so far.
   const page = useMemo(
     () => (first && endless && later.length ? {
@@ -1130,7 +1154,9 @@ export function Library({
   const pinCount = pins.length + (pinnedStacks?.books.length ?? 0);
   const pinnedCover = pins[0] ?? pinnedStacks?.books[0];
   const pinnedNames = (pinnedStacks?.books ?? []).flatMap((b) => (pinnedStacks?.seriesCounts?.[b.id] && b.series?.trim() ? [b.series.trim()] : []));
-  const pinnedAllChosen = pinCount > 0 && pins.every((b) => selected?.has(b.id)) && pinnedNames.every((n) => !!selection?.hasSeries?.(n));
+  // A pinned series with one book the filters keep shows as that book (Downloaded, say).
+  const pinnedSingles = (pinnedStacks?.books ?? []).filter((b) => !pinnedStacks?.seriesCounts?.[b.id]);
+  const pinnedAllChosen = pinCount > 0 && [...pins, ...pinnedSingles].every((b) => selected?.has(b.id)) && pinnedNames.every((n) => !!selection?.hasSeries?.(n));
   /** Every pinned book, and every book of every pinned series, as the filters show them (as choosing one stack does). */
   const choosePinned = async () => {
     setBusy("Choosing…");
@@ -1143,7 +1169,7 @@ export function Library({
       });
       setSelected((s) => {
         const next = new Map(s ?? []);
-        for (const b of [...pins, ...lists.flatMap(([, books]) => books)]) next.set(b.id, b);
+        for (const b of [...pins, ...pinnedSingles, ...lists.flatMap(([, books]) => books)]) next.set(b.id, b);
         return next;
       });
     } catch (e) {
