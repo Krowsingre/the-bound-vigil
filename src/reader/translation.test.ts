@@ -50,6 +50,13 @@ describe("splitText", () => {
     const none = "字".repeat(130);
     expect(splitText(none, 50)).toEqual(["字".repeat(50), "字".repeat(50), "字".repeat(30)]);
   });
+  it("cuts a long sentence with no commas between words, never inside one", () => {
+    const text = "The expedition finally reached the previously unknown settlement ".repeat(4).trim() + ".";
+    const pieces = splitText(text, 60);
+    expect(pieces.join("")).toBe(text);
+    const words = new Set(text.split(/\s+/));
+    for (const piece of pieces) for (const word of piece.trim().split(/\s+/)) expect(words.has(word)).toBe(true);
+  });
   it("keeps closing quotes with their sentence", () => {
     const text = "他说：“走吧。”".repeat(30);
     const pieces = splitText(text, 40);

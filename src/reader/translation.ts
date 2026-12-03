@@ -140,9 +140,10 @@ export const APPLE_PIECE = 200;
  */
 export function splitText(text: string, most = APPLE_PIECE): string[] {
   if (text.length <= most) return [text];
-  // Sentence ends, then commas and the like, then anywhere.
+  // Sentence ends, then commas and the like, then between words, then anywhere.
   let parts = cutAfter([text], most, SENTENCE_END);
   parts = cutAfter(parts, most, PAUSE);
+  parts = cutAfter(parts, most, SPACE);
   parts = parts.flatMap((part) => {
     const chars = Array.from(part);
     const out: string[] = [];
@@ -160,6 +161,7 @@ export function splitText(text: string, most = APPLE_PIECE): string[] {
 
 const SENTENCE_END = new Set([..."。！？!?…."]);
 const PAUSE = new Set([..."，、；：,;:"]);
+const SPACE = new Set([..." \t\n\u00a0"]);
 const CLOSING = new Set([..."」』”’\"')）]"]);
 
 /** Cuts the parts longer than `most` just after each mark in `marks` (and any closing quotes and spaces after it). */
