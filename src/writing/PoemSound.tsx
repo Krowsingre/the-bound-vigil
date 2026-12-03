@@ -77,15 +77,20 @@ export function PoemSound({ sound, onChange, onClose }: { sound: Sound | null; o
     }
   };
 
-  const saveLink = () => {
+  /** Saves the link; false when it isn't a web address, so the dialog stays open to fix it. */
+  const saveLink = (): boolean => {
     const text = link.trim();
     const next = webLink(text);
-    if (text && !next) return toast("That isn't a web address. Use one that starts with https://.");
-    if (next === (sound?.link ?? null)) return;
+    if (text && !next) {
+      toast("That isn't a web address. Use one that starts with https://.");
+      return false;
+    }
+    if (next === (sound?.link ?? null)) return true;
     void onChange(sound?.file || next ? { file: sound?.file ?? null, name: sound?.name ?? "", link: next } : null);
+    return true;
   };
 
-  const done = () => (saveLink(), onClose());
+  const done = () => saveLink() && onClose();
   return (
     <div className="dialog-backdrop" onPointerDown={(e) => e.target === e.currentTarget && done()}>
       <div className="dialog poem-sound-dialog" role="dialog" aria-label="Add link" onKeyDown={(e) => e.key === "Escape" && done()}>
