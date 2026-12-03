@@ -409,3 +409,31 @@ fn the_pages_cookies_go_to_the_files_site_only() {
     assert_eq!(cookie, "", "not sent on to another site");
     assert_eq!(agent.to_ascii_lowercase(), "user-agent: edg/1");
 }
+
+#[test]
+fn a_try_given_up_on_leaves_the_next_trys_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(PART_FILE), b"PK01").unwrap();
+    fs::write(dir.path().join(PART_NOTE), b"{}").unwrap();
+    let (address, _asked) = serve_file(2, true);
+    let url = format!("{address}/book.epub");
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    assert!(crate::stop::watching(flag, || download_book(&url, "Ash", dir.path())).is_err());
+    assert_eq!(fs::read(dir.path().join(PART_FILE)).unwrap(), b"PK01");
+    assert_eq!(fs::read(dir.path().join(PART_NOTE)).unwrap(), b"{}");
+}
+
+#[test]
+fn a_partial_answer_says_how_big_the_whole_file_is() {
+    assert_eq!(super::content_range_total(Some("bytes 4-11/12")), Some(12));
+    assert_eq!(super::content_range_total(Some("bytes 4-11/*")), None);
+    assert_eq!(super::content_range_start(Some("bytes 4-11/12")), Some(4));
+}
+
+#[test]
+fn the_pages_cookies_never_go_from_https_to_plain_http() {
+    assert!(super::cookies_may_go("https://example.org/get", "https://example.org/file.epub"));
+    assert!(super::cookies_may_go("http://example.org/get", "https://example.org/file.epub"));
+    assert!(!super::cookies_may_go("https://example.org/get", "http://example.org/file.epub"));
+    assert!(!super::cookies_may_go("https://example.org/get", "https://cdn.example.net/file.epub"));
+}

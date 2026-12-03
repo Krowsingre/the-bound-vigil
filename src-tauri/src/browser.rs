@@ -198,7 +198,7 @@ pub(crate) enum Event {
     #[serde(rename_all = "camelCase")]
     DownloadStart { tab: String, id: String, name: String, url: String },
     #[serde(rename_all = "camelCase")]
-    DirectDownloadStart { id: String, name: String, url: String, source_url: Option<String> },
+    DirectDownloadStart { id: String, name: String, url: String, source_url: Option<String>, tab: Option<String> },
     #[serde(rename_all = "camelCase")]
     DownloadImport { id: String, book_id: Option<String>, error: Option<String> },
     /// A file finished coming down (or failed, or was cancelled).
@@ -2983,6 +2983,7 @@ fn not_waiting(id: &str) {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn download_web_book(
     app: tauri::AppHandle,
     state: State<'_, AppLibrary>,
@@ -3006,7 +3007,7 @@ pub async fn download_web_book(
         let hold = DownloadHold::new(&id)?;
         let folder = downloads.join(&id);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        tell(&app, Event::DirectDownloadStart { id: id.clone(), name: title.clone(), url: url.clone(), source_url });
+        tell(&app, Event::DirectDownloadStart { id: id.clone(), name: title.clone(), url: url.clone(), source_url, tab: tab.clone() });
         if let Ok(mut waiting) = WAITING_TURN.lock() {
             waiting.push(id.clone());
         }
