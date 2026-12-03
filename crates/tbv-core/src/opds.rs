@@ -904,7 +904,8 @@ pub struct PageSignIn {
 
 /// Asks for `url`, following redirects by hand so the page's cookies go only
 /// to the site they belong to.
-fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) -> Result<ureq::http::Response<ureq::Body>> {
+/// The answer, and the address it finally came from (after any redirects).
+fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) -> Result<(ureq::http::Response<ureq::Body>, String)> {
     let mut at = url.to_string();
     for _ in 0..10 {
         let mut request = agent().get(&at).header("Accept", "*/*");
@@ -928,7 +929,7 @@ fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) ->
                 _ => return Err(Error::Unsuitable("The site sent the download somewhere TBV can't follow.".into())),
             }
         }
-        return Ok(response);
+        return Ok((response, at));
     }
     Err(Error::Unsuitable("The site sent the download round in circles.".into()))
 }
@@ -952,7 +953,7 @@ pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &
     let have = kept.as_ref().and_then(|_| fs::metadata(&part_path).ok()).map(|m| m.len()).unwrap_or(0);
     let validator = kept.as_ref().and_then(|n| n.etag.clone().filter(|e| !e.starts_with("W/")).or_else(|| n.last_modified.clone()));
     let resuming = have > 0 && validator.is_some();
-    let response = ask_signed_in(url, sign_in, validator.as_deref().filter(|_| resuming).map(|v| (have, v)))?;
+    let (response, landed) = ask_signed_in(url, sign_in, validator.as_deref().filter(|_| resuming).map(|v| (have, v)))?;
     let status = response.status().as_u16();
     match status {
         200..=299 => {}
@@ -976,7 +977,8 @@ pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &
     } else {
         PartNote { url: url.to_string(), etag: header("etag"), last_modified: header("last-modified"), mime, filename }
     };
-    let format = download_format(None, &note.mime, note.filename.as_deref(), url).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
+    // Its kind, from where the file finally came from (a plain link often redirects to `…/book.epub`).
+    let format = download_format(None, &note.mime, note.filename.as_deref(), &landed).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
     let format = if format == "kepub" { "epub".to_string() } else { format };
     let start = if carry_on { have } else { 0 };
     let written = (|| -> Result<u64> {
