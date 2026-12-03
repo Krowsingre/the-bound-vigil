@@ -957,6 +957,17 @@ pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>
         .enumerate()
         .map(|(i, f)| (i.to_string(), json!({ "id": i.to_string(), "fileName": f.name, "size": f.size, "fileType": file_type(&f.name) })))
         .collect();
+    // Each file is read through once before anything is offered. A book
+    // kept in iCloud Drive or OneDrive may only be a stand-in on this
+    // computer until it's read; fetching it now means the other device
+    // never sits waiting on it. Once read, it goes at full speed.
+    for file in files {
+        let mut nothing = |_: u64| {};
+        let mut reading = Counting { inner: fs::File::open(&file.path)?, sent: 0, stop, told: &mut nothing };
+        if std::io::copy(&mut reading, &mut std::io::sink()).is_err() && stop.load(Ordering::SeqCst) {
+            return Err(Error::Unsuitable("Sending was stopped.".into()));
+        }
+    }
     // The answer waits on the other device's person, so it's waited for
     // aside: Stop gives up at once, and an offer accepted after that is
     // called off.
@@ -1000,11 +1011,6 @@ pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>
     let mut sent = 0;
     for (i, file) in files.iter().enumerate() {
         let Some(token) = tokens.get(&i.to_string()).and_then(Value::as_str) else { continue };
-        // Read through once first. A book kept in iCloud Drive or OneDrive
-        // may only be a stand-in on this computer until it's read, and the
-        // other device gives up if nothing comes for a minute while it's
-        // fetched. Once read, it goes at full speed.
-        std::io::copy(&mut fs::File::open(&file.path)?, &mut std::io::sink())?;
         let url = format!("{base}/upload?sessionId={}&fileId={i}&token={}", query_part(&session), query_part(token));
         // A dropped connection or a failed save is tried again: the other
         // device keeps the delivery open for that.
