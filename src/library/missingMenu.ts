@@ -64,7 +64,7 @@ export function missingMenu(
       "divider",
       news.ignored
         ? { label: "Stop ignoring", icon: "eye", onSelect: () => ignoreSeriesNews([newsId(news)], false) }
-        : { label: "Ignore", icon: "eyeOff", hint: "Off New in your series only", onSelect: () => ignoreSeriesNews([newsId(news)], true) },
+        : { label: "Ignore", icon: "eyeOff", hint: "Off Missing from your library only", onSelect: () => ignoreSeriesNews([newsId(news)], true) },
     );
   return items;
 }

@@ -14,7 +14,7 @@ import { Badge } from "./badges";
 import { bookCount } from "./collectionInfo";
 
 export const SERIES_NEWS_INFO = {
-  name: "New in your series",
+  name: "Missing from your library",
   badge: "sparkle",
   description: "Books found online in your series that aren't in your library yet.",
 };
@@ -36,7 +36,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
   const act = (ignore: boolean) => {
     if (!chosen?.size) return;
     ignoreSeriesNews(chosen, ignore);
-    toast(ignore ? `Ignored ${bookCount(chosen.size)}.` : `${bookCount(chosen.size)} back in New in your series.`);
+    toast(ignore ? `Ignored ${bookCount(chosen.size)}.` : `${bookCount(chosen.size)} back in Missing from your library.`);
     setChosen(null);
   };
   const allIds = list.map(newsId);
@@ -133,7 +133,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
 
       {list.length === 0 ? (
         <div className="library-empty">
-          <h2>{showIgnored ? "No ignored books" : "Nothing new in your series"}</h2>
+          <h2>{showIgnored ? "No ignored books" : "Nothing missing from your library"}</h2>
           <p className="muted">
             {showIgnored ? "Books you ignore show here." : "When the series check finds a book in one of your series that you don't have, it shows here."}
           </p>
