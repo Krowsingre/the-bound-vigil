@@ -776,6 +776,26 @@
   color: var(--accent);
 }
 
+/* Each number can be typed over, for a series with books missing. */
+input.series-numbering-number {
+  width: 3.5em;
+  min-height: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  text-align: right;
+}
+
+input.series-numbering-number:hover,
+input.series-numbering-number:focus {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
 .series-numbering-title {
   flex: 1;
   min-width: 0;
