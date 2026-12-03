@@ -18,8 +18,12 @@ static OPENED_BY_HAND: AtomicBool = AtomicBool::new(false);
 
 /// Whether someone opened TBV themselves since it started (so a start at sign-in shouldn't stay minimized).
 pub fn opened_by_hand() -> bool {
-    OPENED_BY_HAND.load(Ordering::SeqCst)
+    OPENED_BY_HAND.load(Ordering::SeqCst) || std::env::var_os(OPENED_BY_HAND_ENV).is_some()
 }
+
+/// Carries "opened by hand" into the TBV started afresh below, which keeps this one's
+/// arguments (a `--minimized` from Windows sign-in included).
+const OPENED_BY_HAND_ENV: &str = "TBV_OPENED_BY_HAND";
 /// Quit from the tray: the close that follows really ends TBV.
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
@@ -91,6 +95,7 @@ pub fn opened_again(app: &AppHandle, args: &[String]) {
     // (embre, 3 December). It starts afresh instead, as the launch meant.
     if crate::windows_quit::ending() || app.get_webview_window("main").is_none() {
         crate::errlog::write("open", "opened again while TBV was ending: starting afresh");
+        std::env::set_var(OPENED_BY_HAND_ENV, "1");
         app.restart();
     }
     let app = app.clone();
