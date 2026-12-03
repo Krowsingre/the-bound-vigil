@@ -27,7 +27,9 @@ export function Workspace() {
   const [compactReader, setCompactReader] = useState(false);
   const [stacked, setStacked] = useState(() => matchMedia(narrowSplit).matches);
   const [primaryRoute, setPrimaryRoute] = useState<Route>();
-  const [secondaryRoute, setSecondaryRoute] = useState<Route>();
+  const [secondaryRoute, setSecondaryRoute] = useState<string>();
+  /** The book whose details the other pane opens on. */
+  const [book, setBook] = useState<string>();
   const frame = useRef<HTMLIFrameElement>(null);
   const primary = useRef<HTMLDivElement>(null);
 
@@ -110,9 +112,12 @@ export function Workspace() {
     <FinishedDownloadPrompt />
   </>;
 
-  const open = (next: Route) => {
-    if (!route) setRoute(next);
-    else setSecondaryRoute(next);
+  const open = (next: Route, bookId?: string) => {
+    if (!route) {
+      setBook(bookId);
+      // A book's details open over the Archive there, so its Back goes to the Archive.
+      setRoute(bookId ? "library" : next);
+    } else setSecondaryRoute(bookId ? `book:${bookId}` : next);
   };
   const close = async () => {
     frame.current?.setAttribute("data-tbv-closing", "");
@@ -138,7 +143,7 @@ export function Workspace() {
             <button type="button" className="btn btn-quiet" onClick={() => void close()}>Close split</button>
           </div>
           <iframe ref={frame} data-tbv-workspace="secondary" title="Secondary TBV pane"
-            src={`${location.pathname}?workspace=${encodeURIComponent(route)}`} />
+            src={`${location.pathname}?workspace=${encodeURIComponent(route)}${book ? `&book=${encodeURIComponent(book)}` : ""}`} />
         </div>
       </>}
     </div>

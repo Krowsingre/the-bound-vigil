@@ -6,7 +6,7 @@ import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
 import { StarRating } from "../components/StarRating";
-import { askAlbum, askEditDetails, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
+import { askAlbum, askEditDetails, askFetchDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
@@ -155,6 +155,8 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     ...(goTo.length ? [{ label: "Go to", icon: "chevronRight" as const, submenu: goTo }] : []),
     ...(watch ? [watch] : []),
     ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
+    // Its details beside the Archive, which keeps its place (embre, 3 December).
+    ...(canShowBeside() ? [{ label: "Split screen", icon: "splitScreen" as const, onSelect: () => showBookDetailsBeside(book.id) }] : []),
     "divider",
     { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
     // Translates the whole book in the background (embre, 3 December).
