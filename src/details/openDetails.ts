@@ -12,11 +12,31 @@ type Ask =
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
 let pageListener: ((bookId: string) => void) | null = null;
+let besideListener: ((bookId: string) => void) | null = null;
 let libraryListener: ((kind: ItemKind, change: Partial<LibraryView>) => void) | null = null;
 let dialogListener: ((ask: Ask) => void) | null = null;
 
 export function showBookDetails(bookId: string) {
   pageListener?.(bookId);
+}
+
+/**
+ * Opens a book's details in the other half of a split screen, so the Archive
+ * stays where it is (embre, 3 December). Only where split screen works.
+ */
+export function showBookDetailsBeside(bookId: string) {
+  besideListener?.(bookId);
+}
+
+export function canShowBeside() {
+  return besideListener !== null;
+}
+
+export function onShowBookDetailsBeside(listener: (bookId: string) => void) {
+  besideListener = listener;
+  return () => {
+    if (besideListener === listener) besideListener = null;
+  };
 }
 
 /** Opens the page for this kind of book with only these filters on (Show series, Show author). */

@@ -17,7 +17,7 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { onShowBookDetails, onShowInLibrary } from "./details/openDetails";
+import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary, showBookDetails } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
 import { Browse } from "./browse/Browse";
@@ -90,7 +90,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   initialRoute?: Route;
   requestedRoute?: Route;
   onRouteHandled?: () => void;
-  onSplit?: (route: Route) => void;
+  onSplit?: (route: Route, bookId?: string) => void;
   workspaceSplit?: boolean;
   compactReader?: boolean;
 } = {}) {
@@ -280,6 +280,18 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       }),
     [],
   );
+
+  // Split screen from a book menu: its details in the other pane.
+  const splitNow = useRef(onSplit);
+  splitNow.current = onSplit;
+  const canSplitHere = !!onSplit && !workspaceFrame;
+  useEffect(() => (canSplitHere ? onShowBookDetailsBeside((bookId) => splitNow.current?.("book", bookId)) : undefined), [canSplitHere]);
+  // The other pane, opened on a book's details.
+  useEffect(() => {
+    if (!workspaceFrame) return;
+    const bookId = new URLSearchParams(location.search).get("book");
+    if (bookId) showBookDetails(bookId);
+  }, []);
 
   // Show series / Show author, from any book menu.
   useEffect(
@@ -510,7 +522,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     const open = (event: Event) => {
       setReading(null);
-      navigate((event as CustomEvent<Route>).detail);
+      const target = (event as CustomEvent<string>).detail;
+      if (target.startsWith("book:")) showBookDetails(target.slice(5));
+      else navigate(target as Route);
     };
     if (!workspaceFrame) return;
     window.addEventListener("tbv:workspace-navigate", open);
