@@ -1061,6 +1061,8 @@
   flex: 1 1 auto;
   align-items: center;
   min-width: 0;
+  /* Grows along a row, never down a column (a drawer's list keeps its room). */
+  max-height: max-content;
 }
 .search-box > input[type="search"] {
   flex: 1 1 auto;
