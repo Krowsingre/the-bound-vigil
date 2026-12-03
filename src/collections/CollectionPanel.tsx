@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { holdForMenu } from "../components/ContextMenu";
 import { useToast } from "../components/Toast";
-import { bookContextMenu, makeBookActions } from "../home/bookActions";
+import { bookContextMenu, clickBook, makeBookActions } from "../home/bookActions";
 import { api } from "../api";
 import type { CollectionDetail, CollectionRef, SeriesSummary } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -11,6 +11,7 @@ import { authorLine, percent } from "../lib/format";
 import { Badge } from "./badges";
 import { CollectionPicture } from "./CollectionCards";
 import { bookCount, KIND_LABEL, SMART_INFO } from "./collectionInfo";
+import { BookMore } from "../home/BookMore";
 
 const PANEL_BOOKS = 5;
 
@@ -101,7 +102,8 @@ export function CollectionPanel({
         <ul className="panel-books">
           {detail.books.slice(0, PANEL_BOOKS).map((b) => (
             <li key={b.id} {...bookContextMenu(b, actions, detail.books)}>
-              <button type="button" className="panel-book" onClick={() => onOpenBook(b.id)} title={`Open ${b.title}`}>
+              {/* A click does what it does everywhere: details, and a double click opens it. */}
+              <button type="button" className="panel-book" onClick={() => clickBook(b, actions)} title={b.title}>
                 <BookCover book={b} size="s" />
                 <span className="panel-book-text">
                   <span className="panel-book-title">{b.title}</span>
@@ -109,6 +111,7 @@ export function CollectionPanel({
                   {b.status === "in_progress" && <span className="panel-book-progress">{percent(b.totalProgression)}</span>}
                 </span>
               </button>
+              <BookMore book={b} actions={actions} around={detail.books} className="icon-btn icon-btn-s panel-book-more" size={16} />
             </li>
           ))}
         </ul>

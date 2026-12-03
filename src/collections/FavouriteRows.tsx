@@ -7,6 +7,7 @@ import { bookContextMenu, clickBook, type BookActions } from "../home/bookAction
 import { setSeriesFavourite, setTopFive, seriesTopKey, isTopFive, useFavourites } from "../library/favourites";
 import { authorLine } from "../lib/format";
 import { SeriesCard } from "./CollectionCards";
+import { BookMore } from "../home/BookMore";
 
 /**
  * The top of the Favourites compendium: the Top five (up to five favourite
@@ -64,11 +65,14 @@ export function FavouriteRows({
                   {i + 1}
                 </span>
                 {"book" in t && t.book ? (
-                  <button type="button" className="top-five-open" onClick={() => clickBook(t.book, actions)}>
-                    <BookCover book={t.book} size="m" />
-                    <span className="top-five-title">{t.book.title}</span>
-                    <span className="top-five-meta">{authorLine(t.book.authors, t.book.audioType)}</span>
-                  </button>
+                  <>
+                    <button type="button" className="top-five-open" onClick={() => clickBook(t.book, actions)}>
+                      <BookCover book={t.book} size="m" />
+                      <span className="top-five-title">{t.book.title}</span>
+                      <span className="top-five-meta">{authorLine(t.book.authors, t.book.audioType)}</span>
+                    </button>
+                    <BookMore book={t.book} actions={actions} around={top.flatMap((x) => "book" in x && x.book ? [x.book] : [])} className="icon-btn icon-btn-s top-five-more" size={16} />
+                  </>
                 ) : (
                   <button type="button" className="top-five-open" onClick={() => onOpenSeries?.(t.series!.name)}>
                     <span className="top-five-stack">

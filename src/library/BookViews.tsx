@@ -1,5 +1,4 @@
 import { Fragment } from "react";
-import { useDownloadsChanging } from "./cloudDownloads";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
@@ -10,7 +9,8 @@ import { Stars } from "../components/StarRating";
 import { authorLine, percent } from "../lib/format";
 import { groupPlaces, placeLine, placesIn, placesMark, placesOf, placesWords } from "../lib/details";
 import { formatLabel, isDocument } from "../lib/queryBooks";
-import { bookContextMenu, bookMenu, clickBook, type BookActions } from "../home/bookActions";
+import { bookContextMenu, clickBook, type BookActions } from "../home/bookActions";
+import { BookMore } from "../home/BookMore";
 
 /** While choosing books for a change to many at once, a click picks a book instead of opening it. */
 export interface Selection {
@@ -179,10 +179,6 @@ function Marks({ book }: { book: BookPreview }) {
   );
 }
 
-function MoreMenu({ book, actions, around }: { book: BookPreview; actions: BookActions; around: BookPreview[] }) {
-  useDownloadsChanging();
-  return <Menu label={`More for ${book.title}`} trigger={<Icon name="more" />} items={() => bookMenu(book, actions, around)} />;
-}
 
 function Progress({ book }: { book: BookPreview }) {
   if (book.status !== "in_progress") return null;
@@ -260,7 +256,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
                 </span>
                 {showStatus && <span className="book-author">{[seriesLine(book, inSeries), STATUS[book.status]].filter(Boolean).join(" · ")}</span>}
               </div>
-              <MoreMenu book={book} actions={actions} around={books} />
+              <BookMore book={book} actions={actions} around={books} />
             </div>
             <Progress book={book} />
           </li>
@@ -323,7 +319,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
             </span>
             <span className="list-format muted">{formatLabel(book.format)}</span>
             <span className="list-added muted">{new Date(book.addedAt).toLocaleDateString()}</span>
-            <MoreMenu book={book} actions={actions} around={books} />
+            <BookMore book={book} actions={actions} around={books} />
           </li>
         );
   };
@@ -380,7 +376,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
               <td className="muted">{formatLabel(book.format)}</td>
               <td className="muted num">{new Date(book.addedAt).toLocaleDateString()}</td>
               <td>
-                <MoreMenu book={book} actions={actions} around={books} />
+                <BookMore book={book} actions={actions} around={books} />
               </td>
             </tr>
           );
@@ -440,7 +436,7 @@ export function PhoneList({ books, actions, selection, seriesCounts, onOpenSerie
           <span className="book-title">{book.title}{kindBadge(book, mixed)}</span>
         </button>
         {book.status === "in_progress" && <span className="phone-percent num">{percent(book.totalProgression)}</span>}
-        <MoreMenu book={book} actions={actions} around={books} />
+        <BookMore book={book} actions={actions} around={books} />
       </li>
     );
   };

@@ -5,9 +5,8 @@
 
 import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
-import { Menu } from "../components/Menu";
 import { useToast } from "../components/Toast";
-import { bookMenu, makeBookActions } from "../home/bookActions";
+import { makeBookActions } from "../home/bookActions";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -15,6 +14,7 @@ import { Icon } from "../components/Icon";
 import { hashOf } from "../lib/format";
 import { CoverStrip } from "./CollectionCards";
 import { bookCount } from "./collectionInfo";
+import { BookMore } from "../home/BookMore";
 
 export const ADOBE_NAME = "Locked by Adobe";
 
@@ -100,7 +100,7 @@ export function AdobeView({ books, filter, onBack, onOpenBook }: { books: BookPr
               {/* A ••• menu, as the Kindle list has; right-click opens it too (embre, 3 December). */}
               <span className="missing-meta">
                 <span />
-                <Menu label={"More for " + b.title} trigger={<Icon name="more" size={16} />} items={() => bookMenu(b, actions, matching)} />
+                <BookMore book={b} actions={actions} around={matching} size={16} />
               </span>
             </li>
           ))}

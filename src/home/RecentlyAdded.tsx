@@ -3,12 +3,11 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
-import { Icon } from "../components/Icon";
-import { Menu } from "../components/Menu";
 import { seriesCover } from "../lib/queryBooks";
 import { authorLine } from "../lib/format";
-import { bookContextMenu, bookMenu, clickBook, type BookActions } from "./bookActions";
+import { bookContextMenu, clickBook, type BookActions } from "./bookActions";
 import { EmptyNote, Section } from "./Section";
+import { BookMore } from "./BookMore";
 
 /** The newest books, as covers. On a computer each has a ••• menu beside its title. */
 export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus = false }: { books: BookPreview[]; actions: BookActions; onViewAll: () => void; onOpenSeries: (name: string) => void; menus?: boolean }) {
@@ -66,7 +65,7 @@ export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus =
                 <span className="book-title">{book.title}</span>
                 <span className="book-author">{authorLine(book.authors)}</span>
               </button>
-              {menus && <Menu label={`More for ${book.title}`} className="icon-btn book-more" trigger={<Icon name="more" size={14} />} items={() => bookMenu(book, actions, books)} />}
+              {menus && <BookMore book={book} actions={actions} around={books} className="icon-btn book-more" size={14} />}
             </li>
             );
           })}

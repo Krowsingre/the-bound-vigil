@@ -5,12 +5,12 @@ import type { BookPreview } from "../api/types";
 import { playAudiobook } from "../audio/player";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
-import { Menu } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { showBookDetails } from "../details/openDetails";
 import { authorLine, percent, relativeTime } from "../lib/format";
 import { formatLength } from "../lib/queryBooks";
-import { bookContextMenu, bookMenu, type BookActions } from "./bookActions";
+import { bookContextMenu, type BookActions } from "./bookActions";
+import { BookMore } from "./BookMore";
 
 /** How long each side shows before the card turns to the other (embre, 19 November). */
 export const TURN_MS = 8000;
@@ -324,7 +324,7 @@ function Slide({
                 <Icon name="play" size={16} /> Continue
               </button>
             )}
-            <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round" trigger={<Icon name="more" />} items={() => bookMenu(book, actions)} align="start" />
+            <BookMore book={book} actions={actions} className="icon-btn icon-btn-round" align="start" />
           </div>
         </div>
       </div>

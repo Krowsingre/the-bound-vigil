@@ -495,8 +495,16 @@
   padding: 0;
 }
 
+.panel-books > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .panel-book {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -712,7 +720,7 @@
 
 .reading-row {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 180px auto auto;
+  grid-template-columns: 36px minmax(0, 1fr) 180px auto auto auto;
   align-items: center;
   gap: 12px;
   padding: 10px 4px;
@@ -1294,6 +1302,17 @@
 .top-five-card {
   position: relative;
   min-width: 0;
+}
+
+.top-five-more {
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+}
+
+.top-five-card:has(.top-five-more) .top-five-title,
+.top-five-card:has(.top-five-more) .top-five-meta {
+  padding-right: 26px;
 }
 
 .top-five-open {

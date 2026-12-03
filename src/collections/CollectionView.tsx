@@ -24,6 +24,7 @@ import { saveSort, savedSort, SHOW_OPTIONS, SORT_OPTIONS, viewCompendium, type C
 import { describeRules } from "./rules";
 import { SearchBox } from "../components/SearchBox";
 import { Dialog } from "../components/Dialog";
+import { BookMore } from "../home/BookMore";
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -333,6 +334,7 @@ export function CollectionView({
                   <Icon name="chevronDown" size={16} />
                 </button>
               </span>
+              <BookMore book={b} actions={actions} around={detail.books} className="icon-btn icon-btn-s" size={16} />
               <button
                 type="button"
                 className="icon-btn icon-btn-s"
