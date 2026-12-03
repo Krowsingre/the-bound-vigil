@@ -47,14 +47,11 @@ export function missingMenu(
           () => toast("Couldn't copy the title and author."),
         ),
     },
-    {
-      // The site set in Attunement › Nexus, Audible to start (embre, 3 December).
-      label: `Search on ${bookSearchSite()}`,
-      icon: "search",
-      onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))),
-    },
     ...(book.links ?? []).map((link): MenuEntry => ({ label: `Open on ${link.site}`, icon: "globe", onSelect: () => openInNexus(link.url) })),
   ];
+  // The site set in Attunement › Nexus; nothing built in, so no item until one is set (embre, 3 December).
+  const site = bookSearchSite();
+  if (site) items.splice(1, 0, { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))) });
   const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series });
   if (watch) items.push(watch);
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });

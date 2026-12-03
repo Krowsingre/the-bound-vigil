@@ -4427,7 +4427,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-/* Missing book search (embre, 3 December): the address, then Use Audible. */
+/* Missing book search (embre, 3 December): one address box. */
 .book-search-field {
   display: flex;
   flex: 1 1 280px;

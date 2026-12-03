@@ -1,9 +1,9 @@
 // Attunement › Nexus: the site a missing book's "Search on …" looks it up on
-// (embre, 3 December). Any site's search address, %s where the words go;
-// Audible's to start, and nothing else built in.
+// (embre, 3 December). Any site's search address, %s where the words go.
+// Nothing is built in: empty until set, and emptying it takes Search away.
 
 import { useEffect, useState } from "react";
-import { DEFAULT_BOOK_SEARCH, writeBrowserPrefs } from "../browse/browserPrefs";
+import { writeBrowserPrefs } from "../browse/browserPrefs";
 import { useToast } from "../components/Toast";
 
 export function BookSearchField({ value, className = "" }: { value: string; className?: string }) {
@@ -12,7 +12,13 @@ export function BookSearchField({ value, className = "" }: { value: string; clas
   useEffect(() => setText(value), [value]);
   const save = () => {
     const typed = text.trim();
-    if (!typed) return setText(value);
+    if (!typed) {
+      if (value) {
+        writeBrowserPrefs({ bookSearch: "" });
+        toast("Missing books have no Search now.");
+      }
+      return;
+    }
     const address = /^https?:\/\//i.test(typed) ? typed : `https://${typed}`;
     try {
       new URL(address.split("%s").join("x"));
@@ -33,18 +39,11 @@ export function BookSearchField({ value, className = "" }: { value: string; clas
         spellCheck={false}
         value={text}
         aria-label="Missing book search"
+        placeholder="https://example.com/search?q=%s"
         onChange={(e) => setText(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
       />
-      <button
-        type="button"
-        className="btn btn-quiet"
-        disabled={value === DEFAULT_BOOK_SEARCH}
-        onClick={() => (writeBrowserPrefs({ bookSearch: DEFAULT_BOOK_SEARCH }), toast("Missing books are searched on Audible again."))}
-      >
-        Use Audible
-      </button>
     </span>
   );
 }
