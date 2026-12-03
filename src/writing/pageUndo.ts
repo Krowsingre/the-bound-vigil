@@ -16,7 +16,9 @@ export interface DeletedPage {
 
 let deleted: DeletedPage[] = [];
 let lastEdit = 0;
-let restore: ((page: DeletedPage) => Promise<void>) | null = null;
+let restore: ((page: DeletedPage) => Promise<boolean>) | null = null;
+/** A page on its way back: Undo waits for it rather than starting another. */
+let restoring: DeletedPage | null = null;
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
@@ -31,7 +33,8 @@ export function noteEdited() {
 }
 
 /** Scribe's book page says how a page comes back (load it again, show it). */
-export function setPageRestorer(fn: ((page: DeletedPage) => Promise<void>) | null) {
+/** The restorer answers whether the page came back. */
+export function setPageRestorer(fn: ((page: DeletedPage) => Promise<boolean>) | null) {
   restore = fn;
 }
 
@@ -47,9 +50,17 @@ export function pageUndoFirst(projectId: string | undefined, canUndoTyping: bool
 export function undoPageDelete(projectId: string | undefined): boolean {
   const page = newest(projectId);
   if (!page || !restore) return false;
-  deleted = deleted.filter((d) => d !== page);
-  tell();
-  void restore(page);
+  if (restoring) return true;
+  restoring = page;
+  // It leaves the list only once it's back, so a failed try can be tried again.
+  void restore(page)
+    .then((back) => {
+      if (back) deleted = deleted.filter((d) => d !== page);
+    })
+    .finally(() => {
+      restoring = null;
+      tell();
+    });
   return true;
 }
 

@@ -5,8 +5,12 @@
 
 import { openInNexus } from "../browse/discoverQueue";
 
-/** Catches link clicks in a preview frame's page; call from the frame's onLoad. */
-export function catchPreviewLinks(frame: HTMLIFrameElement | null) {
+/**
+ * Catches link clicks in a preview frame's page; call from the frame's onLoad.
+ * `onPlace` moves to a place in the book where the frame pages itself (the
+ * device previews turn whole pages); otherwise the frame scrolls to it.
+ */
+export function catchPreviewLinks(frame: HTMLIFrameElement | null, onPlace?: (place: Element) => void) {
   const doc = frame?.contentDocument;
   if (!doc || (doc as Document & { tbvLinks?: boolean }).tbvLinks) return;
   (doc as Document & { tbvLinks?: boolean }).tbvLinks = true;
@@ -22,6 +26,8 @@ export function catchPreviewLinks(frame: HTMLIFrameElement | null) {
     // A place in the book: "#note-3", or "chapter-2.xhtml#note-3" from the EPUB's own files.
     const id = decodeURIComponent(href.split("#")[1] ?? "");
     const place = id ? doc.getElementById(id) ?? doc.querySelector(`[name="${CSS.escape(id)}"]`) : null;
-    place?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (!place) return;
+    if (onPlace) onPlace(place);
+    else place.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }

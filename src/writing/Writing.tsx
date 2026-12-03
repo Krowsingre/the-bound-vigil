@@ -793,8 +793,10 @@ function ProjectView({
         for (const member of page.members) await api.setWritingChapterPart(member, page.id).catch(() => undefined);
         await load();
         setChapterId(page.id);
+        return true;
       } catch (e) {
         toast(String(e));
+        return false;
       }
     });
     return () => setPageRestorer(null);

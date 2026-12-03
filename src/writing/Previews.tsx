@@ -290,7 +290,13 @@ export function PreviewsDialog({
                   srcDoc={docs[d.id]}
                   sandbox="allow-same-origin"
                   onLoad={(e) => {
-                    catchPreviewLinks(e.currentTarget);
+                    const frame = e.currentTarget;
+                    // A link to a place in the book turns this device to that place's page.
+                    catchPreviewLinks(frame, (place) => {
+                      const scroller = frame.contentDocument?.scrollingElement;
+                      const win = frame.contentWindow;
+                      if (scroller && win) turnTo(d.id, Math.floor((place.getBoundingClientRect().left + scroller.scrollLeft + 2) / win.innerWidth));
+                    });
                     const doc = e.currentTarget.contentDocument;
                     if (doc) startPagesOnNewScreens(doc, d);
                     if (section) goTo(section);
