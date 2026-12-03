@@ -179,9 +179,9 @@ function Marks({ book }: { book: BookPreview }) {
   );
 }
 
-function MoreMenu({ book, actions }: { book: BookPreview; actions: BookActions }) {
+function MoreMenu({ book, actions, around }: { book: BookPreview; actions: BookActions; around: BookPreview[] }) {
   useDownloadsChanging();
-  return <Menu label={`More for ${book.title}`} trigger={<Icon name="more" />} items={() => bookMenu(book, actions)} />;
+  return <Menu label={`More for ${book.title}`} trigger={<Icon name="more" />} items={() => bookMenu(book, actions, around)} />;
 }
 
 function Progress({ book }: { book: BookPreview }) {
@@ -238,7 +238,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
           <li
             key={leading ? `lead:${book.id}` : book.id}
             className={`grid-card${leading ? " is-lead" : ""}${selection?.has(book.id) ? " is-selected" : ""}`}
-            {...bookContextMenu(book, actions)}
+            {...bookContextMenu(book, actions, books)}
           >
             <button
               type="button"
@@ -260,7 +260,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
                 </span>
                 {showStatus && <span className="book-author">{[seriesLine(book, inSeries), STATUS[book.status]].filter(Boolean).join(" · ")}</span>}
               </div>
-              <MoreMenu book={book} actions={actions} />
+              <MoreMenu book={book} actions={actions} around={books} />
             </div>
             <Progress book={book} />
           </li>
@@ -301,7 +301,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
           <li
             key={leading ? `lead:${book.id}` : book.id}
             className={`list-row${leading ? " is-lead" : ""}${selection?.has(book.id) ? " is-selected" : ""}`}
-            {...bookContextMenu(book, actions)}
+            {...bookContextMenu(book, actions, books)}
           >
             <button type="button" className="list-open" onClick={(e) => press(book, actions, selection, books, e.shiftKey)} {...props}>
               {mark}
@@ -323,7 +323,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
             </span>
             <span className="list-format muted">{formatLabel(book.format)}</span>
             <span className="list-added muted">{new Date(book.addedAt).toLocaleDateString()}</span>
-            <MoreMenu book={book} actions={actions} />
+            <MoreMenu book={book} actions={actions} around={books} />
           </li>
         );
   };
@@ -357,7 +357,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
           </Fragment>;
           const { mark, props } = picked(book, selection);
           return (
-            <tr key={leading ? `lead:${book.id}` : book.id} className={[leading ? "is-lead" : "", selection?.has(book.id) ? "is-selected" : ""].filter(Boolean).join(" ") || undefined} {...bookContextMenu(book, actions)}>
+            <tr key={leading ? `lead:${book.id}` : book.id} className={[leading ? "is-lead" : "", selection?.has(book.id) ? "is-selected" : ""].filter(Boolean).join(" ") || undefined} {...bookContextMenu(book, actions, books)}>
               <td>
                 {leadLabel(leading)}
                 <button type="button" className="table-title" onClick={(e) => press(book, actions, selection, books, e.shiftKey)} {...props}>
@@ -380,7 +380,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
               <td className="muted">{formatLabel(book.format)}</td>
               <td className="muted num">{new Date(book.addedAt).toLocaleDateString()}</td>
               <td>
-                <MoreMenu book={book} actions={actions} />
+                <MoreMenu book={book} actions={actions} around={books} />
               </td>
             </tr>
           );
@@ -433,14 +433,14 @@ export function PhoneList({ books, actions, selection, seriesCounts, onOpenSerie
     const { mark, props } = picked(book, selection);
     return (
       <li key={leading ? `lead:${book.id}` : book.id} className={`phone-row${leading ? " is-lead" : ""}${selection?.has(book.id) ? " is-selected" : ""}`}
-        {...bookContextMenu(book, actions)}>
+        {...bookContextMenu(book, actions, books)}>
         <button type="button" className="phone-open" title={book.title} onClick={(e) => press(book, actions, selection, books, e.shiftKey)} {...props}>
           {mark}
           {leadLabel(leading)}
           <span className="book-title">{book.title}{kindBadge(book, mixed)}</span>
         </button>
         {book.status === "in_progress" && <span className="phone-percent num">{percent(book.totalProgression)}</span>}
-        <MoreMenu book={book} actions={actions} />
+        <MoreMenu book={book} actions={actions} around={books} />
       </li>
     );
   };

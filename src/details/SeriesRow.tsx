@@ -93,7 +93,7 @@ export function SeriesRow({
       series: [name],
       sort: "series",
     });
-  const ownedMenu = (book: OwnedBook["book"]) => (actions ? bookContextMenu(book, actions) : {});
+  const ownedMenu = (book: OwnedBook["book"]) => (actions ? bookContextMenu(book, actions, review.ownedBooks.map((o) => o.book)) : {});
   const missingItems = (m: MissingBook): MenuEntry[] =>
     missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onOpenSeries: openSeries, listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run } });
   // A listed book that's already in the library under other details.

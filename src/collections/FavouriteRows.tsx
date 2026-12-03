@@ -59,7 +59,7 @@ export function FavouriteRows({
         {top.length ? (
           <ol className="top-five-row">
             {top.map((t, i) => (
-              <li key={t.key} className="top-five-card" {...("book" in t && t.book ? bookContextMenu(t.book, actions) : holdForMenu(`More for ${t.series!.name}`, () => seriesMenu(t.series!.name)))}>
+              <li key={t.key} className="top-five-card" {...("book" in t && t.book ? bookContextMenu(t.book, actions, top.flatMap((x) => "book" in x && x.book ? [x.book] : [])) : holdForMenu(`More for ${t.series!.name}`, () => seriesMenu(t.series!.name)))}>
                 <span className="top-five-rank" aria-label={`Number ${i + 1}`}>
                   {i + 1}
                 </span>

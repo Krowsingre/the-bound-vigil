@@ -237,21 +237,29 @@
   background: var(--surface);
 }
 
-.browser-more {
+/* Whatever carries the download count holds it: its own button on a computer,
+   ••• on a phone. Never clipped by the button, whatever the count (embre, 3 December). */
+.browser-more,
+.browser-downloads-button {
   position: relative;
+  overflow: visible;
 }
 
 .browser-badge {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  min-width: 16px;
-  height: 16px;
+  top: 1px;
+  right: 1px;
+  box-sizing: border-box;
+  min-width: 17px;
+  height: 17px;
   padding: 0 4px;
+  white-space: nowrap;
+  pointer-events: none;
   border-radius: 8px;
   background: var(--accent);
   color: var(--accent-text);
-  font: 600 10px/16px var(--font-sans);
+  font: 600 10px/17px var(--font-sans);
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -2457,8 +2465,15 @@
   padding: 0;
 }
 
-.toolbar-button.browser-eidolon.is-on {
+.toolbar-button.browser-eidolon.is-on,
+.toolbar-button.browser-bookmarks.is-on,
+.toolbar-button.browser-downloads-button.is-on {
   color: var(--accent);
+}
+
+/* Downloads: All | Didn't finish. */
+.browser-downloads-views {
+  margin: 0 0 10px;
 }
 
 /* The tabs workspace: Open, Sessions, Recent. */

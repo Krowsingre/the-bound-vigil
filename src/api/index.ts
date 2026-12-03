@@ -819,7 +819,7 @@ export interface Api {
   browserReport(tab: string): Promise<string[]>;
   browserCancelDownload(id: string): Promise<void>;
   /** How far downloads under way have come: bytes so far, and the whole size when the site gave it. */
-  browserDownloadProgress?(ids: string[]): Promise<{ id: string; received: number; total: number | null }[]>;
+  browserDownloadProgress?(ids: string[]): Promise<{ id: string; received: number; total: number | null; waiting?: boolean }[]>;
   browserDownloadStatus?(ids: string[]): Promise<{ active: string[]; finished: Extract<BrowserEvent, { kind: "download" | "downloadImport" }>[] }>;
   /** A picture from the web, for an article saved to the library. */
   browserFetchPicture(url: string): Promise<Uint8Array>;

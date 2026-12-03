@@ -100,7 +100,7 @@ export function AdobeView({ books, filter, onBack, onOpenBook }: { books: BookPr
               {/* A ••• menu, as the Kindle list has; right-click opens it too (embre, 3 December). */}
               <span className="missing-meta">
                 <span />
-                <Menu label={"More for " + b.title} trigger={<Icon name="more" size={16} />} items={() => bookMenu(b, actions)} />
+                <Menu label={"More for " + b.title} trigger={<Icon name="more" size={16} />} items={() => bookMenu(b, actions, matching)} />
               </span>
             </li>
           ))}

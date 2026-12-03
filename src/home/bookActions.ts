@@ -6,7 +6,7 @@ import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
 import { StarRating } from "../components/StarRating";
-import { askAlbum, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
+import { askAlbum, askEditDetails, askFetchDetails, showBookDetails, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
@@ -78,10 +78,14 @@ export function detailsLabel(book: BookPreview): string {
 
 /**
  * The "…" menu for a book, and its right-click menu, on every device (embre, 3 December):
- * open it, rate it; organize it; look it up; then hide, ignore or delete it. Select, Edit
- * details (View info edits in place), Find alike, Tags and Remove from library aren't here.
+ * open it, view or edit its info, rate it; organize it; look it up; then hide, ignore or
+ * delete it. Select, Find alike, Tags and Remove from library aren't here.
  */
-export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
+export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]): MenuEntry[] {
+  // Edit info and Find info online step with Previous and Next through the list the book
+  // is shown in, wherever that is: the page's own choice (the books selected, an open
+  // stack) first, else the list itself (embre, 3 December: the same everywhere).
+  const among = () => actions.editAround?.(book) ?? around;
   const audio = isAudio(book.format);
   const types: [AudioType, string][] = [["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]];
   const place = audio ? "Resonance" : "Archive";
@@ -119,6 +123,9 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
       ? { label: "Listen", icon: "play" as const, onSelect: () => playAudiobook(book.id) }
       : { label: "Read", icon: "bookOpen" as const, onSelect: () => actions.open(book) },
     { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id) },
+    // The editing window is back under View info (embre, 3 December), stepping
+    // through the chosen books, the open stack or the series page with Previous and Next.
+    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) },
     {
       heading: createElement(
         "span",
@@ -149,7 +156,7 @@ export function bookMenu(book: BookPreview, actions: BookActions): MenuEntry[] {
     ...(watch ? [watch] : []),
     ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
     "divider",
-    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, actions.editAround?.(book)) },
+    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
     // Translates the whole book in the background (embre, 3 December).
     ...(!audio && actions.translate && canTranslate(book)
       ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
@@ -219,8 +226,8 @@ const DOUBLE_TAP_MS = 400;
 const onAudiobooksPage = () => !!document.querySelector(".audiobooks");
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
-export function bookContextMenu(book: BookPreview, actions: BookActions) {
-  return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions));
+export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {
+  return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions, around));
 }
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */

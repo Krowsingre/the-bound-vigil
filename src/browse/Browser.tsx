@@ -69,7 +69,7 @@ import {
   clearClosedTabs,
   restoreClosedTabs,
 } from "./browserTabs";
-import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, progressShare, progressText, rememberDownloadSource, removeDownloads, setDownloads, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
+import { answerDownload, BOOK_FILE, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, setDownloads, STOPPED_BY_YOU, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
 import { HAS_PIP, INSTALL_YOUTUBE_PIP, isYouTube, BRING_BACK, PAGE_REPORT, READ_SELECTION, REMOVE_FROM_PAGE } from "./pageTools";
 import { requestAppHistory } from "../shell/navigationKeys";
 import { addToHistory } from "./browserHistory";
@@ -414,6 +414,8 @@ export function Browser({
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const fetched = useDownloads();
   const [panel, setPanel] = useState<null | "tabs" | "site" | "bookmark-page" | "sessions" | StartPanel>(null);
+  /** Downloads: everything, or only the ones that didn't finish and are left to try again (embre, 3 December). */
+  const [downloadsView, setDownloadsView] = useState<"all" | "failed">("all");
   // The tab view opens with the tab it was opened from on screen (embre, 28 November):
   // no scrolling to find it.
   useEffect(() => {
@@ -1270,11 +1272,11 @@ export function Browser({
     void api.browserAct(id, "go", failure.url || url).catch((e: unknown) => toast(clean(e)));
   };
 
-  /** Downloads › Stop: ends the transfer and deletes what came down, and its row goes. */
+  /** Downloads › Stop: ends the transfer and deletes what came down; the row stays in the history as stopped. */
   const stoppable = (d: Fetched) => d.state === "coming" && (!d.direct || !!api.stopDownload);
   const stopFetch = (d: Fetched) =>
     (d.direct ? api.stopDownload!(`web:${d.id}`).then(() => undefined) : api.browserCancelDownload(d.id)).then(
-      () => setDownloads((list) => list.filter((x) => x.id !== d.id || x.state !== "coming")),
+      () => setDownloads((list) => list.map((x) => x.id === d.id && x.state === "coming" ? { ...x, state: "failed", error: STOPPED_BY_YOU } : x)),
       (e: unknown) => toast(clean(e)),
     );
 
@@ -1456,19 +1458,23 @@ export function Browser({
   ];
 
   const savedSites = marks.length ? marks : SUGGESTED_SITES;
+  const bookmarkItems: MenuEntry[] = [
+    { label: marked ? "Remove bookmark" : "Bookmark this page", icon: "bookmark", disabled: !web, onSelect: () => void toggleMark() },
+    { label: "Manage bookmarks", icon: "edit", onSelect: () => setPanel("bookmarks") },
+    "divider",
+    { heading: <strong>{marks.length ? "Saved sites" : "Book sites to start with"}</strong> },
+    ...savedSites.map((site) => ({ label: site.title, icon: "globe" as const, onSelect: () => go(site.url) })),
+  ];
   // ••• in the order embre set (19 November): Add to library first, then the groups.
   const moreItems: MenuEntry[] = [
     ...(isFile ? [{ label: "Add to library", icon: "plus" as const, onSelect: () => void addThisFile() }, "divider" as const] : []),
     // A phone's Picture in picture, for now; a computer has the button on each video.
     ...(phoneBar ? [{ label: "Picture in picture", icon: "pictureInPicture" as const, disabled: !web, onSelect: () => void popOut() }] : []),
-    { label: "Bookmarks", icon: "bookmark", submenu: [
-      { label: marked ? "Remove bookmark" : "Bookmark this page", icon: "bookmark", disabled: !web, onSelect: () => void toggleMark() },
-      { label: "Manage bookmarks", icon: "edit", onSelect: () => setPanel("bookmarks") },
-      "divider",
-      { heading: <strong>{marks.length ? "Saved sites" : "Book sites to start with"}</strong> },
-      ...savedSites.map((site) => ({ label: site.title, icon: "globe" as const, onSelect: () => go(site.url) })),
-    ] },
-    { label: coming ? `Downloads (${coming} in progress)` : "Downloads", icon: "download", onSelect: () => setPanel("downloads") },
+    // On a computer (and iPad across), Bookmarks and Downloads have buttons of their own (embre, 3 December).
+    ...(phoneBar ? [
+      { label: "Bookmarks", icon: "bookmark" as const, submenu: bookmarkItems },
+      { label: coming ? `Downloads (${coming} in progress)` : "Downloads", icon: "download" as const, onSelect: () => setPanel("downloads") },
+    ] : []),
     { label: "History", icon: "clock", onSelect: () => setPanel("history") },
     { label: "Reading List", icon: "bookOpen", submenu: [
       { label: "Save this page", icon: "notes", disabled: !web || saving, onSelect: () => void saveToReadingList() },
@@ -1552,17 +1558,30 @@ export function Browser({
 
   const backTravel = useTravel("back");
   const forwardTravel = useTravel("forward");
-  // Downloads are in •••, so ••• carries their count (embre, 19 November).
+  // The download count rides on whatever opens Downloads: its own button on a
+  // computer, ••• on a phone (embre, 19 November and 3 December).
   const badge = coming || asking.length;
+  const badgeLabel = badge ? `, ${badge} download${badge === 1 ? "" : "s"}` : "";
+  const countBadge = badge > 0 && (
+    <span className={`browser-badge${coming && overall !== null ? " has-ring" : ""}`} style={coming && overall !== null ? ({ "--done": `${Math.round(Math.min(1, overall) * 360)}deg` } as React.CSSProperties) : undefined}>
+      {badge > 99 ? "99+" : badge}
+    </span>
+  );
   const more = (
-    <Menu label={badge ? `More, ${badge} download${badge === 1 ? "" : "s"}` : "More"} className="toolbar-button browser-more" trigger={<>
+    <Menu label={phoneBar ? `More${badgeLabel}` : "More"} className="toolbar-button browser-more" trigger={<>
       <Icon name="more" size={17} />
-      {badge > 0 && (
-        <span className={`browser-badge${coming && overall !== null ? " has-ring" : ""}`} style={coming && overall !== null ? ({ "--done": `${Math.round(Math.min(1, overall) * 360)}deg` } as React.CSSProperties) : undefined}>
-          {badge}
-        </span>
-      )}
+      {phoneBar && countBadge}
     </>} items={moreItems} />
+  );
+  const bookmarksButton = (
+    <Menu label="Bookmarks" className={`toolbar-button browser-bookmarks${marked ? " is-on" : ""}`} trigger={<Icon name="bookmark" size={17} />} items={bookmarkItems} />
+  );
+  const downloadsButton = (
+    <button type="button" className={`toolbar-button browser-downloads-button${panel === "downloads" ? " is-on" : ""}`} aria-label={`Downloads${badgeLabel}`} title="Downloads"
+      aria-expanded={panel === "downloads"} onClick={() => setPanel(panel === "downloads" ? null : "downloads")}>
+      <Icon name="download" size={17} />
+      {countBadge}
+    </button>
   );
   const eidolon = (
     <Menu label="Eidolon" className={`toolbar-button browser-eidolon${article || film ? " is-on" : ""}`} trigger={<Icon name="focus" size={17} />} items={eidolonItems} />
@@ -1646,7 +1665,7 @@ export function Browser({
           </div>
         </div>
       )}
-      {!phoneBar && barEnd && createPortal(<div className="browser-bar-end">{eidolon}{more}</div>, barEnd)}
+      {!phoneBar && barEnd && createPortal(<div className="browser-bar-end">{more}{eidolon}{bookmarksButton}{downloadsButton}</div>, barEnd)}
       {phoneBar && busy && !onStart && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
       {phoneBar && (
         <div className="browser-bar">
@@ -1897,11 +1916,20 @@ export function Browser({
                 <Icon name="close" size={18} />
               </button>
             </header>
+            {fetched.length > 0 && (
+              <div className="scribe-chips browser-downloads-views" role="tablist" aria-label="Show downloads">
+                {([["all", "All"], ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`]] as const).map(([view, label]) => (
+                  <button key={view} type="button" role="tab" aria-selected={downloadsView === view} className={`chip${downloadsView === view ? " is-active" : ""}`} onClick={() => setDownloadsView(view)}>{label}</button>
+                ))}
+              </div>
+            )}
             {fetched.length === 0 ? (
-              <p className="muted">Files you download in Discover show here.</p>
+              <p className="muted">Files you download in Nexus show here, with the ones that didn't finish so you can try them again.</p>
+            ) : downloadsView === "failed" && !fetched.some(needsRetry) ? (
+              <p className="muted">Every download finished. Any that don't will wait here to be tried again.</p>
             ) : (
               <ul className="browser-download-list">
-                {fetched.map((d) => (
+                {fetched.filter((d) => downloadsView === "all" || needsRetry(d)).map((d) => (
                   <li key={d.id}>
                     <Icon name="file" size={18} />
                     <span className="browser-download-name">
@@ -1913,9 +1941,9 @@ export function Browser({
                         </span>
                       )}
                       <span className="muted">
-                        {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && ` · ${d.error}`}
+                        {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && ` · ${d.error}`}
                         {d.state === "failed" && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
-                        {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`}
+                        {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}
                       </span>
                     </span>
                     {d.sourceUrl && /^https?:\/\//i.test(d.sourceUrl) && (

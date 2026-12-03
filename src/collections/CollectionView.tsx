@@ -296,7 +296,7 @@ export function CollectionView({
       ) : own?.kind === "reading_list" ? (
         <ol className="reading-list">
           {detail.books.map((b, i) => (
-            <li key={b.id} className="reading-row" {...bookContextMenu(b, actions)}>
+            <li key={b.id} className="reading-row" {...bookContextMenu(b, actions, detail.books)}>
               <span className="reading-number">{i + 1}</span>
               <button type="button" className="reading-open" onClick={() => clickBook(b, actions)}>
                 <BookCover book={b} size="s" />

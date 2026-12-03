@@ -19,7 +19,7 @@ export function InProgress({ books, actions, onViewAll, list = false }: { books:
       ) : list ? (
         <ul className="progress-list">
           {books.map((book) => (
-            <li key={book.id} className="progress-row" {...bookContextMenu(book, actions)}>
+            <li key={book.id} className="progress-row" {...bookContextMenu(book, actions, books)}>
               <button type="button" className="progress-open" onClick={() => clickBook(book, actions)} title={`${book.title}, ${authorLine(book.authors)}`}>
                 <BookCover book={book} size="s" />
                 <span className="progress-text">
@@ -31,14 +31,14 @@ export function InProgress({ books, actions, onViewAll, list = false }: { books:
                   </span>
                 </span>
               </button>
-              <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round book-more" trigger={<Icon name="more" size={16} />} items={() => bookMenu(book, actions)} />
+              <Menu label={`More for ${book.title}`} className="icon-btn icon-btn-round book-more" trigger={<Icon name="more" size={16} />} items={() => bookMenu(book, actions, books)} />
             </li>
           ))}
         </ul>
       ) : (
         <ul className="shelf">
           {books.map((book) => (
-            <li key={book.id} {...bookContextMenu(book, actions)}>
+            <li key={book.id} {...bookContextMenu(book, actions, books)}>
               <button type="button" className="shelf-book" onClick={() => clickBook(book, actions)} title={`${book.title}, ${authorLine(book.authors)}`}>
                 <BookCover book={book} />
                 <span className="book-title">{book.title}</span>
