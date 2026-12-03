@@ -372,7 +372,7 @@ function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
   if (!row.url || !/^https?:\/\//i.test(row.url) || !(BOOK_FILE.test(row.url) || BOOK_FILE.test(row.name))) return;
   void updateDownload(row.id, { fellBack: true });
   // TBV's own download carries on where it stopped; a page's starts over in TBV's own.
-  void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id) : api.downloadWebBook(row.url, row.name, row.sourceUrl)).then(
+  void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id, row.tab || undefined) : api.downloadWebBook(row.url, row.name, row.sourceUrl, undefined, row.tab)).then(
     () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
     () => undefined,
   );
@@ -390,7 +390,7 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
   if (event.kind === "downloadStart" || event.kind === "directDownloadStart") {
     const row: Fetched = {
       id: event.id, name: event.name, url: event.url, at: Date.now(), state: "coming",
-      ...(event.kind === "directDownloadStart" ? { direct: true, sourceUrl: event.sourceUrl ?? undefined } : {
+      ...(event.kind === "directDownloadStart" ? { direct: true, sourceUrl: event.sourceUrl ?? undefined, tab: event.tab ?? undefined } : {
         tab: event.tab,
         sourceUrl: downloadSource(event.tab, event.url),
       }),
@@ -401,7 +401,7 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
     if (before && before.state !== "coming" && before.error !== interrupted) return;
     const direct = before?.direct === true;
     const row: Fetched = {
-      ...before, direct, id: event.id, name: event.name, tab: event.tab,
+      ...before, direct, id: event.id, name: event.name, tab: event.tab || before?.tab,
       path: event.path || undefined, at: before?.at ?? Date.now(),
       state: event.ok && event.path ? direct ? "importing" : "checking" : "failed",
       asking: false,

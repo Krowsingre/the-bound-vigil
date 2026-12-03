@@ -198,7 +198,7 @@ pub(crate) enum Event {
     #[serde(rename_all = "camelCase")]
     DownloadStart { tab: String, id: String, name: String, url: String },
     #[serde(rename_all = "camelCase")]
-    DirectDownloadStart { id: String, name: String, url: String, source_url: Option<String> },
+    DirectDownloadStart { id: String, name: String, url: String, source_url: Option<String>, tab: Option<String> },
     #[serde(rename_all = "camelCase")]
     DownloadImport { id: String, book_id: Option<String>, error: Option<String> },
     /// A file finished coming down (or failed, or was cancelled).
@@ -1617,6 +1617,31 @@ mod windows {
         )
     }
 
+    /// The page's cookies for `url` and the web view's user agent, so TBV's own
+    /// download of a file the page offered is signed in as the page was.
+    pub fn sign_in(view: &tauri::Webview, url: &str) -> tbv_core::opds::PageSignIn {
+        let ask = |method: &'static str, params: String| -> Option<serde_json::Value> {
+            let (send, receive) = std::sync::mpsc::channel::<String>();
+            view.with_webview(move |platform| unsafe {
+                let Ok(core) = platform.controller().CoreWebView2() else { return };
+                let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+                    let _ = send.send(answer);
+                    Ok(())
+                }));
+                let _ = core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(params), &done);
+            })
+            .ok()?;
+            serde_json::from_str(&receive.recv_timeout(std::time::Duration::from_secs(5)).ok()?).ok()
+        };
+        let cookie = ask("Network.getCookies", serde_json::json!({ "urls": [url] }).to_string())
+            .and_then(|answer| {
+                let pairs: Vec<String> = answer["cookies"].as_array()?.iter().filter_map(|c| Some(format!("{}={}", c["name"].as_str()?, c["value"].as_str()?))).collect();
+                (!pairs.is_empty()).then(|| pairs.join("; "))
+            });
+        let user_agent = ask("Browser.getVersion", "{}".into()).and_then(|answer| answer["userAgent"].as_str().map(str::to_string));
+        tbv_core::opds::PageSignIn { cookie, user_agent }
+    }
+
     /// The pages behind and ahead, from the web view's own history.
     pub fn travelled(view: &tauri::Webview) -> crate::CommandResult<super::Travelled> {
         let (send, receive) = std::sync::mpsc::channel::<String>();
@@ -2958,6 +2983,7 @@ fn not_waiting(id: &str) {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn download_web_book(
     app: tauri::AppHandle,
     state: State<'_, AppLibrary>,
@@ -2966,6 +2992,7 @@ pub async fn download_web_book(
     title: String,
     source_url: Option<String>,
     again: Option<String>,
+    tab: Option<String>,
 ) -> CommandResult<()> {
     let url = web_url(&url)?.to_string();
     let source_url = source_url.and_then(|source| web_url(&source).ok()).map(|source| source.to_string());
@@ -2980,15 +3007,28 @@ pub async fn download_web_book(
         let hold = DownloadHold::new(&id)?;
         let folder = downloads.join(&id);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-        tell(&app, Event::DirectDownloadStart { id: id.clone(), name: title.clone(), url: url.clone(), source_url });
+        tell(&app, Event::DirectDownloadStart { id: id.clone(), name: title.clone(), url: url.clone(), source_url, tab: tab.clone() });
         if let Ok(mut waiting) = WAITING_TURN.lock() {
             waiting.push(id.clone());
         }
+        // Signed in as the page it came from was (its cookies, its browser), on a computer.
+        #[cfg(windows)]
+        let sign_in = tab
+            .as_deref()
+            .and_then(|tab| tab_name(tab).ok())
+            .and_then(|tab| app.get_webview(&view::label(&tab)))
+            .map(|view| windows::sign_in(&view, &url))
+            .unwrap_or_default();
+        #[cfg(not(windows))]
+        let sign_in = {
+            let _ = &tab;
+            tbv_core::opds::PageSignIn::default()
+        };
         let site = tauri::Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase)).unwrap_or_default();
         let stalled = crate::stops::stalled_message(WEB_STALL.as_secs());
         let mut tries = 0;
         let ran = loop {
-            let (fetch_url, fetch_title, fetch_folder, watched) = (url.clone(), title.clone(), folder.clone(), folder.clone());
+            let (fetch_url, fetch_title, fetch_folder, watched, sign_in) = (url.clone(), title.clone(), folder.clone(), folder.clone(), sign_in.clone());
             let ran = crate::stops::run_in_turn(
                 &format!("web:{id}"),
                 &WEB_TURNS,
@@ -2996,7 +3036,7 @@ pub async fn download_web_book(
                 WEB_STALL,
                 || not_waiting(&id),
                 move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
-                move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
+                move || tbv_core::opds::download_book_signed_in(&fetch_url, &fetch_title, &fetch_folder, &sign_in),
                 // A transfer given up on as stalled stops writing; its folder is the next try's.
                 || (),
             );

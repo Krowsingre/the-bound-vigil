@@ -889,17 +889,71 @@ impl<W: Write> Write for Counted<'_, W> {
 /// It starts over only if the site's file changed or the site can't send part
 /// of a file.
 pub fn download_book(url: &str, title: &str, folder: &Path) -> Result<PathBuf> {
+    download_book_signed_in(url, title, folder, &PageSignIn::default())
+}
+
+/// The sign-in of the page a download came from: its cookies for the file's
+/// address and the browser's user agent, so a site that needs a sign-in sends
+/// TBV's own download what it sent the page.
+#[derive(Debug, Clone, Default)]
+pub struct PageSignIn {
+    /// A `Cookie` header's value, for the file's own site only.
+    pub cookie: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Asks for `url`, following redirects by hand so the page's cookies go only
+/// to the site they belong to.
+/// The answer, and the address it finally came from (after any redirects).
+fn ask_signed_in(url: &str, sign_in: &PageSignIn, range: Option<(u64, &str)>) -> Result<(ureq::http::Response<ureq::Body>, String)> {
+    let mut at = url.to_string();
+    for _ in 0..10 {
+        let mut request = agent().get(&at).header("Accept", "*/*");
+        if let Some(agent) = &sign_in.user_agent {
+            request = request.header("User-Agent", agent.as_str());
+        }
+        if let (Some(cookie), true) = (&sign_in.cookie, cookies_may_go(url, &at)) {
+            request = request.header("Cookie", cookie.as_str());
+        }
+        if let Some((from, validator)) = range {
+            request = request.header("Range", format!("bytes={from}-")).header("If-Range", validator);
+        }
+        let response = request.config().max_redirects(0).build().call().map_err(|e| Error::Unsuitable(format!("The site couldn't be reached ({e}).")))?;
+        if response.status().is_redirection() {
+            let next = response.headers().get("location").and_then(|v| v.to_str().ok()).and_then(|l| Url::parse(&at).ok()?.join(l).ok());
+            match next {
+                Some(next) if matches!(next.scheme(), "http" | "https") => {
+                    at = next.to_string();
+                    continue;
+                }
+                _ => return Err(Error::Unsuitable("The site sent the download somewhere TBV can't follow.".into())),
+            }
+        }
+        return Ok((response, at));
+    }
+    Err(Error::Unsuitable("The site sent the download round in circles.".into()))
+}
+
+/// Whether the page's cookies, taken for `asked`, may go to `at` (where the
+/// download was sent on to): its own site only, and never from https down to
+/// plain http, where anyone on the way could read them.
+fn cookies_may_go(asked: &str, at: &str) -> bool {
+    let place = |a: &str| Url::parse(a).ok().and_then(|u| Some((u.scheme().to_string(), u.host_str()?.to_ascii_lowercase())));
+    match (place(asked), place(at)) {
+        (Some((from_scheme, from_host)), Some((scheme, host))) => host == from_host && (scheme == "https" || from_scheme == "http"),
+        _ => false,
+    }
+}
+
+/// As `download_book`, with the page's sign-in.
+pub fn download_book_signed_in(url: &str, title: &str, folder: &Path, sign_in: &PageSignIn) -> Result<PathBuf> {
     let note_path = folder.join(PART_NOTE);
     let part_path = folder.join(PART_FILE);
     let kept: Option<PartNote> = fs::read(&note_path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).filter(|n: &PartNote| n.url == url);
     let have = kept.as_ref().and_then(|_| fs::metadata(&part_path).ok()).map(|m| m.len()).unwrap_or(0);
-    let mut request = agent().get(url).header("Accept", "*/*");
     let validator = kept.as_ref().and_then(|n| n.etag.clone().filter(|e| !e.starts_with("W/")).or_else(|| n.last_modified.clone()));
     let resuming = have > 0 && validator.is_some();
-    if let (true, Some(validator)) = (resuming, validator.as_deref()) {
-        request = request.header("Range", format!("bytes={have}-")).header("If-Range", validator);
-    }
-    let response = request.call().map_err(|e| Error::Unsuitable(format!("The site couldn't be reached ({e}).")))?;
+    let (response, landed) = ask_signed_in(url, sign_in, validator.as_deref().filter(|_| resuming).map(|v| (have, v)))?;
     let status = response.status().as_u16();
     match status {
         200..=299 => {}
@@ -923,7 +977,8 @@ pub fn download_book(url: &str, title: &str, folder: &Path) -> Result<PathBuf> {
     } else {
         PartNote { url: url.to_string(), etag: header("etag"), last_modified: header("last-modified"), mime, filename }
     };
-    let format = download_format(None, &note.mime, note.filename.as_deref(), url).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
+    // Its kind, from where the file finally came from (a plain link often redirects to `…/book.epub`).
+    let format = download_format(None, &note.mime, note.filename.as_deref(), &landed).ok_or_else(|| Error::Unsuitable("TBV can't open the kind of file the site sent.".into()))?;
     let format = if format == "kepub" { "epub".to_string() } else { format };
     let start = if carry_on { have } else { 0 };
     let written = (|| -> Result<u64> {

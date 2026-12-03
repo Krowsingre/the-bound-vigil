@@ -691,7 +691,7 @@ export function Browser({
             setTabs((s) => openTab(s, { id, url: ev.url, title: null, private: privately || undefined }, true, ev.tab));
             void prepareTab(id, ev.url, privately)?.catch(() => undefined);
           } else {
-            void api.downloadWebBook(ev.url, fileTitle(ev.url), downloadSource(ev.tab, ev.url)).then(
+            void api.downloadWebBook(ev.url, fileTitle(ev.url), downloadSource(ev.tab, ev.url), undefined, ev.tab).then(
               () => toast("It's being added to your library."),
               (e: unknown) => wasStopped(e) || toast(clean(e)),
             );
@@ -1280,7 +1280,7 @@ export function Browser({
   const retry = (d: Fetched) => {
     if (!d.url || !/^https?:/i.test(d.url) || d.securityBlocked) return;
     if (d.direct) {
-      void api.downloadWebBook(d.url, d.name, d.sourceUrl, d.id).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
+      void api.downloadWebBook(d.url, d.name, d.sourceUrl, d.id, d.tab || undefined).catch((e: unknown) => wasStopped(e) || toast(clean(e)));
       return;
     }
     const tab = d.tab && made.current.has(d.tab) ? d.tab : made.current.has(active.id) && !onStart ? active.id : null;
@@ -1357,7 +1357,7 @@ export function Browser({
 
   const addThisFile = async () => {
     try {
-      await api.downloadWebBook(url, fileTitle(url), downloadSource(active.id, url));
+      await api.downloadWebBook(url, fileTitle(url), downloadSource(active.id, url), undefined, active.id);
       toast("It's being added to your library.");
     } catch (e) {
       if (!wasStopped(e)) toast(String(e));
@@ -1946,7 +1946,7 @@ export function Browser({
                       <button type="button" className="btn btn-quiet btn-small" onClick={() => openInNewTab(d.sourceUrl!, false)}>Open source page</button>
                     )}
                     {d.state === "failed" && !d.securityBlocked && !d.direct && d.url && /^https?:\/\//i.test(d.url) && BOOK_FILE.test(d.url) && (
-                      <button type="button" className="btn btn-quiet btn-small" onClick={() => void api.downloadWebBook(d.url!, d.name, d.sourceUrl).catch((error: unknown) => wasStopped(error) || toast(clean(error)))}>
+                      <button type="button" className="btn btn-quiet btn-small" onClick={() => void api.downloadWebBook(d.url!, d.name, d.sourceUrl, undefined, d.tab).catch((error: unknown) => wasStopped(error) || toast(clean(error)))}>
                         Download and add to library
                       </button>
                     )}

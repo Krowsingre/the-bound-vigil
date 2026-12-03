@@ -131,7 +131,7 @@ it("fetches a book the page couldn't finish once, however often Nexus is opened 
   }
   await Promise.resolve();
   expect(native.downloadWebBook).toHaveBeenCalledTimes(1);
-  expect(native.downloadWebBook).toHaveBeenCalledWith(url, "Star Druid.epub", undefined);
+  expect(native.downloadWebBook).toHaveBeenCalledWith(url, "Star Druid.epub", undefined, undefined, "a");
 });
 
 it("fetches a book again whose link doesn't end in a book name, when the file the site sent is named as one", async () => {
@@ -155,7 +155,7 @@ it("fetches a book again whose link doesn't end in a book name, when the file th
   stop();
   await Promise.resolve();
   expect(native.downloadWebBook).toHaveBeenCalledTimes(1);
-  expect(native.downloadWebBook).toHaveBeenCalledWith(book, "Star Druid.epub", undefined);
+  expect(native.downloadWebBook).toHaveBeenCalledWith(book, "Star Druid.epub", undefined, undefined, "a");
 });
 
 describe("download progress words", () => {

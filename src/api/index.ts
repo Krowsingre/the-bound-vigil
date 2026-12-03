@@ -734,7 +734,8 @@ export interface Api {
   downloadFromCatalog(id: string, file: OpdsFile, title: string, key?: string): Promise<void>;
   /** Brings a book down from a web address (a Bible, or a browser page's file) and adds it through the import queue. */
   /** `again`: the download asked for again (Retry, or cut off), which carries on from what came before. */
-  downloadWebBook(url: string, title: string, sourceUrl?: string, again?: string): Promise<void>;
+  /** `tab`: the Nexus tab it came from, whose sign-in (cookies, browser) the download uses. */
+  downloadWebBook(url: string, title: string, sourceUrl?: string, again?: string, tab?: string): Promise<void>;
   /** Websites saved in the browser, in order. */
   bookmarks(): Promise<Bookmark[]>;
   /** Saves a page at the end of a folder (none = the top level); one saved already is renamed and moved there. */
@@ -1650,7 +1651,7 @@ function appApi(): Api {
     catalogFeed: async (id, url) => (await core).invoke<OpdsFeed>("catalog_feed", { id, url }),
     catalogSearch: async (id, search, words) => (await core).invoke<OpdsFeed>("catalog_search", { id, search, words }),
     downloadFromCatalog: async (id, file, title, key) => (await core).invoke("download_from_catalog", { id, file, title, key: key ?? null }),
-    downloadWebBook: async (url, title, sourceUrl, again) => (await core).invoke("download_web_book", { url, title, sourceUrl, again }),
+    downloadWebBook: async (url, title, sourceUrl, again, tab) => (await core).invoke("download_web_book", { url, title, sourceUrl, again, tab }),
     bookmarks: async () => (await core).invoke<Bookmark[]>("bookmarks"),
     addBookmark: async (title, url, folderId) => (await core).invoke<Bookmark>("add_bookmark", { title, url, folderId: folderId ?? null }),
     editBookmark: async (id, title, url, folderId) => (await core).invoke("edit_bookmark", { id, title, url, folderId }),
