@@ -515,6 +515,12 @@ fn upload(state: &State, request: &Request, reader: &mut dyn BufRead) -> (u16, V
     let declared = request.headers.get("content-length").and_then(|l| l.parse::<u64>().ok());
     let partial = target.with_file_name(format!("{}.part", target.file_name().unwrap_or_default().to_string_lossy()));
     let written = (|| -> std::result::Result<u64, String> {
+        // The delivery's folder may be gone: when an earlier book in it has
+        // been added to the library, its file is cleared away along with the
+        // folder if that's left empty. Made again so the next book has a place.
+        if let Some(folder) = partial.parent() {
+            fs::create_dir_all(folder).map_err(|e| format!("TBV couldn't save it ({e})"))?;
+        }
         let mut out = fs::File::create(&partial).map_err(|e| format!("TBV couldn't save it ({e})"))?;
         // A body with neither a length nor chunks runs until the sender closes.
         let chunked = request.headers.contains_key("transfer-encoding");
@@ -1301,6 +1307,29 @@ mod tests {
         assert_eq!(host.row("Carmilla.epub").0, FileState::Arrived);
         assert_eq!(host.arrived.lock().unwrap().len(), 2);
         assert_eq!(host.finished.lock().unwrap().len(), 1, "the session ends with its last file");
+    }
+
+    #[test]
+    fn the_next_book_arrives_after_the_first_is_cleared_away() {
+        // Sending two books: the first is added to the library and its file
+        // cleared away, taking the then-empty delivery folder with it, before
+        // the second starts (the iPad's "answered 500", 3 December).
+        let (_dir, host, receiver) = receiver(true);
+        let port = receiver.port();
+        let offer = json!({ "info": { "alias": "Desk" }, "files": {
+            "0": { "id": "0", "fileName": "Foul Play - Janet Evanovich.epub", "size": 4 },
+            "1": { "id": "1", "fileName": "Wife for Hire - Janet Evanovich.mobi", "size": 4 }
+        } });
+        let (_, reply) = post(port, "/api/localsend/v2/prepare-upload", offer.to_string().as_bytes(), false);
+        let session = reply["sessionId"].as_str().unwrap().to_string();
+        let upload = |id: &str| format!("/api/localsend/v2/upload?sessionId={session}&fileId={id}&token={}", reply["files"][id].as_str().unwrap());
+        assert_eq!(post(port, &upload("0"), b"epub", false).0, 200);
+        let first = host.arrived.lock().unwrap()[0].clone();
+        fs::remove_file(&first).unwrap();
+        fs::remove_dir(first.parent().unwrap()).unwrap();
+        assert_eq!(post(port, &upload("1"), b"mobi", false).0, 200);
+        assert_eq!(host.row("Wife for Hire - Janet Evanovich.mobi").0, FileState::Arrived);
+        assert_eq!(fs::read_to_string(&host.arrived.lock().unwrap()[1]).unwrap(), "mobi");
     }
 
     #[test]
