@@ -474,10 +474,13 @@ impl Library {
     pub(crate) fn covers_to_send(&self, book_id: &str) -> Result<Vec<CoverToSend>> {
         let original = original_id(book_id);
         let rows = self.cover_rows(book_id)?;
+        // With the book's own cover removed, the first one left shows unpicked;
+        // it goes as picked so it shows there too.
+        let hidden = self.original_hidden(book_id)?;
         let mut out = Vec::new();
         for row in rows.iter().filter(|r| r.id != original) {
             let Some(bytes) = self.cover_picture_file(&row.picture).and_then(|f| fs::read(f).ok()) else { continue };
-            let picked = Self::chosen_in(&rows, &row.part, false).is_some_and(|c| c.id == row.id);
+            let picked = Self::chosen_in(&rows, &row.part, hidden).is_some_and(|c| c.id == row.id);
             out.push((row.part.clone(), row.label.clone(), bytes, picked));
         }
         Ok(out)

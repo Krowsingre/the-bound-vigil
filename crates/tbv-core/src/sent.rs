@@ -262,6 +262,20 @@ mod tests {
     }
 
     #[test]
+    fn a_cover_shown_because_the_own_one_was_removed_goes_as_picked() {
+        let (dir, mut library) = open_temp_library();
+        let path = dir.path().join("Lodore.epub");
+        write_test_epub(&path, "Lodore", "Mary Shelley", true);
+        library.import_files(&[path]);
+        let id = library.home().unwrap().recently_added[0].id.clone();
+        library.add_book_cover(&id, "", "Other", &png([1, 2, 200]), false).unwrap();
+        library.remove_book_cover(&id, &format!("orig:{id}")).unwrap();
+        let sent = library.details_to_send(&id).unwrap();
+        assert_eq!(sent.covers.len(), 1);
+        assert!(sent.covers[0].picked);
+    }
+
+    #[test]
     fn what_the_receiver_already_has_stays() {
         let (dir, mut sender) = open_temp_library();
         let id = import(&mut sender, dir.path(), "Mathilda");
