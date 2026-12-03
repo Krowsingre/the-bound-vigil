@@ -10,6 +10,7 @@ import { ImportSeriesDialog, isArchive } from "./imports/ImportSeries";
 import { AddToCollectionHost } from "./collections/AddToCollection";
 import { ContextMenuHost } from "./components/ContextMenu";
 import { BookDialogsHost } from "./library/BookDialogs";
+import { CoverPreviewHost } from "./components/CoverPreview";
 import { HiddenDialogsHost } from "./library/hidden";
 import { SendToOathkinHost } from "./library/SendToOathkin";
 import { SendToEreaderHost } from "./ereaders/SendToEreader";
@@ -1064,6 +1065,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <PlayerBar onShowAudiobooks={() => navigate("audiobooks")} />
       <AddToCollectionHost onChanged={refresh} />
       <BookDialogsHost onChanged={refresh} />
+      <CoverPreviewHost />
       <HiddenDialogsHost />
       <SendToOathkinHost />
       <UpNextReplacementHost onChanged={refresh} />

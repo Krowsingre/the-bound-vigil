@@ -148,7 +148,7 @@ use tbv_core::browser_history::HistoryEntry;
 use tbv_core::quick_links::QuickLink;
 
 use crate::protection::Protection;
-use crate::{imports, with_library, AppLibrary, CommandResult};
+use crate::{with_reader, imports, with_library, AppLibrary, CommandResult};
 
 /// Where the browser's downloads wait to be added or kept.
 fn downloads_dir(app: &tauri::AppHandle) -> CommandResult<PathBuf> {
@@ -3024,7 +3024,7 @@ pub async fn remove_bookmark(state: State<'_, AppLibrary>, id: String) -> Comman
 
 #[tauri::command]
 pub async fn quick_links(state: State<'_, AppLibrary>) -> CommandResult<Vec<QuickLink>> {
-    with_library(state, |library| library.quick_links()).await
+    with_reader(state, |library| library.quick_links()).await
 }
 
 #[tauri::command]
@@ -3059,7 +3059,7 @@ pub async fn site_icon(url: String) -> CommandResult<String> {
 /// Discover's history, newest first.
 #[tauri::command]
 pub async fn browser_history(state: State<'_, AppLibrary>) -> CommandResult<Vec<HistoryEntry>> {
-    with_library(state, |library| library.browser_history()).await
+    with_reader(state, |library| library.browser_history()).await
 }
 
 #[tauri::command]
@@ -3087,13 +3087,13 @@ pub async fn set_browser_open_tabs(state: State<'_, AppLibrary>, tabs: Vec<tbv_c
 /// The tabs open in Discover on the other devices.
 #[tauri::command]
 pub async fn browser_other_tabs(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::browser_history::DeviceTabs>> {
-    with_library(state, |library| library.other_devices_tabs()).await
+    with_reader(state, |library| library.other_devices_tabs()).await
 }
 
 /// Discover's saved sessions, from every device.
 #[tauri::command]
 pub async fn browser_sessions(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::browser_sessions::BrowserSession>> {
-    with_library(state, |library| library.browser_sessions()).await
+    with_reader(state, |library| library.browser_sessions()).await
 }
 
 /// Saves a session, or saves over one.

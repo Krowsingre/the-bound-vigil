@@ -6,7 +6,7 @@ use tauri::State;
 use tbv_core::ai::{AiProvider, AiSetup, AiShown, PROVIDERS};
 use tbv_core::translations::TranslationState;
 
-use crate::{with_library, AppLibrary, CommandResult};
+use crate::{with_reader, with_library, AppLibrary, CommandResult};
 
 #[tauri::command]
 pub fn ai_providers() -> Vec<AiProvider> {
@@ -68,15 +68,15 @@ pub async fn save_translation(
 
 #[tauri::command]
 pub async fn translation_section(state: State<'_, AppLibrary>, book_id: String, engine: String, lang: String, section: i64) -> CommandResult<Option<Vec<String>>> {
-    with_library(state, move |library| library.translation_section(&book_id, &engine, &lang, section)).await
+    with_reader(state, move |library| library.translation_section(&book_id, &engine, &lang, section)).await
 }
 
 #[tauri::command]
 pub async fn translated_sections(state: State<'_, AppLibrary>, book_id: String, engine: String, lang: String) -> CommandResult<Vec<i64>> {
-    with_library(state, move |library| library.translated_sections(&book_id, &engine, &lang)).await
+    with_reader(state, move |library| library.translated_sections(&book_id, &engine, &lang)).await
 }
 
 #[tauri::command]
 pub async fn book_translations(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<Vec<TranslationState>> {
-    with_library(state, move |library| library.book_translations(&book_id)).await
+    with_reader(state, move |library| library.book_translations(&book_id)).await
 }

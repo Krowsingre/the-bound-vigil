@@ -993,6 +993,12 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
 /// `tbv_file_name` is the last part of a path, so a search for a folder's name doesn't find every book in it.
 ///
 /// `tbv_sync_live` tells the sync triggers whether a change is this device's own.
+/// Whether `error` is a write tried on the reading connection ([`Library::open_reader`]).
+pub fn is_read_only(error: &crate::error::Error) -> bool {
+    let text = error.to_string();
+    text.contains("readonly database") || text.contains("read-only") || text.contains("query_only")
+}
+
 fn register_functions(conn: &Connection, sync_live: &Arc<AtomicBool>) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     conn.create_scalar_function(
@@ -1067,6 +1073,19 @@ impl Library {
             library.empty_bin()?;
         }
         Ok(library)
+    }
+
+    /// A second connection to the same library for reading only (embre, 3 December),
+    /// so pages and lists never wait while sync or an import writes. It can't
+    /// change anything: a write through it fails with [`is_read_only`], and the
+    /// caller does that work on the main connection instead.
+    pub fn open_reader(&self) -> Result<Self> {
+        let conn = Connection::open(&self.paths.database)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "query_only", "ON")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        register_functions(&conn, &self.sync_live)?;
+        Ok(Self { conn, paths: self.paths.clone(), sync_live: self.sync_live.clone(), sync_epoch: 0 })
     }
 
     /// Discover's history syncs like any browser's (0.92). Libraries from

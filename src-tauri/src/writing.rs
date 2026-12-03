@@ -11,7 +11,7 @@ use tbv_core::opds::{CatalogInput, CatalogView, OpdsFeed, OpdsFile};
 use tbv_core::servers::TempFolder;
 use tbv_core::writing::{WritingChapter, WritingDetails, WritingDraft, WritingProject, WritingProjectView};
 
-use crate::{imports, with_library, AppLibrary, CommandResult};
+use crate::{with_reader, imports, with_library, AppLibrary, CommandResult};
 
 /// Where books from catalogs wait for the import queue.
 pub fn downloads_dir(data_dir: &Path) -> PathBuf {
@@ -20,7 +20,7 @@ pub fn downloads_dir(data_dir: &Path) -> PathBuf {
 
 #[tauri::command]
 pub async fn catalogs(state: State<'_, AppLibrary>) -> CommandResult<Vec<CatalogView>> {
-    with_library(state, |library| library.catalogs()).await
+    with_reader(state, |library| library.catalogs()).await
 }
 
 #[tauri::command]
@@ -263,7 +263,7 @@ pub async fn save_writing_draft(app: tauri::AppHandle, state: State<'_, AppLibra
 
 #[tauri::command]
 pub async fn writing_drafts(state: State<'_, AppLibrary>, project_id: String) -> CommandResult<Vec<WritingDraft>> {
-    with_library(state, move |library| library.writing_drafts(&project_id)).await
+    with_reader(state, move |library| library.writing_drafts(&project_id)).await
 }
 
 #[tauri::command]
@@ -301,7 +301,7 @@ pub async fn set_writing_chapter_page(state: State<'_, AppLibrary>, id: String, 
 
 #[tauri::command]
 pub async fn custom_themes(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::custom_themes::CustomTheme>> {
-    with_library(state, |library| library.custom_themes()).await
+    with_reader(state, |library| library.custom_themes()).await
 }
 
 #[tauri::command]
@@ -316,7 +316,7 @@ pub async fn remove_custom_theme(state: State<'_, AppLibrary>, id: String) -> Co
 
 #[tauri::command]
 pub async fn reading_history(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::history::HistoryEntry>> {
-    with_library(state, |library| library.reading_history()).await
+    with_reader(state, |library| library.reading_history()).await
 }
 
 #[tauri::command]
