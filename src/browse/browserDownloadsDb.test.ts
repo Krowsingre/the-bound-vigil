@@ -121,3 +121,26 @@ it("fetches again, once, a book cut off by TBV closing", async () => {
   expect(db.api.downloadWebBook).toHaveBeenCalledTimes(1);
   second.stop();
 });
+
+it("reads again when this page changed something during a read, so an old read never wins", async () => {
+  const { stop, setDownloads } = await start();
+  await vi.waitFor(() => expect(db.api.downloadsList).toHaveBeenCalled());
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((done) => { release = done; });
+  db.api.downloadsList.mockImplementationOnce(async () => {
+    const stale = [...db.rows.values()].map((r) => ({ ...r }));
+    await gate;
+    return stale;
+  });
+  // A file waiting to be checked, then a read that will be slow.
+  db.rows.set("w5", { id: "w5", name: "Five.epub", state: "checking", path: "/d/w5/Five.epub", at: 5 });
+  db.engine("w6", { name: "Six.epub", state: "coming", at: 6 });
+  // Meanwhile this page saved it elsewhere.
+  await setDownloads((rows) => [...rows, { id: "w5", name: "Five.epub", state: "kept", asking: false, at: 5 }]);
+  release();
+  await vi.waitFor(() => expect(db.api.downloadsList.mock.calls.length).toBeGreaterThanOrEqual(3));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(db.api.browserDownloadKind).not.toHaveBeenCalled();
+  expect(db.rows.get("w5")?.state).toBe("kept");
+  stop();
+});

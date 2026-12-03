@@ -105,6 +105,8 @@ interface DownloadStore {
   writes?: Promise<void>;
   reloading?: Promise<void>;
   reloadAgain?: boolean;
+  /** Counts this page's changes, so a read that one overtook is read again. */
+  changed?: number;
   loaded?: boolean;
 }
 const host = workspaceHost as Window & { tbvDownloadStore?: DownloadStore };
@@ -151,6 +153,7 @@ const notify = () => listeners.forEach((listener) => listener());
 
 /** Writes to the database in order; a failed write is noted and the next goes on. */
 function queue(write: () => Promise<unknown>): Promise<void> {
+  store.changed = (store.changed ?? 0) + 1;
   const done = (store.writes ?? Promise.resolve()).then(write).then(() => undefined, (error: unknown) => console.warn("Couldn't save a download's change:", error));
   store.writes = done;
   return done;
@@ -219,13 +222,23 @@ function reload(toast?: (message: string) => void): Promise<void> {
   store.reloading = (async () => {
     do {
       store.reloadAgain = false;
-      await store.writes;
+      // Every change this page has made is written first.
+      for (let pending = store.writes; ; pending = store.writes) {
+        await pending;
+        if (pending === store.writes) break;
+      }
+      const changedBefore = store.changed ?? 0;
       let rows: Fetched[];
       try {
         rows = asRows(await api.downloadsList!());
       } catch (error) {
         console.warn("Couldn't read the downloads:", error);
         return;
+      }
+      // This page changed something while it read: what it read is already old, so read again.
+      if ((store.changed ?? 0) !== changedBefore) {
+        store.reloadAgain = true;
+        continue;
       }
       const before = store.downloads ?? [];
       const first = !store.loaded;
