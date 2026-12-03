@@ -179,7 +179,7 @@ export const setSelectionTo = (target, collapse) => {
     }
 }
 
-const getDirection = doc => {
+export const getDirection = doc => {
     const { defaultView } = doc
     const { writingMode, direction } = defaultView.getComputedStyle(doc.body)
     const vertical = writingMode === 'vertical-rl'
@@ -222,6 +222,8 @@ export class View {
     #vertical = false
     #rtl = false
     #column = true
+    // TBV: vertical text in scroll mode, as screen-high pages one under another
+    #stack = false
     #size
     #layout = {}
     constructor({ container, onExpand }) {
@@ -252,6 +254,16 @@ export class View {
     }
     get element() {
         return this.#element
+    }
+    // TBV: the page's writing mode changed (turnAcross): answers whether it did
+    readDirection() {
+        const doc = this.document
+        if (!doc?.body) return false
+        const { vertical, rtl } = getDirection(doc)
+        if (vertical === this.#vertical && rtl === this.#rtl) return false
+        this.#vertical = vertical
+        this.#rtl = rtl
+        return true
     }
     get document() {
         return this.#iframe.contentDocument
@@ -289,11 +301,26 @@ export class View {
         })
     }
     render(layout) {
-        if (!layout) return
+        // TBV: a chapter still loading is laid out once it has loaded
+        if (!layout || !this.document?.body) return
         this.#column = layout.flow !== 'scrolled'
+        this.#stack = false
         this.#layout = layout
         if (this.#column) this.columnize(layout)
+        else if (this.#vertical && layout.stack) this.#stackPages(layout)
         else this.scrolled(layout)
+    }
+    // TBV: vertical text (Japanese, Chinese) runs right to left in columns, so
+    // in a page that scrolls down it ran off the screen's sides and was cut
+    // (embre, 3 December). It's laid out as the paginator lays out its pages,
+    // each the screen's height, and they stack one under another to scroll
+    // through; the text inside reads as the book has it.
+    #stackPages({ width, height, margin, gap }) {
+        this.#column = true
+        this.#stack = true
+        this.columnize({ width, height, gap: margin * 2, columnWidth: height - margin * 2 })
+        setStylesImportant(this.document.documentElement, { 'padding': `${margin}px ${gap}px` })
+        this.expand()
     }
     scrolled({ gap, columnWidth, shift = 0 }) {
         const vertical = this.#vertical
@@ -330,7 +357,9 @@ export class View {
             ...(vertical
                 ? { 'width': `${width}px` }
                 : { 'height': `${height}px` }),
-            'padding': vertical ? `${gap / 2}px 0` : `0 ${gap / 2}px`,
+            // TBV: vertical text gets room at its sides too, so its first and
+            // last lines (and their ruby) aren't cut at the screen's edges
+            'padding': vertical ? `${gap / 2}px ${gap / 2}px` : `0 ${gap / 2}px`,
             'overflow': 'hidden',
             // force wrap long words
             'overflow-wrap': 'break-word',
@@ -386,14 +415,15 @@ export class View {
             const expandedSize = pageCount * this.#size
             this.#element.style.padding = '0'
             this.#iframe.style[side] = `${expandedSize}px`
-            this.#element.style[side] = `${expandedSize + this.#size * 2}px`
+            // TBV: stacked pages (#stackPages) have no page before and after to turn to.
+            this.#element.style[side] = `${expandedSize + (this.#stack ? 0 : this.#size * 2)}px`
             this.#iframe.style[otherSide] = '100%'
             this.#element.style[otherSide] = '100%'
             documentElement.style[side] = `${this.#size}px`
             if (this.#overlayer) {
                 this.#overlayer.element.style.margin = '0'
                 this.#overlayer.element.style.left = this.#vertical ? '0' : `${this.#size}px`
-                this.#overlayer.element.style.top = this.#vertical ? `${this.#size}px` : '0'
+                this.#overlayer.element.style.top = this.#vertical && !this.#stack ? `${this.#size}px` : '0'
                 this.#overlayer.element.style[side] = `${expandedSize}px`
                 this.#overlayer.redraw()
             }
@@ -783,6 +813,14 @@ export class Paginator extends HTMLElement {
             rtl: this.#rtl,
         }))
         this.#scrollToAnchor(this.#anchor)
+    }
+    // TBV: a translation turned the page's text across (or back): laid out again for it
+    refreshDirection() {
+        if (!this.#view?.readDirection()) return
+        const { vertical, rtl } = getDirection(this.#view.document)
+        this.#vertical = vertical
+        this.#rtl = rtl
+        this.render()
     }
     get scrolled() {
         return this.getAttribute('flow') === 'scrolled'

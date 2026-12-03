@@ -337,8 +337,9 @@ impl Imports {
 
     /// Books sent with Grimoire. One sync already brought, but only as far
     /// as the cloud, keeps the copy that came, so it isn't downloaded again.
-    pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>) -> usize {
-        self.enqueue(app, library, sources, None, true, None, None, None)
+    /// From another TBV, each keeps the details `sent` with it (embre, 3 December).
+    pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, sent: Option<Arc<tbv_core::sent::SentBooks>>) -> usize {
+        self.enqueue_with(app, library, sources, None, true, None, None, None, sent)
     }
 
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {

@@ -53,6 +53,32 @@ export function swapText(doc: Document, blocks: string[] | null | undefined): bo
   return changed;
 }
 
+/** Whether a language reads across the page: everything but Japanese and Chinese,
+ *  which books also print in columns down the page. */
+export const writesAcross = (into: string) => !/^(ja|zh)\b/i.test(into);
+
+const ACROSS_ID = "tbv-across";
+/**
+ * A translation out of a book printed in columns down the page (Japanese,
+ * Chinese) reads across, left to right, as its own language does (embre,
+ * 3 December); the book's own text keeps its columns. Answers whether the
+ * page changed, so it's laid out again.
+ */
+export function turnAcross(doc: Document, on: boolean): boolean {
+  const had = doc.getElementById(ACROSS_ID);
+  if (on === !!had) return false;
+  if (!on) {
+    had?.remove();
+    return true;
+  }
+  const style = doc.createElement("style");
+  style.id = ACROSS_ID;
+  style.textContent =
+    "html, body, body * { writing-mode: horizontal-tb !important; -webkit-writing-mode: horizontal-tb !important; -epub-writing-mode: horizontal-tb !important; text-orientation: mixed !important; text-combine-upright: none !important; }";
+  (doc.head ?? doc.documentElement).append(style);
+  return true;
+}
+
 /** Languages a book can be translated into, by code. */
 export const INTO_LANGUAGES = [
   "en", "es", "fr", "de", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "uk", "ru", "tr", "el", "ar", "he", "hi", "id", "vi", "th", "ja", "ko", "zh-Hans", "zh-Hant",
