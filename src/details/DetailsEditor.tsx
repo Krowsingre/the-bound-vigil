@@ -107,6 +107,20 @@ export function numberInTitle(title: string): number | null {
 }
 
 /**
+ * Each book's number: the one typed for it, or one more than the book before
+ * (embre, 3 December: with books missing from a series, the numbers need
+ * gaps, like 1, 3, 4, 7). The first book counts from `start`.
+ */
+export function numbersFor(books: { id: string }[], start: number, typed: Record<string, string>): number[] {
+  let last = start - 1;
+  return books.map((book) => {
+    const own = Number((typed[book.id] ?? "").trim().replace(",", "."));
+    last = (typed[book.id] ?? "").trim() !== "" && Number.isFinite(own) && own >= 0 ? own : last + 1;
+    return last;
+  });
+}
+
+/**
  * The books in the order a starting number counts them. Titles compare with
  * their numbers as numbers ("Book 2" before "Book 10"); books with no number
  * or date go last, in the order chosen.
@@ -194,6 +208,8 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   const [startedPlaces, setStartedPlaces] = useState("[]");
   const [bulkName, setBulkName] = useState("");
   const [bulkStart, setBulkStart] = useState("");
+  /** Numbers typed for single books, so a series with books missing keeps its gaps. */
+  const [typedNumbers, setTypedNumbers] = useState<Record<string, string>>({});
   // The order a starting number counts in (embre, 2 December): chosen from the menu, or dragged by hand.
   const [numberOrder, setNumberOrder] = useState<NumberOrder>("title");
   const [handOrder, setHandOrder] = useState<string[] | null>(null);
@@ -290,6 +306,9 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
     });
   })();
 
+  const startNumber = Number(bulkStart.trim().replace(",", "."));
+  const numbers = Number.isFinite(startNumber) ? numbersFor(numbered, startNumber, typedNumbers) : [];
+
   const changes = (book: BookPreview): DetailChange[] => {
     if (many)
       return [...chosen].flatMap((field) => {
@@ -301,7 +320,15 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
           const start = typed ? Number(typed) : null;
           if (start !== null && (!Number.isFinite(start) || start < 0 || start >= 100_000))
             throw new Error("The starting number should be a number, like 1.");
-          const number = start === null ? null : start + numbered.findIndex((b) => b.id === book.id);
+          // A number typed for one book that isn't one is asked about, never quietly counted over.
+          const wrong = start === null ? undefined : numbered.find((b) => {
+            const raw = (typedNumbers[b.id] ?? "").trim().replace(",", ".");
+            if (!raw) return false;
+            const n = Number(raw);
+            return !Number.isFinite(n) || n < 0 || n >= 100_000;
+          });
+          if (wrong) throw new Error(`The number for “${wrong.title}” should be a number, like 3.`);
+          const number = start === null ? null : numbers[numbered.findIndex((b) => b.id === book.id)] ?? null;
           return placeChanges(bulkPlaces(book, name, number, modeOf("series") === "add"));
         }
         const v = values[field] ?? (isList(field) ? [] : "");
@@ -683,7 +710,25 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
                                 <span className="series-drag" data-drag-handle title="Drag to change the order" aria-hidden>
                                   <Icon name="menu" size={14} />
                                 </span>
-                                <span className="series-numbering-number">{formatNumber(Number(bulkStart.trim().replace(",", ".")) + i)}</span>
+                                <input
+                                  className="series-numbering-number"
+                                  inputMode="decimal"
+                                  autoComplete="off"
+                                  aria-label={`Number for “${book.title}”`}
+                                  title="Type a number to skip books you don't have; the ones after count on from it"
+                                  value={typedNumbers[book.id] ?? formatNumber(numbers[i] ?? 0)}
+                                  onPointerDown={(e) => e.stopPropagation()}
+                                  onFocus={(e) => e.currentTarget.select()}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setTypedNumbers((t) => ({ ...t, [book.id]: v }));
+                                    set("series", bulkName);
+                                  }}
+                                  onBlur={(e) => {
+                                    // Back to counting on when emptied.
+                                    if (!e.target.value.trim()) setTypedNumbers(({ [book.id]: _, ...rest }) => rest);
+                                  }}
+                                />
                                 <span className="series-numbering-title">{book.title}</span>
                                 <span className="series-numbering-moves">
                                   <button type="button" className="icon-btn" aria-label={`Move “${book.title}” up`} disabled={i === 0} onClick={() => {

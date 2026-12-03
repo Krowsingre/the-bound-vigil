@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookPreview } from "../api/types";
-import { numberInTitle, orderForNumbering } from "./DetailsEditor";
+import { numberInTitle, numbersFor, orderForNumbering } from "./DetailsEditor";
 
 const book = (id: string, title: string, seriesIndex: number | null = null) => ({ id, title, seriesIndex }) as unknown as BookPreview;
 
@@ -31,5 +31,14 @@ describe("the number in a title", () => {
     expect(numberInTitle("The Crown, Book Four")).toBe(4);
     expect(numberInTitle("Vol. 2.5: Between")).toBe(2.5);
     expect(numberInTitle("A Book of Days")).toBeNull();
+  });
+});
+
+describe("numbers with books missing from the series", () => {
+  it("counts on from a number typed for one book", () => {
+    const books = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
+    expect(numbersFor(books, 1, {})).toEqual([1, 2, 3, 4]);
+    expect(numbersFor(books, 1, { b: "3", d: "7" })).toEqual([1, 3, 4, 7]);
+    expect(numbersFor(books, 1, { a: "2.5", b: "" })).toEqual([2.5, 3.5, 4.5, 5.5]);
   });
 });
