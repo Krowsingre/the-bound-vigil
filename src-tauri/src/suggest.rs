@@ -8,7 +8,7 @@ use tauri::{AppHandle, Emitter, State};
 use tbv_core::library::Library;
 use tbv_core::suggest::Suggestion;
 
-use crate::{with_library, AppLibrary, CommandResult};
+use crate::{with_reader, with_library, AppLibrary, CommandResult};
 
 /// How many series' lists are looked up online each time.
 const SERIES_EACH_TIME: usize = 15;
@@ -42,12 +42,12 @@ pub fn start(library: Arc<Mutex<Library>>, app: AppHandle) {
 
 #[tauri::command]
 pub async fn suggestions(state: State<'_, AppLibrary>) -> CommandResult<Vec<Suggestion>> {
-    with_library(state, |library| library.suggestions()).await
+    with_reader(state, |library| library.suggestions()).await
 }
 
 #[tauri::command]
 pub async fn suggestion_count(state: State<'_, AppLibrary>) -> CommandResult<i64> {
-    with_library(state, |library| library.suggestion_count()).await
+    with_reader(state, |library| library.suggestion_count()).await
 }
 
 #[tauri::command]

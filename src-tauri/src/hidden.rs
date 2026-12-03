@@ -3,7 +3,7 @@
 
 use tauri::State;
 
-use crate::{with_library, AppLibrary, CommandResult};
+use crate::{with_reader, with_library, AppLibrary, CommandResult};
 
 #[tauri::command]
 pub async fn set_hidden(state: State<'_, AppLibrary>, book_ids: Vec<String>, hidden: bool) -> CommandResult<u32> {
@@ -12,7 +12,7 @@ pub async fn set_hidden(state: State<'_, AppLibrary>, book_ids: Vec<String>, hid
 
 #[tauri::command]
 pub async fn hidden_count(state: State<'_, AppLibrary>) -> CommandResult<u32> {
-    with_library(state, move |library| library.hidden_count()).await
+    with_reader(state, move |library| library.hidden_count()).await
 }
 
 #[tauri::command]
@@ -32,7 +32,7 @@ pub async fn series_here(
     kind: Option<tbv_core::model::ItemKind>,
     audio_type: Option<String>,
 ) -> CommandResult<tbv_core::browse::SeriesHere> {
-    with_library(state, move |library| library.series_here(kind, audio_type.as_deref())).await
+    with_reader(state, move |library| library.series_here(kind, audio_type.as_deref())).await
 }
 
 /// What the device can open the Hidden collection with besides the password:

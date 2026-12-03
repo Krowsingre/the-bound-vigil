@@ -71,7 +71,10 @@ use tbv_core::ereaders::{self, email};
 use tbv_core::sync::{SupabaseProject, SyncOverview};
 use tbv_core::{Library, LibraryPaths, SUPPORTED_FORMATS};
 
-pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>);
+/// The library: `.0` is the main connection, for everything that writes; `.1`
+/// reads only (embre, 3 December), so pages never wait while sync or an import
+/// holds the main one. See [`with_reader`].
+pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>, pub(crate) Arc<Mutex<Library>>);
 
 type CommandResult<T> = Result<T, String>;
 
@@ -91,9 +94,36 @@ where
     .map_err(|e| e.to_string())?
 }
 
+/// Runs `work` on the reading connection. Work that turns out to write
+/// (its first write fails there, so nothing has changed) runs again on the main
+/// one, so nothing is lost if a reading command ever starts writing.
+async fn with_reader<T, F>(state: State<'_, AppLibrary>, work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: Fn(&mut Library) -> tbv_core::Result<T> + Send + Sync + 'static,
+{
+    let reader = state.1.clone();
+    let writer = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let first = {
+            let mut guard = reader.lock().map_err(|_| "library is unavailable".to_string())?;
+            work(&mut guard)
+        };
+        match first {
+            Err(e) if tbv_core::library::is_read_only(&e) => {
+                let mut guard = writer.lock().map_err(|_| "library is unavailable".to_string())?;
+                work(&mut guard).map_err(|e| e.to_string())
+            }
+            other => other.map_err(|e| e.to_string()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn get_home(state: State<'_, AppLibrary>) -> CommandResult<HomeViewModel> {
-    with_library(state, |library| {
+    with_reader(state, |library| {
         let mut home = library.home()?;
         // With a sync going, so the circle doesn't turn green mid-sync.
         home.sync = sync::status(library, false);
@@ -105,12 +135,12 @@ async fn get_home(state: State<'_, AppLibrary>) -> CommandResult<HomeViewModel> 
 /// Which of these titles are already in the library, for Suggested reading.
 #[tauri::command]
 async fn owned_titles(state: State<'_, AppLibrary>, titles: Vec<String>) -> CommandResult<Vec<bool>> {
-    with_library(state, move |library| library.owned_titles(&titles)).await
+    with_reader(state, move |library| library.owned_titles(&titles)).await
 }
 
 #[tauri::command]
 async fn reading_goal(state: State<'_, AppLibrary>) -> CommandResult<Option<tbv_core::goal::ReadingGoal>> {
-    with_library(state, |library| library.reading_goal()).await
+    with_reader(state, |library| library.reading_goal()).await
 }
 
 #[tauri::command]
@@ -121,7 +151,7 @@ async fn set_reading_goal(state: State<'_, AppLibrary>, books: u32, period: Stri
 /// The kept lists (watch list, New in your series and the rest; see tbv-core kept.rs), by name.
 #[tauri::command]
 async fn kept_lists(state: State<'_, AppLibrary>) -> CommandResult<Vec<(String, String)>> {
-    with_library(state, |library| library.kept_lists()).await
+    with_reader(state, |library| library.kept_lists()).await
 }
 
 #[tauri::command]
@@ -131,7 +161,7 @@ async fn set_kept_list(state: State<'_, AppLibrary>, name: String, items: String
 
 #[tauri::command]
 async fn sanctum_links(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::sanctum_links::SanctumLink>> {
-    with_library(state, |library| library.sanctum_links()).await
+    with_reader(state, |library| library.sanctum_links()).await
 }
 
 #[tauri::command]
@@ -233,17 +263,17 @@ async fn get_library(
     state: State<'_, AppLibrary>,
     query: LibraryQuery,
 ) -> CommandResult<LibraryPage> {
-    with_library(state, move |library| library.library_page(&query)).await
+    with_reader(state, move |library| library.library_page(&query)).await
 }
 
 #[tauri::command]
 async fn get_collections(state: State<'_, AppLibrary>) -> CommandResult<Vec<CollectionPreview>> {
-    with_library(state, |library| library.collections(u32::MAX)).await
+    with_reader(state, |library| library.collections(u32::MAX)).await
 }
 
 #[tauri::command]
 async fn archive_series_pins(state: State<'_, AppLibrary>) -> CommandResult<Vec<String>> {
-    with_library(state, |library| library.archive_series_pins()).await
+    with_reader(state, |library| library.archive_series_pins()).await
 }
 
 #[tauri::command]
@@ -477,12 +507,12 @@ async fn audiobook(state: State<'_, AppLibrary>, book_id: String) -> CommandResu
 
 #[tauri::command]
 async fn read_along_timing(state: State<'_, AppLibrary>, ebook_id: String, audiobook_id: String) -> CommandResult<Option<String>> {
-    with_library(state, move |library| library.read_along_timing(&ebook_id, &audiobook_id)).await
+    with_reader(state, move |library| library.read_along_timing(&ebook_id, &audiobook_id)).await
 }
 
 #[tauri::command]
 async fn read_along_pieces(state: State<'_, AppLibrary>, ebook_id: String, audiobook_id: String) -> CommandResult<Vec<(i64, String)>> {
-    with_library(state, move |library| library.read_along_pieces(&ebook_id, &audiobook_id)).await
+    with_reader(state, move |library| library.read_along_pieces(&ebook_id, &audiobook_id)).await
 }
 
 #[tauri::command]
@@ -497,7 +527,7 @@ async fn clear_read_along_pieces(state: State<'_, AppLibrary>, ebook_id: String,
 
 #[tauri::command]
 async fn read_along_pairs(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::audio::ReadAlongPair>> {
-    with_library(state, move |library| library.read_along_pairs()).await
+    with_reader(state, move |library| library.read_along_pairs()).await
 }
 
 #[tauri::command]
@@ -543,7 +573,7 @@ async fn add_time(state: State<'_, AppLibrary>, day: String, kind: String, secon
 
 #[tauri::command]
 async fn time_spent(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::time_log::TimeSpent>> {
-    with_library(state, |library| library.time_spent()).await
+    with_reader(state, |library| library.time_spent()).await
 }
 
 #[tauri::command]
@@ -553,7 +583,7 @@ async fn link_ebook(state: State<'_, AppLibrary>, audiobook_id: String, ebook_id
 
 #[tauri::command]
 async fn audiobook_for_ebook(state: State<'_, AppLibrary>, ebook_id: String) -> CommandResult<Option<String>> {
-    with_library(state, move |library| library.audiobook_for_ebook(&ebook_id)).await
+    with_reader(state, move |library| library.audiobook_for_ebook(&ebook_id)).await
 }
 
 /// A cover found online, in place of the book's own (kept, for a reset).
@@ -569,7 +599,7 @@ async fn fetch_cover(state: State<'_, AppLibrary>, book_id: String, url: String)
 /// A book's covers in their groups, and the books inside it if it's an omnibus.
 #[tauri::command]
 async fn book_covers(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<tbv_core::covers::BookCovers> {
-    with_library(state, move |library| library.book_covers(&book_id)).await
+    with_reader(state, move |library| library.book_covers(&book_id)).await
 }
 
 /// A picture from this device as one more cover (shown straight away).
@@ -714,7 +744,7 @@ async fn apply_kindle(
 
 #[tauri::command]
 async fn kindle_summary(state: State<'_, AppLibrary>) -> CommandResult<tbv_core::kindle::KindleSummary> {
-    with_library(state, move |library| library.kindle_summary()).await
+    with_reader(state, move |library| library.kindle_summary()).await
 }
 
 #[tauri::command]
@@ -941,7 +971,7 @@ async fn get_annotations(
     state: State<'_, AppLibrary>,
     book_id: String,
 ) -> CommandResult<Vec<Annotation>> {
-    with_library(state, move |library| library.book_annotations(&book_id)).await
+    with_reader(state, move |library| library.book_annotations(&book_id)).await
 }
 
 #[tauri::command]
@@ -962,7 +992,7 @@ async fn get_setting(state: State<'_, AppLibrary>, key: String) -> CommandResult
     if tbv_core::data::is_secret_setting(&key) {
         return Err("That setting can't be read from here.".into());
     }
-    with_library(state, move |library| library.setting(&key)).await
+    with_reader(state, move |library| library.setting(&key)).await
 }
 
 #[tauri::command]
@@ -981,7 +1011,7 @@ async fn set_setting(
 async fn get_collections_overview(
     state: State<'_, AppLibrary>,
 ) -> CommandResult<CollectionsOverview> {
-    with_library(state, |library| library.collections_overview()).await
+    with_reader(state, |library| library.collections_overview()).await
 }
 
 #[tauri::command]
@@ -989,7 +1019,7 @@ async fn get_collection(
     state: State<'_, AppLibrary>,
     collection: CollectionRef,
 ) -> CommandResult<CollectionDetail> {
-    with_library(state, move |library| library.collection_detail(&collection)).await
+    with_reader(state, move |library| library.collection_detail(&collection)).await
 }
 
 #[tauri::command]
@@ -1005,7 +1035,7 @@ async fn count_rule_matches(
     state: State<'_, AppLibrary>,
     rules: tbv_core::rules::CollectionRules,
 ) -> CommandResult<u32> {
-    with_library(state, move |library| library.count_rule_matches(&rules)).await
+    with_reader(state, move |library| library.count_rule_matches(&rules)).await
 }
 
 #[tauri::command]
@@ -1104,12 +1134,12 @@ async fn collections_for_book(
     state: State<'_, AppLibrary>,
     book_id: String,
 ) -> CommandResult<Vec<String>> {
-    with_library(state, move |library| library.collections_for_book(&book_id)).await
+    with_reader(state, move |library| library.collections_for_book(&book_id)).await
 }
 
 #[tauri::command]
 async fn get_notes(state: State<'_, AppLibrary>, query: NotesQuery) -> CommandResult<NotesPage> {
-    with_library(state, move |library| library.notes_page(&query)).await
+    with_reader(state, move |library| library.notes_page(&query)).await
 }
 
 #[tauri::command]
@@ -1178,7 +1208,7 @@ async fn delete_note(
 
 #[tauri::command]
 async fn library_info(state: State<'_, AppLibrary>) -> CommandResult<LibraryInfo> {
-    with_library(state, |library| library.library_info()).await
+    with_reader(state, |library| library.library_info()).await
 }
 
 #[tauri::command]
@@ -1214,7 +1244,7 @@ async fn cover_accent(
     state: State<'_, AppLibrary>,
     book_id: String,
 ) -> CommandResult<Option<String>> {
-    with_library(state, move |library| library.cover_accent(&book_id)).await
+    with_reader(state, move |library| library.cover_accent(&book_id)).await
 }
 
 #[tauri::command]
@@ -1664,12 +1694,12 @@ async fn cover_on_view(state: State<'_, AppLibrary>, book_id: String) -> Command
 
 #[tauri::command]
 async fn all_tags(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::manage::TagCount>> {
-    with_library(state, |library| library.all_tags()).await
+    with_reader(state, |library| library.all_tags()).await
 }
 
 #[tauri::command]
 async fn detail_suggestions(state: State<'_, AppLibrary>, field: String) -> CommandResult<Vec<String>> {
-    with_library(state, move |library| library.detail_suggestions(&field)).await
+    with_reader(state, move |library| library.detail_suggestions(&field)).await
 }
 
 #[tauri::command]
@@ -1704,7 +1734,7 @@ async fn book_details(
     state: State<'_, AppLibrary>,
     book_id: String,
 ) -> CommandResult<tbv_core::details::BookDetails> {
-    with_library(state, move |library| library.book_details(&book_id)).await
+    with_reader(state, move |library| library.book_details(&book_id)).await
 }
 
 #[tauri::command]
@@ -1749,7 +1779,7 @@ async fn delete_now(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
 
 #[tauri::command]
 async fn deleted_books(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::manage::DeletedBook>> {
-    with_library(state, move |library| library.deleted_books()).await
+    with_reader(state, move |library| library.deleted_books()).await
 }
 
 #[tauri::command]
@@ -1810,7 +1840,7 @@ async fn keep_apart(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
 
 #[tauri::command]
 async fn book_files(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<Vec<tbv_core::model::BookFile>> {
-    with_library(state, move |library| library.book_files(&book_id)).await
+    with_reader(state, move |library| library.book_files(&book_id)).await
 }
 
 /// Offload inactive (Attunement): idle downloads, or with no `days` every one (Free up now).
@@ -1837,7 +1867,7 @@ async fn remove_download(state: State<'_, AppLibrary>, book_id: String) -> Comma
 /// What removing each book's download would free on this device, in bytes.
 #[tauri::command]
 async fn download_sizes(state: State<'_, AppLibrary>, book_ids: Vec<String>) -> CommandResult<std::collections::BTreeMap<String, u64>> {
-    with_library(state, move |library| library.download_sizes(&book_ids)).await
+    with_reader(state, move |library| library.download_sizes(&book_ids)).await
 }
 
 #[tauri::command]
@@ -2213,13 +2243,13 @@ pub(crate) fn search_series_online(library: &Arc<Mutex<Library>>, name: &str, au
 
 #[tauri::command]
 async fn series_review(state: State<'_, AppLibrary>, name: String) -> CommandResult<tbv_core::series::SeriesReview> {
-    with_library(state, move |library| library.series_review(&name)).await
+    with_reader(state, move |library| library.series_review(&name)).await
 }
 
 /// New in your series: several series at once, each reading only its own books.
 #[tauri::command]
 async fn series_news_review(state: State<'_, AppLibrary>, names: Vec<String>) -> CommandResult<Vec<Option<tbv_core::series::SeriesReview>>> {
-    with_library(state, move |library| Ok(library.series_news_review(&names))).await
+    with_reader(state, move |library| Ok(library.series_news_review(&names))).await
 }
 
 #[tauri::command]
@@ -2229,7 +2259,7 @@ async fn remove_listed_series_book(state: State<'_, AppLibrary>, name: String, k
 
 #[tauri::command]
 async fn favourite_series(state: State<'_, AppLibrary>) -> CommandResult<Vec<String>> {
-    with_library(state, |library| library.favourite_series()).await
+    with_reader(state, |library| library.favourite_series()).await
 }
 
 #[tauri::command]
@@ -2239,7 +2269,7 @@ async fn set_series_favourite(state: State<'_, AppLibrary>, name: String, favour
 
 #[tauri::command]
 async fn top_favourites(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::model::TopFavourite>> {
-    with_library(state, |library| library.top_favourites()).await
+    with_reader(state, |library| library.top_favourites()).await
 }
 
 #[tauri::command]
@@ -2642,7 +2672,14 @@ pub fn run() {
             app.manage(menu_popup::Showing::default());
             // Paired books and audiobooks lined up word by word, in the background.
             lining::start(app.handle(), library.clone(), data_dir.clone());
-            app.manage(AppLibrary(library));
+            // Reading gets its own connection; if it can't open, reads share the main one.
+            let reader = library
+                .lock()
+                .ok()
+                .and_then(|l| l.open_reader().ok())
+                .map(|r| Arc::new(Mutex::new(r)))
+                .unwrap_or_else(|| library.clone());
+            app.manage(AppLibrary(library, reader));
             app.manage(Arc::new(hardcover::Sends::default()));
             let imports = Arc::new(imports::Imports::default());
             app.manage(imports.clone());
