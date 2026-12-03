@@ -128,6 +128,90 @@ export function batches(texts: string[], engine: TranslateEngine): string[][] {
   return out;
 }
 
+/** Longest piece of text sent to Apple Translate at once, in characters. */
+export const APPLE_PIECE = 200;
+
+/**
+ * Cuts a long block into pieces at sentence ends (then at commas, then
+ * anywhere), each no longer than `most`. Apple Translate leaves out the end
+ * of a very long paragraph (embre, 2 December: a 560-character Chinese
+ * paragraph came back missing its last lines), so long blocks go a few
+ * sentences at a time and are put back together.
+ */
+export function splitText(text: string, most = APPLE_PIECE): string[] {
+  if (text.length <= most) return [text];
+  // Sentence ends, then commas and the like, then between words, then anywhere.
+  let parts = cutAfter([text], most, SENTENCE_END);
+  parts = cutAfter(parts, most, PAUSE);
+  parts = cutAfter(parts, most, SPACE);
+  parts = parts.flatMap((part) => {
+    const chars = Array.from(part);
+    const out: string[] = [];
+    for (let at = 0; at < chars.length; at += most) out.push(chars.slice(at, at + most).join(""));
+    return out;
+  });
+  // Small pieces back together, up to the most.
+  const out: string[] = [];
+  for (const part of parts) {
+    if (out.length && out[out.length - 1].length + part.length <= most) out[out.length - 1] += part;
+    else out.push(part);
+  }
+  return out;
+}
+
+const SENTENCE_END = new Set([..."。！？!?…."]);
+const PAUSE = new Set([..."，、；：,;:"]);
+const SPACE = new Set([..." \t\n\u00a0"]);
+const CLOSING = new Set([..."」』”’\"')）]"]);
+
+/** Cuts the parts longer than `most` just after each mark in `marks` (and any closing quotes and spaces after it). */
+function cutAfter(parts: string[], most: number, marks: Set<string>): string[] {
+  return parts.flatMap((part) => {
+    if (part.length <= most) return [part];
+    const out: string[] = [];
+    let start = 0;
+    let i = 0;
+    while (i < part.length) {
+      if (!marks.has(part[i])) {
+        i++;
+        continue;
+      }
+      let end = i + 1;
+      while (end < part.length && (marks.has(part[end]) || CLOSING.has(part[end]))) end++;
+      // A full stop counts only before a space ("3.5" and "e.g." stay whole).
+      if (part[i] === "." && end < part.length && !/\s/.test(part[end])) {
+        i = end;
+        continue;
+      }
+      while (end < part.length && /\s/.test(part[end])) end++;
+      out.push(part.slice(start, end));
+      start = i = end;
+    }
+    if (start < part.length) out.push(part.slice(start));
+    return out;
+  });
+}
+
+/** What goes between a block's translated pieces: nothing in Chinese and Japanese, else a space. */
+export const pieceGap = (into: string) => (/^(zh|ja)\b/i.test(into) ? "" : " ");
+
+/** Translates texts with Apple, long ones a few sentences at a time. */
+async function appleInPieces(texts: string[], from: string, into: string): Promise<string[]> {
+  const pieces = texts.map((text) => splitText(text));
+  const flat = pieces.flat();
+  const out: string[] = [];
+  for (const batch of batches(flat, "apple")) {
+    const translated = await api.appleTranslate!(batch, from, into);
+    out.push(...batch.map((t, i) => translated[i] ?? t));
+  }
+  let at = 0;
+  return pieces.map((list) => {
+    const joined = out.slice(at, at + list.length).map((t) => t.trim()).filter(Boolean).join(pieceGap(into));
+    at += list.length;
+    return joined;
+  });
+}
+
 interface Section {
   createDocument?: () => Promise<Document> | Document;
 }
@@ -169,9 +253,12 @@ export async function translateBook({
     const texts = doc ? textBlocks(doc).map(blockText) : [];
     const out: string[] = [];
     // A section once begun is finished and kept, so nothing paid for is lost on Pause.
-    for (const batch of batches(texts, engine)) {
-      const translated = engine === "apple" ? await api.appleTranslate!(batch, fromCode, into) : await api.aiTranslate!(batch, fromName, intoName);
-      out.push(...batch.map((t, i) => translated[i] ?? t));
+    if (engine === "apple") out.push(...(await appleInPieces(texts, fromCode, into)));
+    else {
+      for (const batch of batches(texts, engine)) {
+        const translated = await api.aiTranslate!(batch, fromName, intoName);
+        out.push(...batch.map((t, i) => translated[i] ?? t));
+      }
     }
     await api.saveTranslation!(bookId, engine, into, index, out, total, name);
     done.add(index);

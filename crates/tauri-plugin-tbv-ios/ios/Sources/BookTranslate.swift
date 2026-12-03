@@ -31,10 +31,13 @@ private struct BatchTranslator: View {
         do {
           let requests = texts.enumerated().map { TranslationSession.Request(sourceText: $0.element, clientIdentifier: String($0.offset)) }
           let responses = try await session.translations(from: requests)
-          var out = texts
+          // A text can come back in more than one response; every part is
+          // kept, in order, so nothing at the end of a long one is lost.
+          var parts = [[String]](repeating: [], count: texts.count)
           for response in responses {
-            if let id = response.clientIdentifier, let at = Int(id), at < out.count { out[at] = response.targetText }
+            if let id = response.clientIdentifier, let at = Int(id), at < parts.count { parts[at].append(response.targetText) }
           }
+          let out = texts.enumerated().map { parts[$0.offset].isEmpty ? $0.element : parts[$0.offset].joined(separator: " ") }
           done(out, nil)
         } catch {
           done(nil, error.localizedDescription)

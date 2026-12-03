@@ -27,6 +27,17 @@ pub struct TranslationState {
     pub sections: i64,
 }
 
+/// Apple translations kept before this were sent a whole paragraph at a time,
+/// and Apple left out the end of long ones (embre, 2 December), so they're
+/// made again, a few sentences at a time.
+const APPLE_WHOLE_BEFORE: &str = "2026-12-03T00:00:00.000Z";
+
+/// The rows still counted, with the date above as parameter `at`: every AI
+/// one, and Apple ones made since sentences went separately.
+fn still_good(at: usize) -> String {
+    format!("(engine <> 'apple' OR updated_at >= ?{at})")
+}
+
 fn engine_ok(engine: &str) -> Result<()> {
     match engine {
         "apple" | "ai" => Ok(()),
@@ -69,19 +80,20 @@ impl Library {
     pub fn translated_sections(&self, book_id: &str, engine: &str, lang: &str) -> Result<Vec<i64>> {
         let mut statement = self
             .conn
-            .prepare("SELECT section FROM book_translations WHERE book_id = ?1 AND engine = ?2 AND lang = ?3 ORDER BY section")?;
-        let list = statement.query_map(params![book_id, engine, lang], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            .prepare(&format!("SELECT section FROM book_translations WHERE book_id = ?1 AND engine = ?2 AND lang = ?3 AND {} ORDER BY section", still_good(4)))?;
+        let list = statement.query_map(params![book_id, engine, lang, APPLE_WHOLE_BEFORE], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         Ok(list)
     }
 
     /// Every translation of a book, made or started.
     pub fn book_translations(&self, book_id: &str) -> Result<Vec<TranslationState>> {
-        let mut statement = self.conn.prepare(
+        let mut statement = self.conn.prepare(&format!(
             "SELECT engine, lang, MAX(name), COUNT(*), MAX(sections) FROM book_translations
-             WHERE book_id = ?1 GROUP BY engine, lang ORDER BY engine, lang",
-        )?;
+             WHERE book_id = ?1 AND {} GROUP BY engine, lang ORDER BY engine, lang",
+            still_good(2)
+        ))?;
         let list = statement
-            .query_map(params![book_id], |r| {
+            .query_map(params![book_id, APPLE_WHOLE_BEFORE], |r| {
                 Ok(TranslationState { engine: r.get(0)?, lang: r.get(1)?, name: r.get(2)?, done: r.get(3)?, sections: r.get(4)? })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -108,6 +120,20 @@ mod tests {
         assert_eq!((states[0].done, states[0].sections, states[0].name.as_str()), (2, 3, "Claude"));
         assert!(library.save_translation("b1", "other", "en", 0, &[], 3, "").is_err());
         assert!(library.save_translation("b1", "ai", "en", 3, &[], 3, "").is_err());
+    }
+
+    /// Apple translations from before long paragraphs went a few sentences at a time are made again.
+    #[test]
+    fn old_apple_translations_are_made_again() {
+        let (_dir, library) = open_temp_library();
+        library.save_translation("b1", "apple", "en", 0, &["Old".into()], 2, "Apple").unwrap();
+        library.save_translation("b1", "apple", "en", 1, &["New".into()], 2, "Apple").unwrap();
+        library.save_translation("b1", "ai", "en", 0, &["Kept".into()], 2, "Claude").unwrap();
+        library.conn.execute("UPDATE book_translations SET updated_at = '2026-12-01T10:00:00.000Z' WHERE section = 0", []).unwrap();
+        assert_eq!(library.translated_sections("b1", "apple", "en").unwrap(), vec![1]);
+        assert_eq!(library.translated_sections("b1", "ai", "en").unwrap(), vec![0]);
+        let states = library.book_translations("b1").unwrap();
+        assert_eq!(states.iter().map(|s| (s.engine.as_str(), s.done)).collect::<Vec<_>>(), vec![("ai", 1), ("apple", 1)]);
     }
 
     /// Translations stay on the device that made them (embre, 30 November).
