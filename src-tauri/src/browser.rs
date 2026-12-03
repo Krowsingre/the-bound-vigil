@@ -2981,7 +2981,7 @@ pub async fn download_web_book(
         if let Ok(mut waiting) = WAITING_TURN.lock() {
             waiting.push(id.clone());
         }
-        let (fetch_url, fetch_title, fetch_folder, watched, leftover) = (url.clone(), title.clone(), folder.clone(), folder.clone(), folder.clone());
+        let (fetch_url, fetch_title, fetch_folder, watched) = (url.clone(), title.clone(), folder.clone(), folder.clone());
         let ran = crate::stops::run_in_turn(
             &format!("web:{id}"),
             &WEB_TURNS,
@@ -2989,9 +2989,8 @@ pub async fn download_web_book(
             || not_waiting(&id),
             move || tbv_core::opds::download_progress(&watched).map(|(received, _)| received),
             move || tbv_core::opds::download_book(&fetch_url, &fetch_title, &fetch_folder),
-            move || {
-                let _ = std::fs::remove_dir_all(leftover);
-            },
+            // A transfer given up on stops writing; its folder may be the next try's.
+            || (),
         );
         not_waiting(&id);
         match ran {

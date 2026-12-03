@@ -362,3 +362,23 @@ fn a_site_that_cant_send_part_of_a_file_sends_it_all_again() {
     let file = download_book(&url, "Ash", dir.path()).unwrap();
     assert_eq!(fs::read(&file).unwrap(), b"PK0123456789");
 }
+
+#[test]
+fn a_try_given_up_on_leaves_the_next_trys_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(PART_FILE), b"PK01").unwrap();
+    fs::write(dir.path().join(PART_NOTE), b"{}").unwrap();
+    let (address, _asked) = serve_file(2, true);
+    let url = format!("{address}/book.epub");
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    assert!(crate::stop::watching(flag, || download_book(&url, "Ash", dir.path())).is_err());
+    assert_eq!(fs::read(dir.path().join(PART_FILE)).unwrap(), b"PK01");
+    assert_eq!(fs::read(dir.path().join(PART_NOTE)).unwrap(), b"{}");
+}
+
+#[test]
+fn a_partial_answer_says_how_big_the_whole_file_is() {
+    assert_eq!(super::content_range_total(Some("bytes 4-11/12")), Some(12));
+    assert_eq!(super::content_range_total(Some("bytes 4-11/*")), None);
+    assert_eq!(super::content_range_start(Some("bytes 4-11/12")), Some(4));
+}
