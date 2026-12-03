@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BookPreview } from "../api/types";
-import { viewCompendium } from "./compendiumView";
+import { savedSort, viewCompendium } from "./compendiumView";
 
 const book = (id: string, extra: Partial<BookPreview>): BookPreview =>
   ({
@@ -45,9 +45,26 @@ describe("filtering and sorting a compendium", () => {
   it("sorts", () => {
     expect(ids(viewCompendium(books, "", "all", "title"))).toEqual(["Dracula", "Émile", "Persuasion"]);
     expect(ids(viewCompendium(books, "", "all", "author"))).toEqual(["Persuasion", "Émile", "Dracula"]);
-    expect(ids(viewCompendium(books, "", "all", "added"))).toEqual(["Persuasion", "Dracula", "Émile"]);
-    expect(ids(viewCompendium(books, "", "all", "opened"))).toEqual(["Dracula", "Émile", "Persuasion"]);
+    expect(ids(viewCompendium(books, "", "all", "recently_added"))).toEqual(["Persuasion", "Dracula", "Émile"]);
+    expect(ids(viewCompendium(books, "", "all", "recently_opened"))).toEqual(["Dracula", "Émile", "Persuasion"]);
     expect(ids(viewCompendium(books, "", "all", "progress"))).toEqual(["Dracula", "Persuasion", "Émile"]);
     expect(ids(viewCompendium(books, "", "all", "rating"))).toEqual(["Persuasion", "Dracula", "Émile"]);
+  });
+
+  it("sorts by the Archive's series, genre and language too, with books that have none last", () => {
+    const more = [
+      book("Persuasion", { series: null, genres: ["Romance"], language: "en" }),
+      book("Émile", { series: "Treatises", seriesIndex: 2, genres: [], language: "fr" }),
+      book("Dracula", { series: "Treatises", seriesIndex: 1, genres: ["Gothic"], language: null }),
+    ];
+    expect(ids(viewCompendium(more, "", "all", "series"))).toEqual(["Dracula", "Émile", "Persuasion"]);
+    expect(ids(viewCompendium(more, "", "all", "genre"))).toEqual(["Dracula", "Persuasion", "Émile"]);
+    expect(ids(viewCompendium(more, "", "all", "language"))).toEqual(["Persuasion", "Émile", "Dracula"]);
+  });
+
+  it("reads a sort saved under its old name", () => {
+    localStorage.setItem("tbv.compendium.sort", JSON.stringify({ c1: "added" }));
+    expect(savedSort("c1")).toBe("recently_added");
+    localStorage.clear();
   });
 });
