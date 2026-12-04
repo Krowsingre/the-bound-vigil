@@ -13,17 +13,21 @@ import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { authorLine, hashOf } from "../lib/format";
 import { useNarrow } from "../lib/useNarrow";
+import { useOnlineCover } from "../lib/onlineCover";
 import { missingMenu } from "../library/missingMenu";
 import { ignoreSeriesNews, newsId, useLiveSeriesNews, type SeriesNews } from "../library/seriesCheck";
 import { Section } from "./Section";
 import { useSideScroll } from "./useSideScroll";
 
 export function NewsCover({ book, count }: { book: SeriesNews; count?: number }) {
-  const [failed, setFailed] = useState(false);
+  // A cover in full, the book's own or one found online (embre, 4 December), not faded.
+  // Every picture that didn't load, so none is tried again and again.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const url = useOnlineCover(book.title, book.authors, book.coverUrl && !failed.has(book.coverUrl) ? book.coverUrl : null);
   return (
-    <div className="cover cover-m missing-cover">
-      {book.coverUrl && !failed ? (
-        <img className="private-picture" src={book.coverUrl} alt="" draggable={false} onError={() => setFailed(true)} />
+    <div className="cover cover-m news-cover">
+      {url && !failed.has(url) ? (
+        <img className="private-picture" src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed((was) => new Set(was).add(url))} />
       ) : (
         <div className="cover-generated" style={{ background: CLOTH[hashOf(book.series + book.key) % CLOTH.length] }}>
           <span className="cover-title">{book.title}</span>

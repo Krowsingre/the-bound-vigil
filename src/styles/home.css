@@ -669,7 +669,8 @@
 }
 
 .home-desk > .hero,
-.home-desk > .section {
+.home-desk > .section,
+.home-fold-body > .section {
   position: relative;
   padding: 20px 22px;
   border: 1px solid var(--border);
@@ -689,8 +690,76 @@
 }
 
 .home-desk > .series-news,
-.home-desk > .home-news-split {
+.home-desk > .home-news-split,
+.home-fold-body > .home-news-split {
   grid-column: span 12;
+}
+
+/* Two of Sanctum's rows fold on a computer, closed at first (embre, 4 December):
+   Suggested reading with the Compendium, and Missing from your library with Coming
+   soon. The whole row folds; the bar says what's in it. */
+.home-desk > .home-fold {
+  grid-column: span 12;
+  min-width: 0;
+}
+
+.home-fold-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.home-fold-head > svg {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 160ms ease;
+}
+
+.home-fold.is-open .home-fold-head > svg {
+  transform: rotate(90deg);
+}
+
+.home-fold-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 18px;
+  min-width: 0;
+}
+
+.home-fold-count {
+  margin-left: 8px;
+  color: var(--text-muted);
+  font: 400 12px/1 var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+@media (hover: hover) {
+  .home-fold-head:hover {
+    background: var(--surface-raised, var(--surface));
+  }
+
+  .home-fold-head:hover > svg {
+    color: var(--text);
+  }
+}
+
+.home-fold-body {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
 }
 
 /* Missing from your library and Coming soon share the bottom stripe, half each; one alone
@@ -730,11 +799,11 @@
   grid-column: span 3;
 }
 
-.home-desk > .suggested {
+.home-fold-body > .suggested {
   grid-column: span 5;
 }
 
-.home-desk > .compendium-row {
+.home-fold-body > .compendium-row {
   grid-column: span 7;
 }
 
@@ -1171,18 +1240,20 @@
   }
 
   .home-desk > .in-progress {
-    grid-column: span 6;
+    grid-column: span 12;
     order: 3;
   }
 
-  .home-desk > .suggested {
-    grid-column: span 6;
+  .home-desk > .home-fold {
     order: 4;
   }
 
-  .home-desk > .compendium-row {
+  .home-fold-body > .suggested {
     grid-column: span 12;
-    order: 5;
+  }
+
+  .home-fold-body > .compendium-row {
+    grid-column: span 12;
   }
 
   .home-desk .hero-cover .cover-l {
@@ -1204,7 +1275,8 @@
 /* Below that the side by side cards would be squeezed: one to a row. */
 @media (max-width: 1060px) {
   .home-desk > .section,
-  .home-desk > .hero {
+  .home-desk > .hero,
+  .home-fold-body > .section {
     grid-column: span 12 !important;
   }
 }

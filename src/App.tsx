@@ -587,6 +587,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection({ kind: "series_news" });
     setRoute("collections");
   }, []);
+  const openWatchNews = useCallback(() => {
+    setOpenCollection({ kind: "watch_news" });
+    setRoute("collections");
+  }, []);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   // What's in the book folder is read once on opening TBV and on coming back to
@@ -931,6 +935,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
                 setOpenCollection(ref);
                 setRoute("collections");
               }}
+              onOpenWatchNews={openWatchNews}
               onOpenCollection={showCollection}
             />
           ) : route === "library" ? (

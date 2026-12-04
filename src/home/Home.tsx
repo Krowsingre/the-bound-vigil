@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { CollectionRef, HomeViewModel, SmartKind } from "../api/types";
@@ -20,6 +20,8 @@ import { ResumeHero } from "./ResumeHero";
 import { SuggestedReading } from "./SuggestedReading";
 import { SeriesNewsRow } from "./SeriesNewsRow";
 import { WatchNewsRow } from "./WatchNewsRow";
+import { useLiveSeriesNews } from "../library/seriesCheck";
+import { useWatch } from "../library/watchList";
 import { openInDiscover } from "../browse/discoverQueue";
 import { useAppSettings } from "../settings/appSettings";
 
@@ -36,6 +38,7 @@ export function Home({
   onOpenBook,
   onOpenCompendium,
   onOpenSeriesNews,
+  onOpenWatchNews,
   onOpenCollection,
   onOpenRef,
 }: {
@@ -51,6 +54,7 @@ export function Home({
   onOpenCompendium: (kind: SmartKind) => void;
   /** The New in your series smart compendium. */
   onOpenSeriesNews?: () => void;
+  onOpenWatchNews?: () => void;
   /** Opens one of your collections. */
   onOpenCollection: (id: string) => void;
   /** Opens any compendium, such as another device's. */
@@ -61,6 +65,9 @@ export function Home({
   const activityHidden = useAppSettings().settings.privacy.hideActivity;
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [reload, setReload] = useState(0);
+  // For the folded rows' bars: how many books each half holds.
+  const missingCount = useLiveSeriesNews().shown.length;
+  const comingCount = useWatch().news.length;
   const toast = useToast();
   // A phone's top bar holds the reading goal in the search box's place.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -159,14 +166,28 @@ export function Home({
         {recent}
         {inProgress}
         {sigils}
-        <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
-        <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
+        {/* Suggested reading with the Compendium, one row that folds (embre, 4 December). */}
+        <SanctumFold id="suggested" names={[{ name: "Suggested reading" }, { name: "Compendium" }]}>
+          <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
+          <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
+        </SanctumFold>
         {/* A stripe under Suggested reading and Compendium (embre, 2 December), split
-            with the watch news (embre, 3 December); either one alone takes it all. */}
-        <div className="home-news-split">
-          {seriesNews}
-          <WatchNewsRow onOpenLink={openLink} />
-        </div>
+            with the watch news (embre, 3 December); either one alone takes it all.
+            It folds as one row too (embre, 4 December). */}
+        {(missingCount > 0 || comingCount > 0) && (
+          <SanctumFold
+            id="news"
+            names={[
+              ...(missingCount ? [{ name: "Missing from your library", count: missingCount }] : []),
+              ...(comingCount ? [{ name: "Coming soon", count: comingCount }] : []),
+            ]}
+          >
+            <div className="home-news-split">
+              {seriesNews}
+              <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
+            </div>
+          </SanctumFold>
+        )}
       </div>
     );
 
@@ -183,8 +204,57 @@ export function Home({
       </div>
       <div className="home-sigils">{sigils}</div>
       {seriesNews}
-      <WatchNewsRow onOpenLink={openLink} />
+      <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
       {activity}
+    </div>
+  );
+}
+
+const FOLDS_KEY = "tbv.sanctum.folds";
+
+function foldsOpen(): Record<string, boolean> {
+  try {
+    return JSON.parse(localStorage.getItem(FOLDS_KEY) ?? "{}") as Record<string, boolean>;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * One of Sanctum's rows on a computer, folded to a bar that names what's in it
+ * until opened (embre, 4 December: closed at first). Open or closed is kept on
+ * this computer.
+ */
+function SanctumFold({ id, names, children }: { id: string; names: { name: string; count?: number }[]; children: ReactNode }) {
+  const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(FOLDS_KEY, JSON.stringify({ ...foldsOpen(), [id]: next }));
+    } catch {
+      // Not kept: it opens closed next time.
+    }
+  };
+  const bodyId = `sanctum-fold-${id}`;
+  return (
+    <div className={`home-fold${open ? " is-open" : ""}`}>
+      <button type="button" className="home-fold-head" aria-expanded={open} aria-controls={bodyId} onClick={toggle} title={open ? "Fold this row" : "Show this row"}>
+        <Icon name="chevronRight" size={16} />
+        <span className="home-fold-names">
+          {names.map((n) => (
+            <span key={n.name} className="section-title">
+              {n.name}
+              {n.count !== undefined && <span className="home-fold-count">{n.count}</span>}
+            </span>
+          ))}
+        </span>
+      </button>
+      {open && (
+        <div id={bodyId} className="home-fold-body">
+          {children}
+        </div>
+      )}
     </div>
   );
 }

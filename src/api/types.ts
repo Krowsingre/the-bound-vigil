@@ -1284,7 +1284,7 @@ export type CollectionRef =
 
 /** What the Compendium page can open: a collection, or New in your series (books
  *  found online that aren't in the library, seriesCheck.ts), which lives in the app. */
-export type CompendiumRef = CollectionRef | { kind: "series_news" };
+export type CompendiumRef = CollectionRef | { kind: "series_news" } | { kind: "watch_news" };
 
 export interface CollectionDetail {
   collection: CollectionSummary | null;

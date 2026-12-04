@@ -22,7 +22,10 @@ import { bookCount, deviceInfo, sameRef, SMART_INFO } from "./collectionInfo";
 import { Badge } from "./badges";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
+import { openInDiscover } from "../browse/discoverQueue";
 import { SERIES_NEWS_INFO, SeriesNewsView } from "./SeriesNewsView";
+import { WATCH_NEWS_INFO, WatchNewsView } from "./WatchNewsView";
+import { useWatch } from "../library/watchList";
 import { useLiveSeriesNews } from "../library/seriesCheck";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
 import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
@@ -152,6 +155,7 @@ export function Collections({
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<CollectionRef | null>(null);
   const { shown: seriesNews } = useLiveSeriesNews(refreshKey);
+  const { news: watchNews } = useWatch();
   const [tab, setTab] = useState<Tab>("all");
   const [side, setSide] = useState<Side>(() => (readStored(SIDE_KEY) === "series" ? "series" : "compendiums"));
   const [smartFolded, setSmartFolded] = useState(() => readStored(SMART_FOLDED_KEY) !== "0");
@@ -516,6 +520,21 @@ export function Collections({
   if (open?.kind === "series_news")
     return <SeriesNewsView onBack={() => onOpen(null)} onOpenSeries={(name) => onOpen({ kind: "series", name })} />;
 
+  if (open?.kind === "watch_news")
+    return (
+      <WatchNewsView
+        onBack={() => onOpen(null)}
+        onOpenLink={
+          onDiscover
+            ? (url) => {
+                onDiscover();
+                openInDiscover(url);
+              }
+            : undefined
+        }
+      />
+    );
+
   if (open)
     return (
       <>
@@ -700,6 +719,18 @@ export function Collections({
                       <span className="smart-text">
                         <span className="smart-name">{SERIES_NEWS_INFO.name}</span>
                         <span className="smart-count">{bookCount(seriesNews.length)}</span>
+                      </span>
+                    </button>
+                  </li>
+                )}
+                {/* Coming soon too, while it holds books (embre, 4 December). */}
+                {watchNews.length > 0 && (
+                  <li>
+                    <button type="button" className="smart-card" onClick={() => onOpen({ kind: "watch_news" })} title={WATCH_NEWS_INFO.description}>
+                      <Badge name={WATCH_NEWS_INFO.badge} size={20} />
+                      <span className="smart-text">
+                        <span className="smart-name">{WATCH_NEWS_INFO.name}</span>
+                        <span className="smart-count">{bookCount(watchNews.length)}</span>
                       </span>
                     </button>
                   </li>
