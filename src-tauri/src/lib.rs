@@ -1014,6 +1014,13 @@ async fn set_setting(
     with_library(state, move |library| library.set_setting(&key, &value)).await
 }
 
+/// Reads TBV's book folder once and brings this device's list of the books
+/// it holds up to date. True when it changed, so the pages show it.
+#[tauri::command]
+async fn note_downloads(state: State<'_, AppLibrary>) -> CommandResult<bool> {
+    with_library(state, |library| library.note_downloads()).await
+}
+
 #[tauri::command]
 async fn get_collections_overview(
     state: State<'_, AppLibrary>,
@@ -3157,6 +3164,7 @@ pub fn run() {
             get_setting,
             set_setting,
             get_collections_overview,
+            note_downloads,
             get_collection,
             create_collection,
             count_rule_matches,

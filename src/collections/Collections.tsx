@@ -16,7 +16,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { CollectionCard, PinnedCard, SeriesCard, SmartCard } from "./CollectionCards";
 import { CollectionEditor } from "./CollectionEditor";
-import { bookCount, sameRef, SMART_INFO } from "./collectionInfo";
+import { bookCount, deviceInfo, sameRef, SMART_INFO } from "./collectionInfo";
 import { Badge } from "./badges";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
@@ -641,6 +641,20 @@ export function Collections({
                       reorder={reorderSmart(s.kind)}
                       // With the side panel, one click shows a smart compendium there and a
                       // double-click opens it; your own collections open on one click (embre, 21 November).
+                      onSelect={() => (wide ? setSelected(ref) : pick(ref))}
+                      onOpen={() => onOpen(ref)}
+                    />
+                  );
+                })}
+                {/* Each other computer and phone, after Read (embre, 4 December). */}
+                {(overview?.devices ?? []).map((d) => {
+                  const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
+                  return (
+                    <SmartCard
+                      key={`device:${d.id}`}
+                      smart={d}
+                      info={deviceInfo(ref)}
+                      selected={isSel(ref)}
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
                       onOpen={() => onOpen(ref)}
                     />

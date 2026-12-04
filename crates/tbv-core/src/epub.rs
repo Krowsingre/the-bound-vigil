@@ -117,12 +117,24 @@ impl Collections {
 }
 
 pub fn read_epub_metadata(path: &Path) -> Result<BookMetadata> {
-    let mut archive =
-        ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?;
+    let archive = ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?;
+    match metadata_from(archive) {
+        // Some EPUBs have extra data in their zip headers that this reader
+        // refuses but Calibre and the book reader read past (embre's "Legend
+        // of Ahya", 4 December): read from a clean copy made in memory.
+        Err(Error::BadBook(_)) => match loose::rebuilt(path) {
+            Ok(Some(clean)) => {
+                let archive = ZipArchive::new(std::io::Cursor::new(clean)).map_err(|e| Error::BadBook(e.to_string()))?;
+                metadata_from(archive)
+            }
+            _ => metadata_from(ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?),
+        },
+        other => other,
+    }
+}
 
-    let container = read_entry(&mut archive, "META-INF/container.xml")?;
-    let opf_path = find_rootfile(&container)
-        .ok_or_else(|| Error::BadBook("the EPUB has no package file".into()))?;
+fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<BookMetadata> {
+    let opf_path = package_path(&mut archive)?;
     let opf = read_entry(&mut archive, &opf_path)?;
 
     let mut metadata = BookMetadata::default();
@@ -316,13 +328,113 @@ pub fn pack_folder(folder: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read_entry(archive: &mut ZipArchive<File>, name: &str) -> Result<Vec<u8>> {
+fn read_entry<R: Read + std::io::Seek>(archive: &mut ZipArchive<R>, name: &str) -> Result<Vec<u8>> {
     let mut entry = archive
         .by_name(name)
         .map_err(|_| Error::BadBook(format!("missing {name}")))?;
     let mut bytes = Vec::with_capacity(entry.size() as usize);
     entry.read_to_end(&mut bytes)?;
     Ok(bytes)
+}
+
+/// Where an EPUB's package file is: as its META-INF/container.xml says (in
+/// any case), or, without one, its .opf file nearest the top, as Calibre
+/// finds it (embre, 4 December: "missing META-INF/container.xml").
+fn package_path<R: Read + std::io::Seek>(archive: &mut ZipArchive<R>) -> Result<String> {
+    let names: Vec<String> = archive.file_names().map(str::to_string).collect();
+    if let Some(name) = names.iter().find(|n| n.eq_ignore_ascii_case("META-INF/container.xml")) {
+        let container = read_entry(archive, name)?;
+        if let Some(path) = find_rootfile(&container).filter(|p| names.iter().any(|n| n == p)) {
+            return Ok(path);
+        }
+    }
+    names
+        .iter()
+        .filter(|n| n.to_ascii_lowercase().ends_with(".opf"))
+        .min_by_key(|n| (n.matches('/').count(), (*n).clone()))
+        .cloned()
+        .ok_or_else(|| Error::BadBook("the EPUB has no package file".into()))
+}
+
+/// Reading a zip the strict way fails on some headers that other readers
+/// accept; this reads every file from the zip's own directory, past them.
+mod loose {
+    use std::io::{Read, Write};
+    use std::path::Path;
+
+    fn u16_at(d: &[u8], i: usize) -> Option<usize> {
+        d.get(i..i + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+    }
+    fn u64_at(d: &[u8], i: usize) -> Option<usize> {
+        d.get(i..i + 8).and_then(|b| usize::try_from(u64::from_le_bytes(b.try_into().ok()?)).ok())
+    }
+    fn u32_at(d: &[u8], i: usize) -> Option<usize> {
+        d.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    }
+
+    /// The zip's files, read past headers a strict reader refuses, as a
+    /// clean zip in memory. None when it can't be read this way either.
+    pub fn rebuilt(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+        let data = std::fs::read(path)?;
+        Ok(rebuild(&data))
+    }
+
+    fn rebuild(d: &[u8]) -> Option<Vec<u8>> {
+        // The end of the zip's directory: the last "PK 5 6" in the final 64 KB.
+        let from = d.len().saturating_sub(65_557);
+        let end = (from..d.len().saturating_sub(21)).rev().find(|&i| d[i..i + 4] == *b"PK\x05\x06")?;
+        let (mut count, mut at) = (u16_at(d, end + 10)?, u32_at(d, end + 16)?);
+        // A zip64 one keeps the real numbers in its own record, found through the locator just before.
+        if count == 0xFFFF || at == 0xFFFF_FFFF {
+            let locator = end.checked_sub(20)?;
+            if d.get(locator..locator + 4)? != b"PK\x06\x07" {
+                return None;
+            }
+            let record = u64_at(d, locator + 8)?;
+            if d.get(record..record + 4)? != b"PK\x06\x06" {
+                return None;
+            }
+            count = u64_at(d, record + 32)?;
+            at = u64_at(d, record + 48)?;
+        }
+        let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for _ in 0..count {
+            if d.get(at..at + 4)? != b"PK\x01\x02" {
+                return None;
+            }
+            let method = u16_at(d, at + 10)?;
+            let packed = u32_at(d, at + 20)?;
+            let (name_len, extra_len, note_len) = (u16_at(d, at + 28)?, u16_at(d, at + 30)?, u16_at(d, at + 32)?);
+            let local = u32_at(d, at + 42)?;
+            let name = String::from_utf8_lossy(d.get(at + 46..at + 46 + name_len)?).into_owned();
+            at += 46 + name_len + extra_len + note_len;
+            if d.get(local..local + 4)? != b"PK\x03\x04" {
+                return None;
+            }
+            let start = local + 30 + u16_at(d, local + 26)? + u16_at(d, local + 28)?;
+            let raw = d.get(start..start + packed)?;
+            let bytes = match method {
+                0 => raw.to_vec(),
+                8 => {
+                    let mut plain = Vec::new();
+                    flate2::read::DeflateDecoder::new(raw).read_to_end(&mut plain).ok()?;
+                    plain
+                }
+                _ => return None,
+            };
+            if name.ends_with('/') {
+                continue;
+            }
+            let options = zip::write::SimpleFileOptions::default().compression_method(if name == "mimetype" {
+                zip::CompressionMethod::Stored
+            } else {
+                zip::CompressionMethod::Deflated
+            });
+            out.start_file(name, options).ok()?;
+            out.write_all(&bytes).ok()?;
+        }
+        Some(out.finish().ok()?.into_inner())
+    }
 }
 
 fn find_rootfile(container: &[u8]) -> Option<String> {
@@ -604,6 +716,27 @@ pub(crate) mod tests {
     use super::*;
     use std::io::Write;
     use zip::write::SimpleFileOptions;
+
+    #[test]
+    fn an_epub_without_its_container_file_is_read_from_its_package_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let whole = dir.path().join("whole.epub");
+        write_test_epub(&whole, "No Container", "Ann Author", false);
+        // The same book with META-INF/container.xml left out.
+        let bare = dir.path().join("bare.epub");
+        let mut from = ZipArchive::new(File::open(&whole).unwrap()).unwrap();
+        let mut zip = zip::ZipWriter::new(File::create(&bare).unwrap());
+        for i in 0..from.len() {
+            let entry = from.by_index(i).unwrap();
+            if entry.name() != "META-INF/container.xml" {
+                zip.raw_copy_file(entry).unwrap();
+            }
+        }
+        zip.finish().unwrap();
+        let metadata = read_epub_metadata(&bare).unwrap();
+        assert_eq!(metadata.title.as_deref(), Some("No Container"));
+        assert_eq!(metadata.authors, ["Ann Author"]);
+    }
 
     /// Builds a small but valid EPUB for tests.
     pub fn write_test_epub(path: &Path, title: &str, author: &str, with_cover: bool) {

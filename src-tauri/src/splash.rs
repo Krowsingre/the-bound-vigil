@@ -218,6 +218,8 @@ fn show_main(app: &AppHandle) {
             let _ = main.maximize();
         }
         let _ = main.show();
+        #[cfg(desktop)]
+        crate::window_place::settle();
     }
     #[cfg(desktop)]
     {

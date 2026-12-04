@@ -39,6 +39,20 @@ const makeZipLoader = async file => {
     const loadText = load(entry => entry.getData(new TextWriter()))
     const loadBlob = load((entry, type) => entry.getData(new BlobWriter(type)))
     const getSize = name => map.get(name)?.uncompressedSize ?? 0
+    // TBV: an EPUB without META-INF/container.xml (or with it in another case) still
+    // opens, its package file found as Calibre finds it (embre, 4 December).
+    const container = 'META-INF/container.xml'
+    if (!map.has(container)) {
+        const named = entries.find(e => e.filename.toLowerCase() === container.toLowerCase())
+        const opf = entries.map(e => e.filename).filter(n => n.toLowerCase().endsWith('.opf'))
+            .sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))[0]
+        if (named) map.set(container, named)
+        else if (opf) {
+            const xml = `<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="${opf.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" media-type="application/oebps-package+xml"/></rootfiles></container>`
+            const loadText_ = loadText
+            return { entries, loadText: name => name === container ? Promise.resolve(xml) : loadText_(name), loadBlob, getSize }
+        }
+    }
     return { entries, loadText, loadBlob, getSize }
 }
 

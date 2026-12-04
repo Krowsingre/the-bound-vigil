@@ -234,11 +234,25 @@ impl Filters<'_> {
     }
 }
 
+/// A book this device holds the file of, from this device's list of what it
+/// holds (sync/holdings.rs). Until that list has been made once, the library's
+/// own record of its files stands in.
+pub(crate) const HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'holdings.noted') IS NULL \
+     THEN EXISTS (SELECT 1 FROM local_files hl WHERE hl.book_id = b.id AND hl.path IS NOT NULL) \
+     ELSE EXISTS (SELECT 1 FROM book_holders hh WHERE hh.book_id = b.id AND hh.held = 1 \
+     AND hh.device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id')) END)";
+const NOT_HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'holdings.noted') IS NULL \
+     THEN NOT EXISTS (SELECT 1 FROM local_files hl WHERE hl.book_id = b.id AND hl.path IS NOT NULL) \
+     ELSE NOT EXISTS (SELECT 1 FROM book_holders hh WHERE hh.book_id = b.id AND hh.held = 1 \
+     AND hh.device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id')) END)";
+
 /// Downloaded or Cloud only, as a condition (None: wherever the book is).
 fn location_condition(location: Option<Location>) -> Option<&'static str> {
     match location {
-        Some(Location::OnDevice) => Some("tbv_file_exists(lf.path)"),
-        Some(Location::CloudOnly) => Some("lf.path IS NULL"),
+        // From this device's list of what it holds (sync/holdings.rs), kept by
+        // one look at the book folder, not a look on disk per book (embre, 4 December).
+        Some(Location::OnDevice) => Some(HELD_HERE),
+        Some(Location::CloudOnly) => Some(NOT_HELD_HERE),
         None => None,
     }
 }

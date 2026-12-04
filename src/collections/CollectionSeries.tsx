@@ -36,7 +36,7 @@ export function CollectionSeries({
   /** After checking them all: the series with something to show. */
   const [shown, setShown] = useState<string[] | null>(null);
   const [checked, setChecked] = useState(0);
-  if (isWeb || isHome || collection.kind === "smart") return null;
+  if (isWeb || isHome || collection.kind === "smart" || collection.kind === "device") return null;
   const series = seriesIn(books);
   if (series.length === 0) return null;
   if (series.length === 1 || collection.kind === "series") {

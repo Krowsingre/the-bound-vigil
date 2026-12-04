@@ -10,7 +10,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { authorLine, percent } from "../lib/format";
 import { Badge } from "./badges";
 import { CollectionPicture } from "./CollectionCards";
-import { bookCount, KIND_LABEL, SMART_INFO } from "./collectionInfo";
+import { bookCount, KIND_LABEL, smartInfo } from "./collectionInfo";
 import { BookMore } from "../home/BookMore";
 
 const PANEL_BOOKS = 5;
@@ -57,16 +57,16 @@ export function CollectionPanel({
   if (!detail) return <aside className="collection-panel" aria-busy="true" />;
 
   const c = detail.collection;
-  const name =
-    selected.kind === "smart" ? SMART_INFO[selected.smart].name : selected.kind === "series" ? selected.name : (c?.name ?? "");
-  const badge = selected.kind === "smart" ? SMART_INFO[selected.smart].badge : selected.kind === "series" ? "scroll" : c?.badge;
+  const smartOne = smartInfo(selected);
+  const name = smartOne ? smartOne.name : selected.kind === "series" ? selected.name : (c?.name ?? "");
+  const badge = smartOne ? smartOne.badge : selected.kind === "series" ? "scroll" : c?.badge;
   const description =
-    selected.kind === "smart"
-      ? SMART_INFO[selected.smart].description
+    smartOne
+      ? smartOne.description
       : selected.kind === "series"
         ? `A series by ${authorLine(series.find((s) => s.name === selected.name)?.authors ?? []) || "unknown authors"}, in reading order.`
         : c?.description;
-  const kindLabel = selected.kind === "smart" ? "Smart collection" : selected.kind === "series" ? "Series" : c?.rules ? "Filled by rules" : c && KIND_LABEL[c.kind];
+  const kindLabel = smartOne ? "Smart collection" : selected.kind === "series" ? "Series" : c?.rules ? "Filled by rules" : c && KIND_LABEL[c.kind];
   const covers = detail.books.slice(0, 3).map(({ id, title, authors, coverPath }) => ({ id, title, authors, coverPath }));
   const menu = menuFor(detail);
 

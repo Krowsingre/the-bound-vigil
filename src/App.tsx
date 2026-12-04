@@ -575,6 +575,25 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, []);
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
+  // What's in the book folder is read once on opening TBV and on coming back to
+  // it (at most once a minute), so Downloaded and the devices' smart compendiums
+  // follow files added or removed outside TBV (embre, 4 December).
+  useEffect(() => {
+    let last = 0;
+    const look = () => {
+      if (document.visibilityState !== "visible" || Date.now() - last < 60_000) return;
+      last = Date.now();
+      void api.noteDownloads?.().then((changed) => changed && refresh(), () => {});
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("focus", look);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("focus", look);
+    };
+  }, [refresh]);
+
   // Taps on the iPhone's widgets.
   const playerNow = useRef(player);
   playerNow.current = player;

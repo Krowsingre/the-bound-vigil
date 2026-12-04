@@ -1251,12 +1251,26 @@ export interface CollectionsOverview {
   smart: SmartSummary[];
   collections: CollectionSummary[];
   series: SeriesSummary[];
+  /** One smart compendium for each other computer or phone, of the books it holds. */
+  devices?: DeviceSummary[];
+}
+
+/** Another device's "Downloaded on" smart compendium. */
+export interface DeviceSummary {
+  id: string;
+  name: string;
+  /** "computer" or "phone". */
+  kind: string;
+  count: number;
+  rating: number | null;
 }
 
 export type CollectionRef =
   | { kind: "collection"; id: string }
   | { kind: "series"; name: string }
-  | { kind: "smart"; smart: SmartKind };
+  | { kind: "smart"; smart: SmartKind }
+  /** `name` and `device` are for showing it; the core reads only the id. */
+  | { kind: "device"; id: string; name: string; device: string };
 
 /** What the Compendium page can open: a collection, or New in your series (books
  *  found online that aren't in the library, seriesCheck.ts), which lives in the app. */

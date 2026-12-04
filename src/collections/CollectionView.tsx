@@ -19,7 +19,7 @@ import { CollectionSeries } from "./CollectionSeries";
 import { FavouriteRows } from "./FavouriteRows";
 import { isFavouriteSeries, SeriesHeart, setSeriesFavourite, useFavourites } from "../library/favourites";
 import { CollectionPicture } from "./CollectionCards";
-import { bookCount, KIND_LABEL, SMART_INFO } from "./collectionInfo";
+import { bookCount, KIND_LABEL, smartInfo } from "./collectionInfo";
 import { saveSort, savedSort, SHOW_OPTIONS, SORT_OPTIONS, viewCompendium, type CompendiumShow, type CompendiumSort } from "./compendiumView";
 import { describeRules } from "./rules";
 import { SearchBox } from "../components/SearchBox";
@@ -123,17 +123,17 @@ export function CollectionView({
     );
   if (!detail) return <div className="collection-view library-loading" aria-busy="true" />;
 
-  const name =
-    collection.kind === "smart" ? SMART_INFO[collection.smart].name : collection.kind === "series" ? collection.name : (c?.name ?? "");
-  const badge = collection.kind === "smart" ? SMART_INFO[collection.smart].badge : collection.kind === "series" ? "scroll" : c?.badge;
+  const smartOne = smartInfo(collection);
+  const name = smartOne ? smartOne.name : collection.kind === "series" ? collection.name : (c?.name ?? "");
+  const badge = smartOne ? smartOne.badge : collection.kind === "series" ? "scroll" : c?.badge;
   const description =
-    collection.kind === "smart"
-      ? SMART_INFO[collection.smart].description
+    smartOne
+      ? smartOne.description
       : collection.kind === "series"
         ? `By ${authorLine(series.find((s) => s.name === collection.name)?.authors ?? []) || "unknown authors"}, in reading order.`
         : c?.description;
   const kindLabel =
-    collection.kind === "smart"
+    smartOne
       ? "Smart collection"
       : collection.kind === "series"
         ? "Series"
@@ -141,7 +141,7 @@ export function CollectionView({
           ? "Filled by rules"
           : c && KIND_LABEL[c.kind];
   const readSwitch = collection.kind === "smart" && collection.smart === "read";
-  const plainHero = narrow && collection.kind === "smart" && !c?.picture && !c?.picturePath;
+  const plainHero = narrow && !!smartOne && !c?.picture && !c?.picturePath;
   const books = viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, words, readSwitch ? "all" : show, sort);
   const narrowed = words.trim() !== "" || (!readSwitch && show !== "all");
   const tools = own?.kind !== "reading_list" && detail.books.length > 1;

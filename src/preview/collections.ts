@@ -60,6 +60,8 @@ type CollectionsApi = Pick<
   | "collectionsForBook"
 >;
 
+const PREVIEW_PHONE = { id: "preview-phone", name: "iPhone", kind: "phone" };
+
 export function previewCollections(books: () => BookPreview[], empty: boolean) {
   const shelf = (id: string, name: string, badge: string, picture: string): Stored => ({
     id: `shelf:${id}`,
@@ -208,8 +210,11 @@ export function previewCollections(books: () => BookPreview[], empty: boolean) {
       return books()
         .filter((b) => placeIn(b, ref.name))
         .sort((a, b) => order(a, ref.name) - order(b, ref.name));
+    if (ref.kind === "device") return ref.id === PREVIEW_PHONE.id ? onPhone() : [];
     return books().filter(smartBooks[ref.smart]);
   }
+  /** The preview's pretend phone holds every third book. */
+  const onPhone = () => books().filter((_, i) => i % 3 === 0);
 
   const api: CollectionsApi = {
     getCollectionsOverview: async () => {
@@ -223,6 +228,7 @@ export function previewCollections(books: () => BookPreview[], empty: boolean) {
           return { kind, count: list.length, rating: averageRating(list) };
         }),
         collections: stored.filter((c) => c.kind !== "shelf").map(summary),
+        devices: onPhone().length ? [{ ...PREVIEW_PHONE, count: onPhone().length, rating: averageRating(onPhone()) }] : [],
         series: [...series.entries()]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([name, list]) => ({

@@ -429,6 +429,8 @@ export async function webApi(): Promise<Api> {
       return books()
         .filter((b) => b.series?.trim().toLowerCase() === ref.name.trim().toLowerCase())
         .sort((a, b) => (a.seriesIndex ?? 1e9) - (b.seriesIndex ?? 1e9) || byTitle(a, b));
+    // The web version has no other devices' lists.
+    if (ref.kind === "device") return [];
     const members = books()
       .filter(smartBooks[ref.smart])
       .sort((a, b) => smartOrder[ref.smart](a, b) || byTitle(a, b));

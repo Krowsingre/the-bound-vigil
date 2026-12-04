@@ -118,7 +118,17 @@ impl Library {
     /// ever marked as holding a book here: it's marked as not holding one
     /// when tidying takes the copy away (`place_dropped`), since another
     /// device may have sent it there.
-    pub fn note_book_holdings(&self) -> Result<()> {
+    /// `note_book_holdings` for opening TBV and coming back to it: only once
+    /// this device has a place in sync, so a fresh install can still take back
+    /// what an earlier one remembered (remember.rs). True when the list changed.
+    pub fn note_downloads(&self) -> Result<bool> {
+        if self.setting("sync.device_id")?.is_none() {
+            return Ok(false);
+        }
+        self.note_book_holdings()
+    }
+
+    pub fn note_book_holdings(&self) -> Result<bool> {
         let me = self.device_id()?;
         self.name_holder(&me, &self.device_name()?, device_kind())?;
         let files: Vec<(String, String)> = self
@@ -129,15 +139,32 @@ impl Library {
             )?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
-        let here: HashSet<String> = files.into_iter().filter(|(_, path)| Path::new(path).exists()).map(|(id, _)| id).collect();
+        // One look at TBV's book folder, rather than a look on disk for every
+        // book (embre, 4 December); a book kept somewhere else is looked for itself.
+        let folder = &self.paths.books_dir;
+        let in_folder: HashSet<std::ffi::OsString> =
+            fs::read_dir(folder).map(|entries| entries.flatten().map(|e| e.file_name()).collect()).unwrap_or_default();
+        let here: HashSet<String> = files
+            .into_iter()
+            .filter(|(_, path)| {
+                let path = Path::new(path);
+                match (path.parent(), path.file_name()) {
+                    (Some(parent), Some(name)) if parent == folder.as_path() => in_folder.contains(name),
+                    _ => path.exists(),
+                }
+            })
+            .map(|(id, _)| id)
+            .collect();
         let before: HashMap<String, bool> = self
             .conn
             .prepare("SELECT book_id, held FROM book_holders WHERE device_id = ?1")?
             .query_map(params![me], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let now = now_utc();
+        let mut changed = false;
         let tx = self.conn.unchecked_transaction()?;
         for id in here.iter().filter(|id| before.get(*id) != Some(&true)) {
+            changed = true;
             tx.execute(
                 "INSERT INTO book_holders (device_id, book_id, held, updated_at) VALUES (?1, ?2, 1, ?3)
                  ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at",
@@ -145,8 +172,14 @@ impl Library {
             )?;
         }
         for (id, _) in before.iter().filter(|(id, held)| **held && !here.contains(*id)) {
+            changed = true;
             tx.execute("UPDATE book_holders SET held = 0, updated_at = ?3 WHERE device_id = ?1 AND book_id = ?2", params![me, id, now])?;
         }
+        // From now on the filters read the list (browse.rs HELD_HERE).
+        tx.execute(
+            "INSERT INTO device_settings (key, value) VALUES ('holdings.noted', '1') ON CONFLICT (key) DO NOTHING",
+            [],
+        )?;
         tx.commit()?;
         for (lane, id, name) in self.places()? {
             self.conn.execute(
@@ -166,7 +199,7 @@ impl Library {
                 self.name_holder(&id, &name, "place")?;
             }
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Tidying took these copies out of the place synced as `lane`.

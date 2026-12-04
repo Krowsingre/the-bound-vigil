@@ -105,18 +105,22 @@ export function PinnedCard({
 
 export function SmartCard({
   smart,
+  info: given,
   selected,
   reorder,
   onSelect,
   onOpen,
 }: {
-  smart: SmartSummary;
+  smart: SmartSummary | { count: number };
+  /** For a smart compendium that isn't one of the fixed kinds, such as "Downloaded on". */
+  info?: { name: string; badge: string; description: string };
   selected: boolean;
   reorder?: ReorderProps;
   onSelect: () => void;
   onOpen: () => void;
 }) {
-  const info = SMART_INFO[smart.kind];
+  const info = given ?? ("kind" in smart ? SMART_INFO[smart.kind] : undefined);
+  if (!info) return null;
   return (
     <li {...reorder}>
       <button
