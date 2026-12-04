@@ -6,9 +6,11 @@ import type { MenuEntry } from "../components/Menu";
 import { searchItem } from "./missingMenu";
 import { checkWatched, markOut, unwatch, type WatchedTitle } from "./watchList";
 
-export function watchedBookMenu(book: WatchedTitle, followed?: boolean): MenuEntry[] {
+/** `onEdit`: an Edit item, for books watched by hand (embre, 4 December). */
+export function watchedBookMenu(book: WatchedTitle, followed?: boolean, onEdit?: () => void): MenuEntry[] {
   const search = searchItem({ title: book.title, authors: book.author ? [book.author] : [] });
   return [
+    ...(onEdit && !followed ? [{ label: "Edit", icon: "edit" as const, onSelect: onEdit }] : []),
     ...(search ? [search] : []),
     ...(book.link ? [{ label: "Open its page", icon: "external" as const, onSelect: () => void openExternal(book.link!) }] : []),
     { label: "Check now", icon: "sync", onSelect: () => void checkWatched() },

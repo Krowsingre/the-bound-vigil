@@ -226,6 +226,7 @@ export function SeriesPanel({
                 <MissingCard
                   key={m.key}
                   book={m}
+                  series={name}
                   isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
                   menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
@@ -351,6 +352,7 @@ function AddMissing({ busy, onAdd }: { busy: boolean; onAdd: (title: string, pos
 
 function MissingCard({
   book,
+  series,
   isNew = false,
   busy,
   onHide,
@@ -360,6 +362,8 @@ function MissingCard({
   menu,
 }: {
   book: MissingBook;
+  /** The series it's missing from: watched by its number there. */
+  series: string;
   /** Its menu, on a right-click or a held finger. */
   menu: () => MenuEntry[];
   /** Found by the last series check. */
@@ -374,7 +378,7 @@ function MissingCard({
 }) {
   const [failed, setFailed] = useState(false);
   useWatch(); // shown again when the watch list changes
-  const watching = isWatchingBook(book.title);
+  const watching = isWatchingBook(book.title, book.position);
   return (
     <li className={`missing-card${book.hidden || book.removed ? " is-hidden" : ""}${book.read ? " is-read" : ""}`} {...holdForMenu(book.title, menu)}>
       {/* A click shows the cover large, in its own colours; a second click closes it. Right-click searches or opens it online (embre, 3 December). */}
@@ -424,7 +428,7 @@ function MissingCard({
               aria-pressed={watching}
               title={watching ? "Stop watching it" : "Watch it: news when it's announced and when it's out"}
               aria-label={watching ? `Stop watching ${book.title}` : `Watch ${book.title}`}
-              onClick={() => (watching ? unwatchBook(book.title) : watchBook(book.title, book.authors[0] ?? ""))}
+              onClick={() => (watching ? unwatchBook(book.title, book.position) : watchBook(book.title, book.authors[0] ?? "", { series, number: book.position }))}
             >
               <Icon name="bell" size={14} />
             </button>

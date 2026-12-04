@@ -96,6 +96,7 @@ export function SuggestInput({
   placeholder,
   label,
   className,
+  inputClassName,
   disabled,
 }: {
   value: string;
@@ -105,6 +106,8 @@ export function SuggestInput({
   placeholder?: string;
   label?: string;
   className?: string;
+  /** The box's own classes (Attunement's boxes look their own way). */
+  inputClassName?: string;
   disabled?: boolean;
 }) {
   const suggest = useSuggestList(all, value, [], (name) => {
@@ -115,6 +118,7 @@ export function SuggestInput({
     <div className={`suggest${className ? ` ${className}` : ""}`}>
       <input
         id={id}
+        className={inputClassName}
         value={value}
         placeholder={placeholder}
         aria-label={label}

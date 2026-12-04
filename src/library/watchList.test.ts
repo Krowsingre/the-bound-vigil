@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookUpdate, isOut, markOut, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -96,5 +96,56 @@ describe("watching", () => {
     expect(watchList().map((w) => w.kind)).toEqual(["series", "book"]);
     unwatch(first.series);
     expect(watchList()).toEqual([]);
+  });
+
+  it("says when a book was checked, unless no source could be asked (embre, 4 December)", () => {
+    const b: WatchedTitle = { kind: "book", key: "x", title: "X", author: "A", date: null, coverUrl: null, link: null, addedAt: "", released: false };
+    expect(bookUpdate(b, null, now).book.checkedAt).toBe(new Date(now).toISOString());
+    expect(bookUpdate({ ...b, checkedAt: "2026-01-01T00:00:00.000Z" }, null, now, true).book.checkedAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("keeps book 7 apart from book 1 of the same name", () => {
+    expect(bookKey("The Land of Chaos (Book 7)", 7)).toBe("land of chaos #7");
+    expect(bookKey("The Land of Chaos", null)).toBe("land of chaos");
+    expect(sameNumber("The Land of Chaos (Book 7)", 7)).toBe(true);
+    expect(sameNumber("The Land of Chaos 7", 7)).toBe(true);
+    expect(sameNumber("The Land of Chaos #1", 7)).toBe(false);
+    expect(sameNumber("The Land of Chaos: Book 1", 7)).toBe(false);
+    expect(sameNumber("The Land of Chaos", 7)).toBe(true);
+    expect(seriesNumber("2,5")).toBe(2.5);
+    expect(seriesNumber("")).toBeUndefined();
+    expect(seriesNumber("seven")).toBeUndefined();
+    const list = [
+      { title: "Chaos", position: 1, authors: ["P"], coverUrl: null },
+      { title: "Chaos", position: 7, authors: ["P"], published: "2027-01", coverUrl: null },
+    ];
+    expect(byNumber(list, 7)).toMatchObject({ date: "2027-01" });
+    expect(byNumber(list, 3)).toBeNull();
+    localStorage.clear();
+    watchBook("The Land of Chaos", "Patrick Stewart", { series: "The Land of Chaos", number: 1 });
+    watchBook("The Land of Chaos", "Patrick Stewart", { series: "The Land of Chaos", number: 7 });
+    expect(watchList().map((w) => (w.kind === "book" ? w.key : ""))).toEqual(["land of chaos #1", "land of chaos #7"]);
+    expect(isWatchingBook("The Land of Chaos", 7)).toBe(true);
+    unwatchBook("The Land of Chaos", 1);
+    expect(watchList().map((w) => (w.kind === "book" ? w.number : 0))).toEqual([7]);
+    localStorage.clear();
+  });
+
+  it("edits what's watched: a new title or number is looked up afresh", () => {
+    localStorage.clear();
+    watchBook("Bond to Ascend", "Kaz Velveto");
+    const [first] = watchList() as WatchedTitle[];
+    localStorage.setItem("tbv.watch.list", JSON.stringify([{ ...first, date: "2027-01", checkedAt: "x" }]));
+    expect(editWatched(watchList()[0], { series: "Bond to Ascend", number: 2 })).toBeNull();
+    expect(watchList()[0]).toMatchObject({ key: "bond to ascend #2", inSeries: "Bond to Ascend", number: 2, date: null });
+    watchBook("Arcanivore", "Michael Dalton");
+    expect(editWatched(watchList()[1], { title: "Bond to Ascend", series: "Bond to Ascend", number: 2 })).toMatch(/already/);
+    localStorage.setItem("tbv.watch.list", JSON.stringify([
+      { ...author, name: "Patrik Stewart", primed: true },
+      { kind: "book", key: "y", title: "Y", author: "Patrik Stewart", date: null, coverUrl: null, link: null, addedAt: "", released: false, auto: true },
+    ]));
+    expect(editWatched(watchList()[0], { name: "Patrick Stewart" })).toBeNull();
+    expect(watchList()).toEqual([expect.objectContaining({ kind: "author", name: "Patrick Stewart", primed: false })]);
+    localStorage.clear();
   });
 });
