@@ -523,11 +523,21 @@ pub fn search_hardcover_series(net: &dyn Transport, token: &str, name: &str) -> 
     Ok(hardcover_series_from(&data))
 }
 
+/// Words in a title that say it isn't a book: a game, its guide, a film, a
+/// soundtrack (embre, 4 December: "Perfect Dark Zero the video game").
+const NOT_BOOKS: &[&str] = &["video game", "(game)", "strategy guide", "game guide", "prima official", "soundtrack", "(film)", "(tv series)"];
+
+/// Whether a listed title is plainly something other than a book.
+pub fn not_a_book(title: &str) -> bool {
+    let title = title.to_lowercase();
+    NOT_BOOKS.iter().any(|w| title.contains(w))
+}
+
 /// One list from several sources: the first source to name a number keeps
 /// it, the same title is only listed once, and books come in series order.
 pub fn merge(lists: Vec<Vec<SeriesEntry>>) -> Vec<SeriesEntry> {
     let mut out: Vec<SeriesEntry> = Vec::new();
-    for entry in lists.into_iter().flatten() {
+    for entry in lists.into_iter().flatten().filter(|e| !not_a_book(&e.title)) {
         let same_number = |e: &SeriesEntry| matches!((e.position, entry.position), (Some(a), Some(b)) if (a - b).abs() < 1e-6);
         let same_title = |e: &SeriesEntry| title_key(&e.title) == title_key(&entry.title);
         if let Some(kept) = out.iter_mut().find(|e| same_number(e) || (same_title(e) && (e.position.is_none() || entry.position.is_none()))) {
@@ -801,7 +811,11 @@ impl Library {
 
     /// `own_only`: just the series' books, so no matches from outside it.
     fn review(&self, name: &str, own_only: bool) -> Result<SeriesReview> {
-        let saved = self.saved_series(name)?;
+        // Lists saved before a non-book was known to be one leave it out too.
+        let saved = self.saved_series(name)?.map(|mut s| {
+            s.books.retain(|b| !not_a_book(&b.title));
+            s
+        });
         let id = series_id(name);
         let sql = if own_only {
             format!("{BOOK_COLUMNS} {BOOK_FROM} AND {}", in_series_sql(&quoted(name)))

@@ -2272,10 +2272,10 @@ async fn find_series_books(state: State<'_, AppLibrary>, name: String, author: S
 /// numbers win when they disagree. An error when no source lists any.
 pub(crate) fn search_series_online(library: &Arc<Mutex<Library>>, name: &str, author: &str) -> tbv_core::Result<Vec<tbv_core::series::SeriesEntry>> {
     use tbv_core::series::{search_audible_series, SeriesEntry};
-    use tbv_core::series_sources::{search_google_series, search_isfdb_series, search_wikidata_series};
+    use tbv_core::series_sources::{keep_main_author, search_google_series, search_isfdb_series, search_wikidata_series};
     type Found = tbv_core::Result<Vec<SeriesEntry>>;
     let results: Vec<Found> = std::thread::scope(|scope| {
-        let hardcover = scope.spawn(|| hardcover::series(library, name).map(Option::unwrap_or_default));
+        let hardcover = scope.spawn(|| hardcover::series(library, name).map(|found| keep_main_author(found.unwrap_or_default(), author)));
         let others: Vec<_> = [
             search_wikidata_series as fn(&str, &str) -> Found,
             search_isfdb_series,

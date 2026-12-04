@@ -146,16 +146,23 @@ export function newlyListed(before: MissingBook[], after: MissingBook[]): Missin
   return after.filter((m) => !m.hidden && !m.removed && !known.has(m.key));
 }
 
+const RECHECK_KEY = "tbv.series.recheck";
+const RECHECK = "0.238";
+
 let running: Promise<void> | null = null;
 /** How far the running check is, for Attune. */
 let progress: { done: number; total: number } | null = null;
 export const seriesCheckProgress = () => progress;
 
-/** Looks every series up online, one at a time. A check already running is joined, not started again. */
-export function checkAllSeries(): Promise<void> {
+/**
+ * Looks every series up online, one at a time (or only the series named). A
+ * check already running is joined, not started again.
+ */
+export function checkAllSeries(only?: string[]): Promise<void> {
   running ??= (async () => {
     try {
-      const { series } = await api.getCollectionsOverview();
+      const all = (await api.getCollectionsOverview()).series;
+      const series = only ? all.filter((s) => only.includes(s.name)) : all;
       progress = { done: 0, total: series.length };
       write(NEWS_KEY, seriesNews());
       // Only a run that reached at least one series counts as a check: offline, it's tried again later.
@@ -195,6 +202,7 @@ export function checkAllSeries(): Promise<void> {
         window.dispatchEvent(new Event(SERIES_NEWS));
         await new Promise((r) => setTimeout(r, REST_MS));
       }
+      if (only) return;
       // Watched authors and books are looked up on the same schedule.
       await checkWatched().catch(() => 0);
       if (reached) write(LAST_KEY, new Date().toISOString());
@@ -215,7 +223,16 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
     const look = () => {
       if (!running && navigator.onLine !== false && checkDue({ seriesCheck, seriesCheckDays }, lastSeriesCheck())) void checkAllSeries();
     };
-    const first = window.setTimeout(look, FIRST_LOOK_MS);
+    const first = window.setTimeout(() => {
+      // Once after 0.238: the series with news are looked up again, so books a
+      // list held before games and guides were left out (Perfect Dark Zero,
+      // embre 4 December) come off Missing from your library now, not a month on.
+      const names = [...new Set(seriesNews().map((n) => n.series))];
+      if (!running && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK && names.length) {
+        localStorage.setItem(RECHECK_KEY, RECHECK);
+        void checkAllSeries(names).then(look);
+      } else look();
+    }, FIRST_LOOK_MS);
     const every = window.setInterval(look, LOOK_EVERY_MS);
     return () => {
       window.clearTimeout(first);

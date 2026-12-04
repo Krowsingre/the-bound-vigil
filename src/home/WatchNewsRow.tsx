@@ -8,20 +8,23 @@ import { CLOTH } from "../components/BookCover";
 import { authorLine, hashOf } from "../lib/format";
 import { clearWatchNews, ignoreWatchResult, useWatch, whenLine, type WatchNews } from "../library/watchList";
 import { useNarrow } from "../lib/useNarrow";
+import { useOnlineCover } from "../lib/onlineCover";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
-import { useToast } from "../components/Toast";
+import { useToast, type ShowToast } from "../components/Toast";
 import { missingMenu } from "../library/missingMenu";
 import { ScrollArrows } from "./SeriesNewsRow";
 import { Section } from "./Section";
 import { useSideScroll } from "./useSideScroll";
 
-function NewsCover({ book }: { book: WatchNews }) {
-  const [failed, setFailed] = useState(false);
+export function WatchCover({ book }: { book: WatchNews }) {
+  // A cover in full, the book's own or one found online (embre, 4 December), not faded.
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = useOnlineCover(book.title, book.authors, book.coverUrl && book.coverUrl !== failed ? book.coverUrl : null);
   return (
-    <div className="cover cover-m missing-cover">
-      {book.coverUrl && !failed ? (
-        <img className="private-picture" src={book.coverUrl} alt="" draggable={false} onError={() => setFailed(true)} />
+    <div className="cover cover-m news-cover">
+      {url && url !== failed ? (
+        <img className="private-picture" src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(url)} />
       ) : (
         <div className="cover-generated" style={{ background: CLOTH[hashOf(book.key) % CLOTH.length] }}>
           <span className="cover-title">{book.title}</span>
@@ -33,13 +36,13 @@ function NewsCover({ book }: { book: WatchNews }) {
   );
 }
 
-export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => void }) {
-  const { news } = useWatch();
-  const narrow = useNarrow();
-  const toast = useToast();
-  // Right-click (or a held finger): the same menu as Missing from your library's
-  // books, plus taking just this one off (embre, 3 December).
-  const menu = (book: WatchNews): MenuEntry[] => [
+/**
+ * A Coming soon book's menu, on Sanctum and on its compendium page. Right-click
+ * (or a held finger): the same menu as Missing from your library's books, plus
+ * taking just this one off (embre, 3 December).
+ */
+export function watchNewsMenu(book: WatchNews, toast: ShowToast, onOpenLink?: (url: string) => void): MenuEntry[] {
+  return [
     ...(book.link && onOpenLink ? [{ label: "Open its page", icon: "globe" as const, onSelect: () => onOpenLink(book.link!) }, "divider" as const] : []),
     ...missingMenu(book, toast),
     "divider",
@@ -47,6 +50,13 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
     // For good (embre, 4 December): never news again, until shown again in Attunement › Watching.
     { label: "Ignore this book", icon: "eyeOff", hint: "It won't show again", onSelect: () => ignoreWatchResult(book) },
   ];
+}
+
+export function WatchNewsRow({ onOpenLink, onViewAll }: { onOpenLink?: (url: string) => void; onViewAll?: () => void }) {
+  const { news } = useWatch();
+  const narrow = useNarrow();
+  const toast = useToast();
+  const menu = (book: WatchNews) => watchNewsMenu(book, toast, onOpenLink);
   const { row, ends, measure, page } = useSideScroll([news.length, narrow]);
   if (!news.length) return null;
   const sorted = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
@@ -55,14 +65,9 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
     <Section
       title="Coming soon"
       className="series-news watch-news"
-      action={
-        <>
-          {!narrow && <ScrollArrows ends={ends} page={page} />}
-          <button type="button" className="view-all" onClick={() => clearWatchNews()}>
-          Clear
-          </button>
-        </>
-      }
+      // View all opens Coming soon's own compendium, where it can be cleared (embre, 4 December).
+      onViewAll={onViewAll}
+      action={!narrow ? <ScrollArrows ends={ends} page={page} /> : undefined}
     >
       <ul ref={narrow ? undefined : row} className={narrow ? "shelf" : "shelf series-news-row"} onScroll={narrow ? undefined : measure}>
         {shown.map((book) => (
@@ -74,7 +79,7 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
               disabled={!book.link || !onOpenLink}
               onClick={() => book.link && onOpenLink?.(book.link)}
             >
-              <NewsCover book={book} />
+              <WatchCover book={book} />
               <span className="book-title">{book.title}</span>
               <span className="book-author">{whenLine(book)}</span>
             </button>

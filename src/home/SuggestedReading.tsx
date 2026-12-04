@@ -20,6 +20,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { StarRating, Stars } from "../components/StarRating";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
+import { useOnlineCover } from "../lib/onlineCover";
 import { useAppSettings } from "../settings/appSettings";
 import type { Route } from "../shell/routes";
 import { clickBook, type BookActions } from "./bookActions";
@@ -384,15 +385,17 @@ function SuggestionCard({ s, onOpen, menu, mark }: { s: Suggestion; onOpen: () =
 
 
 function OnlineCover({ s }: { s: Suggestion }) {
-  const [failed, setFailed] = useState(false);
-  if (s.book || !s.coverUrl || failed) return <BookCover book={s.book ?? { id: `sha256:${s.key}` as const, title: s.title, authors: s.authors, coverPath: null }} />;
+  // A book with no picture of its own gets one found online (embre, 4 December).
+  const [failed, setFailed] = useState<string | null>(null);
+  const url = useOnlineCover(s.title, s.authors, s.coverUrl && s.coverUrl !== failed ? s.coverUrl : null, !!s.book);
+  if (s.book || !url || url === failed) return <BookCover book={s.book ?? { id: `sha256:${s.key}` as const, title: s.title, authors: s.authors, coverPath: null }} />;
   return (
     <div className="cover cover-m">
       <div className="cover-private" aria-hidden>
         <span className="cover-title">{s.title}</span>
         <span className="cover-author">{authorLine(s.authors)}</span>
       </div>
-      <img src={s.coverUrl} alt="" loading="lazy" draggable={false} onError={() => setFailed(true)} />
+      <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(url)} />
     </div>
   );
 }
