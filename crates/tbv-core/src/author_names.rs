@@ -70,7 +70,8 @@ pub fn sort_name(name: &str) -> String {
     if main != own {
         return last_first(main_name(&main).as_deref().unwrap_or(&main));
     }
-    last_first(&first_last(name))
+    // Already surname first ("García Márquez, Gabriel"): kept, never guessed again.
+    last_first(name)
 }
 
 /// One author's name as Edit author shows it.
@@ -217,6 +218,8 @@ mod tests {
         assert_eq!(sort_name("Ysolde Q. Le Varnish"), "Le Varnish, Ysolde Q.");
         assert_eq!(sort_name("Orrin Quell Jr."), "Quell, Orrin, Jr.");
         assert_eq!(crate::manage::author_key(&["Orrin Quell Jr.".into()]), "quell");
+        assert_eq!(sort_name("Garcez Molvane, Ilse"), "Garcez Molvane, Ilse");
+        assert_eq!(crate::manage::author_key(&["Garcez Molvane, Ilse".into()]), "garcezmolvane");
 
         // Sorted as, set by hand.
         let set = library.set_author_name("Pell Marrowind Oake", Some("Marrowind Oake, Pell"), None).unwrap();
@@ -227,6 +230,9 @@ mod tests {
         library.set_author_name("Rook Vantablade", None, Some("Pell Marrowind Oake")).unwrap();
         assert_eq!(crate::people::key("Vantablade, Rook"), crate::people::key("Pell Marrowind Oake"));
         assert_eq!(sort_name("Rook Vantablade"), "Marrowind Oake, Pell");
+        // Still found by the name as written, and by the person's.
+        let text = crate::people::search_text(r#"["Vantablade, Rook"]"#);
+        assert!(text.contains("rook vantablade") && text.contains("vantablade rook") && text.contains("pell marrowind oake"), "{text}");
         assert_eq!(main_name(&crate::people::key("Rook Vantablade")).as_deref(), Some("Pell Marrowind Oake"));
         let main = library.author_name("Pell Marrowind Oake").unwrap();
         assert_eq!(main.also_as, ["rook vantablade"]);
