@@ -15,10 +15,10 @@ export const SMART_INFO: Record<SmartKind, { name: string; badge: string; descri
 };
 
 /** A smart compendium of the books another device holds (embre, 4 December):
- *  named only by the device, with no description. */
+ *  named "On <device>", with no description. */
 export const deviceInfo = (d: { name: string; device?: string; kind?: string }) => {
   const kind = d.device ?? d.kind;
-  return { name: d.name, badge: kind === "phone" ? "phone" : "computer", description: "" };
+  return { name: `On ${d.name}`, badge: kind === "phone" ? "phone" : "computer", description: "" };
 };
 
 /** Name, badge and description of a smart compendium, or null for any other collection. */
