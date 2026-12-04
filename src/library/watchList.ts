@@ -320,7 +320,7 @@ export function editWatched(item: Watched, to: { name?: string; title?: string; 
     const key = bookKey(title, number);
     if (!key) return "Type the book's title.";
     if (list.some((w) => w.kind === "book" && !w.auto && w.key !== item.key && w.key === key)) return "That book is watched already.";
-    const lookup = key !== item.key || fold(author) !== fold(item.author);
+    const lookup = key !== item.key || fold(author) !== fold(item.author) || fold(series ?? "") !== fold(item.inSeries ?? "");
     const next: WatchedTitle = { ...item, key, title, author, inSeries: series, number };
     if (!series) delete next.inSeries;
     if (number === undefined) delete next.number;
@@ -501,6 +501,8 @@ export function checkWatched(): Promise<number> {
               // Stopped watching (it, or its author) while it was looked up: nothing of it is kept.
               const current = watchList().find((w): w is WatchedTitle => w.kind === "book" && w.key === item.key);
               if (!current) continue;
+              // Edited while it was looked up: the answer was for what it said before, so it waits for the next check.
+              if (!item.auto && (current.title !== item.title || current.author !== item.author || current.inSeries !== item.inSeries || current.number !== item.number)) continue;
               // As it is now, not as it was when the check began: "It's out" said meanwhile stays said.
               const update = bookUpdate(current, online, Date.now(), failed);
               write(LIST_KEY, watchList().flatMap((w) => {

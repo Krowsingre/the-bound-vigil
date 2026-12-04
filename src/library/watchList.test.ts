@@ -138,6 +138,9 @@ describe("watching", () => {
     localStorage.setItem("tbv.watch.list", JSON.stringify([{ ...first, date: "2027-01", checkedAt: "x" }]));
     expect(editWatched(watchList()[0], { series: "Bond to Ascend", number: 2 })).toBeNull();
     expect(watchList()[0]).toMatchObject({ key: "bond to ascend #2", inSeries: "Bond to Ascend", number: 2, date: null });
+    localStorage.setItem("tbv.watch.list", JSON.stringify([{ ...watchList()[0], date: "2027-01" }]));
+    expect(editWatched(watchList()[0], { series: "Bond to Ascend Saga" })).toBeNull();
+    expect(watchList()[0]).toMatchObject({ inSeries: "Bond to Ascend Saga", date: null });
     watchBook("Arcanivore", "Michael Dalton");
     expect(editWatched(watchList()[1], { title: "Bond to Ascend", series: "Bond to Ascend", number: 2 })).toMatch(/already/);
     localStorage.setItem("tbv.watch.list", JSON.stringify([
