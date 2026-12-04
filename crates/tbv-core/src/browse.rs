@@ -205,14 +205,17 @@ impl Filters<'_> {
             if names.is_empty() {
                 continue;
             }
-            let (keys, fold) = if person {
-                (names.iter().map(|g| crate::people::key(g)).collect(), "tbv_person")
+            // An author is one person of those with the name (author_people.rs): the first, or one told apart.
+            let (keys, by) = if list == AUTHORS {
+                (names.iter().map(|g| crate::author_people::person_key(g)).collect(), crate::author_people::person_sql("g.value", "b.id"))
+            } else if person {
+                (names.iter().map(|g| crate::people::key(g)).collect(), "tbv_person(g.value)".to_string())
             } else {
-                (names.iter().map(|g| g.trim().to_lowercase()).collect(), "tbv_fold")
+                (names.iter().map(|g| g.trim().to_lowercase()).collect(), "tbv_fold(g.value)".to_string())
             };
             let s = slots(values, keys);
             conditions.push(format!(
-                "(EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({list}) THEN {list} ELSE '[]' END) g WHERE {fold}(g.value) IN ({s})))"
+                "(EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({list}) THEN {list} ELSE '[]' END) g WHERE {by} IN ({s})))"
             ));
         }
         if !self.series.is_empty() {
@@ -461,7 +464,7 @@ impl Library {
             genres: if query.omit_facets { Vec::new() } else { self.genres_in_library(query.kind)? },
             languages: if query.omit_facets { Vec::new() } else { self.languages_in_library(query.kind)? },
             // Only audiobooks filter by author and narrator; other pages search instead.
-            authors: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.names_in_library(AUTHORS, query.kind)? } else { Vec::new() },
+            authors: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.people_in_library(query.kind)? } else { Vec::new() },
             narrators: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.names_in_library(NARRATORS, query.kind)? } else { Vec::new() },
         })
     }
@@ -710,6 +713,22 @@ impl Library {
             "narrators" => self.names_in_library(NARRATORS, None),
             other => Err(Error::Unsuitable(format!("TBV doesn't suggest {other}"))),
         }
+    }
+
+    /// Every author on books of this kind, A to Z: one each, and two (or more)
+    /// where people with one name are told apart, the others with their tag
+    /// after the name (author_people.rs), for filtering by one of them.
+    fn people_in_library(&self, kind: Option<ItemKind>) -> Result<Vec<String>> {
+        let only = kind.map(|k| format!(" AND {}", kind_condition(k))).unwrap_or_default();
+        let person = crate::author_people::person_sql("g.value", "x.id");
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT MIN(name) || CASE WHEN instr(key, char(31)) > 0 THEN substr(key, instr(key, char(31))) ELSE '' END FROM \
+             (SELECT g.value AS name, {person} AS key FROM (SELECT b.id AS id, {AUTHORS} AS names {BOOK_FROM}{only}) x, \
+              json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g WHERE trim(g.value) != '') \
+             GROUP BY key ORDER BY key"
+        ))?;
+        let rows = statement.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     /// Every name in a list column (genres, authors, narrators) on books of
@@ -1050,6 +1069,36 @@ mod tests {
         assert_eq!(found(&|q| q.authors = vec!["Jaz Primo".into()]), ["Moon Druid", "Star Druid"]);
         let names = library.names_in_library(AUTHORS, None).unwrap();
         assert_eq!(names.iter().filter(|n| crate::people::key(n) == "jaz primo").count(), 1, "{names:?}");
+    }
+
+    #[test]
+    fn two_people_with_one_name_are_told_apart() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Make It So", "Patrick Stewart");
+        add(&mut library, dir.path(), "The Land of Chaos", "Patrick Stewart");
+        add(&mut library, dir.path(), "The Land of Chaos 7", "Stewart, Patrick");
+        let books = library.author_books("Patrick Stewart").unwrap();
+        assert_eq!(books.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), ["Make It So", "The Land of Chaos", "The Land of Chaos 7"]);
+        let actor = books[0].id.clone();
+        let found = |library: &Library, value: &str| {
+            let mut got: Vec<String> = titles(&library.library_page(&query(|q| q.authors = vec![value.into()])).unwrap()).into_iter().map(str::to_string).collect();
+            got.sort();
+            got
+        };
+        assert_eq!(found(&library, "Patrick Stewart").len(), 3);
+        // The actor set apart: his book is his alone, and the other two stay with the first Patrick Stewart.
+        let after = library.separate_author("Patrick Stewart", &actor, &[]).unwrap();
+        assert!(after[0].person.is_some() && after[1].person.is_none() && after[2].person.is_none());
+        assert_eq!(found(&library, "Patrick Stewart"), ["The Land of Chaos", "The Land of Chaos 7"]);
+        let filter = library.author_filter(&actor, "Patrick Stewart").unwrap();
+        assert_eq!(found(&library, &filter), ["Make It So"]);
+        let people = library.people_in_library(None).unwrap();
+        assert_eq!(people.iter().filter(|p| crate::author_people::split(p).0 == "Patrick Stewart" || p.starts_with("Stewart")).count(), 2, "{people:?}");
+        assert!(people.contains(&filter), "{people:?}");
+        // Everything chosen: one person again.
+        let ids: Vec<String> = after.iter().map(|b| b.id.clone()).collect();
+        assert!(library.separate_author("Patrick Stewart", &actor, &ids).unwrap().iter().all(|b| b.person.is_none()));
+        assert_eq!(found(&library, "Patrick Stewart").len(), 3);
     }
 
     #[test]

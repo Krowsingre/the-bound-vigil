@@ -9,6 +9,7 @@ import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
 import { pageScroller } from "../lib/pageScroller";
 import { createPortal } from "react-dom";
 import { PageNumbers } from "./Pagination";
+import { personName } from "../lib/authorNames";
 import { excludeCount, NO_FILTERS, SHELVES, SORTS, TABS, type Layout, type SeriesGrouping, type LibraryTab, type LibraryView } from "./libraryView";
 import { SearchBox } from "../components/SearchBox";
 
@@ -177,7 +178,7 @@ export function LibraryToolbar({
   };
   const all = (list: FilterList, known: string[]) => [...new Set([...known, ...view[list], ...view.exclude[list]])];
   const names = (list: "authors" | "narrators", heading: string, known: string[]): MenuEntry[] =>
-    group(heading, onIn(list), all(list, known).map((name) => item(list, name, name)));
+    group(heading, onIn(list), all(list, known).map((name) => item(list, name, personName(name))));
   const searchable = (list: "series" | "tags", heading: string, known: string[]): MenuEntry[] => {
     const values = all(list, known);
     if (!values.length) return [];
@@ -213,7 +214,7 @@ export function LibraryToolbar({
         view.hideRead ? "Hide finished" : "", view.location ? "Hide not on device" : "",
         paired !== null ? paired ? "Paired" : "Not paired" : "",
         ...(["series", "tags", "genres", "formats", "languages", "authors", "narrators"] as const)
-          .flatMap((key) => [...view[key], ...view.exclude[key].map((value) => `Not ${value}`)])].filter(Boolean).join(" · ")}
+          .flatMap((key) => [...view[key], ...view.exclude[key].map((value) => `Not ${value}`)]).map(personName)].filter(Boolean).join(" · ")}
     </span> } as MenuEntry] : []),
     ...group(
       "Shelf",

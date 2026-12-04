@@ -4536,3 +4536,41 @@ kbd {
   margin: 0;
   font-size: 13px;
 }
+
+/* Different people, same name (AuthorPeople.tsx). */
+.author-people-dialog {
+  display: grid;
+  gap: 14px;
+  width: min(480px, calc(100vw - 32px));
+}
+.author-people-dialog > h2,
+.author-people-dialog > p,
+.author-people-dialog .dialog-actions {
+  margin: 0;
+}
+.author-people-list {
+  max-height: min(360px, 50vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+}
+.author-people-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.author-people-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.author-people-row > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.author-people-row.is-this {
+  cursor: default;
+}

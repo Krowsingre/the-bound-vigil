@@ -2103,3 +2103,11 @@ export interface OathAsked {
   moniker: string;
   key: string;
 }
+
+/** A book with an author's name, and which of the people with that name it means (author_people.rs). */
+export interface AuthorBook {
+  id: string;
+  title: string;
+  /** Null: the first person with the name. */
+  person: string | null;
+}
