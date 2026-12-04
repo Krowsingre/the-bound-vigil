@@ -64,7 +64,7 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
       <FetchDetails
         key={list[here].id}
         book={list[here]}
-        step={{ at: here, of: list.length, onMove: go, onSkip: () => (here + 1 < list.length ? go(1, false) : close(false)) }}
+        step={{ at: here, of: list.length, onMove: go, onKept: () => (changedAny.current = true), onSkip: () => (here + 1 < list.length ? go(1, false) : close(false)) }}
         onClose={close}
       />
     );
@@ -83,6 +83,9 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
         at,
         of: books.length,
         onSkip: next,
+        onKept: () => {
+          changedAny.current = true;
+        },
         onMove: (dir, changed) => {
           if (changed) changedAny.current = true;
           setAt(at + dir);
