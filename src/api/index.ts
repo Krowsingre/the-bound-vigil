@@ -17,6 +17,7 @@ import type {
   TranslateEngine,
   TranslationState,
   WatchedBook,
+  WatchProbe,
   PageVideo,
   HistoryEntry,
   OpenTab,
@@ -506,6 +507,8 @@ export interface Api {
   watchAuthorBooks?(author: string): Promise<WatchedBook[]>;
   /** A watched book online, with its release date. Only in the app. */
   watchFindBook?(title: string, author: string): Promise<WatchedBook | null>;
+  /** For each book, whether the library has it: by title and author, or by its series and number. Only in the app. */
+  watchInLibrary?(books: WatchProbe[]): Promise<boolean[]>;
   /** Everywhere a book's file is: this device, other devices and sync places. */
   bookLocations(bookId: string): Promise<BookLocation[]>;
   /** A phone: keeps a downloaded book for good, or lets it go again after a while. */
@@ -1468,6 +1471,7 @@ function appApi(): Api {
     stopDownload: async (name) => (await core).invoke("stop_download", { name }),
     watchAuthorBooks: async (author) => (await core).invoke("watch_author_books", { author }),
     watchFindBook: async (title, author) => (await core).invoke("watch_find_book", { title, author }),
+    watchInLibrary: async (books) => (await core).invoke<boolean[]>("watch_in_library", { books }),
     bookLocations: async (bookId) => (await core).invoke<BookLocation[]>("book_locations", { bookId }),
     keepDownload: async (bookId, keep) => (await core).invoke("keep_download", { bookId, keep }),
     coverOnView: async (bookId) => (await core).invoke<string | null>("cover_on_view", { bookId }),

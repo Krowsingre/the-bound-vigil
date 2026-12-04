@@ -888,6 +888,14 @@ export interface WatchedBook {
   link: string | null;
 }
 
+/** A book found online, as the library is asked whether it has it (embre, 4 December). */
+export interface WatchProbe {
+  title: string;
+  authors: string[];
+  series?: string | null;
+  number?: number | null;
+}
+
 /** A book of the series the library doesn't have. */
 export interface MissingBook extends SeriesEntry {
   key: string;

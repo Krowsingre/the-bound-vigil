@@ -52,3 +52,45 @@ it("a book watched by its number is found by that number, never as book 1 of the
   expect(seven.checkedAt).toBeTruthy();
   expect(nine).toMatchObject({ date: null, released: false });
 }, 15_000);
+
+it("a first look reports books out lately, and nothing ignored or already in the library", async () => {
+  localStorage.clear();
+  const { checkWatched, ignoreWatchResult, watchAuthor, watchNews, watchList, setRecentDays } = await import("./watchList");
+  const day = 24 * 60 * 60_000;
+  const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const book = (title: string, date: string) => ({ key: title.toLowerCase(), title, authors: ["A. Writer"], date, coverUrl: null, link: null });
+  native.watchAuthorBooks.mockResolvedValueOnce([
+    book("Last Month", iso(Date.now() - 30 * day)),
+    book("Long Ago", iso(Date.now() - 400 * day)),
+    book("Owned Already", iso(Date.now() - 10 * day)),
+    book("Coming Soon", iso(Date.now() + 30 * day)),
+    book("Not Wanted", iso(Date.now() + 60 * day)),
+  ] as never);
+  (native as Record<string, unknown>).watchInLibrary = vi.fn(async (books: { title: string }[]) => books.map((b) => b.title === "Owned Already"));
+  ignoreWatchResult({ key: "not wanted", title: "Not Wanted", authors: ["A. Writer"] });
+  setRecentDays(90);
+  watchAuthor("A. Writer");
+  await checkWatched();
+  expect(watchNews().map((n) => n.title).sort()).toEqual(["Coming Soon", "Last Month"]);
+  // Followed until it's out: only the one still to come that isn't ignored.
+  expect(watchList().flatMap((w) => (w.kind === "book" ? [w.title] : []))).toEqual(["Coming Soon"]);
+  delete (native as Record<string, unknown>).watchInLibrary;
+});
+
+it("news of a book now in the library comes off, and a book watched by hand says it's there", async () => {
+  localStorage.clear();
+  const { settleWatchWithLibrary, watchNews, watchList, watchStatus } = await import("./watchList");
+  const mine = { kind: "book", key: "bond to ascend", title: "Bond to Ascend", author: "Kaz Velveto", date: "2026-11-01", coverUrl: null, link: null, addedAt: "", released: true };
+  localStorage.setItem("tbv.watch.list", JSON.stringify([mine]));
+  localStorage.setItem("tbv.watch.news", JSON.stringify([
+    { kind: "released", key: "bond to ascend", title: "Bond to Ascend", authors: ["Kaz Velveto"], date: "2026-11-01", coverUrl: null, link: null, foundAt: "" },
+    { kind: "announced", key: "other", title: "Other", authors: ["Kaz Velveto"], date: "2027", coverUrl: null, link: null, foundAt: "" },
+  ]));
+  (native as Record<string, unknown>).watchInLibrary = vi.fn(async (books: { title: string }[]) => books.map((b) => b.title === "Bond to Ascend"));
+  await settleWatchWithLibrary();
+  expect(watchNews().map((n) => n.title)).toEqual(["Other"]);
+  const [book] = watchList();
+  expect(book).toMatchObject({ inLibrary: true });
+  expect(watchStatus(book as Parameters<typeof watchStatus>[0])).toBe("In your library");
+  delete (native as Record<string, unknown>).watchInLibrary;
+});

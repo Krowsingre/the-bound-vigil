@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { CLOTH } from "../components/BookCover";
 import { authorLine, hashOf } from "../lib/format";
-import { clearWatchNews, useWatch, whenLine, type WatchNews } from "../library/watchList";
+import { clearWatchNews, ignoreWatchResult, useWatch, whenLine, type WatchNews } from "../library/watchList";
 import { useNarrow } from "../lib/useNarrow";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
@@ -44,6 +44,8 @@ export function WatchNewsRow({ onOpenLink }: { onOpenLink?: (url: string) => voi
     ...missingMenu(book, toast),
     "divider",
     { label: "Take off Coming soon", icon: "close", onSelect: () => clearWatchNews(book.key) },
+    // For good (embre, 4 December): never news again, until shown again in Attunement › Watching.
+    { label: "Ignore this book", icon: "eyeOff", hint: "It won't show again", onSelect: () => ignoreWatchResult(book) },
   ];
   const { row, ends, measure, page } = useSideScroll([news.length, narrow]);
   if (!news.length) return null;

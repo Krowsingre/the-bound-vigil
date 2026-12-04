@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
@@ -349,20 +349,99 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
     Ok(combine(answers, author)?.into_iter().find(|b| b.key == key))
 }
 
-impl Library {
-    /// The titles in the library, compared loosely, so books already here
-    /// aren't news.
-    pub fn title_keys(&self) -> Result<HashSet<String>> {
-        let mut statement = self.conn.prepare(
-            "SELECT COALESCE(o.value, b.title) FROM books b \
-             LEFT JOIN metadata_overrides o ON o.book_id = b.id AND o.field = 'title'",
-        )?;
-        let titles = statement.query_map([], |row| row.get::<_, Option<String>>(0))?;
-        let mut keys = HashSet::new();
-        for title in titles {
-            keys.insert(title_key(&title?.unwrap_or_default()));
+/// A book found online, as the library is asked about it (embre, 4 December:
+/// watch news and books watched by hand are checked against the library).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchProbe {
+    pub title: String,
+    #[serde(default)]
+    pub authors: Vec<String>,
+    /// Its series and number there, when they're known.
+    #[serde(default)]
+    pub series: Option<String>,
+    #[serde(default)]
+    pub number: Option<f64>,
+}
+
+/// A book of the library as it's compared.
+struct Held {
+    title: String,
+    authors: HashSet<String>,
+    series: String,
+    number: Option<f64>,
+}
+
+/// Each author as it compares: "Stoker, Bram" and "Bram Stoker" alike.
+fn author_keys(authors: &[String]) -> HashSet<String> {
+    authors.iter().map(|a| author_key(std::slice::from_ref(a))).filter(|k| !k.is_empty()).collect()
+}
+
+fn fold(s: &str) -> String {
+    s.trim().to_lowercase()
+}
+
+impl WatchProbe {
+    /// Whether this book of the library is the one asked about: the same
+    /// series and number, or (when the library's copy has no other number in
+    /// that series) the same title, loosely, by the same author. An author
+    /// unknown on either side doesn't stand in the way.
+    fn is(&self, held: &Held, authors: &HashSet<String>) -> bool {
+        let same_author = authors.is_empty() || held.authors.is_empty() || !authors.is_disjoint(&held.authors);
+        if !same_author {
+            return false;
         }
-        Ok(keys)
+        let series = self.series.as_deref().map(fold).filter(|s| !s.is_empty());
+        if let (Some(series), Some(number)) = (&series, self.number) {
+            if *series == held.series {
+                if let Some(at) = held.number {
+                    // "Book 7" is never book 1 of the same name.
+                    return (at - number).abs() < 1e-6;
+                }
+            }
+        }
+        let title = title_key(&self.title);
+        !title.is_empty() && title == held.title
+    }
+}
+
+impl Library {
+    /// The library's books as they're compared with books found online.
+    fn held_books(&self) -> Result<Vec<Held>> {
+        let sql = format!(
+            "SELECT COALESCE(o_title.value, f_title.value, b.title), COALESCE(o_authors.value, f_authors.value, b.authors), \
+             COALESCE(o_series.value, f_series.value, b.series), \
+             CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END \
+             {}",
+            crate::home::BOOK_FROM
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let rows = statement.query_map([], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<f64>>(3)?))
+        })?;
+        let mut held = Vec::new();
+        for row in rows {
+            let (title, authors, series, number) = row?;
+            let authors: Vec<String> = authors.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
+            held.push(Held { title: title_key(&title.unwrap_or_default()), authors: author_keys(&authors), series: fold(&series.unwrap_or_default()), number });
+        }
+        Ok(held)
+    }
+
+    /// For each book asked about, whether the library has it, in any format
+    /// (embre, 4 December): by title and author, or by its series and number.
+    pub fn has_watched_books(&self, books: &[WatchProbe]) -> Result<Vec<bool>> {
+        if books.is_empty() {
+            return Ok(Vec::new());
+        }
+        let held = self.held_books()?;
+        Ok(books
+            .iter()
+            .map(|b| {
+                let authors = author_keys(&b.authors);
+                held.iter().any(|h| b.is(h, &authors))
+            })
+            .collect())
     }
 }
 
@@ -445,21 +524,41 @@ mod tests {
     }
 
     #[test]
-    fn library_titles_compare_loosely_and_follow_edits() {
+    fn books_found_online_are_matched_with_the_library_by_title_author_and_number() {
         let (dir, mut library) = crate::library::tests::open_temp_library();
         let path = dir.path().join("book.epub");
         crate::epub::tests::write_test_epub(&path, "Lathe", "Ursula K. Le Guin", false);
         let crate::model::ImportResult::Imported { book_id, .. } = &library.import_files(&[path])[0] else { panic!() };
-        library
-            .conn
-            .execute(
-                "INSERT INTO metadata_overrides (book_id, field, value, updated_at) VALUES (?1, 'title', 'The Lathe of Heaven: A Novel', '2026-11-19T00:00:00Z')",
-                [book_id],
-            )
+        for (field, value) in [("title", "The Lathe of Heaven: A Novel"), ("series", "Orsinian Tales"), ("series_index", "7")] {
+            library
+                .conn
+                .execute(
+                    "INSERT INTO metadata_overrides (book_id, field, value, updated_at) VALUES (?1, ?2, ?3, '2026-12-04T00:00:00Z')",
+                    rusqlite::params![book_id, field, value],
+                )
+                .unwrap();
+        }
+        let probe = |title: &str, author: &str, series: Option<&str>, number: Option<f64>| WatchProbe {
+            title: title.into(),
+            authors: if author.is_empty() { vec![] } else { vec![author.into()] },
+            series: series.map(str::to_string),
+            number,
+        };
+        let has = library
+            .has_watched_books(&[
+                // Edited title, compared loosely, any way the author is written.
+                probe("Lathe of Heaven", "U. K. Le Guin", None, None),
+                probe("Lathe of Heaven", "", None, None),
+                // Same title, someone else's.
+                probe("The Lathe of Heaven", "Someone Else", None, None),
+                // By its series and number, whatever the title says.
+                probe("Orsinian Tales 7", "Ursula K. Le Guin", Some("orsinian tales"), Some(7.0)),
+                // Another number of the same series isn't this book, even under its title.
+                probe("The Lathe of Heaven", "Ursula K. Le Guin", Some("Orsinian Tales"), Some(8.0)),
+                probe("Lathe", "Ursula K. Le Guin", None, None),
+            ])
             .unwrap();
-        let keys = library.title_keys().unwrap();
-        assert!(keys.contains(&title_key("Lathe of Heaven")));
-        assert!(!keys.contains("lathe"));
+        assert_eq!(has, [true, true, false, true, false, false]);
     }
 
     #[test]
