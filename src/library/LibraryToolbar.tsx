@@ -98,7 +98,7 @@ export function LibraryToolbar({
   const tabName = (tab: LibraryTab) => (tab === "all" && allLabel ? allLabel : (TABS.find((t) => t.tab === tab)?.label ?? ""));
   // Filter's groups start folded; the ones opened stay open next time.
   const [opened, setOpened] = useState(readOpened);
-  // Filter drops down under its button (a sheet on a phone), and the books change as you choose (embre, 4 December).
+  // Filter opens a panel at the right, like Compendium's, and the books beside it change as you choose (embre, 2 December).
   const [panel, setPanel] = useState(false);
   // iPhone, portrait iPad and a Duo that's closed or upright: Covers is one on/off button.
   const phoneList = useNarrow(PHONE_LIST);
@@ -429,35 +429,28 @@ export function SeriesSwitch({ grouping, onChange }: { grouping: SeriesGrouping;
 }
 
 /**
- * Filter (embre, 4 December): on a computer, a drop-down under the Filter
- * button; on a phone, a sheet up from the bottom. The books stay in view and
- * change with each click; ✕ or a click elsewhere closes it.
+ * Filter, as a panel down the right of the page like Compendium's (embre, 2
+ * December). The books stay in view beside it and change with each click; ✕
+ * closes it. On a computer the page makes room for it; on a phone it lies over
+ * the books.
  */
 function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: boolean; onClose: () => void }) {
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
   const self = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
-    if (!side) {
-      setPlace({});
-      return;
-    }
     const page = document.querySelector(".library");
-    const scroller = pageScroller(page);
     const update = () => {
-      const button = page?.querySelector('.toolbar-button[aria-label="Filter"]')?.getBoundingClientRect();
-      const box = scroller?.getBoundingClientRect();
-      if (!button || !box) return setPlace({});
-      // Under the button, or at the top of the page once the button has scrolled away.
-      const top = Math.max(box.top + 8, button.bottom + 6);
-      const left = Math.min(Math.max(12, button.left), window.innerWidth - 320 - 12);
-      setPlace({ top, left, maxHeight: Math.max(200, window.innerHeight - top - 16) });
+      const box = pageScroller(page)?.getBoundingClientRect();
+      if (!box) return setPlace({});
+      setPlace({ top: box.top + 12, bottom: Math.max(12, window.innerHeight - box.bottom + 12), right: Math.max(12, window.innerWidth - box.right + 16) });
     };
     update();
+    // The page makes room for the panel, so no book is hidden under it.
+    if (side) page?.classList.add("has-filter-panel");
     window.addEventListener("resize", update);
-    scroller?.addEventListener("scroll", update, { passive: true });
     return () => {
+      page?.classList.remove("has-filter-panel");
       window.removeEventListener("resize", update);
-      scroller?.removeEventListener("scroll", update);
     };
   }, [side]);
   // Clicking anywhere off the panel closes it (embre, 3 December), except the Filter
@@ -480,7 +473,7 @@ function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: b
     return () => document.removeEventListener("keydown", key);
   }, [onClose]);
   return createPortal(
-    <aside ref={self} className={`filter-panel${side ? " is-drop" : " is-sheet"}`} aria-label="Filters" style={place}>
+    <aside ref={self} className={`filter-panel${side ? "" : " is-over"}`} aria-label="Filters" style={place}>
       <div className="filter-panel-head">
         <h2>Filters</h2>
         <button type="button" className="icon-btn" aria-label="Close filters" title="Close" onClick={onClose}>

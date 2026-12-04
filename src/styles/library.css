@@ -2532,21 +2532,10 @@ button.missing-cover:disabled {
   box-shadow: var(--shadow);
 }
 
-/* A computer: dropped down under the Filter button (embre, 4 December). */
-.filter-panel.is-drop {
-  width: 320px;
-}
-
-/* A phone: a sheet up from the bottom, over the books. */
-.filter-panel.is-sheet {
-  left: 0;
-  right: 0;
-  bottom: 0;
+.filter-panel.is-over {
+  left: 12px;
   width: auto;
-  max-height: 75vh;
   z-index: 60;
-  border-radius: var(--radius-l) var(--radius-l) 0 0;
-  padding-bottom: env(safe-area-inset-bottom);
 }
 
 .filter-panel-head {
@@ -2577,4 +2566,6 @@ button.missing-cover:disabled {
   width: 100%;
 }
 
-
+.library.has-filter-panel {
+  padding-right: calc(32px + 300px + 16px);
+}
