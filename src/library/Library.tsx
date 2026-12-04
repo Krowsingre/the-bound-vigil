@@ -1070,7 +1070,6 @@ export function Library({
     },
     { label: "Hide", icon: "eyeOff", run: (books) => askHide(books, () => { finishChosen(); setReload((n) => n + 1); }) },
     "divider",
-    { label: "Remove from library", icon: "close", run: ask("remove") },
     { label: "Delete", icon: "trash", danger: true, run: ask("delete") },
   ];
   const chosenActions: MenuEntry[] = [
