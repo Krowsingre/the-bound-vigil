@@ -64,7 +64,10 @@ const previewNames = new Map<string, { sortAs: string | null; sameAs: string | n
 function previewAuthorName(name: string): AuthorName {
   const key = name.trim().toLowerCase();
   const saved = previewNames.get(key);
-  const alsoAs = [...previewNames].filter(([, v]) => v.sameAs?.toLowerCase() === key).map(([k]) => k);
+  const alsoAs = [...previewNames]
+    .filter(([, v]) => v.sameAs?.toLowerCase() === key)
+    .map(([k]) => k.replace(/\b\w/g, (c) => c.toUpperCase()))
+    .sort();
   return { name: name.trim(), sortAs: saved?.sortAs ?? lastFirst(firstLast(name)), sortFrom: saved?.sortAs ? "set" : "guess", sameAs: saved?.sameAs ?? null, alsoAs };
 }
 
@@ -1249,7 +1252,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.239.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.241.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1302,19 +1305,34 @@ export function previewApi(): Api {
         .map((b) => ({ id: b.id, title: b.title, person: previewPeople.get(`${b.id}|${key}`) ?? null }))
         .sort((a, b) => a.title.localeCompare(b.title));
     },
-    separateAuthor: async (name, sameAs, chosen) => {
+    personBooks: async (bookId, name) => {
       const key = name.trim().toLowerCase();
-      const books = library().filter((b) => b.authors.some((a) => a.trim().toLowerCase() === key));
-      const all = books.every((b) => b.id === sameAs || chosen.includes(b.id));
-      const theirs = previewPeople.get(`${sameAs}|${key}`) ?? null;
-      const tag = all ? null : theirs ?? Math.random().toString(16).slice(2, 10);
-      for (const b of books) {
-        const was = previewPeople.get(`${b.id}|${key}`) ?? null;
-        const now = all ? null : b.id === sameAs || chosen.includes(b.id) ? tag : was !== null && was === theirs ? null : was;
-        if (now === null) previewPeople.delete(`${b.id}|${key}`);
-        else previewPeople.set(`${b.id}|${key}`, now);
+      const tag = bookId ? previewPeople.get(`${bookId}|${key}`) ?? null : null;
+      const pens = [...previewNames].filter(([, v]) => v.sameAs?.toLowerCase() === key).map(([k]) => k);
+      return library()
+        .flatMap((b) => {
+          const written = b.authors.find((a) => {
+            const k = a.trim().toLowerCase();
+            return k === key ? (previewPeople.get(`${b.id}|${k}`) ?? null) === tag : tag === null && pens.includes(k);
+          });
+          return written ? [{ id: b.id, title: b.title, series: b.series, seriesIndex: b.seriesIndex, written, penName: written.trim().toLowerCase() !== key }] : [];
+        })
+        .sort((a, b) => a.title.localeCompare(b.title));
+    },
+    setBookPerson: async (bookId, name, person, isNew) => {
+      const key = `${bookId}|${name.trim().toLowerCase()}`;
+      const tag = isNew ? Math.random().toString(16).slice(2, 10) : person;
+      if (tag) previewPeople.set(key, tag);
+      else previewPeople.delete(key);
+    },
+    setPenNames: async (name, pens) => {
+      const key = name.trim().toLowerCase();
+      for (const [k, v] of previewNames) if (v.sameAs?.toLowerCase() === key) previewNames.set(k, { ...v, sameAs: null });
+      for (const pen of pens) {
+        const k = pen.trim().toLowerCase();
+        if (k && k !== key) previewNames.set(k, { sortAs: previewNames.get(k)?.sortAs ?? null, sameAs: name.trim() });
       }
-      return books.map((b) => ({ id: b.id, title: b.title, person: previewPeople.get(`${b.id}|${key}`) ?? null }));
+      return previewAuthorName(name);
     },
     authorName: async (name) => previewAuthorName(name),
     setAuthorName: async (name, sortAs, sameAs) => {
