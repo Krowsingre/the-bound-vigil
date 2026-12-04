@@ -18,7 +18,8 @@ import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { askOathkin } from "../library/SendToOathkin";
 
-const SHOWN = 4;
+/** Sanctum shows five collections at most (embre, 4 December). */
+export const SHOWN = 5;
 
 interface Card {
   key: string;
@@ -34,7 +35,26 @@ interface Card {
 }
 
 /** A gallery painting for a collection that has no picture of its own, the same one each time. */
-const paintingFor = (id: string) => galleryUrl(GALLERY[hashOf(id) % GALLERY.length].name, "wide");
+const paintingFor = (id: string) => galleryUrl(GALLERY[hashOf(id) % GALLERY.length].name, "square");
+
+/** The size of Recently added's covers, so the collections match them exactly. */
+function useCoverSize() {
+  const [size, setSize] = useState<{ width: number; gap: string } | null>(null);
+  useEffect(() => {
+    const shelf = document.querySelector<HTMLElement>(".recent .shelf");
+    if (!shelf || typeof ResizeObserver !== "function") return;
+    const measure = () => {
+      const first = shelf.querySelector("li");
+      const width = first?.getBoundingClientRect().width;
+      setSize(width ? { width: Math.round(width * 100) / 100, gap: getComputedStyle(shelf).columnGap } : null);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(shelf);
+    return () => watch.disconnect();
+  }, []);
+  return size;
+}
 
 const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"}`;
 
@@ -68,6 +88,7 @@ export function CompendiumRow({
   }, [refreshKey, reload]);
 
   const picks = useSanctumPicks();
+  const beside = useCoverSize();
   const own = overview ? [...overview.pinned, ...overview.collections.filter((c) => !overview.pinned.some((p) => p.id === c.id))] : [];
   // A chosen card's own entries: move it along, or take it off (embre, 4 December).
   const pickEntries = (pick: string): MenuEntry[] => {
@@ -150,18 +171,19 @@ export function CompendiumRow({
       {overview && cards.length === 0 ? (
         <EmptyNote>Collections you make in the Compendium will show here.</EmptyNote>
       ) : (
-        <ul className="compendium-cards">
-          {cards.map((c) => (
+        // Shaped and named like the book covers in the rows beside it, five at most (embre, 4 December).
+        <ul className="shelf compendium-shelf" style={beside ? { gridTemplateColumns: `repeat(${SHOWN}, ${beside.width}px)`, columnGap: beside.gap } : undefined}>
+          {cards.slice(0, SHOWN).map((c) => (
             <li key={c.key} {...holdForMenu(c.name, c.menu)}>
-              <button type="button" className="compendium-card" onClick={c.open} title={c.name}>
-                {c.picture && <img className={c.own ? "private-picture" : undefined} src={c.picture} alt="" loading="lazy" draggable={false} />}
-                <span className="compendium-card-text">
-                  <span className="compendium-card-name">
-                    <Badge name={c.badge} size={22} />
-                    {c.name}
+              <button type="button" className="shelf-book compendium-book" onClick={c.open} title={c.name}>
+                <span className="cover compendium-cover">
+                  {c.picture && <img className={c.own ? "private-picture" : undefined} src={c.picture} alt="" loading="lazy" draggable={false} />}
+                  <span className="compendium-cover-badge">
+                    <Badge name={c.badge} size={18} />
                   </span>
-                  <span className="compendium-card-count">{items(c.count)}</span>
                 </span>
+                <span className="book-title">{c.name}</span>
+                <span className="book-author">{items(c.count)}</span>
               </button>
             </li>
           ))}

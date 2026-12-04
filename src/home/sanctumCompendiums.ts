@@ -11,6 +11,8 @@ import type { MenuEntry } from "../components/Menu";
 
 export const SANCTUM_KEY = "tbv.sanctum.compendiums";
 export const SANCTUM_CHANGED = "tbv:sanctum-compendiums";
+/** Five at most, so they fit one row (embre, 4 December). */
+export const SANCTUM_MOST = 5;
 
 /** How a collection is named in the list. Series aren't offered. */
 export function pickOf(ref: CollectionRef): string | null {
@@ -37,7 +39,7 @@ export function readPicks(): string[] {
 
 export function writePicks(list: string[]) {
   try {
-    if (list.length) localStorage.setItem(SANCTUM_KEY, JSON.stringify([...new Set(list)]));
+    if (list.length) localStorage.setItem(SANCTUM_KEY, JSON.stringify([...new Set(list)].slice(0, SANCTUM_MOST)));
     else localStorage.removeItem(SANCTUM_KEY);
   } catch {
     // Private windows: not kept.
@@ -78,6 +80,8 @@ export function sanctumEntry(ref: CollectionRef): MenuEntry[] {
   return [
     shown
       ? { label: "Remove from Sanctum", icon: "home", onSelect: () => writePicks(readPicks().filter((p) => p !== pick)) }
-      : { label: "Show in Sanctum", icon: "home", onSelect: () => writePicks([...readPicks(), pick]) },
+      : readPicks().length >= SANCTUM_MOST
+        ? { label: "Show in Sanctum", icon: "home", hint: "Sanctum holds five", disabled: true }
+        : { label: "Show in Sanctum", icon: "home", onSelect: () => writePicks([...readPicks(), pick]) },
   ];
 }
