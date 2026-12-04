@@ -386,16 +386,17 @@ function SuggestionCard({ s, onOpen, menu, mark }: { s: Suggestion; onOpen: () =
 
 function OnlineCover({ s }: { s: Suggestion }) {
   // A book with no picture of its own gets one found online (embre, 4 December).
-  const [failed, setFailed] = useState<string | null>(null);
-  const url = useOnlineCover(s.title, s.authors, s.coverUrl && s.coverUrl !== failed ? s.coverUrl : null, !!s.book);
-  if (s.book || !url || url === failed) return <BookCover book={s.book ?? { id: `sha256:${s.key}` as const, title: s.title, authors: s.authors, coverPath: null }} />;
+  // Every picture that didn't load, so none is tried again and again.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const url = useOnlineCover(s.title, s.authors, s.coverUrl && !failed.has(s.coverUrl) ? s.coverUrl : null, !!s.book);
+  if (s.book || !url || failed.has(url)) return <BookCover book={s.book ?? { id: `sha256:${s.key}` as const, title: s.title, authors: s.authors, coverPath: null }} />;
   return (
     <div className="cover cover-m">
       <div className="cover-private" aria-hidden>
         <span className="cover-title">{s.title}</span>
         <span className="cover-author">{authorLine(s.authors)}</span>
       </div>
-      <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(url)} />
+      <img src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed((was) => new Set(was).add(url))} />
     </div>
   );
 }

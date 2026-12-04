@@ -19,12 +19,13 @@ import { useSideScroll } from "./useSideScroll";
 
 export function WatchCover({ book }: { book: WatchNews }) {
   // A cover in full, the book's own or one found online (embre, 4 December), not faded.
-  const [failed, setFailed] = useState<string | null>(null);
-  const url = useOnlineCover(book.title, book.authors, book.coverUrl && book.coverUrl !== failed ? book.coverUrl : null);
+  // Every picture that didn't load, so none is tried again and again.
+  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
+  const url = useOnlineCover(book.title, book.authors, book.coverUrl && !failed.has(book.coverUrl) ? book.coverUrl : null);
   return (
     <div className="cover cover-m news-cover">
-      {url && url !== failed ? (
-        <img className="private-picture" src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed(url)} />
+      {url && !failed.has(url) ? (
+        <img className="private-picture" src={url} alt="" loading="lazy" draggable={false} onError={() => setFailed((was) => new Set(was).add(url))} />
       ) : (
         <div className="cover-generated" style={{ background: CLOTH[hashOf(book.key) % CLOTH.length] }}>
           <span className="cover-title">{book.title}</span>

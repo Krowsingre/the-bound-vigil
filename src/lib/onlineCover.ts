@@ -91,7 +91,9 @@ function look(title: string, authors: string[]): Promise<string | null> {
       await new Promise((r) => setTimeout(r, REST_MS));
       return url;
     })) as Promise<string | null>;
+  // Only while it's being asked: after that the kept answer decides when to ask again.
   asked.set(key, found);
+  void found.finally(() => asked.delete(key));
   return found;
 }
 

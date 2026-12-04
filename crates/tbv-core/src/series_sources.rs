@@ -47,7 +47,8 @@ pub fn keep_main_author(entries: Vec<SeriesEntry>, author: &str) -> Vec<SeriesEn
     }
     let theirs = |e: &SeriesEntry| !e.authors.is_empty() && same_author(&e.authors, author);
     let matching = entries.iter().filter(|e| theirs(e)).count();
-    if matching * 2 < entries.len() {
+    // A strict majority: a series half by one author and half by another keeps everything.
+    if matching * 2 <= entries.len() {
         return entries;
     }
     entries.into_iter().filter(|e| e.authors.is_empty() || theirs(e)).collect()
@@ -368,6 +369,8 @@ mod tests {
         // Many hands: nothing goes.
         let star_wars = vec![entry("Heir to the Empire", "Timothy Zahn"), entry("Shadows of the Empire", "Steve Perry"), entry("I, Jedi", "Michael A. Stackpole")];
         assert_eq!(keep_main_author(star_wars, "Timothy Zahn").len(), 3);
+        let halves = vec![entry("One", "Ann Leckie"), entry("Two", "Someone Else")];
+        assert_eq!(keep_main_author(halves, "Ann Leckie").len(), 2);
     }
 
     #[test]
