@@ -1009,6 +1009,50 @@ pub fn is_read_only(error: &crate::error::Error) -> bool {
     text.contains("readonly database") || text.contains("read-only") || text.contains("query_only")
 }
 
+/// How long a look at whether a book's file is on this device is trusted.
+const FILE_CHECK_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+/// Book files looked for lately, and whether they were there.
+static FILE_CHECKS: std::sync::Mutex<Option<std::collections::HashMap<String, (bool, std::time::Instant)>>> = std::sync::Mutex::new(None);
+
+/// Whether a book's file is on this device. With Downloaded on, the Archive
+/// asked the disk about every book in the library several times for each
+/// page it showed, which took 20 to 30 seconds on a big library (embre,
+/// 4 December). Each file is looked for once a minute at most; a download
+/// or removal TBV makes forgets what was seen (the local_files triggers).
+fn file_is_here(path: &str) -> bool {
+    let now = std::time::Instant::now();
+    if let Ok(checks) = FILE_CHECKS.lock() {
+        if let Some((here, at)) = checks.as_ref().and_then(|c| c.get(path)) {
+            if now.duration_since(*at) < FILE_CHECK_FOR {
+                return *here;
+            }
+        }
+    }
+    let here = std::path::Path::new(path).is_file();
+    if let Ok(mut checks) = FILE_CHECKS.lock() {
+        let checks = checks.get_or_insert_with(Default::default);
+        if checks.len() > 500_000 {
+            checks.clear();
+        }
+        checks.insert(path.to_string(), (here, now));
+    }
+    here
+}
+
+/// Forgets every file looked for, so the next look goes to the disk.
+pub(crate) fn forget_file_checks() {
+    if let Ok(mut checks) = FILE_CHECKS.lock() {
+        *checks = None;
+    }
+}
+
+/// Book files TBV adds, moves or removes are looked for again (see `file_is_here`).
+const FORGET_FILE_CHECKS: &str = "
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_files_added AFTER INSERT ON main.local_files BEGIN SELECT tbv_forget_file_checks(); END;
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_files_changed AFTER UPDATE ON main.local_files BEGIN SELECT tbv_forget_file_checks(); END;
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_files_gone AFTER DELETE ON main.local_files BEGIN SELECT tbv_forget_file_checks(); END;
+";
+
 fn register_functions(conn: &Connection, sync_live: &Arc<AtomicBool>) -> Result<()> {
     use rusqlite::functions::FunctionFlags;
     conn.create_scalar_function(
@@ -1047,7 +1091,11 @@ fn register_functions(conn: &Connection, sync_live: &Arc<AtomicBool>) -> Result<
     )?;
     let live = sync_live.clone();
     conn.create_scalar_function("tbv_file_exists", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
-        Ok(ctx.get::<Option<String>>(0)?.is_some_and(|path| std::path::Path::new(&path).is_file()))
+        Ok(ctx.get::<Option<String>>(0)?.is_some_and(|path| file_is_here(&path)))
+    })?;
+    conn.create_scalar_function("tbv_forget_file_checks", 0, FunctionFlags::SQLITE_UTF8, |_| {
+        forget_file_checks();
+        Ok(None::<i64>)
     })?;
     conn.create_scalar_function("tbv_sync_live", 0, FunctionFlags::SQLITE_UTF8, move |_| {
         Ok(live.load(Ordering::Relaxed))
@@ -1070,6 +1118,7 @@ impl Library {
         let mut library = Self { conn, paths, sync_live, sync_epoch: 0 };
         library.migrate()?;
         crate::sync::install_triggers(&library.conn)?;
+        library.conn.execute_batch(FORGET_FILE_CHECKS)?;
         library.conn.execute_batch(RETIRED_SHELVES)?;
         library.adopt_device_avatar()?;
         library.sync_discover_history_once()?;
@@ -2373,6 +2422,20 @@ pub(crate) mod tests {
         let path: Option<String> = library.conn.query_row("SELECT path FROM local_files", [], |r| r.get(0)).unwrap();
         assert_eq!(path.as_deref(), Some("/books/old.epub"));
         library.conn.execute("UPDATE local_files SET path = NULL", []).unwrap();
+    }
+
+    #[test]
+    fn a_book_file_is_looked_for_once_a_minute_unless_tbv_changes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("here.epub");
+        fs::write(&file, b"x").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        assert!(file_is_here(&path));
+        fs::remove_file(&file).unwrap();
+        // Still the answer from a moment ago.
+        assert!(file_is_here(&path));
+        forget_file_checks();
+        assert!(!file_is_here(&path));
     }
 
     #[test]

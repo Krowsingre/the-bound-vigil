@@ -1935,7 +1935,7 @@ export function Browser({
             <div className="scribe-chips browser-downloads-views" role="tablist" aria-label="Show downloads">
               {([
                 ["all", "All"],
-                ["failed", `Didn't finish${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`],
+                ["failed", `Failed${fetched.some(needsRetry) ? ` (${fetched.filter(needsRetry).length})` : ""}`],
                 // By where they came from, once more than Nexus's are here.
                 ...(fetched.some((d) => d.from) ? [["nexus", "Nexus"], ["cloud", "Cloud"], ["catalog", "Catalogues"], ["commune", "Commune"]] as const : []),
               ] as const).filter(([view]) => view === "all" || view === "failed" || fetched.some((d) => downloadFrom(d) === view)).map(([view, label]) => (
@@ -1944,9 +1944,9 @@ export function Browser({
             </div>
           )}
           {fetched.length === 0 ? (
-            <p className="muted">Files you download (in Nexus, from the cloud, catalogues and Commune) show here, with the ones that didn't finish so you can try them again.</p>
+            <p className="muted">Files you download (in Nexus, from the cloud, catalogues and Commune) show here, with the ones that failed so you can try them again.</p>
           ) : downloadsView === "failed" && !fetched.some(needsRetry) ? (
-            <p className="muted">Every download finished. Any that don't will wait here to be tried again.</p>
+            <p className="muted">No failed downloads. Any that fail wait here to be tried again.</p>
           ) : (
             <ul className="browser-download-list">
               {fetched.filter((d) => downloadsView === "all" || (downloadsView === "failed" ? needsRetry(d) : downloadFrom(d) === downloadsView)).map((d) => (
@@ -1961,15 +1961,15 @@ export function Browser({
                       </span>
                     )}
                     <span className="muted">
-                      {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && ` · ${d.error}`}
-                      {d.state === "failed" && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
+                      {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && !d.retried && ` · ${d.error}`}
+                      {needsRetry(d) && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
                       {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}
                     </span>
                   </span>
                   {d.sourceUrl && /^https?:\/\//i.test(d.sourceUrl) && (
                     <button type="button" className="btn btn-quiet btn-small" onClick={() => openInNewTab(d.sourceUrl!, false)}>Open source page</button>
                   )}
-                  {d.state === "failed" && !d.securityBlocked && !d.direct && d.url && /^https?:\/\//i.test(d.url) && BOOK_FILE.test(d.url) && (
+                  {needsRetry(d) && !d.securityBlocked && !d.direct && d.url && /^https?:\/\//i.test(d.url) && BOOK_FILE.test(d.url) && (
                     <button type="button" className="btn btn-quiet btn-small" onClick={() => void api.downloadWebBook(d.url!, d.name, d.sourceUrl, undefined, d.tab).catch((error: unknown) => wasStopped(error) || toast(clean(error)))}>
                       Download and add to library
                     </button>
@@ -1988,12 +1988,12 @@ export function Browser({
                       Stop
                     </button>
                   )}
-                  {d.state === "failed" && d.from && d.retry && (
+                  {needsRetry(d) && d.from && d.retry && (
                     <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
                   )}
                   {d.state === "failed" && d.url && /^https?:/i.test(d.url) && !d.securityBlocked && (
                     <>
-                      <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>
+                      {needsRetry(d) && <button type="button" className="btn btn-quiet btn-small" onClick={() => retry(d)}>Retry</button>}
                       {/^https?:/i.test(d.url) && <Menu label={"Download options for " + d.name} trigger={<Icon name="more" size={16} />} items={[
                         { label: "Copy download link", icon: "copy", onSelect: () => void navigator.clipboard.writeText(d.url!).then(() => toast("Copied download link."), () => toast("Couldn't copy the download link.")) },
                         { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(d.url!) },

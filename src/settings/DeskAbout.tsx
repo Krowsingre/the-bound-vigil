@@ -163,7 +163,7 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.232.0");
+  const [version, setVersion] = useState("0.233.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
