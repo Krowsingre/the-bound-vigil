@@ -71,6 +71,8 @@ pub struct PersonBook {
     pub series: Option<String>,
     pub series_index: Option<f64>,
     pub written: String,
+    /// Written under one of their other names, not the person's own.
+    pub pen_name: bool,
 }
 
 /// Which person a book means: its id, and the tag (None for the first person).
@@ -170,10 +172,18 @@ impl Library {
             Some(id) => people_of(self, id)?.get(&key).and_then(|v| v.as_str().map(str::to_string)),
             None => None,
         };
-        let pens: Vec<String> = {
-            let mut statement = self.conn.prepare("SELECT key, same_as FROM author_names WHERE same_as != ''")?;
-            let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.filter_map(|r| r.ok()).filter(|(_, main)| people::written_key(main) == key).map(|(k, _)| k).collect()
+        // The person's every name, whichever opened the screen (a pen name opens
+        // the whole person: Richard Bachman's screen lists Stephen King's books
+        // too). Someone told apart has only this name.
+        let main = crate::author_names::main_key(&key);
+        let names: Vec<String> = if tag.is_some() {
+            vec![key.clone()]
+        } else {
+            let mut statement = self.conn.prepare("SELECT key FROM author_names WHERE same_as != ''")?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?;
+            let mut all: Vec<String> = rows.filter_map(|r| r.ok()).filter(|k| crate::author_names::main_key(k) == main).collect();
+            all.extend([key.clone(), main.clone()]);
+            all
         };
         let mut statement = self.conn.prepare(&format!(
             "SELECT x.id, x.title, x.series, x.series_index, g.value, tbv_written(g.value), \
@@ -192,6 +202,7 @@ impl Library {
                     series: r.get::<_, Option<String>>(2)?.filter(|s| !s.trim().is_empty()),
                     series_index: r.get(3)?,
                     written: r.get(4)?,
+                    pen_name: false,
                 },
                 r.get::<_, String>(5)?,
                 r.get::<_, Option<String>>(6)?,
@@ -200,11 +211,12 @@ impl Library {
         let mut books: Vec<PersonBook> = Vec::new();
         for row in rows {
             let (book, written, person) = row?;
-            // This name: only the person this book means. A pen name's books
-            // go with the first person with this name (the one pen names are set on).
-            let theirs = if written == key { person == tag } else { tag.is_none() && pens.contains(&written) && person.is_none() };
+            // This name: only the person this book means. Their other names'
+            // books go with the first person with each name (the one pen names are set on).
+            let theirs = if written == key { person == tag } else { tag.is_none() && names.contains(&written) && person.is_none() };
             if theirs && !books.iter().any(|b| b.id == book.id) {
-                books.push(book);
+                let pen_name = written != main;
+                books.push(PersonBook { pen_name, ..book });
             }
         }
         Ok(books)

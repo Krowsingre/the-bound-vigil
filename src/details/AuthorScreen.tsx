@@ -108,7 +108,8 @@ export function AuthorScreen({ bookId, name, onBack, onChanged }: { bookId: stri
 
   const menuFor = (book: PersonBook): MenuEntry[] => {
     // A pen name's book is told apart under that name.
-    const theirs = book.written.trim().toLowerCase() === name.trim().toLowerCase();
+    // Moving between people with one name: only from that name's own screen.
+    const theirs = !book.penName && saved?.sameAs === null;
     return [
       { label: `A different ${book.written} wrote this`, icon: "person", onSelect: () => void moveBook(book, null, true) },
       ...(theirs
@@ -220,7 +221,7 @@ export function AuthorScreen({ bookId, name, onBack, onChanged }: { bookId: stri
                     </span>
                     <span className="author-screen-place">
                       {view === "books" ? (b.series ? `${b.series} ${numberText(b.seriesIndex)}`.trim() : "") : numberText(b.seriesIndex)}
-                      {b.written.trim().toLowerCase() !== name.trim().toLowerCase() && <em> as {b.written}</em>}
+                      {b.penName && <em> as {b.written}</em>}
                     </span>
                     <Menu label={`More for “${b.title}”`} className="icon-btn author-screen-more" trigger={<Icon name="more" size={16} />} items={() => menuFor(b)} />
                   </div>

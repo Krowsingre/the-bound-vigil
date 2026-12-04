@@ -1315,7 +1315,7 @@ export function previewApi(): Api {
             const k = a.trim().toLowerCase();
             return k === key ? (previewPeople.get(`${b.id}|${k}`) ?? null) === tag : tag === null && pens.includes(k);
           });
-          return written ? [{ id: b.id, title: b.title, series: b.series, seriesIndex: b.seriesIndex, written }] : [];
+          return written ? [{ id: b.id, title: b.title, series: b.series, seriesIndex: b.seriesIndex, written, penName: written.trim().toLowerCase() !== key }] : [];
         })
         .sort((a, b) => a.title.localeCompare(b.title));
     },

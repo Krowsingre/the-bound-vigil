@@ -2148,6 +2148,8 @@ export interface PersonBook {
   seriesIndex: number | null;
   /** The author's name as this book writes it: theirs or a pen name. */
   written: string;
+  /** Written under one of their other names, not the person's own. */
+  penName: boolean;
 }
 
 export interface AuthorBook {

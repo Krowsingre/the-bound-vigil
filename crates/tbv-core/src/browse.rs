@@ -1133,6 +1133,11 @@ mod tests {
         // A pen name's books are theirs too.
         library.set_pen_names("Patrick Stewart", &["Pat Stuart".into()]).unwrap();
         assert_eq!(listed(&library, &chaos), ["Make It So", "Night Harbour", "The Land of Chaos", "Under Another Name"]);
+        // Opened from the pen name: the whole person, the same list.
+        let under_pen = library.author_books("Pat Stuart").unwrap()[0].id.clone();
+        assert_eq!(library.person_books(Some(&under_pen), "Pat Stuart").unwrap().len(), 4);
+        let flags: Vec<(String, bool)> = library.person_books(Some(&chaos), "Patrick Stewart").unwrap().into_iter().map(|b| (b.title, b.pen_name)).collect();
+        assert!(flags.iter().all(|(t, pen)| *pen == (t == "Under Another Name")), "{flags:?}");
         // "A different Patrick Stewart wrote this".
         library.set_book_person(&actor, "Patrick Stewart", None, true).unwrap();
         assert_eq!(listed(&library, &chaos), ["Night Harbour", "The Land of Chaos", "Under Another Name"]);
