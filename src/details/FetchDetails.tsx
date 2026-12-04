@@ -41,6 +41,8 @@ export interface FetchStep {
   onSkip: () => void;
   /** Previous and Next, as in Edit details: keeps what's ticked (if a match is open), then goes on. */
   onMove?: (dir: 1 | -1, changed: boolean) => void;
+  /** Kept with Keep, staying on this book: the library is refreshed when the run ends, however it ends. */
+  onKept?: () => void;
 }
 
 export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep }) {
@@ -174,6 +176,18 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     }
   };
 
+  /** After Keep: still on this book, with what it says now and nothing ticked. */
+  // Kept here with Keep: Previous and Next say so. Closing still just closes (onKept tells the host).
+  const kept = useRef(false);
+  const stay = () => {
+    kept.current = true;
+    step?.onKept?.();
+    setSaving(false);
+    setKeep(new Set());
+    setCover(false);
+    api.bookDetails(book.id).then(setDetails, () => undefined);
+  };
+
   // Shift: every detail from the one ticked last takes the same tick.
   const tickRange = useTickRange();
   const toggle = (field: string, shift = false) => {
@@ -194,7 +208,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     if (!step?.onMove || !canMove(dir)) return;
     const go = step.onMove;
     if (chosen && (keep.size || cover)) void save((changed) => go(dir, changed));
-    else go(dir, false);
+    else go(dir, kept.current);
   };
 
   return (
@@ -412,6 +426,12 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             ) : step && (
               <button type="button" className="btn btn-quiet" disabled={saving} onClick={step.onSkip}>
                 {step.at + 1 < step.of ? "Skip this book" : "Skip and finish"}
+              </button>
+            )}
+            {/* Going on to the next book is a choice, never forced (embre, 3 December): Keep saves and stays on this book. */}
+            {step?.onMove && step.at + 1 < step.of && (
+              <button type="button" className="btn" disabled={saving || (!keep.size && !cover)} onClick={() => void save(stay)}>
+                Keep
               </button>
             )}
             <button
