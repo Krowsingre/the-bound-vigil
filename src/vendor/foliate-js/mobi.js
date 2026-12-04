@@ -670,14 +670,21 @@ function rawBytesToString(uint8Array) {
 // TBV: a comic or manga made into an old-style MOBI can hold hundreds of
 // full-page pictures between two page breaks. Shown as one section, every
 // picture is laid out at once, which can use gigabytes and stop the reader
-// (a 799-picture Berserk volume, 3 December). Long runs of pictures are cut
-// into sections of this many, just before the paragraph holding the next one.
+// (a 799-picture Berserk volume, 3 December). Runs longer than
+// TOO_MANY_PICTURES are cut into sections of PICTURES_PER_SECTION, just
+// before the paragraph holding the next one. Cutting changes where saved
+// places point, so books with ordinary runs of pictures are left as they were.
 const PICTURES_PER_SECTION = 20
+const TOO_MANY_PICTURES = 100
 const imgRegex = /<img\b/gi
 const blockStartRegex = /<(?:p|div)[\s>]/gi
 const pictureBreaks = (str, breaks) => {
     const images = Array.from(str.matchAll(imgRegex), m => m.index)
-    if (images.length <= PICTURES_PER_SECTION) return breaks
+    if (images.length <= TOO_MANY_PICTURES) return breaks
+    // only runs between the book's own page breaks that are too long
+    const bounds = [0, ...breaks, str.length]
+    const long = bounds.slice(0, -1).filter((start, i) =>
+        images.filter(at => at >= start && at < bounds[i + 1]).length > TOO_MANY_PICTURES)
     const blocks = Array.from(str.matchAll(blockStartRegex), m => m.index)
     const cuts = []
     let lastCut = 0
@@ -689,7 +696,7 @@ const pictureBreaks = (str, breaks) => {
             lastCut = Math.max(lastCut, breaks[nextBreak++])
             count = 0
         }
-        if (count === PICTURES_PER_SECTION) {
+        if (count === PICTURES_PER_SECTION && long.includes(lastBreakBefore(bounds, at))) {
             // the last paragraph or block starting before this picture
             let lo = 0, hi = blocks.length
             while (lo < hi) {
@@ -708,6 +715,12 @@ const pictureBreaks = (str, breaks) => {
         count++
     }
     return [...breaks, ...cuts].sort((a, b) => a - b)
+}
+
+const lastBreakBefore = (bounds, at) => {
+    let found = 0
+    for (const b of bounds) if (b <= at) found = b
+    return found
 }
 
 class MOBI6 {

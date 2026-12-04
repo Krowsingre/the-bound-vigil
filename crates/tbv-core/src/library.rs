@@ -1138,13 +1138,16 @@ impl Library {
         }
         let mut named: Vec<(String, String, Vec<String>)> = Vec::new();
         {
-            let mut statement = self.conn.prepare(
-                "SELECT b.id, b.title, b.authors, json_extract(d.record, '$.name')
+            // Only the details as shown: a title or author already put right,
+            // by hand or by a lookup online, is left as it is.
+            let mut statement = self.conn.prepare(&format!(
+                "SELECT b.id, {title}, {authors}, json_extract(d.record, '$.name')
                  FROM books b JOIN downloads d ON json_extract(d.record, '$.bookId') = b.id
                  WHERE b.deleted_at IS NULL
-                   AND NOT EXISTS (SELECT 1 FROM metadata_overrides o WHERE o.book_id = b.id AND o.field = 'title')
                  ORDER BY d.at DESC",
-            )?;
+                title = crate::details::shown_sql("title"),
+                authors = crate::details::shown_sql("authors"),
+            ))?;
             let rows = statement.query_map([], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?))
             })?;
@@ -1154,13 +1157,16 @@ impl Library {
                 if named.iter().any(|(seen, _, _)| *seen == id) {
                     continue;
                 }
-                let mut metadata = crate::epub::BookMetadata {
-                    title: Some(title),
-                    authors: authors.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default(),
-                    ..Default::default()
-                };
+                let shown: Vec<String> = authors.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default();
+                let mut metadata = crate::epub::BookMetadata { title: Some(title), authors: shown.clone(), ..Default::default() };
                 drop_placeholders(&mut metadata, Path::new(&name));
-                named.push((id, metadata.title.unwrap_or_default(), metadata.authors));
+                // The authors change only when what's shown was a placeholder too.
+                let authors = if metadata.authors != shown && shown.iter().all(|a| PLACEHOLDER_AUTHORS.contains(&a.trim().to_lowercase().as_str())) {
+                    metadata.authors
+                } else {
+                    Vec::new()
+                };
+                named.push((id, metadata.title.unwrap_or_default(), authors));
             }
         }
         for (id, title, authors) in named {
@@ -2087,6 +2093,15 @@ pub(crate) mod tests {
         };
         assert_eq!(shown("title"), "Berserk 1");
         assert_eq!(shown("authors"), "[\"Kentaro Miura\"]");
+
+        // A title found online already, or an author put right by hand, stays.
+        library.reset_details(&book_id, true).unwrap();
+        library.conn.execute("INSERT INTO metadata_fetched (book_id, field, value, source, updated_at) VALUES (?1, 'title', 'Berserk, Vol. 1', 'x', 'now')", params![book_id]).unwrap();
+        library.edit_details(std::slice::from_ref(&book_id), &[crate::details::DetailChange { field: "authors".into(), value: Some("[\"Miura\"]".into()) }]).unwrap();
+        library.conn.execute("DELETE FROM device_settings WHERE key = 'once.placeholderTitles'", []).unwrap();
+        library.name_placeholder_downloads_once().unwrap();
+        assert_eq!(shown("title"), "Berserk, Vol. 1");
+        assert_eq!(shown("authors"), "[\"Miura\"]");
     }
 
     #[test]
