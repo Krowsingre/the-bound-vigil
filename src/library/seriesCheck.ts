@@ -147,7 +147,7 @@ export function newlyListed(before: MissingBook[], after: MissingBook[]): Missin
 }
 
 const RECHECK_KEY = "tbv.series.recheck";
-const RECHECK = "0.238";
+const RECHECK = "0.239";
 
 let running: Promise<void> | null = null;
 /** How far the running check is, for Attune. */
@@ -224,7 +224,7 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
       if (!running && navigator.onLine !== false && checkDue({ seriesCheck, seriesCheckDays }, lastSeriesCheck())) void checkAllSeries();
     };
     const first = window.setTimeout(() => {
-      // Once after 0.238: the series with news are looked up again, so books a
+      // Once after 0.239: the series with news are looked up again, so books a
       // list held before games and guides were left out (Perfect Dark Zero,
       // embre 4 December) come off Missing from your library now, not a month on.
       const names = [...new Set(seriesNews().map((n) => n.series))];

@@ -98,6 +98,7 @@ import type {
   DetailChange,
   DetailFieldName,
   AuthorBook,
+  AuthorName,
   DuplicateGroup,
   SeriesReview,
   TopFavourite,
@@ -553,6 +554,10 @@ export interface Api {
   separateAuthor?(name: string, sameAs: string, chosen: string[]): Promise<AuthorBook[]>;
   /** The Archive filter for the person a book means by this name. */
   authorFilter?(bookId: string, name: string): Promise<string>;
+  /** An author's name: how it sorts and who they're the same person as. Not on the web. */
+  authorName?(name: string): Promise<AuthorName>;
+  /** Edit author: empty `sortAs` is TBV's guess, empty `sameAs` is themselves. */
+  setAuthorName?(name: string, sortAs: string | null, sameAs: string | null): Promise<AuthorName>;
   /** Puts a tag on books. Returns the tag as kept (an existing tag keeps its spelling). */
   addTag(bookIds: string[], tag: string): Promise<string>;
   removeTag(bookIds: string[], tag: string): Promise<void>;
@@ -1525,6 +1530,8 @@ function appApi(): Api {
     authorBooks: async (name) => (await core).invoke<AuthorBook[]>("author_books", { name }),
     separateAuthor: async (name, sameAs, chosen) => (await core).invoke<AuthorBook[]>("separate_author", { name, sameAs, chosen }),
     authorFilter: async (bookId, name) => (await core).invoke<string>("author_filter", { bookId, name }),
+    authorName: async (name) => (await core).invoke<AuthorName>("author_name", { name }),
+    setAuthorName: async (name, sortAs, sameAs) => (await core).invoke<AuthorName>("set_author_name", { name, sortAs, sameAs }),
     addTag: async (bookIds, tag) => (await core).invoke<string>("add_tag", { bookIds, tag }),
     removeTag: async (bookIds, tag) => (await core).invoke("remove_tag", { bookIds, tag }),
     setBookTags: async (bookId, tags) => (await core).invoke("set_book_tags", { bookId, tags }),

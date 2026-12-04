@@ -14,6 +14,8 @@ use crate::error::{Error, Result};
 pub struct BookMetadata {
     pub title: Option<String>,
     pub authors: Vec<String>,
+    /// Authors' names surname first, as the book gives them (`file-as`): (name, sorted).
+    pub author_sorts: Vec<(String, String)>,
     pub synopsis: Option<String>,
     pub publisher: Option<String>,
     pub language: Option<String>,
@@ -72,6 +74,8 @@ struct Capture {
     id: Option<String>,
     refines: Option<String>,
     property: Option<String>,
+    /// A `dc:creator`'s `opf:file-as` (EPUB 2): its name surname first.
+    file_as: Option<String>,
     text: String,
 }
 
@@ -146,6 +150,8 @@ fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<
     let mut buf = Vec::new();
     let mut capturing: Option<Capture> = None;
     let mut collections = Collections::default();
+    // Creators with an id, for EPUB 3's `<meta refines="#id" property="file-as">`.
+    let mut creators: Vec<(String, String)> = Vec::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -156,6 +162,7 @@ fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<
                         id: attribute(&e, b"id"),
                         refines: attribute(&e, b"refines"),
                         property: attribute(&e, b"property"),
+                        file_as: attribute(&e, b"file-as"),
                         text: String::new(),
                     });
                 } else {
@@ -195,6 +202,18 @@ fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<
                                 collections.refinements.push((target, property, value));
                             }
                         }
+                        Field::Creator => {
+                            let name = collapse_whitespace(&capture.text);
+                            if !name.is_empty() {
+                                if let Some(sorted) = capture.file_as.filter(|f| !f.is_empty()) {
+                                    metadata.author_sorts.push((name.clone(), sorted));
+                                }
+                                if let Some(id) = capture.id {
+                                    creators.push((id, name));
+                                }
+                            }
+                            store_field(&mut metadata, Field::Creator, capture.text)
+                        }
                         field => store_field(&mut metadata, field, capture.text),
                     }
                 }
@@ -204,6 +223,16 @@ fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<
             _ => {}
         }
         buf.clear();
+    }
+
+    for (target, property, value) in &collections.refinements {
+        if property == "file-as" && !value.is_empty() {
+            if let Some((_, name)) = creators.iter().find(|(id, _)| id == target) {
+                if !metadata.author_sorts.iter().any(|(n, _)| n == name) {
+                    metadata.author_sorts.push((name.clone(), value.clone()));
+                }
+            }
+        }
     }
 
     // Calibre's own series fields win; otherwise use the EPUB 3 collection.
@@ -797,6 +826,25 @@ pub(crate) mod tests {
         let cover = metadata.cover.unwrap();
         assert_eq!(cover.extension, "png");
         assert_eq!(cover.bytes, b"\x89PNG fake cover");
+    }
+
+    #[test]
+    fn reads_authors_names_surname_first_both_ways() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sorted.epub");
+        write_test_epub_with(
+            &path,
+            "Names",
+            "",
+            false,
+            r##"<dc:creator id="a1">Thessaly Morrow-Vane</dc:creator><meta refines="#a1" property="file-as">Morrow-Vane, Thessaly</meta><dc:creator xmlns:opf="http://www.idpf.org/2007/opf" opf:file-as="Quist, Brannoch">Brannoch Quist</dc:creator>"##,
+        );
+        let m = read_epub_metadata(&path).unwrap();
+        assert_eq!(m.authors, ["Thessaly Morrow-Vane", "Brannoch Quist"]);
+        assert_eq!(
+            m.author_sorts,
+            [("Brannoch Quist".to_string(), "Quist, Brannoch".to_string()), ("Thessaly Morrow-Vane".to_string(), "Morrow-Vane, Thessaly".to_string())]
+        );
     }
 
     #[test]

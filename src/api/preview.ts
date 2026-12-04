@@ -4,6 +4,8 @@
 
 import { PIN_LIMIT, PIN_LIMIT_MESSAGE, TOP_FIVE, TOP_FIVE_FULL, upNextChanges } from "../library/shelfLimits";
 import type { Api } from "./index";
+import type { AuthorName } from "./types";
+import { firstLast, lastFirst } from "../lib/authorNames";
 import { previewCollections } from "../preview/collections";
 import { previewNotes, sampleAnnotations } from "../preview/notes";
 import { sampleEpub } from "../preview/sampleEpub";
@@ -57,6 +59,14 @@ import type {
 
 /** Which person each book means by an author's name, in the preview: "bookId|name" to tag. */
 const previewPeople = new Map<string, string>();
+// Authors' names as Edit author keeps them (author_names.rs), for this visit.
+const previewNames = new Map<string, { sortAs: string | null; sameAs: string | null }>();
+function previewAuthorName(name: string): AuthorName {
+  const key = name.trim().toLowerCase();
+  const saved = previewNames.get(key);
+  const alsoAs = [...previewNames].filter(([, v]) => v.sameAs?.toLowerCase() === key).map(([k]) => k);
+  return { name: name.trim(), sortAs: saved?.sortAs ?? lastFirst(firstLast(name)), sortFrom: saved?.sortAs ? "set" : "guess", sameAs: saved?.sameAs ?? null, alsoAs };
+}
 
 const day = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
@@ -1239,7 +1249,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.236.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.239.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1305,6 +1315,11 @@ export function previewApi(): Api {
         else previewPeople.set(`${b.id}|${key}`, now);
       }
       return books.map((b) => ({ id: b.id, title: b.title, person: previewPeople.get(`${b.id}|${key}`) ?? null }));
+    },
+    authorName: async (name) => previewAuthorName(name),
+    setAuthorName: async (name, sortAs, sameAs) => {
+      previewNames.set(name.trim().toLowerCase(), { sortAs: sortAs?.trim() || null, sameAs: sameAs?.trim() || null });
+      return previewAuthorName(name);
     },
     authorFilter: async (bookId, name) => {
       const tag = previewPeople.get(`${bookId}|${name.trim().toLowerCase()}`);

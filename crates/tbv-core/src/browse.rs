@@ -93,7 +93,8 @@ fn order_by(sort: SortOrder) -> String {
         }
         SortOrder::Title => title,
         SortOrder::Author => {
-            format!("{FIRST_AUTHOR} IS NULL, {FIRST_AUTHOR} COLLATE NOCASE, {title}")
+            // Surname first, by each author's Sorted as (author_names.rs).
+            format!("{FIRST_AUTHOR} IS NULL, tbv_author_sort({FIRST_AUTHOR}) COLLATE NOCASE, {title}")
         }
         SortOrder::Series => format!(
             "{SERIES} IS NULL, {SERIES} COLLATE NOCASE, {SERIES_INDEX} IS NULL, {SERIES_INDEX}, {title}"
@@ -736,7 +737,7 @@ impl Library {
         let only = kind.map(|k| format!(" AND {}", kind_condition(k))).unwrap_or_default();
         let person = crate::author_people::person_sql("g.value", "x.id");
         let mut statement = self.conn.prepare(&format!(
-            "SELECT MIN(name) || CASE WHEN instr(key, char(31)) > 0 THEN substr(key, instr(key, char(31))) ELSE '' END FROM \
+            "SELECT COALESCE(tbv_main_name(key), MIN(name)) || CASE WHEN instr(key, char(31)) > 0 THEN substr(key, instr(key, char(31))) ELSE '' END FROM \
              (SELECT g.value AS name, {person} AS key FROM (SELECT b.id AS id, {AUTHORS} AS names {BOOK_FROM}{only}) x, \
               json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g WHERE trim(g.value) != '') \
              GROUP BY key ORDER BY key"
@@ -751,8 +752,10 @@ impl Library {
         let only = kind.map(|k| format!(" AND {}", kind_condition(k))).unwrap_or_default();
         // Both spellings of a person are one name in the list.
         let fold = if list == AUTHORS || list == NARRATORS { "tbv_person" } else { "tbv_fold" };
+        // A person with other names shows as the one the others are the same as.
+        let shown = if list == AUTHORS { "COALESCE(tbv_main_name(tbv_person(g.value)), MIN(g.value))" } else { "MIN(g.value)" };
         let mut statement = self.conn.prepare(&format!(
-            "SELECT MIN(g.value) FROM (SELECT {list} AS names {BOOK_FROM}{only}) x, json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g
+            "SELECT {shown} FROM (SELECT {list} AS names {BOOK_FROM}{only}) x, json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g
              WHERE trim(g.value) != ''
              GROUP BY {fold}(g.value) ORDER BY {fold}(g.value)"
         ))?;

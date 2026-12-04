@@ -497,6 +497,14 @@ pub(crate) const KINDS: &[Kind] = &[
         creates: true,
     },
     Kind {
+        name: "author_name",
+        table: "author_names",
+        keys: &["key"],
+        cols: &["sort_as", "same_as", "from_book", "updated_at"],
+        category: Category::Library,
+        creates: true,
+    },
+    Kind {
         name: "sanctum_link",
         table: "sanctum_links",
         keys: &["id"],
@@ -2019,6 +2027,7 @@ impl Library {
             "writing_provenance" => "Where a Scribe book came from".into(),
             "kindle_purchase" => named("Bought on Kindle", text("title")),
             "kobo_item" => named("In your Kobo library", text("title")),
+            "author_name" => "How an author's name sorts, or who they're the same person as".into(),
             "locked_book" => if gone { "No longer locked by Adobe".into() } else { "Locked by Adobe".into() },
             "reading_history" => named(if gone { "Taken off reading history" } else { "Reading history" }, text("title")),
             "bookmark" => named("Discover bookmark", text("title")),
@@ -2160,6 +2169,10 @@ impl Library {
             return Ok(Merge::Kept);
         }
         if self.write(kind, record)? {
+            // Authors' names are read into memory: read again (author_names.rs).
+            if kind.name == "author_name" {
+                self.load_names()?;
+            }
             if kind.name == "fetched" && record.data.is_some() {
                 let keys: Vec<Value> = serde_json::from_str(&record.key).unwrap_or_default();
                 if let [Value::String(book), Value::String(field)] = keys.as_slice() {
@@ -2370,6 +2383,7 @@ impl Library {
             "writing_provenance" => "The signed record of where a Scribe book came from".into(),
             "kindle_purchase" => format!("The Kindle purchase {}", field("title").unwrap_or_default()),
             "kobo_item" => format!("The Kobo book {}", field("title").unwrap_or_default()),
+            "author_name" => "An author's name".into(),
             "locked_book" => "A book locked by Adobe".into(),
             "reading_history" => format!("A book in your reading history: {}", field("title").unwrap_or_default()),
             _ => format!("The note {}", field("title").filter(|t| !t.is_empty()).unwrap_or_else(|| "without a title".into())),
@@ -2943,6 +2957,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "writing_draft" => format!("Draft {}", data.get("number").and_then(Value::as_i64).unwrap_or(1)),
         "kindle_purchase" => if text("dismissed_at").is_empty() { short(text("title")) } else { "Taken off the Kindle list".into() },
         "kobo_item" => short(text("title")),
+        "author_name" => "Author's name".into(),
         "locked_book" => "Locked by Adobe".into(),
         "writing_provenance" => if text("event") == "duplicate" { "Duplicated".into() } else { "Imported, rights confirmed".into() },
         "reading_history" => if data.get("deleted_at").is_some_and(|v| !v.is_null()) { "Taken off".into() } else { short(text("title")) },
