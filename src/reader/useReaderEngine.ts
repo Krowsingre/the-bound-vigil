@@ -494,7 +494,12 @@ export function useReaderEngine({
       // The engine's close leaves the book itself open: PDF.js workers and
       // laid-out chapters are let go here.
       const book = view?.book;
-      view?.close();
+      // A book that never finished opening mustn't take the page down with it.
+      try {
+        view?.close();
+      } catch {
+        // Nothing was shown, so nothing is left to let go.
+      }
       view?.remove();
       Promise.resolve(book?.destroy?.()).catch(() => {});
     };
