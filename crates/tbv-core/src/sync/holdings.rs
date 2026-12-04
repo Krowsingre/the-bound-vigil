@@ -175,6 +175,11 @@ impl Library {
             changed = true;
             tx.execute("UPDATE book_holders SET held = 0, updated_at = ?3 WHERE device_id = ?1 AND book_id = ?2", params![me, id, now])?;
         }
+        // From now on the filters read the list (browse.rs HELD_HERE).
+        tx.execute(
+            "INSERT INTO device_settings (key, value) VALUES ('holdings.noted', '1') ON CONFLICT (key) DO NOTHING",
+            [],
+        )?;
         tx.commit()?;
         for (lane, id, name) in self.places()? {
             self.conn.execute(

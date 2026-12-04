@@ -1260,6 +1260,34 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM book_holders WHERE device_id = ?1 AND held = 1", params![me], |r| r.get(0))
             .unwrap();
         assert_eq!(held_here, 2);
+
+        // Put back over the path it still had (a file removed outside TBV, then
+        // downloaded again), it's on the list again straight away.
+        library.conn.execute("UPDATE local_files SET path = 'gone' WHERE book_id = ?1", params![both]).unwrap();
+        library.conn.execute("UPDATE book_holders SET held = 0 WHERE book_id = ?1 AND device_id = ?2", params![both, me]).unwrap();
+        library.conn.execute("UPDATE local_files SET path = 'back' WHERE book_id = ?1", params![both]).unwrap();
+        let held: bool = library
+            .conn
+            .query_row("SELECT held FROM book_holders WHERE device_id = ?1 AND book_id = ?2", params![me, both], |r| r.get(0))
+            .unwrap();
+        assert!(held);
+    }
+
+    #[test]
+    fn downloaded_reads_the_files_until_the_list_has_been_made() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Before", "");
+        // Something else gave this device its sync id; nothing has made the list yet.
+        library.device_id().unwrap();
+        let downloaded = |library: &Library| {
+            library
+                .library_page(&crate::model::LibraryQuery { location: Some(crate::model::Location::OnDevice), ..Default::default() })
+                .unwrap()
+                .total
+        };
+        assert_eq!(downloaded(&library), 1);
+        library.note_downloads().unwrap();
+        assert_eq!(downloaded(&library), 1);
     }
 
     #[test]

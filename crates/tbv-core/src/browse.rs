@@ -235,13 +235,13 @@ impl Filters<'_> {
 }
 
 /// A book this device holds the file of, from this device's list of what it
-/// holds (sync/holdings.rs). A library that has never had a place in sync has
-/// no list yet, and its own record of its files stands in.
-pub(crate) const HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'sync.device_id') IS NULL \
+/// holds (sync/holdings.rs). Until that list has been made once, the library's
+/// own record of its files stands in.
+pub(crate) const HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'holdings.noted') IS NULL \
      THEN EXISTS (SELECT 1 FROM local_files hl WHERE hl.book_id = b.id AND hl.path IS NOT NULL) \
      ELSE EXISTS (SELECT 1 FROM book_holders hh WHERE hh.book_id = b.id AND hh.held = 1 \
      AND hh.device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id')) END)";
-const NOT_HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'sync.device_id') IS NULL \
+const NOT_HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE key = 'holdings.noted') IS NULL \
      THEN NOT EXISTS (SELECT 1 FROM local_files hl WHERE hl.book_id = b.id AND hl.path IS NOT NULL) \
      ELSE NOT EXISTS (SELECT 1 FROM book_holders hh WHERE hh.book_id = b.id AND hh.held = 1 \
      AND hh.device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id')) END)";

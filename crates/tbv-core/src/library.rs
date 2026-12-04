@@ -1056,7 +1056,7 @@ const KEEP_HELD: &str = "
         ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at WHERE held != 1;
     END;
     CREATE TEMP TRIGGER IF NOT EXISTS tbv_held_now AFTER UPDATE OF path ON main.local_files
-    WHEN OLD.path IS NULL AND NEW.path IS NOT NULL BEGIN
+    WHEN NEW.path IS NOT NULL BEGIN
         INSERT INTO book_holders (device_id, book_id, held, updated_at)
         SELECT value, NEW.book_id, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM device_settings WHERE key = 'sync.device_id'
         ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at WHERE held != 1;

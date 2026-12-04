@@ -74,8 +74,13 @@ pub fn choose(
     };
     // A normal size that fills the screen was the opening size kept by
     // mistake (before 0.234): it's left out, so Restore down gives three quarters.
+    // Only the screen it opens on counts, not a smaller second screen.
     let saved = saved.filter(|p| {
-        !(p.maximized && areas.iter().any(|(_, (aw, ah))| p.width >= aw * 0.95 && p.height >= ah * 0.95))
+        !(p.maximized
+            && areas
+                .iter()
+                .find(|a| fits(p, a))
+                .is_some_and(|(_, (aw, ah))| p.width >= aw * 0.95 && p.height >= ah * 0.95))
     });
     if let Some(p) = saved {
         if let Some(((_, _), (aw, ah))) = areas.iter().find(|a| fits(&p, a)) {
@@ -195,6 +200,15 @@ mod tests {
         assert_eq!((p.width, p.height), (1440.0, 780.0));
         assert_eq!((p.x, p.y), (240.0, 130.0));
         assert!(p.maximized);
+    }
+
+    #[test]
+    fn a_smaller_second_screen_doesnt_throw_away_a_kept_size() {
+        let big = ((0.0, 0.0), (2560.0, 1400.0));
+        let small = ((2560.0, 0.0), (1280.0, 680.0));
+        let kept = Place { x: 100.0, y: 100.0, width: 1600.0, height: 1000.0, maximized: true };
+        let p = choose(Some(kept), &[big, small], MIN, false).unwrap();
+        assert_eq!((p.x, p.width, p.height), (100.0, 1600.0, 1000.0));
     }
 
     #[test]
