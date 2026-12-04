@@ -1734,10 +1734,22 @@ async fn author_books(state: State<'_, AppLibrary>, name: String) -> CommandResu
     with_reader(state, move |library| library.author_books(&name)).await
 }
 
-/// These books are by the same person as `same_as`; the rest of the name's books aren't.
+/// Every book on an author's own screen: the person this name means on that book, and their pen names' books.
 #[tauri::command]
-async fn separate_author(state: State<'_, AppLibrary>, name: String, same_as: String, chosen: Vec<String>) -> CommandResult<Vec<tbv_core::author_people::AuthorBook>> {
-    with_library(state, move |library| library.separate_author(&name, &same_as, &chosen)).await
+async fn person_books(state: State<'_, AppLibrary>, book_id: Option<String>, name: String) -> CommandResult<Vec<tbv_core::author_people::PersonBook>> {
+    with_reader(state, move |library| library.person_books(book_id.as_deref(), &name)).await
+}
+
+/// "A different <name> wrote this": one book moves to another person with the name (`new`: someone new).
+#[tauri::command]
+async fn set_book_person(state: State<'_, AppLibrary>, book_id: String, name: String, person: Option<String>, new: bool) -> CommandResult<()> {
+    with_library(state, move |library| library.set_book_person(&book_id, &name, person.as_deref(), new)).await
+}
+
+/// An author's pen names, from their own screen (author_names.rs).
+#[tauri::command]
+async fn set_pen_names(state: State<'_, AppLibrary>, name: String, pens: Vec<String>) -> CommandResult<tbv_core::author_names::AuthorName> {
+    with_library(state, move |library| library.set_pen_names(&name, &pens)).await
 }
 
 /// An author's name as Edit author shows it: how it sorts, and who they're the same person as (author_names.rs).
@@ -2994,7 +3006,9 @@ pub fn run() {
             all_tags,
             detail_suggestions,
             author_books,
-            separate_author,
+            person_books,
+            set_book_person,
+            set_pen_names,
             author_name,
             set_author_name,
             author_filter,

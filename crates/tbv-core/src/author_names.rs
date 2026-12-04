@@ -89,6 +89,17 @@ pub struct AuthorName {
     pub also_as: Vec<String>,
 }
 
+/// A key shown as a name when no book writes it: "rook vantablade" as "Rook Vantablade".
+fn title_case(key: &str) -> String {
+    key.split(' ')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect::<String>()).unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 fn tidy(text: Option<&str>) -> Option<String> {
     text.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty())
 }
@@ -141,7 +152,7 @@ impl Library {
         let mut also_as: Vec<String> = Vec::new();
         for (other, main) in others {
             if other != key && main_key(&written_key(&main)) == main_key(&key) && main_key(&key) == key {
-                also_as.push(self.written_name(&other)?.unwrap_or(other));
+                also_as.push(self.written_name(&other)?.unwrap_or_else(|| title_case(&other)));
             }
         }
         also_as.sort_by_key(|n| n.to_lowercase());
@@ -183,6 +194,61 @@ impl Library {
         )?;
         self.load_names()?;
         self.author_name(name)
+    }
+
+    /// Pen names (embre, 4 December): the other names this author writes as,
+    /// set from their own author screen. Each pen name becomes the same
+    /// person as this one; names taken off the list are themselves again.
+    /// How each pen name sorts is kept.
+    pub fn set_pen_names(&self, name: &str, pens: &[String]) -> Result<AuthorName> {
+        let key = written_key(name);
+        if key.is_empty() {
+            return Err(Error::Unsuitable("Choose an author.".into()));
+        }
+        let mut wanted: Vec<(String, String)> = Vec::new();
+        for pen in pens {
+            let Some(pen) = tidy(Some(pen)) else { continue };
+            let pen_key = written_key(&pen);
+            if pen_key.is_empty() || wanted.iter().any(|(k, _)| *k == pen_key) {
+                continue;
+            }
+            if pen_key == key {
+                return Err(Error::Unsuitable(format!("{} can't be their own pen name.", name.trim())));
+            }
+            // Never a loop: this author can't be a pen name of their own pen name.
+            if main_key(&key) == pen_key || self.same_as_of(&key)?.is_some_and(|m| written_key(&m) == pen_key) {
+                return Err(Error::Unsuitable(format!("{} is a pen name of {} already.", name.trim(), pen)));
+            }
+            wanted.push((pen_key, pen));
+        }
+        let now = now_utc();
+        let tx = self.conn.unchecked_transaction()?;
+        // Taken off the list: themselves again.
+        let mut statement = tx.prepare("SELECT key, same_as FROM author_names WHERE same_as != ''")?;
+        let current: Vec<(String, String)> = statement.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        drop(statement);
+        for (other, main) in current {
+            if written_key(&main) == key && !wanted.iter().any(|(k, _)| *k == other) {
+                tx.execute("UPDATE author_names SET same_as = '', updated_at = ?2 WHERE key = ?1", params![other, now])?;
+            }
+        }
+        for (pen_key, _) in &wanted {
+            tx.execute(
+                "INSERT INTO author_names (key, sort_as, same_as, from_book, updated_at) VALUES (?1, '', ?2, 0, ?3)
+                 ON CONFLICT(key) DO UPDATE SET same_as = excluded.same_as, updated_at = excluded.updated_at WHERE same_as IS NOT excluded.same_as",
+                params![pen_key, name.trim(), now],
+            )?;
+        }
+        tx.commit()?;
+        self.load_names()?;
+        self.author_name(name)
+    }
+
+    fn same_as_of(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT same_as FROM author_names WHERE key = ?1 AND same_as != ''", params![key], |r| r.get(0))
+            .optional()?)
     }
 
     /// The surname-first names a book's EPUB gives its authors (`file-as`),
@@ -235,12 +301,22 @@ mod tests {
         assert!(text.contains("rook vantablade") && text.contains("vantablade rook") && text.contains("pell marrowind oake"), "{text}");
         assert_eq!(main_name(&crate::people::key("Rook Vantablade")).as_deref(), Some("Pell Marrowind Oake"));
         let main = library.author_name("Pell Marrowind Oake").unwrap();
-        assert_eq!(main.also_as, ["rook vantablade"]);
+        assert_eq!(main.also_as, ["Rook Vantablade"]);
         // Never a loop.
         assert!(library.set_author_name("Pell Marrowind Oake", None, Some("Rook Vantablade")).is_err());
         // Taken back: themselves again.
         library.set_author_name("Rook Vantablade", None, None).unwrap();
         assert_ne!(crate::people::key("Rook Vantablade"), crate::people::key("Pell Marrowind Oake"));
+
+        // Pen names, set from the author's own screen.
+        let with_pens = library.set_pen_names("Pell Marrowind Oake", &["Rook Vantablade".into(), "Sable Quist".into()]).unwrap();
+        assert_eq!(with_pens.also_as, ["Rook Vantablade", "Sable Quist"]);
+        assert_eq!(crate::people::key("Sable Quist"), crate::people::key("Pell Marrowind Oake"));
+        assert!(library.set_pen_names("Rook Vantablade", &["Pell Marrowind Oake".into()]).is_err());
+        let fewer = library.set_pen_names("Pell Marrowind Oake", &["Sable Quist".into()]).unwrap();
+        assert_eq!(fewer.also_as, ["Sable Quist"]);
+        assert_ne!(crate::people::key("Rook Vantablade"), crate::people::key("Pell Marrowind Oake"));
+        library.set_pen_names("Pell Marrowind Oake", &[]).unwrap();
 
         // A book's own surname-first name is kept, but never over one set by hand.
         library.note_book_sorts(&[("Wren Ashcombe-Tull".into(), "Ashcombe-Tull, Wren".into()), ("Pell Marrowind Oake".into(), "Oake, Pell Marrowind".into())]).unwrap();

@@ -17,8 +17,6 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { AuthorPeopleHost } from "./library/AuthorPeople";
-import { EditAuthorHost } from "./library/EditAuthor";
 import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary, showBookDetails } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
@@ -1139,8 +1137,6 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <UpNextReplacementHost onChanged={refresh} />
       <TopFiveReplaceHost />
       <DetailsHost onChanged={refresh} />
-      <AuthorPeopleHost onChanged={refresh} />
-      <EditAuthorHost onChanged={refresh} />
       <SendToEreaderHost
         onSetUp={() => {
           navigate("settings");

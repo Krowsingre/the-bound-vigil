@@ -1482,22 +1482,3 @@
 .hero-picture-hold {
   display: contents;
 }
-/* Edit author (embre, 4 December). */
-.edit-author-dialog {
-  display: grid;
-  gap: 14px;
-  width: min(460px, calc(100vw - 32px));
-}
-.edit-author-dialog h2,
-.edit-author-name {
-  margin: 0;
-}
-.edit-author-name {
-  font-weight: 600;
-}
-.edit-author-dialog .field small {
-  line-height: 1.35;
-}
-.edit-author-also {
-  margin: 0;
-}

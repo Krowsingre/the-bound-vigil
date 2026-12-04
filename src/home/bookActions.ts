@@ -23,8 +23,7 @@ import { bookDownload, isDownloading, tracked, wasStopped } from "../library/clo
 import { watchMenu } from "../library/watchList";
 import { blockMenu } from "../library/blockedAuthors";
 import { askHide } from "../library/hidden";
-import { askSeparateAuthor, authorFilterOf, canSeparateAuthors } from "../library/AuthorPeople";
-import { askEditAuthor, canEditAuthor } from "../library/EditAuthor";
+import { authorFilterOf } from "../library/AuthorPeople";
 import { canTranslate, translateInBackground } from "../reader/translateInBackground";
 
 /** The PWA transfer controls are hidden while the PWA is disabled. */
@@ -167,17 +166,6 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     ...(canShowBeside() ? [{ label: "Split screen", icon: "splitScreen" as const, onSelect: () => showBookDetailsBeside(book.id) }] : []),
     "divider",
     { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
-    // How an author's name sorts, and their pen names (embre, 4 December): one item per author, up to three.
-    ...(book.authors.length && canEditAuthor() && !actions.unhide
-      ? book.authors.length === 1
-        ? [{ label: "Edit author…", icon: "person" as const, onSelect: () => askEditAuthor(book.authors[0]) }]
-        : [{ label: "Edit author", icon: "person" as const, submenu: book.authors.slice(0, 3).map((name) => ({ label: name, onSelect: () => askEditAuthor(name) })) }]
-      : []),
-    // Two people with one name, told apart as Kindle and Apple Books do (embre, 4 December).
-    // Not in the Hidden collection: its books stay out of every other list, this one too.
-    ...(book.authors.length && canSeparateAuthors() && !actions.unhide
-      ? [{ label: "Separate author…", icon: "person" as const, onSelect: () => askSeparateAuthor(book, book.authors[0]) }]
-      : []),
     // Translates the whole book in the background (embre, 3 December).
     ...(!audio && actions.translate && canTranslate(book)
       ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
