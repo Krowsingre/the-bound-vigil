@@ -667,6 +667,49 @@ function rawBytesToString(uint8Array) {
     return result
 }
 
+// TBV: a comic or manga made into an old-style MOBI can hold hundreds of
+// full-page pictures between two page breaks. Shown as one section, every
+// picture is laid out at once, which can use gigabytes and stop the reader
+// (a 799-picture Berserk volume, 3 December). Long runs of pictures are cut
+// into sections of this many, just before the paragraph holding the next one.
+const PICTURES_PER_SECTION = 20
+const imgRegex = /<img\b/gi
+const blockStartRegex = /<(?:p|div)[\s>]/gi
+const pictureBreaks = (str, breaks) => {
+    const images = Array.from(str.matchAll(imgRegex), m => m.index)
+    if (images.length <= PICTURES_PER_SECTION) return breaks
+    const blocks = Array.from(str.matchAll(blockStartRegex), m => m.index)
+    const cuts = []
+    let lastCut = 0
+    let nextBreak = 0
+    let count = 0
+    for (const at of images) {
+        // a page break of the book's own starts the count again
+        while (nextBreak < breaks.length && breaks[nextBreak] <= at) {
+            lastCut = Math.max(lastCut, breaks[nextBreak++])
+            count = 0
+        }
+        if (count === PICTURES_PER_SECTION) {
+            // the last paragraph or block starting before this picture
+            let lo = 0, hi = blocks.length
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1
+                if (blocks[mid] <= at) lo = mid + 1
+                else hi = mid
+            }
+            const block = blocks[lo - 1]
+            const cut = block != null && block > lastCut ? block : at
+            if (cut > lastCut) {
+                cuts.push(cut)
+                lastCut = cut
+            }
+            count = 0
+        }
+        count++
+    }
+    return [...breaks, ...cuts].sort((a, b) => a - b)
+}
+
 class MOBI6 {
     parser = new DOMParser()
     serializer = new XMLSerializer()
@@ -700,7 +743,7 @@ class MOBI6 {
 
         // split content into sections at each `<mbp:pagebreak>`
         this.#sections = [0]
-            .concat(Array.from(str.matchAll(mbpPagebreakRegex), m => m.index))
+            .concat(pictureBreaks(str, Array.from(str.matchAll(mbpPagebreakRegex), m => m.index)))
             .map((start, i, a) => {
                 const end = a[i + 1] ?? array.length
                 return { book: this, raw: array.subarray(start, end) }

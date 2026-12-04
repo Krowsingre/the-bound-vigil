@@ -1076,6 +1076,7 @@ impl Library {
         library.sent_to_device_to_up_next_once()?;
         library.split_ranged_series_once()?;
         library.keep_unspoken_supabase_once()?;
+        library.name_placeholder_downloads_once()?;
         library.follow_moved_folders()?;
         // A library that syncs empties its bin after a sync instead (run_lanes),
         // so a book restored on another device meanwhile isn't deleted here.
@@ -1124,6 +1125,51 @@ impl Library {
             return Ok(());
         }
         self.split_ranged_series(None)?;
+        self.set_setting(DONE, "1")
+    }
+
+    /// Books downloaded before TBV saw through placeholder titles ("temp2" by
+    /// Unknown, embre 3 December) take the title, and author, from the
+    /// download's file name, once. Kept as an edit so other devices get it.
+    pub(crate) fn name_placeholder_downloads_once(&self) -> Result<()> {
+        const DONE: &str = "once.placeholderTitles";
+        if self.setting(DONE)?.is_some() {
+            return Ok(());
+        }
+        let mut named: Vec<(String, String, Vec<String>)> = Vec::new();
+        {
+            let mut statement = self.conn.prepare(
+                "SELECT b.id, b.title, b.authors, json_extract(d.record, '$.name')
+                 FROM books b JOIN downloads d ON json_extract(d.record, '$.bookId') = b.id
+                 WHERE b.deleted_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM metadata_overrides o WHERE o.book_id = b.id AND o.field = 'title')
+                 ORDER BY d.at DESC",
+            )?;
+            let rows = statement.query_map([], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?))
+            })?;
+            for row in rows {
+                let (id, title, authors, name) = row?;
+                let Some(name) = name.filter(|_| is_placeholder_title(&title)) else { continue };
+                if named.iter().any(|(seen, _, _)| *seen == id) {
+                    continue;
+                }
+                let mut metadata = crate::epub::BookMetadata {
+                    title: Some(title),
+                    authors: authors.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default(),
+                    ..Default::default()
+                };
+                drop_placeholders(&mut metadata, Path::new(&name));
+                named.push((id, metadata.title.unwrap_or_default(), metadata.authors));
+            }
+        }
+        for (id, title, authors) in named {
+            let mut changes = vec![crate::details::DetailChange { field: "title".into(), value: Some(title) }];
+            if !authors.is_empty() {
+                changes.push(crate::details::DetailChange { field: "authors".into(), value: Some(serde_json::to_string(&authors)?) });
+            }
+            self.edit_details(&[id], &changes)?;
+        }
         self.set_setting(DONE, "1")
     }
 
@@ -1811,6 +1857,7 @@ impl ImportJob {
             if metadata.cover.is_none() {
                 metadata.cover = crate::audio::sibling_cover(&self.source, &self.format);
             }
+            drop_placeholders(&mut metadata, &self.source);
             metadata
         };
         let title = self.known.clone().or_else(|| metadata.title.clone()).unwrap_or_else(|| title_from_file_name(&self.source));
@@ -1898,6 +1945,59 @@ fn extension_of(path: &Path) -> Option<String> {
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
 }
 
+/// Titles a converter leaves when nobody filled them in: calibre's "temp2"
+/// on a downloaded Berserk volume showed as a book nobody had added
+/// (embre, 3 December). Numbers after them don't matter.
+const PLACEHOLDER_TITLES: &[&str] = &[
+    "temp", "tmp", "untitled", "untitled document", "unknown", "unknown title", "no title", "noname", "document", "new document", "output",
+];
+const PLACEHOLDER_AUTHORS: &[&str] = &["unknown", "unknown author", "<unknown>"];
+
+fn is_placeholder_title(title: &str) -> bool {
+    let plain = title.trim().trim_end_matches(|c: char| c.is_ascii_digit() || " _-().".contains(c)).trim().to_lowercase();
+    // "1984" is a title; only an empty one is nothing.
+    title.trim().is_empty() || PLACEHOLDER_TITLES.contains(&plain.as_str())
+}
+
+/// A placeholder title or author in a book's own details gives way to what
+/// the file's name says. Names from download sites, like "Berserk_1 (Kentaro
+/// Miura) (z-library.sk, 1lib.sk, z-lib.sk)", give the author too.
+fn drop_placeholders(metadata: &mut crate::epub::BookMetadata, source: &Path) {
+    metadata.authors.retain(|a| !PLACEHOLDER_AUTHORS.contains(&a.trim().to_lowercase().as_str()));
+    if !metadata.title.as_deref().is_some_and(is_placeholder_title) {
+        return;
+    }
+    let (title, author) = name_and_author(source);
+    metadata.title = Some(title);
+    if metadata.authors.is_empty() {
+        metadata.authors.extend(author);
+    }
+}
+
+/// The title from a file's name, and the author when a download site put
+/// it in brackets before its own name.
+fn name_and_author(path: &Path) -> (String, Option<String>) {
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut rest = stem.trim();
+    let mut author = None;
+    if let Some(open) = rest.rfind(" (").filter(|_| rest.ends_with(')')) {
+        let inside = &rest[open + 2..rest.len() - 1];
+        // Every part a web address with no spaces: "z-library.sk, 1lib.sk".
+        let sites = inside.split(',').map(str::trim).all(|p| !p.is_empty() && !p.contains(' ') && p.contains('.'));
+        if sites {
+            rest = rest[..open].trim_end();
+            if let Some(open) = rest.rfind(" (").filter(|_| rest.ends_with(')')) {
+                let name = rest[open + 2..rest.len() - 1].trim();
+                if !name.is_empty() && name.chars().any(char::is_alphabetic) {
+                    author = Some(name.to_string());
+                    rest = rest[..open].trim_end();
+                }
+            }
+        }
+    }
+    (title_from_file_name(Path::new(&format!("{rest}.x"))), author)
+}
+
 fn title_from_file_name(path: &Path) -> String {
     path.file_stem()
         .map(|s| {
@@ -1945,6 +2045,48 @@ pub(crate) mod tests {
         let paths = LibraryPaths::new(&dir.path().join("data"), &dir.path().join("cache"));
         let library = Library::open(paths).unwrap();
         (dir, library)
+    }
+
+    #[test]
+    fn placeholder_titles_give_way_to_the_file_name() {
+        assert!(is_placeholder_title("temp2"));
+        assert!(is_placeholder_title(" Untitled-3 "));
+        assert!(is_placeholder_title(""));
+        assert!(!is_placeholder_title("Temptress"));
+        assert!(!is_placeholder_title("1984"));
+        assert!(!is_placeholder_title("The Unknown Soldier"));
+        let mut m = crate::epub::BookMetadata { title: Some("temp2".into()), authors: vec!["Unknown".into()], ..Default::default() };
+        drop_placeholders(&mut m, Path::new("/d/Berserk_1 (Kentaro Miura) (z-library.sk, 1lib.sk, z-lib.sk).mobi"));
+        assert_eq!(m.title.as_deref(), Some("Berserk 1"));
+        assert_eq!(m.authors, ["Kentaro Miura"]);
+        // A real title stays; brackets that aren't a site's name stay in the title.
+        let mut m = crate::epub::BookMetadata { title: Some("Dracula".into()), authors: vec!["Unknown".into()], ..Default::default() };
+        drop_placeholders(&mut m, Path::new("/d/whatever.epub"));
+        assert_eq!(m.title.as_deref(), Some("Dracula"));
+        assert!(m.authors.is_empty());
+        let mut m = crate::epub::BookMetadata { title: Some("tmp".into()), ..Default::default() };
+        drop_placeholders(&mut m, Path::new("/d/Dune (Book 1).epub"));
+        assert_eq!(m.title.as_deref(), Some("Dune (Book 1)"));
+        assert!(m.authors.is_empty());
+    }
+
+    #[test]
+    fn placeholder_titles_already_downloaded_take_the_download_name_once() {
+        let (dir, mut library) = open_temp_library();
+        let file = dir.path().join("b.epub");
+        write_test_epub(&file, "temp2", "Unknown", false);
+        let ImportResult::Imported { book_id, .. } = library.import_files(&[file]).remove(0) else { panic!() };
+        // Imported before the fix: the placeholder went in as it was.
+        library.conn.execute("UPDATE books SET title = 'temp2', authors = '[\"Unknown\"]' WHERE id = ?1", params![book_id]).unwrap();
+        let record = serde_json::json!({ "bookId": book_id, "name": "Berserk_1 (Kentaro Miura) (z-library.sk, 1lib.sk, z-lib.sk).mobi" });
+        library.conn.execute("INSERT INTO downloads (id, at, record) VALUES ('d1', 1, ?1)", params![record.to_string()]).unwrap();
+        library.conn.execute("DELETE FROM device_settings WHERE key = 'once.placeholderTitles'", []).unwrap();
+        library.name_placeholder_downloads_once().unwrap();
+        let shown = |field: &str| -> String {
+            library.conn.query_row(&format!("SELECT {} FROM books b WHERE id = ?1", crate::details::shown_sql(field)), params![book_id], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(shown("title"), "Berserk 1");
+        assert_eq!(shown("authors"), "[\"Kentaro Miura\"]");
     }
 
     #[test]
