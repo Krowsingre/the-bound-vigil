@@ -4537,7 +4537,7 @@ kbd {
   font-size: 13px;
 }
 
-/* Different people, same name (AuthorPeople.tsx). */
+/* Separate author (AuthorPeople.tsx). */
 .author-people-dialog {
   display: grid;
   gap: 14px;

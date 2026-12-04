@@ -167,7 +167,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     // Two people with one name, told apart as Kindle and Apple Books do (embre, 4 December).
     // Not in the Hidden collection: its books stay out of every other list, this one too.
     ...(book.authors.length && canSeparateAuthors() && !actions.unhide
-      ? [{ label: "Different people, same name…", icon: "person" as const, onSelect: () => askSeparateAuthor(book, book.authors[0]) }]
+      ? [{ label: "Separate author…", icon: "person" as const, onSelect: () => askSeparateAuthor(book, book.authors[0]) }]
       : []),
     // Translates the whole book in the background (embre, 3 December).
     ...(!audio && actions.translate && canTranslate(book)

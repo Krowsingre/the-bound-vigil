@@ -83,14 +83,14 @@ function SeparateAuthor({ ask, onClose }: { ask: Ask; onClose: () => void }) {
     <Dialog
       as="form"
       className="dialog author-people-dialog"
-      aria-label="Different people, same name"
+      aria-label="Separate author"
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
       onClose={() => !saving && onClose()}
     >
-      <h2>Different people, same name</h2>
+      <h2>Separate author</h2>
       <p className="muted dialog-lede">
         Tick the books by the same {ask.name} as “{ask.book.title}”. The others stay with the other {ask.name}. Both still show as “{ask.name}”, but
         Go to › Author from a book shows only that person's books.
