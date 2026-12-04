@@ -1093,6 +1093,16 @@ export function Browser({
     setPanel(null);
     setTabs((s) => back.sort((a, b) => a.at - b.at).reduce(reopenTab, s));
   };
+  const addToSigils = async (title: string | null, url: string) => {
+    try {
+      if ((await api.sanctumLinks()).some((l) => l.target === url)) return toast("That page is already in Sigils.");
+      const name = titleOf(title, url, false);
+      await api.addSanctumLink(name, url, "", "");
+      toast(`Added ${name} to Sigils.`);
+    } catch (e) {
+      toast(String(e).replace(/^Error: /, ""));
+    }
+  };
   const tabMenu = (id: string): MenuEntry[] => {
     const tab = tabsRef.current.tabs.find((t) => t.id === id);
     const web = /^https?:/i.test(tab?.url ?? "");
@@ -1103,6 +1113,8 @@ export function Browser({
         : { label: "Pin tab", icon: "pin", disabled: !!tab?.private, onSelect: () => setTabs((s) => pinTab(s, id, true)) },
       { label: "Close tab", icon: "close", onSelect: () => close(id) },
       { label: "Duplicate tab", icon: "copy", disabled: !web, onSelect: () => duplicate(id) },
+      // Right-click a tab › Add to sigils puts the site on Sanctum (embre, 4 December).
+      { label: "Add to sigils", icon: "home", disabled: !web || !!tab?.private, onSelect: () => tab && void addToSigils(tab.title, tab.url) },
       "divider",
       { label: "Close tabs to the right", icon: "close", disabled: !rightOf(tabsRef.current, id).length, onSelect: () => closeRight(id) },
       { label: "Close other tabs", icon: "layers", disabled: !othersOf(tabsRef.current, id).length, onSelect: () => closeOthers(id) },
