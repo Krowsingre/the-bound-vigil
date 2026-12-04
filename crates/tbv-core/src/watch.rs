@@ -547,7 +547,7 @@ mod tests {
         let has = library
             .has_watched_books(&[
                 // Edited title, compared loosely, any way the author is written.
-                probe("Lathe of Heaven", "U. K. Le Guin", None, None),
+                probe("Lathe of Heaven", "Le Guin, Ursula K.", None, None),
                 probe("Lathe of Heaven", "", None, None),
                 // Same title, someone else's.
                 probe("The Lathe of Heaven", "Someone Else", None, None),
