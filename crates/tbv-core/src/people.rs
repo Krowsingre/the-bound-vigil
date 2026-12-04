@@ -46,9 +46,15 @@ fn tidy(text: &str) -> String {
     text.to_lowercase().replace(['.', ','], " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// One key for a person however the name is written.
-pub fn key(name: &str) -> String {
+/// One key for a name however it's written: "Primo, Jaz" is "Jaz Primo".
+pub fn written_key(name: &str) -> String {
     tidy(&first_last(name))
+}
+
+/// One key for a person however the name is written, and whichever of
+/// their names it is (Same person as, author_names.rs).
+pub fn key(name: &str) -> String {
+    crate::author_names::main_key(&written_key(name))
 }
 
 /// A JSON list of names as search text: each name both ways round, so

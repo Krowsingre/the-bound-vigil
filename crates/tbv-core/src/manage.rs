@@ -138,29 +138,19 @@ pub(crate) fn numbered_apart(a: &str, b: &str) -> bool {
     a.main != b.main || matches!((a.tagged, b.tagged), (Some(x), Some(y)) if x != y)
 }
 
-/// Small words that belong to the surname after them: "Le Guin", "van Gogh",
-/// "de la Cruz" (embre, 4 December: "Le Guin, Ursula" is "Ursula Le Guin").
-const SURNAME_PARTICLES: &[&str] = &[
-    "le", "la", "les", "de", "del", "della", "dela", "des", "di", "da", "das", "dos", "du", "van", "von", "der", "den", "ter", "ten", "zu", "st", "st.", "mac", "mc", "o", "bin", "ibn", "al", "el", "y",
-];
-
-/// The first author's surname, as it compares with others.
+/// The first author's surname, as it compares with others: from their
+/// "Sorted as" (author_names.rs), so "Le Guin, Ursula", "Ursula K. Le Guin"
+/// and a pen name set as the same person all compare alike.
 pub(crate) fn author_key(authors: &[String]) -> String {
     let first = authors.first().map(String::as_str).unwrap_or_default();
-    // "Stoker, Bram" and "Bram Stoker" alike.
-    let surname = match first.split_once(',') {
-        Some((last, _)) => last.to_string(),
-        None => {
-            let words: Vec<&str> = first.split_whitespace().collect();
-            // The last word, and the particles before it, but never the first word ("Al Gore" is Gore).
-            let mut start = words.len().saturating_sub(1);
-            while start > 1 && SURNAME_PARTICLES.contains(&words[start - 1].to_lowercase().as_str()) {
-                start -= 1;
-            }
-            words[start.min(words.len())..].join(" ")
-        }
-    };
-    surname
+    if first.trim().is_empty() {
+        return String::new();
+    }
+    let sorted = crate::author_names::sort_name(first);
+    sorted
+        .split(',')
+        .next()
+        .unwrap_or_default()
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect::<String>()
@@ -1329,6 +1319,8 @@ mod tests {
         assert_eq!(author_key(&["de la Cruz, Juana".into()]), author_key(&["Juana Inés de la Cruz".into()]));
         assert_eq!(author_key(&["Gore, Al".into()]), author_key(&["Al Gore".into()]));
         assert_eq!(author_key(&["Homer".into()]), "homer");
+        assert_eq!(author_key(&["King, Martin Luther, Jr.".into()]), author_key(&["Martin Luther King Jr.".into()]));
+        assert_eq!(author_key(&["Martin Luther King Jr.".into()]), "king");
     }
 
     #[test]

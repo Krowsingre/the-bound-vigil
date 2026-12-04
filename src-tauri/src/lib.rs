@@ -1740,6 +1740,18 @@ async fn separate_author(state: State<'_, AppLibrary>, name: String, same_as: St
     with_library(state, move |library| library.separate_author(&name, &same_as, &chosen)).await
 }
 
+/// An author's name as Edit author shows it: how it sorts, and who they're the same person as (author_names.rs).
+#[tauri::command]
+async fn author_name(state: State<'_, AppLibrary>, name: String) -> CommandResult<tbv_core::author_names::AuthorName> {
+    with_reader(state, move |library| library.author_name(&name)).await
+}
+
+/// Edit author: how a name sorts (empty: TBV's guess) and who they're the same person as (empty: themselves).
+#[tauri::command]
+async fn set_author_name(state: State<'_, AppLibrary>, name: String, sort_as: Option<String>, same_as: Option<String>) -> CommandResult<tbv_core::author_names::AuthorName> {
+    with_library(state, move |library| library.set_author_name(&name, sort_as.as_deref(), same_as.as_deref())).await
+}
+
 /// The Archive filter for the person a book means by this name.
 #[tauri::command]
 async fn author_filter(state: State<'_, AppLibrary>, book_id: String, name: String) -> CommandResult<String> {
@@ -2983,6 +2995,8 @@ pub fn run() {
             detail_suggestions,
             author_books,
             separate_author,
+            author_name,
+            set_author_name,
             author_filter,
             add_tag,
             remove_tag,

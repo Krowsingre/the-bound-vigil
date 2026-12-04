@@ -2127,6 +2127,19 @@ export interface OathAsked {
 }
 
 /** A book with an author's name, and which of the people with that name it means (author_people.rs). */
+/** An author's name as Edit author shows it (embre, 4 December). */
+export interface AuthorName {
+  name: string;
+  /** How it sorts now, surname first. */
+  sortAs: string;
+  /** Where that came from: set by hand, the book's own, or TBV's guess. */
+  sortFrom: "set" | "book" | "guess";
+  /** The person it's the same as; null for themselves. */
+  sameAs: string | null;
+  /** Other names that are this person. */
+  alsoAs: string[];
+}
+
 export interface AuthorBook {
   id: string;
   title: string;
