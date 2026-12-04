@@ -1740,6 +1740,18 @@ async fn separate_author(state: State<'_, AppLibrary>, name: String, same_as: St
     with_library(state, move |library| library.separate_author(&name, &same_as, &chosen)).await
 }
 
+/// An author's name as Edit author shows it: how it sorts, and who they're the same person as (author_names.rs).
+#[tauri::command]
+async fn author_name(state: State<'_, AppLibrary>, name: String) -> CommandResult<tbv_core::author_names::AuthorName> {
+    with_reader(state, move |library| library.author_name(&name)).await
+}
+
+/// Edit author: how a name sorts (empty: TBV's guess) and who they're the same person as (empty: themselves).
+#[tauri::command]
+async fn set_author_name(state: State<'_, AppLibrary>, name: String, sort_as: Option<String>, same_as: Option<String>) -> CommandResult<tbv_core::author_names::AuthorName> {
+    with_library(state, move |library| library.set_author_name(&name, sort_as.as_deref(), same_as.as_deref())).await
+}
+
 /// The Archive filter for the person a book means by this name.
 #[tauri::command]
 async fn author_filter(state: State<'_, AppLibrary>, book_id: String, name: String) -> CommandResult<String> {
@@ -2223,12 +2235,21 @@ async fn watch_author_books(state: State<'_, AppLibrary>, author: String) -> Com
     tauri::async_runtime::spawn_blocking(move || {
         let token = hardcover::watch_token(&library);
         let found = tbv_core::watch::author_books(&author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)))?;
-        let owned = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?.title_keys()?;
-        Ok(found.into_iter().filter(|b| !owned.contains(&b.key)).collect())
+        // Books the library has already aren't news (by title and author, embre 4 December).
+        let probes: Vec<tbv_core::watch::WatchProbe> =
+            found.iter().map(|b| tbv_core::watch::WatchProbe { title: b.title.clone(), authors: b.authors.clone(), ..Default::default() }).collect();
+        let owned = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?.has_watched_books(&probes)?;
+        Ok(found.into_iter().zip(owned).filter(|(_, owned)| !owned).map(|(b, _)| b).collect())
     })
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e: tbv_core::Error| e.to_string())
+}
+
+/// For each book, whether the library has it (watch news and books watched by hand).
+#[tauri::command]
+async fn watch_in_library(state: State<'_, AppLibrary>, books: Vec<tbv_core::watch::WatchProbe>) -> CommandResult<Vec<bool>> {
+    with_reader(state, move |library| library.has_watched_books(&books)).await
 }
 
 /// A watched book as Google Books, Audible and Hardcover know it, with its release date.
@@ -2974,6 +2995,8 @@ pub fn run() {
             detail_suggestions,
             author_books,
             separate_author,
+            author_name,
+            set_author_name,
             author_filter,
             add_tag,
             remove_tag,
@@ -3016,6 +3039,7 @@ pub fn run() {
             find_series_books,
             watch_author_books,
             watch_find_book,
+            watch_in_library,
             prepare_stream,
             abs_stream::server_audiobook,
             abs_stream::server_listening,

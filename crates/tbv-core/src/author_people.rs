@@ -42,11 +42,12 @@ pub fn person_key(value: &str) -> String {
 }
 
 /// SQL for the person an author name of a book means, as `person_key` makes
-/// it (`name` and `book` are the SQL for the name and the book's id).
+/// it (`name` and `book` are the SQL for the name and the book's id). The
+/// book's tag is kept under the name as written.
 pub(crate) fn person_sql(name: &str, book: &str) -> String {
     format!(
         "(tbv_person({name}) || COALESCE(char(31) || json_extract((SELECT p.value FROM metadata_overrides p WHERE p.book_id = {book} \
-         AND p.field = '{FIELD}' AND json_valid(p.value)), '$.' || json_quote(tbv_person({name}))), ''))"
+         AND p.field = '{FIELD}' AND json_valid(p.value)), '$.' || json_quote(tbv_written({name}))), ''))"
     )
 }
 
@@ -85,7 +86,8 @@ fn new_tag() -> String {
 impl Library {
     /// Every book with this author's name, A to Z, with which person each means.
     pub fn author_books(&self, name: &str) -> Result<Vec<AuthorBook>> {
-        let key = people::key(name);
+        // This name as written, not other names of the same person (author_names.rs).
+        let key = people::written_key(name);
         if key.is_empty() {
             return Ok(Vec::new());
         }
@@ -93,7 +95,7 @@ impl Library {
         let mut statement = self.conn.prepare(&format!(
             "SELECT b.id, COALESCE(o_title.value, f_title.value, b.title), \
              (SELECT json_extract(p.value, '$.' || json_quote(?1)) FROM metadata_overrides p WHERE p.book_id = b.id AND p.field = '{FIELD}' AND json_valid(p.value)) \
-             {BOOK_FROM} AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({authors}) THEN {authors} ELSE '[]' END) g WHERE tbv_person(g.value) = ?1) \
+             {BOOK_FROM} AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid({authors}) THEN {authors} ELSE '[]' END) g WHERE tbv_written(g.value) = ?1) \
              ORDER BY COALESCE(o_title.value, f_title.value, b.title) COLLATE NOCASE"
         ))?;
         let rows = statement.query_map(params![key], |r| {
@@ -104,7 +106,7 @@ impl Library {
 
     /// The Archive filter for the person a book means by this name: the name, with their tag when they have one.
     pub fn author_filter(&self, book_id: &str, name: &str) -> Result<String> {
-        let tag = people_of(self, book_id)?.get(&people::key(name)).and_then(|v| v.as_str().map(str::to_string));
+        let tag = people_of(self, book_id)?.get(&people::written_key(name)).and_then(|v| v.as_str().map(str::to_string));
         Ok(match tag {
             Some(tag) => format!("{}{SEP}{tag}", name.trim()),
             None => name.trim().to_string(),
@@ -116,7 +118,7 @@ impl Library {
     /// others. Books that were that person and aren't any more go back to
     /// the first person with the name. All of them chosen: one person again.
     pub fn separate_author(&self, name: &str, same_as: &str, chosen: &[String]) -> Result<Vec<AuthorBook>> {
-        let key = people::key(name);
+        let key = people::written_key(name);
         let books = self.author_books(name)?;
         if !books.iter().any(|b| b.id == same_as) {
             return Err(Error::Unsuitable(format!("that book isn't by {}", name.trim())));

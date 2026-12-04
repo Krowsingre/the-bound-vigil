@@ -2,7 +2,7 @@ import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
-import { useWatchAlerts } from "./library/watchList";
+import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
 import { isKindleList, KINDLE_CHANGED, KindleReviewDialog } from "./imports/KindleReview";
@@ -18,6 +18,7 @@ import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
 import { AuthorPeopleHost } from "./library/AuthorPeople";
+import { EditAuthorHost } from "./library/EditAuthor";
 import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary, showBookDetails } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
@@ -162,6 +163,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // Series looked up online on the schedule set in Attune, quietly.
   useSeriesSchedule(appSettings);
   useWatchAlerts(toast);
+  // Books added or removed: watch news of books you now have comes off (embre, 4 December).
+  useEffect(() => {
+    if (refreshKey > 0) void settleWatchWithLibrary();
+  }, [refreshKey]);
   useStartupUpdateCheck(!workspaceFrame);
 
   const navigate = useCallback((r: Route) => {
@@ -1130,6 +1135,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <TopFiveReplaceHost />
       <DetailsHost onChanged={refresh} />
       <AuthorPeopleHost onChanged={refresh} />
+      <EditAuthorHost onChanged={refresh} />
       <SendToEreaderHost
         onSetUp={() => {
           navigate("settings");

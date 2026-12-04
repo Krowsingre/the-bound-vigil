@@ -15,13 +15,17 @@ import {
   canWatch,
   checkWatched,
   editWatched,
+  RECENT_DAYS,
   seriesNumber,
+  setRecentDays,
+  unignoreWatchResult,
   unwatch,
   useWatch,
   watchAuthor,
   watchBook,
   watchSeries,
   watchStatus,
+  type IgnoredBook,
   type Watched,
   type WatchedAuthor,
   type WatchedSeries,
@@ -283,10 +287,56 @@ function WatchedAuthorRow({ author, books, onEdit }: { author: WatchedAuthor | W
   );
 }
 
+/**
+ * How far back a first look reports books already out (embre, 4 December:
+ * 90 days unless changed). Kept when the box is left or Enter is pressed.
+ */
+function RecentDays({ days }: { days: number }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const keep = () => {
+    if (typed === null) return;
+    const n = Number(typed.trim());
+    setRecentDays(typed.trim() && Number.isFinite(n) && n >= 0 ? n : RECENT_DAYS);
+    setTyped(null);
+  };
+  return (
+    <span className="watch-days">
+      <input
+        className="attune-input watch-number"
+        inputMode="numeric"
+        aria-label="Days back to look for books already out"
+        value={typed ?? String(days)}
+        onChange={(e) => setTyped(e.target.value.replace(/[^0-9]/g, ""))}
+        onBlur={keep}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+      />
+      <span className="muted">days</span>
+    </span>
+  );
+}
+
+const RECENT_HINT = "When you start watching an author or series, books out within this many days are news too.";
+
+/** An ignored result as a row, with Show again (embre, 4 December). */
+function IgnoredRow({ book }: { book: IgnoredBook }) {
+  return (
+    <li className="watch-row">
+      <WatchCover url={null} />
+      <span className="watch-text">
+        <span className="watch-title">{book.title}</span>
+        <span className="watch-sub">{book.authors.join(", ") || "Ignored"}</span>
+      </span>
+      <button type="button" className="btn btn-quiet" onClick={() => unignoreWatchResult(book.key)}>
+        Show again
+      </button>
+    </li>
+  );
+}
+
 /** Watching: authors, books and series followed for new books. */
 export function Watching() {
   const phone = usePhone();
-  const { list } = useWatch();
+  const { list, ignored, recentDays } = useWatch();
   const s = useWatchSuggestions();
   const [adding, setAdding] = useHeldDraft<"author" | "book" | "series" | null>("watch.adding", null);
   const [editing, setEditing] = useState<Watched | null>(null);
@@ -352,6 +402,29 @@ export function Watching() {
             {addRow("series", "Watch a series")}
           </AtRows>
         </AtSection>
+        <AtSection id="watching-recent">
+          <AtRows>
+            <AtRow label="Recently out" hint={RECENT_HINT}>
+              <RecentDays days={recentDays} />
+            </AtRow>
+          </AtRows>
+        </AtSection>
+        {ignored.length > 0 && (
+          <AtSection id="watching-ignored">
+            <AtRows>
+              <AtRow label="Ignored books">
+                <span className="at-count">{ignored.length}</span>
+              </AtRow>
+              {ignored.map((b) => (
+                <AtRow key={b.key} label={b.title} hint={b.authors.join(", ") || undefined}>
+                  <button type="button" className="at-ios-text-btn" onClick={() => unignoreWatchResult(b.key)}>
+                    Show again
+                  </button>
+                </AtRow>
+              ))}
+            </AtRows>
+          </AtSection>
+        )}
         {edit}
       </>
     );
@@ -396,6 +469,19 @@ export function Watching() {
               <WatchedAuthorRow key={w.name} author={w} books={followedFor(w.name)} onEdit={setEditing} />
             ))}
           </ul>
+        )}
+        <AtRow label="Recently out" hint={RECENT_HINT}>
+          <RecentDays days={recentDays} />
+        </AtRow>
+        {ignored.length > 0 && (
+          <>
+            <AtRow label="Ignored books" hint="Taken off for good. They won't show again unless you show them again here." />
+            <ul className="watch-rows">
+              {ignored.map((b) => (
+                <IgnoredRow key={b.key} book={b} />
+              ))}
+            </ul>
+          </>
         )}
       </AtRows>
       {edit}

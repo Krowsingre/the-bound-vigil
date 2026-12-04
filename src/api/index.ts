@@ -17,6 +17,7 @@ import type {
   TranslateEngine,
   TranslationState,
   WatchedBook,
+  WatchProbe,
   PageVideo,
   HistoryEntry,
   OpenTab,
@@ -97,6 +98,7 @@ import type {
   DetailChange,
   DetailFieldName,
   AuthorBook,
+  AuthorName,
   DuplicateGroup,
   SeriesReview,
   TopFavourite,
@@ -506,6 +508,8 @@ export interface Api {
   watchAuthorBooks?(author: string): Promise<WatchedBook[]>;
   /** A watched book online, with its release date. Only in the app. */
   watchFindBook?(title: string, author: string): Promise<WatchedBook | null>;
+  /** For each book, whether the library has it: by title and author, or by its series and number. Only in the app. */
+  watchInLibrary?(books: WatchProbe[]): Promise<boolean[]>;
   /** Everywhere a book's file is: this device, other devices and sync places. */
   bookLocations(bookId: string): Promise<BookLocation[]>;
   /** A phone: keeps a downloaded book for good, or lets it go again after a while. */
@@ -550,6 +554,10 @@ export interface Api {
   separateAuthor?(name: string, sameAs: string, chosen: string[]): Promise<AuthorBook[]>;
   /** The Archive filter for the person a book means by this name. */
   authorFilter?(bookId: string, name: string): Promise<string>;
+  /** An author's name: how it sorts and who they're the same person as. Not on the web. */
+  authorName?(name: string): Promise<AuthorName>;
+  /** Edit author: empty `sortAs` is TBV's guess, empty `sameAs` is themselves. */
+  setAuthorName?(name: string, sortAs: string | null, sameAs: string | null): Promise<AuthorName>;
   /** Puts a tag on books. Returns the tag as kept (an existing tag keeps its spelling). */
   addTag(bookIds: string[], tag: string): Promise<string>;
   removeTag(bookIds: string[], tag: string): Promise<void>;
@@ -1468,6 +1476,7 @@ function appApi(): Api {
     stopDownload: async (name) => (await core).invoke("stop_download", { name }),
     watchAuthorBooks: async (author) => (await core).invoke("watch_author_books", { author }),
     watchFindBook: async (title, author) => (await core).invoke("watch_find_book", { title, author }),
+    watchInLibrary: async (books) => (await core).invoke<boolean[]>("watch_in_library", { books }),
     bookLocations: async (bookId) => (await core).invoke<BookLocation[]>("book_locations", { bookId }),
     keepDownload: async (bookId, keep) => (await core).invoke("keep_download", { bookId, keep }),
     coverOnView: async (bookId) => (await core).invoke<string | null>("cover_on_view", { bookId }),
@@ -1521,6 +1530,8 @@ function appApi(): Api {
     authorBooks: async (name) => (await core).invoke<AuthorBook[]>("author_books", { name }),
     separateAuthor: async (name, sameAs, chosen) => (await core).invoke<AuthorBook[]>("separate_author", { name, sameAs, chosen }),
     authorFilter: async (bookId, name) => (await core).invoke<string>("author_filter", { bookId, name }),
+    authorName: async (name) => (await core).invoke<AuthorName>("author_name", { name }),
+    setAuthorName: async (name, sortAs, sameAs) => (await core).invoke<AuthorName>("set_author_name", { name, sortAs, sameAs }),
     addTag: async (bookIds, tag) => (await core).invoke<string>("add_tag", { bookIds, tag }),
     removeTag: async (bookIds, tag) => (await core).invoke("remove_tag", { bookIds, tag }),
     setBookTags: async (bookId, tags) => (await core).invoke("set_book_tags", { bookId, tags }),

@@ -4574,3 +4574,13 @@ kbd {
 .author-people-row.is-this {
   cursor: default;
 }
+/* Watching › Recently out: a small number box with "days" after it (embre, 4 December). */
+.watch-days {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.watch-days > .attune-input.watch-number {
+  width: 72px;
+  text-align: right;
+}

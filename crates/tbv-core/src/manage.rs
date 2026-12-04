@@ -138,15 +138,19 @@ pub(crate) fn numbered_apart(a: &str, b: &str) -> bool {
     a.main != b.main || matches!((a.tagged, b.tagged), (Some(x), Some(y)) if x != y)
 }
 
-/// The first author's surname, as it compares with others.
+/// The first author's surname, as it compares with others: from their
+/// "Sorted as" (author_names.rs), so "Le Guin, Ursula", "Ursula K. Le Guin"
+/// and a pen name set as the same person all compare alike.
 pub(crate) fn author_key(authors: &[String]) -> String {
     let first = authors.first().map(String::as_str).unwrap_or_default();
-    // "Stoker, Bram" and "Bram Stoker" alike.
-    let surname = match first.split_once(',') {
-        Some((last, _)) => last,
-        None => first.split_whitespace().last().unwrap_or_default(),
-    };
-    surname
+    if first.trim().is_empty() {
+        return String::new();
+    }
+    let sorted = crate::author_names::sort_name(first);
+    sorted
+        .split(',')
+        .next()
+        .unwrap_or_default()
         .chars()
         .filter(|c| c.is_alphanumeric())
         .collect::<String>()
@@ -1309,6 +1313,14 @@ mod tests {
             author_key(&["Stoker, Bram".into()]),
             author_key(&["Bram Stoker".into()])
         );
+        // Surnames of more than one word (embre, 4 December).
+        assert_eq!(author_key(&["Le Guin, Ursula".into()]), author_key(&["Ursula K. Le Guin".into()]));
+        assert_eq!(author_key(&["van Gogh, Vincent".into()]), author_key(&["Vincent van Gogh".into()]));
+        assert_eq!(author_key(&["de la Cruz, Juana".into()]), author_key(&["Juana Inés de la Cruz".into()]));
+        assert_eq!(author_key(&["Gore, Al".into()]), author_key(&["Al Gore".into()]));
+        assert_eq!(author_key(&["Homer".into()]), "homer");
+        assert_eq!(author_key(&["King, Martin Luther, Jr.".into()]), author_key(&["Martin Luther King Jr.".into()]));
+        assert_eq!(author_key(&["Martin Luther King Jr.".into()]), "king");
     }
 
     #[test]

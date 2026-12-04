@@ -1,6 +1,7 @@
 // The Library page's filtering, sorting and paging, done in the page itself.
 
 import type { BookPreview, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, Shelf, TagCount } from "../api/types";
+import { firstLast, lastFirst } from "./authorNames";
 import { placeIn, placesOf } from "./details";
 
 /** Where a place sorts: its number, or just after the book a side story follows. */
@@ -121,7 +122,8 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     recently_opened: (a, b) =>
       nullsLast(a.lastOpenedAt, b.lastOpenedAt, (x, y) => y.localeCompare(x)) || b.addedAt.localeCompare(a.addedAt),
     title: byTitle,
-    author: (a, b) => (a.authors[0] ?? "").localeCompare(b.authors[0] ?? "") || byTitle(a, b),
+    // Surname first, as the app sorts (embre, 4 December).
+    author: (a, b) => lastFirst(firstLast(a.authors[0] ?? "")).localeCompare(lastFirst(firstLast(b.authors[0] ?? ""))) || byTitle(a, b),
     series: (a, b) =>
       // One series: each book where it is in that series.
       (q.series?.length === 1 ? nullsLast(placeOrder(a, q.series[0]), placeOrder(b, q.series[0]), (x, y) => x - y) || byTitle(a, b) : 0) ||
