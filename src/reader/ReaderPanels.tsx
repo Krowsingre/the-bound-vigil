@@ -1,4 +1,5 @@
 import { authorName } from "../lib/authorNames";
+import { SortIcon, sortEntries } from "../components/SortIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { groupPlaces, placesOf, placesWords } from "../lib/details";
 import { useAppSettings } from "../settings/appSettings";
@@ -311,12 +312,17 @@ export function RightPanel({
 }) {
   const [filter, setFilter] = useState<AnnotationFilter>("all");
   const [sort, setSort] = useState<AnnotationSort>("position");
+  // Chosen a second time, the sort turns round (embre, 4 December).
+  const [reverse, setReverse] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
   // Bookmarks are listed on the left, under Contents.
   const marks = useMemo(() => annotations.filter((a) => !isBookmark(a)), [annotations]);
   const n = counts(marks);
-  const list = useMemo(() => filterAnnotations(marks, filter, sort, query), [marks, filter, sort, query]);
+  const list = useMemo(() => {
+    const found = filterAnnotations(marks, filter, sort, query);
+    return reverse ? [...found].reverse() : found;
+  }, [marks, filter, sort, query, reverse]);
 
   return (
     <aside className="reader-right" aria-label="Highlights, notes and book info">
@@ -349,13 +355,23 @@ export function RightPanel({
               className="link-btn"
               trigger={
                 <>
-                  Sort: {sort === "position" ? "Position in book" : "Recently added"} <Icon name="chevronDown" size={14} />
+                  <SortIcon reversed={reverse} size={14} /> Sort: {sort === "position" ? "Position in book" : "Recently added"} <Icon name="chevronDown" size={14} />
                 </>
               }
-              items={[
-                { label: "Position in book", checked: sort === "position", onSelect: () => setSort("position") },
-                { label: "Recently added", checked: sort === "recent", onSelect: () => setSort("recent") },
-              ]}
+              items={() =>
+                sortEntries(
+                  [
+                    { value: "position" as AnnotationSort, label: "Position in book" },
+                    { value: "recent" as AnnotationSort, label: "Recently added" },
+                  ],
+                  sort,
+                  reverse,
+                  (next, turned) => {
+                    setSort(next);
+                    setReverse(turned);
+                  },
+                )
+              }
             />
             <button
               type="button"

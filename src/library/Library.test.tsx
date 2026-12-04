@@ -61,7 +61,7 @@ const book = (n: number, extra: Partial<BookPreview> = {}): BookPreview => ({
 });
 
 const counts = { all: 30, favorites: 1, wantToRead: 0, sendToDevice: 0, inProgress: 2, read: 3, unread: 25, collections: 0 };
-const view: LibraryView = { tab: "all", sort: "recently_added", formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [] }, page: 0, layout: "grid", seriesGrouping: "individual" };
+const view: LibraryView = { tab: "all", sort: "recently_added", reverse: false, formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [] }, page: 0, layout: "grid", seriesGrouping: "individual" };
 
 function renderLibrary(props: Partial<React.ComponentProps<typeof Library>> = {}) {
   const onChange = vi.fn();
@@ -87,10 +87,9 @@ function renderLibrary(props: Partial<React.ComponentProps<typeof Library>> = {}
 
 beforeEach(() => getLibrary.mockReset());
 
+/** On a computer the shelves are the Shelf chip under the toolbar (embre chose the chips, 4 December). */
 function openShelves() {
-  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
-  const fold = screen.getByRole("button", { name: /Shelf/ });
-  if (fold.getAttribute("aria-expanded") !== "true") fireEvent.click(fold);
+  fireEvent.click(screen.getByRole("button", { name: "Shelf" }));
 }
 
 test("shows the shelf counts, the page of books and where it is in the list", async () => {
@@ -113,7 +112,7 @@ test("shows the shelf counts, the page of books and where it is in the list", as
   expect(screen.getByText("Showing 1–24 of 30 books")).toBeInTheDocument();
   // The shelves, with their counts, are in Filter under Shelf.
   openShelves();
-  expect(screen.getByRole("button", { name: /Finished\s*3/ })).toBeInTheDocument();
+  expect(screen.getByRole("menuitemcheckbox", { name: /Finished\s*3/ })).toBeInTheDocument();
   expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ shelf: "all", page: 0, pageSize: 24, search: null }));
 });
 
@@ -122,25 +121,27 @@ test("choosing a shelf and a page reports the change", async () => {
   const onChange = renderLibrary();
   await screen.findAllByText("Book 1");
   openShelves();
-  fireEvent.click(screen.getByRole("button", { name: /Favourites/ }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Favourites/ }));
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ tab: "favorites", page: 0 }));
   fireEvent.click(screen.getAllByRole("button", { name: "Page 2" })[0]);
   expect(onChange).toHaveBeenCalledWith({ page: 1 });
 });
 
-test("each filter takes three clicks: only it, then hidden, then off; Filter opens as a side panel", async () => {
+test("each filter takes three clicks: only it, then hidden, then off; Filter shows or hides the chips", async () => {
   getLibrary.mockResolvedValue({ books: [book(1)], total: 1, page: 0, pageSize: 24, counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [] });
   const onChange = renderLibrary({ view: { ...view, tab: "favorites" } });
   await screen.findAllByText("Book 1");
+  expect(screen.getByRole("group", { name: "Filters" })).toBeInTheDocument();
+  // The Shelf chip names the shelf that's on, and its ✕ clears it.
+  expect(screen.getByRole("button", { name: "Clear Shelf" })).toBeInTheDocument();
   openShelves();
-  expect(screen.getByRole("complementary", { name: "Filters" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Include" })).toBeNull();
   // Favourites is on: the second click hides its books.
-  fireEvent.click(screen.getByRole("button", { name: /Favourites/, pressed: true }));
+  fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Favourites/, checked: true }));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ tab: "all", exclude: expect.objectContaining({ shelves: ["favorites"] }) }));
   expect(screen.getByRole("button", { name: "Hide not on device" })).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close filters" }));
-  expect(screen.queryByRole("complementary", { name: "Filters" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Filter" }));
+  expect(screen.queryByRole("group", { name: "Filters" })).toBeNull();
+  localStorage.clear();
 });
 
 test("pinned books are the first stack, opened like a series", async () => {

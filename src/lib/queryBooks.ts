@@ -137,7 +137,9 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
       nullsLast(a.genres?.[0] ?? null, b.genres?.[0] ?? null, (x, y) => x.localeCompare(y, undefined, { sensitivity: "base" })) || byTitle(a, b),
   };
   const pins = (a: BookPreview, b: BookPreview) => (q.pinnedFirst ? Number(!!b.pinnedAt) - Number(!!a.pinnedAt) : 0);
-  list = [...list].sort((a, b) => pins(a, b) || sorters[q.sort](a, b));
+  // Turned round (embre, 4 December): every sort can go the other way.
+  const turn = q.reverse ? -1 : 1;
+  list = [...list].sort((a, b) => pins(a, b) || turn * sorters[q.sort](a, b));
   const seriesCounts: Record<string, number> = {};
   if (q.groupSeries) {
     const stacks = new Map<string, BookPreview>();
@@ -155,7 +157,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     const titleOf = (book: BookPreview) => seriesCounts[book.id] && book.series
       ? { ...book, title: book.series.trim() } : book;
     list.sort((a, b) => pins(a, b) || (q.mixSeries
-      ? q.sort === "title" ? byTitle(titleOf(a), titleOf(b)) || a.id.localeCompare(b.id) : 0
+      ? q.sort === "title" ? turn * byTitle(titleOf(a), titleOf(b)) || a.id.localeCompare(b.id) : 0
       : Number(Boolean(seriesCounts[b.id])) - Number(Boolean(seriesCounts[a.id]))));
   }
   const pageSize = q.pageSize || 24;

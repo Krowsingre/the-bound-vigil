@@ -342,6 +342,9 @@ pub struct LibraryQuery {
     pub audio_type: Option<String>,
     pub shelf: Shelf,
     pub sort: SortOrder,
+    /// The sort turned round (embre, 4 December).
+    #[serde(default)]
+    pub reverse: bool,
     /// Matches title, author or series, ignoring case.
     pub search: Option<String>,
     /// Lowercase extensions. Empty means every format.

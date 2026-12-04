@@ -112,6 +112,40 @@ fn order_by(sort: SortOrder) -> String {
     }
 }
 
+/// An ORDER BY list turned round (embre, 4 December): each key goes the other
+/// way, while the `IS NULL` keys stay, so books missing the detail still go last.
+fn reversed(order: &str) -> String {
+    let mut terms = Vec::new();
+    let (mut depth, mut quoted, mut start) = (0i32, false, 0usize);
+    for (i, c) in order.char_indices() {
+        match c {
+            '\'' => quoted = !quoted,
+            '(' if !quoted => depth += 1,
+            ')' if !quoted => depth -= 1,
+            ',' if !quoted && depth == 0 => {
+                terms.push(order[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    terms.push(order[start..].trim());
+    terms
+        .into_iter()
+        .filter(|t| !t.is_empty())
+        .map(|t| {
+            if t.ends_with(" IS NULL") {
+                t.to_string()
+            } else if let Some(rest) = t.strip_suffix(" DESC") {
+                rest.to_string()
+            } else {
+                format!("{t} DESC")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// A book's language as a short code ("en", "fr"), so "en-US", "en_GB",
 /// "eng" and "English" all count as one language. `None` when there's none.
 pub fn language_code(raw: &str) -> Option<String> {
@@ -396,6 +430,7 @@ impl Library {
             }
             _ => order_by(query.sort),
         };
+        let by_series = if query.reverse { reversed(&by_series) } else { by_series };
         let order = format!("{pins}{}{by_series}, b.id", search_rank.as_deref().unwrap_or(""));
         let group = format!(
             "CASE WHEN {}NULLIF(trim({SERIES}), '') IS NOT NULL THEN 'series:' || tbv_fold(trim({SERIES})) ELSE 'book:' || b.id END",
@@ -426,7 +461,9 @@ impl Library {
             let rank = if query.mix_series { "0".into() } else { format!("({group}) NOT LIKE 'series:%'") };
             let position_order = if query.mix_series && query.sort == SortOrder::Title {
                 let name = format!("CASE WHEN ({group}) LIKE 'series:%' THEN trim({SERIES}) ELSE {TITLE} END");
-                format!("{}{}, b.id", search_rank.as_deref().unwrap_or(""), sort_title_value(&name))
+                let by_name = sort_title_value(&name);
+                let by_name = if query.reverse { reversed(&by_name) } else { by_name };
+                format!("{}{by_name}, b.id", search_rank.as_deref().unwrap_or(""))
             } else { order.clone() };
             let sql = format!(
                 "WITH ranked AS (
@@ -1158,6 +1195,25 @@ mod tests {
             (0, 0, DEFAULT_PAGE_SIZE)
         );
         assert_eq!(page.counts, ShelfCounts::default());
+    }
+
+    #[test]
+    fn every_sort_turns_round_and_books_missing_the_detail_stay_last() {
+        let (dir, mut library) = open_temp_library();
+        for (t, a) in [("Beta", "Brontë"), ("Alpha", "Austen"), ("Gamma", "")] {
+            add(&mut library, dir.path(), t, a);
+        }
+        let sorted = |sort, reverse| -> Vec<String> {
+            let page = library.library_page(&query(|q| { q.sort = sort; q.reverse = reverse; })).unwrap();
+            titles(&page).into_iter().map(String::from).collect()
+        };
+        assert_eq!(sorted(SortOrder::Title, false), ["Alpha", "Beta", "Gamma"]);
+        assert_eq!(sorted(SortOrder::Title, true), ["Gamma", "Beta", "Alpha"]);
+        assert_eq!(sorted(SortOrder::RecentlyAdded, true), sorted(SortOrder::RecentlyAdded, false).into_iter().rev().collect::<Vec<_>>());
+        for sort in [SortOrder::RecentlyOpened, SortOrder::Author, SortOrder::Series, SortOrder::Genre, SortOrder::Language, SortOrder::Progress, SortOrder::Rating] {
+            assert_eq!(sorted(sort, true).len(), 3);
+        }
+        assert_eq!(super::reversed("x IS NULL, x COLLATE NOCASE, substr((t), 5) DESC"), "x IS NULL, x COLLATE NOCASE DESC, substr((t), 5)");
     }
 
     #[test]

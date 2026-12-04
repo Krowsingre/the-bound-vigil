@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { useRangePick, withShift } from "../lib/rangePick";
 import { api } from "../api";
 import type { BookPreview, CollectionDetail, CollectionRef, SeriesSummary } from "../api/types";
@@ -20,10 +21,31 @@ import { FavouriteRows } from "./FavouriteRows";
 import { isFavouriteSeries, SeriesHeart, setSeriesFavourite, useFavourites } from "../library/favourites";
 import { CollectionPicture } from "./CollectionCards";
 import { bookCount, KIND_LABEL, smartInfo } from "./collectionInfo";
-import { saveSort, savedSort, SHOW_OPTIONS, SORT_OPTIONS, viewCompendium, type CompendiumShow, type CompendiumSort } from "./compendiumView";
+import {
+  DEVICE_SORT_OPTIONS,
+  KIND_OPTIONS,
+  NO_FILTER,
+  saveGrouping,
+  saveSort,
+  savedGrouping,
+  savedReverse,
+  savedSort,
+  seriesBooks,
+  SORT_OPTIONS,
+  stackSeries,
+  stageOptions,
+  viewCompendium,
+  type CompendiumFilter,
+  type CompendiumSort,
+} from "./compendiumView";
+import { SortIcon, sortEntries } from "../components/SortIcon";
+import { SeriesSwitch } from "../library/LibraryToolbar";
+import type { SeriesGrouping } from "../library/libraryView";
+
+const flip = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
 import { describeRules } from "./rules";
-import { SearchBox } from "../components/SearchBox";
 import { Dialog } from "../components/Dialog";
+import { SearchBox } from "../components/SearchBox";
 import { BookMore } from "../home/BookMore";
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -38,8 +60,13 @@ export function CollectionView({
   onOpenBook,
   onOpenSeries,
   onChanged,
+  search,
+  onClearSearch,
 }: {
   collection: CollectionRef;
+  /** The top bar's search, which searches only this collection while it's open (embre, 4 December). */
+  search: string;
+  onClearSearch: () => void;
   series: SeriesSummary[];
   refreshKey: number;
   menuFor: (detail: CollectionDetail) => MenuEntry[];
@@ -50,6 +77,8 @@ export function CollectionView({
   onChanged: () => void;
 }) {
   const [detail, setDetail] = useState<CollectionDetail | null>(null);
+  // Its menu says Show in or Remove from Sanctum, so it is made again when that changes.
+  useSanctumPicks();
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [layout, setLayout] = useState<"grid" | "list">("grid");
@@ -60,13 +89,27 @@ export function CollectionView({
   const favourites = useFavourites(refreshKey);
   const key = JSON.stringify(collection);
   // Narrowing and ordering what's shown, without changing the compendium.
-  const [words, setWords] = useState("");
-  const [show, setShow] = useState<CompendiumShow>("all");
-  const [sort, setSort] = useState<CompendiumSort>(() => savedSort(key));
+  // Another device's books (embre, 4 December): five sorts, Recently added first, and series stacked.
+  const device = collection.kind === "device";
+  const sortOptions = device ? DEVICE_SORT_OPTIONS : SORT_OPTIONS;
+  const firstSort = (): CompendiumSort => savedSort(key, device ? "recently_added" : "own", sortOptions);
+  const [filter, setFilter] = useState<CompendiumFilter>(NO_FILTER);
+  const [sort, setSort] = useState<CompendiumSort>(firstSort);
+  const [reverse, setReverse] = useState(() => savedReverse(key));
+  const [grouping, setGrouping] = useState<SeriesGrouping>(() => savedGrouping(key));
+  const changeGrouping = (next: SeriesGrouping) => {
+    setGrouping(next);
+    saveGrouping(key, next);
+  };
+  // Series fanned open in place, by name.
+  const [fanned, setFanned] = useState<string[]>([]);
   useEffect(() => {
-    setWords("");
-    setShow("all");
-    setSort(savedSort(key));
+    setFilter(NO_FILTER);
+    setSort(firstSort());
+    setReverse(savedReverse(key));
+    setGrouping(savedGrouping(key));
+    setFanned([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   useEffect(() => {
@@ -142,13 +185,33 @@ export function CollectionView({
           : c && KIND_LABEL[c.kind];
   const readSwitch = collection.kind === "smart" && collection.smart === "read";
   const plainHero = narrow && !!smartOne && !c?.picture && !c?.picturePath;
-  const books = viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, words, readSwitch ? "all" : show, sort);
-  const narrowed = words.trim() !== "" || (!readSwitch && show !== "all");
+  const viewed = viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, search, readSwitch ? NO_FILTER : filter, sort, reverse);
+  const stacks = stackSeries(viewed, device ? grouping : "individual");
+  const books = stacks.books;
+  const filtered = filter.kinds.length + filter.stages.length;
+  const narrowed = search.trim() !== "" || (!readSwitch && filtered > 0);
+  const toggleFan = (name: string) => setFanned((open) => (open.includes(name) ? open.filter((n) => n !== name) : [...open, name]));
+  const fanOf = (name: string) =>
+    fanned.includes(name) ? (
+      <>
+        <div className="series-fan-head">
+          <span className="series-fan-name">{name}</span>
+          {onOpenSeries && (
+            <button type="button" className="btn btn-quiet btn-small series-fan-open" onClick={() => onOpenSeries(name)}>
+              Open series
+            </button>
+          )}
+        </div>
+        <BookGrid books={seriesBooks(viewed, name)} actions={actions} showStatus inSeries={name} />
+      </>
+    ) : null;
   const tools = own?.kind !== "reading_list" && detail.books.length > 1;
   const covers = detail.books.slice(0, 3).map(({ id, title, authors, coverPath }) => ({ id, title, authors, coverPath }));
   const menu: MenuEntry[] = [
     { label: "Download", icon: "download", disabled: !!downloads.progress || !detail.books.some(downloadable), onSelect: () => void downloads.download(async () => detail.books) },
     ...menuFor(detail),
+    // Your own collections have it in their menu already.
+    ...(collection.kind === "collection" ? [] : sanctumEntry(collection)),
   ];
   const move = (book: BookPreview, to: number) =>
     own && api.moveInCollection(own.id, book.id, to).then(() => setReload((n) => n + 1), (e: unknown) => toast(String(e)));
@@ -221,27 +284,55 @@ export function CollectionView({
           />
         )}
         {tools && (
-          <div className="compendium-tools">
-            <label className="search compendium-search">
-              <Icon name="search" size={16} />
-              <SearchBox placeholder={`Search ${name}…`} aria-label={`Search ${name}`} value={words} onValue={setWords} />
-            </label>
-            {!readSwitch && (
-              <select aria-label="Show" value={show} onChange={(e) => setShow(e.target.value as CompendiumShow)}>
-                {SHOW_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-            )}
-            <select
-              aria-label="Sort"
-              value={sort}
-              onChange={(e) => {
-                const next = e.target.value as CompendiumSort;
-                setSort(next);
-                saveSort(key, next);
-              }}
-            >
-              {SORT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.value === "own" && collection.kind === "series" ? "Series order" : o.label}</option>)}
-            </select>
+          // Sort, Filter and (for another device's books) Series, as in the Archive. The
+          // top bar's search box searches only this compendium (embre, 4 December).
+          <div className="library-toolbar is-compact compendium-toolbar">
+            <div className="toolbar-controls">
+              <div className="toolbar-group" role="group" aria-label="Sort and filter">
+                <Menu
+                  label={`Sort by ${sortOptions.find((o) => o.value === sort)?.label ?? ""}${reverse ? ", reversed" : ""}`}
+                  className="toolbar-button"
+                  trigger={
+                    <>
+                      <SortIcon reversed={reverse} className="toolbar-icon" />
+                      <Icon name="chevronDown" size={12} className="toolbar-chevron" />
+                    </>
+                  }
+                  items={() =>
+                    sortEntries(
+                      sortOptions.map((o) => ({ value: o.value, label: o.value === "own" && collection.kind === "series" ? "Series order" : o.label })),
+                      sort,
+                      reverse,
+                      (next, turned) => {
+                        setSort(next);
+                        setReverse(turned);
+                        saveSort(key, next, turned);
+                      },
+                    )
+                  }
+                />
+                {!readSwitch && (
+                  <Menu
+                    label="Filter"
+                    className={`toolbar-button${filtered ? " is-on" : ""}`}
+                    trigger={
+                      <>
+                        <Icon name="filter" size={16} />
+                        {filtered > 0 && <span className="tab-count num">{filtered}</span>}
+                      </>
+                    }
+                    items={() => [
+                      { heading: "Type" },
+                      ...KIND_OPTIONS.map((o) => ({ label: o.label, checked: filter.kinds.includes(o.value), onSelect: () => setFilter({ ...filter, kinds: flip(filter.kinds, o.value) }) })),
+                      { heading: "Progress" },
+                      ...stageOptions(device).map((o) => ({ label: o.label, checked: filter.stages.includes(o.value), onSelect: () => setFilter({ ...filter, stages: flip(filter.stages, o.value) }) })),
+                      ...(filtered ? ["divider" as const, { label: "Clear filters", icon: "close" as const, onSelect: () => setFilter(NO_FILTER) }] : []),
+                    ]}
+                  />
+                )}
+              </div>
+              {device && <SeriesSwitch grouping={grouping} onChange={changeGrouping} />}
+            </div>
           </div>
         )}
         {own?.kind !== "reading_list" && detail.books.length > 0 && (
@@ -279,7 +370,7 @@ export function CollectionView({
           {narrowed ? (
             <>
               <h2>No books match</h2>
-              <button type="button" className="btn" onClick={() => (setWords(""), setShow("all"))}>Show every book</button>
+              <button type="button" className="btn" onClick={() => (onClearSearch(), setFilter(NO_FILTER))}>Show every book</button>
             </>
           ) : (
             <h2>{ended === "dropped" ? "No dropped books" : "No finished books yet"}</h2>
@@ -298,7 +389,8 @@ export function CollectionView({
         </div>
       ) : own?.kind === "reading_list" ? (
         <ol className="reading-list">
-          {detail.books.map((b, i) => (
+          {/* The top-bar search narrows the list; each keeps its place number and moves in the whole list. */}
+          {books.map((b) => [b, detail.books.indexOf(b)] as const).map(([b, i]) => (
             <li key={b.id} className="reading-row" {...bookContextMenu(b, actions, detail.books)}>
               <span className="reading-number">{i + 1}</span>
               <button type="button" className="reading-open" onClick={() => clickBook(b, actions)}>
@@ -348,9 +440,24 @@ export function CollectionView({
           ))}
         </ol>
       ) : layout === "grid" ? (
-        <BookGrid books={books} actions={actions} showStatus={collection.kind === "series"} inSeries={collection.kind === "series" ? collection.name : undefined} />
+        <BookGrid
+          books={books}
+          actions={actions}
+          showStatus={collection.kind === "series"}
+          inSeries={collection.kind === "series" ? collection.name : undefined}
+          seriesCounts={device && grouping !== "individual" ? stacks.counts : undefined}
+          onOpenSeries={device ? toggleFan : undefined}
+          fan={device ? fanOf : undefined}
+        />
       ) : (
-        <BookList books={books} actions={actions} inSeries={collection.kind === "series" ? collection.name : undefined} />
+        <BookList
+          books={books}
+          actions={actions}
+          inSeries={collection.kind === "series" ? collection.name : undefined}
+          seriesCounts={device && grouping !== "individual" ? stacks.counts : undefined}
+          onOpenSeries={device ? toggleFan : undefined}
+          fan={device ? fanOf : undefined}
+        />
       )}
 
       {adding && own && (

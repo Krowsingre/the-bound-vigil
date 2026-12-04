@@ -216,8 +216,10 @@ export function HiddenCard({ layout, onOpen }: { layout: "grid" | "list"; onOpen
  * The Hidden collection, full page. It opens locked every time: leaving it
  * (or closing TBV) locks it again, since being open lives only here.
  */
-export function HiddenView({ refreshKey, onBack, onOpenBook, onChanged }: {
+export function HiddenView({ refreshKey, search = "", onBack, onOpenBook, onChanged }: {
   refreshKey: number;
+  /** The top bar's search, which searches only the hidden books while they're open. */
+  search?: string;
   onBack: () => void;
   onOpenBook: (bookId: string) => void;
   onChanged: () => void;
@@ -228,7 +230,7 @@ export function HiddenView({ refreshKey, onBack, onOpenBook, onChanged }: {
       <button type="button" className="back-link" onClick={onBack}>
         <Icon name="chevronLeft" size={14} /> Back to Compendium
       </button>
-      {open ? <HiddenBooks refreshKey={refreshKey} onOpenBook={onOpenBook} onChanged={onChanged} /> : <Unlock onOpen={() => setOpen(true)} />}
+      {open ? <HiddenBooks refreshKey={refreshKey} search={search} onOpenBook={onOpenBook} onChanged={onChanged} /> : <Unlock onOpen={() => setOpen(true)} />}
     </div>
   );
 }
@@ -356,7 +358,7 @@ function ChangePassword({ onClose }: { onClose: () => void }) {
 
 const PAGE = 200;
 
-function HiddenBooks({ refreshKey, onOpenBook, onChanged }: { refreshKey: number; onOpenBook: (bookId: string) => void; onChanged: () => void }) {
+function HiddenBooks({ refreshKey, search, onOpenBook, onChanged }: { refreshKey: number; search: string; onOpenBook: (bookId: string) => void; onChanged: () => void }) {
   const toast = useToast();
   const [books, setBooks] = useState<BookPreview[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -366,7 +368,7 @@ function HiddenBooks({ refreshKey, onOpenBook, onChanged }: { refreshKey: number
   useEffect(() => {
     let current = true;
     void Promise.all(Array.from({ length: pages }, (_, page) =>
-      api.getLibrary({ shelf: "all", sort: "title", search: null, formats: [], location: null, kind: null, hidden: true, omitFacets: true, page, pageSize: PAGE })))
+      api.getLibrary({ shelf: "all", sort: "title", search: search.trim() || null, formats: [], location: null, kind: null, hidden: true, omitFacets: true, page, pageSize: PAGE })))
       .then((got) => {
         if (!current) return;
         setBooks(got.flatMap((p, i) => (p.page === i ? p.books : [])));
@@ -378,7 +380,7 @@ function HiddenBooks({ refreshKey, onOpenBook, onChanged }: { refreshKey: number
       current = false;
       window.removeEventListener(HIDDEN_CHANGED, again);
     };
-  }, [pages, refreshKey, reload]);
+  }, [pages, refreshKey, reload, search]);
   const actions = useMemo(
     () => ({
       ...makeBookActions(api, toast, () => (setReload((n) => n + 1), onChanged()), onOpenBook),
@@ -398,7 +400,11 @@ function HiddenBooks({ refreshKey, onOpenBook, onChanged }: { refreshKey: number
       </div>
       {changing && <ChangePassword onClose={() => setChanging(false)} />}
       <p className="muted">{total === 1 ? "1 book" : `${total.toLocaleString()} books`}, hidden from your library on every device.</p>
-      {books.length === 0 ? (
+      {books.length === 0 && search.trim() ? (
+        <div className="library-empty">
+          <h2>No hidden books match “{search.trim()}”</h2>
+        </div>
+      ) : books.length === 0 ? (
         <div className="library-empty">
           <h2>Nothing hidden</h2>
           <p className="muted">Choose Hide in a book's menu to keep it here, out of your library.</p>

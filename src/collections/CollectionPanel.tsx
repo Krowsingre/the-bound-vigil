@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { holdForMenu } from "../components/ContextMenu";
 import { useToast } from "../components/Toast";
 import { bookContextMenu, clickBook, makeBookActions } from "../home/bookActions";
@@ -32,6 +33,8 @@ export function CollectionPanel({
   onOpenBook: (bookId: string) => void;
 }) {
   const [detail, setDetail] = useState<CollectionDetail | null>(null);
+  // Its menu says Show in or Remove from Sanctum, so it is made again when that changes.
+  useSanctumPicks();
   const [error, setError] = useState<string | null>(null);
   const key = JSON.stringify(selected);
   const toast = useToast();
@@ -68,7 +71,7 @@ export function CollectionPanel({
         : c?.description;
   const kindLabel = smartOne ? "Smart collection" : selected.kind === "series" ? "Series" : c?.rules ? "Filled by rules" : c && KIND_LABEL[c.kind];
   const covers = detail.books.slice(0, 3).map(({ id, title, authors, coverPath }) => ({ id, title, authors, coverPath }));
-  const menu = menuFor(detail);
+  const menu = [...menuFor(detail), ...(selected.kind === "collection" ? [] : sanctumEntry(selected))];
 
   return (
     <aside className="collection-panel" aria-label={`${name}, selected`}>

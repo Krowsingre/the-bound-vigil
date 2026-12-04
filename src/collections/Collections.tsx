@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
+import { SortIcon, sortEntries } from "../components/SortIcon";
 import { api } from "../api";
 import type {
   CollectionDetail,
@@ -87,7 +89,10 @@ function store(key: string, value: string) {
 
 interface Prefs {
   sort: Sort;
+  /** Each sort turned round, by choosing it a second time (embre, 4 December). */
+  reverse: boolean;
   smartSort: SmartSort;
+  smartReverse: boolean;
   layout: "grid" | "list";
 }
 
@@ -97,10 +102,12 @@ function readPrefs(): Prefs {
     return {
       sort: SORTS.some((s) => s.sort === p.sort) ? p.sort : "custom",
       smartSort: SMART_SORTS.some((s) => s.sort === p.smartSort) ? p.smartSort : "custom",
+      reverse: p.reverse === true,
+      smartReverse: p.smartReverse === true,
       layout: p.layout === "list" ? "list" : "grid",
     };
   } catch {
-    return { sort: "custom", smartSort: "custom", layout: "grid" };
+    return { sort: "custom", reverse: false, smartSort: "custom", smartReverse: false, layout: "grid" };
   }
 }
 
@@ -122,13 +129,18 @@ export function Collections({
   onOpenBook,
   onChanged,
   onDiscover,
-  search, kindleOpen, setKindleOpen, kindleSearch,
+  search, kindleOpen, setKindleOpen, insideSearch, onClearInsideSearch, onList,
 }: {
   /** What's typed in the top bar's search box: the collections are filtered by it. */
   search: string;
   kindleOpen: boolean;
   setKindleOpen: (open: boolean) => void;
-  kindleSearch: string;
+  /** The top bar's search while a collection, series or list is open: it searches only
+   *  that one, and is cleared on leaving it (embre, 4 December). */
+  insideSearch: string;
+  onClearInsideSearch: () => void;
+  /** The Kobo or Adobe list is open (or neither), so the top bar searches only it. */
+  onList: (list: string | null) => void;
   /** The collection shown full page, or null for the overview. */
   open: CompendiumRef | null;
   refreshKey: number;
@@ -196,6 +208,12 @@ export function Collections({
   // The locked Hidden collection (embre, 21 November), shown once something is hidden.
   const hiddenCount = useHiddenCount(refreshKey + reload);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  // Menus say Show in or Remove from Sanctum, so they're made again when that list changes.
+  const sanctumPicks = useSanctumPicks();
+  // The Hidden, Kobo and Adobe lists each search only themselves while open.
+  const list = open ? null : hiddenOpen ? "hidden" : adobeOpen && adobeLocked ? "adobe" : koboOpen && koboLocked ? "kobo" : null;
+  useEffect(() => onList(list), [list, onList]);
+  useEffect(() => () => onList(null), [onList]);
 
   useEffect(() => {
     let current = true;
@@ -283,6 +301,7 @@ export function Collections({
         ? { label: "Unpin from the top", onSelect: () => void togglePin(c) }
         : { label: "Pin to the top", onSelect: () => void togglePin(c) },
       ...(api.sendToFriend && c.kind !== "shelf" ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => share(c) }] : []),
+      ...sanctumEntry({ kind: "collection", id: c.id }),
       ...(api.mergeCollections && handMade(c) && mergeable.some((o) => o.id !== c.id)
         ? [{ label: "Merge into…", onSelect: () => (setMerging(c), setMergeInto(null)) }]
         : []),
@@ -290,7 +309,8 @@ export function Collections({
         ? []
         : (["divider", { label: "Delete…", icon: "trash", danger: true, onSelect: () => setDeleting(c) }] as MenuEntry[])),
     ],
-    [edit, togglePin, onOpen, share, mergeable],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [edit, togglePin, onOpen, share, mergeable, sanctumPicks],
   );
   const detailMenu = useCallback(
     (detail: CollectionDetail) => (detail.collection ? menuFor(detail.collection).slice(1) : []),
@@ -406,21 +426,28 @@ export function Collections({
       created: (a, b) => b.createdAt.localeCompare(a.createdAt),
       changed: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
     };
-    return [...list].sort(sorters[prefs.sort]);
+    const sorted = [...list].sort(sorters[prefs.sort]);
+    return prefs.reverse ? sorted.reverse() : sorted;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overview, tab, q, prefs.sort]);
+  }, [overview, tab, q, prefs.sort, prefs.reverse]);
   const smart = useMemo(() => {
     // Sent to device is gone from the computer (embre, 21 November); phones keep it until the mobile update.
     const list = (overview?.smart ?? []).filter((s) => !wide || s.kind !== "send_to_device");
-    if (prefs.smartSort === "name") return [...list].sort((a, b) => SMART_INFO[a.kind].name.localeCompare(SMART_INFO[b.kind].name));
-    if (prefs.smartSort === "size") return [...list].sort((a, b) => b.count - a.count);
-    if (prefs.smartSort === "rating") return [...list].sort(byRating);
-    return orderSmart(list, smartOrder);
-  }, [overview, prefs.smartSort, smartOrder, wide]);
+    const sorted =
+      prefs.smartSort === "name"
+        ? [...list].sort((a, b) => SMART_INFO[a.kind].name.localeCompare(SMART_INFO[b.kind].name))
+        : prefs.smartSort === "size"
+          ? [...list].sort((a, b) => b.count - a.count)
+          : prefs.smartSort === "rating"
+            ? [...list].sort(byRating)
+            : orderSmart(list, smartOrder);
+    return prefs.smartReverse ? sorted.reverse() : sorted;
+  }, [overview, prefs.smartSort, prefs.smartReverse, smartOrder, wide]);
 
   const reorderSmart = useReorder(
     smart.map((s) => s.kind),
-    prefs.smartSort === "custom",
+    // Dragging only while your order runs the usual way.
+    prefs.smartSort === "custom" && !prefs.smartReverse,
     (kind, to) => {
       const next = moved(
         smart.map((s) => s.kind as string),
@@ -436,7 +463,7 @@ export function Collections({
   // lands next to the card it was dropped on.
   const reorderOwn = useReorder(
     own.map((c) => c.id),
-    prefs.sort === "custom" && !q,
+    prefs.sort === "custom" && !prefs.reverse && !q,
     (id, to) => {
       if (!overview) return;
       const target = own[to]?.id;
@@ -461,6 +488,7 @@ export function Collections({
     return (
       <HiddenView
         refreshKey={refreshKey + reload}
+        search={insideSearch}
         onBack={() => setHiddenOpen(false)}
         onOpenBook={onOpenBook}
         onChanged={() => {
@@ -471,15 +499,15 @@ export function Collections({
     );
 
   if (adobeOpen && !open && adobeLocked)
-    return <AdobeView books={adobeLocked} filter={filter} onBack={() => setAdobeOpen(false)} onOpenBook={onOpenBook} />;
+    return <AdobeView books={adobeLocked} filter={insideSearch} onBack={() => setAdobeOpen(false)} onOpenBook={onOpenBook} />;
 
   if (koboOpen && !open && koboLocked)
-    return <KoboView books={koboLocked} filter={filter} onBack={() => setKoboOpen(false)} />;
+    return <KoboView books={koboLocked} filter={insideSearch} onBack={() => setKoboOpen(false)} />;
 
   if (kindleOpen && !open)
     return (
       <KindleView
-        filter={kindleSearch}
+        filter={insideSearch}
         onDiscover={onDiscover}
         onBack={() => setKindleOpen(false)}
         onChanged={() => {
@@ -515,6 +543,8 @@ export function Collections({
           series={overview?.series ?? []}
           refreshKey={refreshKey + reload}
           menuFor={detailMenu}
+          search={insideSearch}
+          onClearSearch={onClearInsideSearch}
           onBack={() => onOpen(null)}
           onOpenBook={onOpenBook}
           onOpenSeries={(name) => onOpen({ kind: "series", name })}
@@ -639,14 +669,14 @@ export function Collections({
                   className="toolbar-button"
                   trigger={
                     <>
-                      <Icon name="sort" size={16} /> <Icon name="chevronDown" size={12} />
+                      <SortIcon reversed={prefs.smartReverse} /> <Icon name="chevronDown" size={12} />
                     </>
                   }
-                  items={SMART_SORTS.map((s) => ({
-                    label: s.label,
-                    checked: prefs.smartSort === s.sort,
-                    onSelect: () => changePrefs({ smartSort: s.sort }),
-                  }))}
+                  items={() =>
+                    sortEntries(SMART_SORTS.map((s) => ({ value: s.sort, label: s.label })), prefs.smartSort, prefs.smartReverse, (smartSort, smartReverse) =>
+                      changePrefs({ smartSort, smartReverse }),
+                    )
+                  }
                 />}
               </div>
               {!smartFolded && <ul className="smart-row">
@@ -658,6 +688,7 @@ export function Collections({
                       smart={s}
                       selected={isSel(ref)}
                       reorder={reorderSmart(s.kind)}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref)]}
                       // With the side panel, one click shows a smart compendium there and a
                       // double-click opens it; your own collections open on one click (embre, 21 November).
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
@@ -673,6 +704,7 @@ export function Collections({
                       key={`device:${d.id}`}
                       smart={d}
                       info={deviceInfo(ref)}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref)]}
                       selected={isSel(ref)}
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
                       onOpen={() => onOpen(ref)}
@@ -741,10 +773,10 @@ export function Collections({
                   className="toolbar-button"
                   trigger={
                     <>
-                      <Icon name="sort" size={16} /> <Icon name="chevronDown" size={12} />
+                      <SortIcon reversed={prefs.reverse} /> <Icon name="chevronDown" size={12} />
                     </>
                   }
-                  items={SORTS.map((s) => ({ label: s.label, checked: prefs.sort === s.sort, onSelect: () => changePrefs({ sort: s.sort }) }))}
+                  items={() => sortEntries(SORTS.map((s) => ({ value: s.sort, label: s.label })), prefs.sort, prefs.reverse, (sort, reverse) => changePrefs({ sort, reverse }))}
                 />
                 <div className="layout-switch" role="radiogroup" aria-label="Layout">
                   {(

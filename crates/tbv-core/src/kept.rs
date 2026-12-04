@@ -18,7 +18,7 @@ use crate::time::now_utc;
 use crate::{Error, Library, Result};
 
 /// The lists, by name. Anything else is refused.
-pub const NAMES: [&str; 8] = [
+pub const NAMES: [&str; 9] = [
     "watch",
     "series",
     "directions",
@@ -27,6 +27,7 @@ pub const NAMES: [&str; 8] = [
     "scribe_stores",
     "languages",
     "blocked_authors",
+    "sanctum",
 ];
 
 /// How long an item taken away is remembered, so a device that was away a
