@@ -21,6 +21,7 @@ import { bulkPlaces, emptyRow, placeChanges, placesFromFields, placesFromRows, r
 import { SuggestInput, useSuggestions } from "./Suggest";
 import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace";
 import { Dialog } from "../components/Dialog";
+import { AuthorScreen, canEditAuthor } from "./AuthorScreen";
 
 /** The details that make sense to set on many books at once. */
 const MASS_FIELDS: DetailFieldName[] = ["authors", "series", "genres", "publisher", "published", "language"];
@@ -161,8 +162,13 @@ export interface EditStep {
   onMove: (dir: 1 | -1, changed: boolean) => void;
 }
 
-export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; onClose: (changed: boolean) => void; step?: EditStep }) {
+export function DetailsEditor({ books, onClose: closeEditor, step }: { books: BookPreview[]; onClose: (changed: boolean) => void; step?: EditStep }) {
   const many = books.length > 1;
+  // An author's own screen, shown in this window in place of the form (embre, 4 December).
+  const [authorScreen, setAuthorScreen] = useState<string | null>(null);
+  // Something changed there is kept already, so the library shows it however this closes.
+  const authorChanged = useRef(false);
+  const onClose = (changed: boolean) => closeEditor(changed || authorChanged.current);
   // Songs, podcasts and other audio have details of their own (embre, 19 November).
   const kind = detailsKindOf(books);
   const toast = useToast();
@@ -192,7 +198,7 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   const finish = (changed: boolean) => {
     const then = afterSave.current;
     afterSave.current = null;
-    if (then) then(changed);
+    if (then) then(changed || authorChanged.current);
     else onClose(changed);
   };
   const failed = (message: string) => {
@@ -573,15 +579,30 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
   return (
     <>
     <Dialog
-      className="dialog details-dialog"
+      className={`dialog details-dialog${authorScreen !== null ? " is-author-screen" : ""}`}
       aria-label={many ? "Edit details of many books" : "Edit details"}
       onKeyDown={(e) => {
-          if (e.key === "Escape") onClose(false);
-          else keyMove(e);
+          // A menu open (an author's book's •••): Escape shuts only the menu.
+          if (!e.currentTarget.contains(e.target as Node) || document.querySelector('[role="menu"]')) return;
+          if (e.key === "Escape") {
+            if (authorScreen !== null) setAuthorScreen(null);
+            else onClose(false);
+          } else if (authorScreen === null) keyMove(e);
         }}
       closeOnEscape={false}
       onClose={() => onClose(false)}
     >
+      {authorScreen !== null ? (
+        <AuthorScreen
+          bookId={books[0].id}
+          name={authorScreen}
+          onBack={() => setAuthorScreen(null)}
+          onChanged={() => {
+            authorChanged.current = true;
+          }}
+        />
+      ) : (
+      <>
       <div className="details-head">
         <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
         {step && (
@@ -768,13 +789,25 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
                   <span className="details-origin">Joins {sharedList(field)!.join(", ")}.</span>
                 )}
                 {field === "series" && !plainSeries ? null : Array.isArray(value) ? (
-                  <ChipInput
-                    value={value}
-                    onChange={(v) => set(field, v)}
-                    suggestions={suggested[field]}
-                    label={label}
-                    placeholder={differ(field) ? MULTIPLE : field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
-                  />
+                  <>
+                    <ChipInput
+                      value={value}
+                      onChange={(v) => set(field, v)}
+                      suggestions={suggested[field]}
+                      label={label}
+                      placeholder={differ(field) ? MULTIPLE : field === "genres" ? "Type a genre and press Enter" : "Type a name and press Enter"}
+                    />
+                    {/* Each author's own screen: how they sort, their pen names and books (embre, 4 December). */}
+                    {field === "authors" && !many && canEditAuthor() && value.length > 0 && (
+                      <div className="details-author-links">
+                        {value.map((name) => (
+                          <button key={name} type="button" className="btn btn-quiet btn-small" onClick={() => setAuthorScreen(name)}>
+                            Edit author: {name} <Icon name="chevronRight" size={14} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 ) : long ? (
                   <textarea id={`detail-${field}`} rows={6} value={value} onChange={(e) => set(field, e.target.value)} />
                 ) : suggested[field] ? (
@@ -846,6 +879,8 @@ export function DetailsEditor({ books, onClose, step }: { books: BookPreview[]; 
           {many ? (chosen.size && !changing ? "Nothing to change" : `Change ${counted(books, changing)}`) : "Save"}
         </button>
       </div>
+      </>
+      )}
     </Dialog>
     {confirmation && (
       <ConfirmDialog

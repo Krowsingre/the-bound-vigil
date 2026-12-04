@@ -61,6 +61,18 @@ pub struct AuthorBook {
     pub person: Option<String>,
 }
 
+/// A book on an author's own screen (embre, 4 December): with its series,
+/// and the author's name as this book writes it (theirs, or a pen name).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonBook {
+    pub id: String,
+    pub title: String,
+    pub series: Option<String>,
+    pub series_index: Option<f64>,
+    pub written: String,
+}
+
 /// Which person a book means: its id, and the tag (None for the first person).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -144,6 +156,70 @@ impl Library {
             .collect();
         self.set_author_people(&key, &changes)?;
         self.author_books(name)
+    }
+
+    /// Every book by the person this name means on `book_id` (any of their
+    /// books with this name when there's no book): this name's books by the
+    /// same person, and the books under their pen names.
+    pub fn person_books(&self, book_id: Option<&str>, name: &str) -> Result<Vec<PersonBook>> {
+        let key = people::written_key(name);
+        if key.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tag = match book_id {
+            Some(id) => people_of(self, id)?.get(&key).and_then(|v| v.as_str().map(str::to_string)),
+            None => None,
+        };
+        let pens: Vec<String> = {
+            let mut statement = self.conn.prepare("SELECT key, same_as FROM author_names WHERE same_as != ''")?;
+            let rows = statement.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.filter_map(|r| r.ok()).filter(|(_, main)| people::written_key(main) == key).map(|(k, _)| k).collect()
+        };
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT x.id, x.title, x.series, x.series_index, g.value, tbv_written(g.value), \
+             (SELECT json_extract(p.value, '$.' || json_quote(tbv_written(g.value))) FROM metadata_overrides p WHERE p.book_id = x.id AND p.field = '{FIELD}' AND json_valid(p.value)) \
+             FROM (SELECT b.id AS id, COALESCE(o_title.value, f_title.value, b.title) AS title, COALESCE(o_series.value, f_series.value, b.series) AS series, \
+             CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END AS series_index, \
+             COALESCE(o_authors.value, f_authors.value, b.authors) AS names {BOOK_FROM}) x, \
+             json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g \
+             WHERE tbv_person(g.value) = ?1 ORDER BY x.title COLLATE NOCASE"
+        ))?;
+        let rows = statement.query_map(params![crate::author_names::main_key(&key)], |r| {
+            Ok((
+                PersonBook {
+                    id: r.get(0)?,
+                    title: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    series: r.get::<_, Option<String>>(2)?.filter(|s| !s.trim().is_empty()),
+                    series_index: r.get(3)?,
+                    written: r.get(4)?,
+                },
+                r.get::<_, String>(5)?,
+                r.get::<_, Option<String>>(6)?,
+            ))
+        })?;
+        let mut books: Vec<PersonBook> = Vec::new();
+        for row in rows {
+            let (book, written, person) = row?;
+            // This name: only the person this book means. A pen name's books
+            // go with the first person with this name (the one pen names are set on).
+            let theirs = if written == key { person == tag } else { tag.is_none() && pens.contains(&written) && person.is_none() };
+            if theirs && !books.iter().any(|b| b.id == book.id) {
+                books.push(book);
+            }
+        }
+        Ok(books)
+    }
+
+    /// "A different <name> wrote this" (embre, 4 December): one book moves
+    /// to another person with this name, someone new when `person` is None
+    /// and `new` is set, else that person (None: the first one).
+    pub fn set_book_person(&self, book_id: &str, name: &str, person: Option<&str>, new: bool) -> Result<()> {
+        let key = people::written_key(name);
+        if key.is_empty() {
+            return Err(Error::Unsuitable("Choose an author.".into()));
+        }
+        let person = if new { Some(new_tag()) } else { person.map(str::to_string).filter(|p| !p.trim().is_empty()) };
+        self.set_author_people(&key, &[AuthorPerson { book_id: book_id.to_string(), person }])
     }
 
     fn set_author_people(&self, key: &str, changes: &[AuthorPerson]) -> Result<()> {

@@ -2136,8 +2136,18 @@ export interface AuthorName {
   sortFrom: "set" | "book" | "guess";
   /** The person it's the same as; null for themselves. */
   sameAs: string | null;
-  /** Other names that are this person. */
+  /** Their pen names: other names that are this person. */
   alsoAs: string[];
+}
+
+/** A book on an author's own screen (embre, 4 December). */
+export interface PersonBook {
+  id: string;
+  title: string;
+  series: string | null;
+  seriesIndex: number | null;
+  /** The author's name as this book writes it: theirs or a pen name. */
+  written: string;
 }
 
 export interface AuthorBook {

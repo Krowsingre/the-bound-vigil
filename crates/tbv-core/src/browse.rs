@@ -1119,6 +1119,31 @@ mod tests {
     }
 
     #[test]
+    fn an_authors_own_screen_lists_their_books_and_moves_one_apart() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Make It So", "Patrick Stewart");
+        add(&mut library, dir.path(), "The Land of Chaos", "Patrick Stewart");
+        add(&mut library, dir.path(), "Night Harbour", "Stewart, Patrick");
+        add(&mut library, dir.path(), "Under Another Name", "Pat Stuart");
+        let id_of = |library: &Library, title: &str| library.author_books("Patrick Stewart").unwrap().into_iter().find(|b| b.title == title).map(|b| b.id);
+        let chaos = id_of(&library, "The Land of Chaos").unwrap();
+        let actor = id_of(&library, "Make It So").unwrap();
+        let listed = |library: &Library, id: &str| library.person_books(Some(id), "Patrick Stewart").unwrap().into_iter().map(|b| b.title).collect::<Vec<_>>();
+        assert_eq!(listed(&library, &chaos), ["Make It So", "Night Harbour", "The Land of Chaos"]);
+        // A pen name's books are theirs too.
+        library.set_pen_names("Patrick Stewart", &["Pat Stuart".into()]).unwrap();
+        assert_eq!(listed(&library, &chaos), ["Make It So", "Night Harbour", "The Land of Chaos", "Under Another Name"]);
+        // "A different Patrick Stewart wrote this".
+        library.set_book_person(&actor, "Patrick Stewart", None, true).unwrap();
+        assert_eq!(listed(&library, &chaos), ["Night Harbour", "The Land of Chaos", "Under Another Name"]);
+        assert_eq!(listed(&library, &actor), ["Make It So"]);
+        // And back with the first one.
+        library.set_book_person(&actor, "Patrick Stewart", None, false).unwrap();
+        assert_eq!(listed(&library, &actor).len(), 4);
+        library.set_pen_names("Patrick Stewart", &[]).unwrap();
+    }
+
+    #[test]
     fn empty_library_is_one_empty_page() {
         let (_dir, library) = open_temp_library();
         let page = library.library_page(&LibraryQuery::default()).unwrap();

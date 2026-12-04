@@ -98,6 +98,7 @@ import type {
   DetailChange,
   DetailFieldName,
   AuthorBook,
+  PersonBook,
   AuthorName,
   DuplicateGroup,
   SeriesReview,
@@ -550,8 +551,12 @@ export interface Api {
   detailSuggestions(field: DetailFieldName): Promise<string[]>;
   /** Every book with this author's name, and which person with it each means (two people, one name: embre, 4 December). */
   authorBooks?(name: string): Promise<AuthorBook[]>;
-  /** These books (with `sameAs`) are by one person with this name, apart from the name's other books. All chosen: one person again. */
-  separateAuthor?(name: string, sameAs: string, chosen: string[]): Promise<AuthorBook[]>;
+  /** An author's own screen: every book by the person this name means on `bookId`, with their pen names' books. */
+  personBooks?(bookId: string | null, name: string): Promise<PersonBook[]>;
+  /** "A different <name> wrote this": the book moves to that person (null: the first one), or someone new. */
+  setBookPerson?(bookId: string, name: string, person: string | null, isNew: boolean): Promise<void>;
+  /** An author's pen names, set from their own screen. */
+  setPenNames?(name: string, pens: string[]): Promise<AuthorName>;
   /** The Archive filter for the person a book means by this name. */
   authorFilter?(bookId: string, name: string): Promise<string>;
   /** An author's name: how it sorts and who they're the same person as. Not on the web. */
@@ -1528,7 +1533,9 @@ function appApi(): Api {
     allTags: async () => (await core).invoke<TagCount[]>("all_tags"),
     detailSuggestions: async (field) => (await core).invoke<string[]>("detail_suggestions", { field }),
     authorBooks: async (name) => (await core).invoke<AuthorBook[]>("author_books", { name }),
-    separateAuthor: async (name, sameAs, chosen) => (await core).invoke<AuthorBook[]>("separate_author", { name, sameAs, chosen }),
+    personBooks: async (bookId, name) => (await core).invoke<PersonBook[]>("person_books", { bookId, name }),
+    setBookPerson: async (bookId, name, person, isNew) => (await core).invoke<void>("set_book_person", { bookId, name, person, new: isNew }),
+    setPenNames: async (name, pens) => (await core).invoke<AuthorName>("set_pen_names", { name, pens }),
     authorFilter: async (bookId, name) => (await core).invoke<string>("author_filter", { bookId, name }),
     authorName: async (name) => (await core).invoke<AuthorName>("author_name", { name }),
     setAuthorName: async (name, sortAs, sameAs) => (await core).invoke<AuthorName>("set_author_name", { name, sortAs, sameAs }),
