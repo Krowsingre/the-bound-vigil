@@ -2569,3 +2569,105 @@ button.missing-cover:disabled {
 .library.has-filter-panel {
   padding-right: calc(32px + 300px + 16px);
 }
+
+/* Filter chips under the toolbar, on a computer (embre chose them, 4 December). */
+.filter-chips {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+.filter-chip-wrap {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.filter-chip-wrap .filter-chip,
+.filter-chips > .filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: 400 13px var(--font-sans);
+  color: var(--text);
+  white-space: nowrap;
+}
+.filter-chips > .filter-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.filter-chip-text {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.filter-chip-wrap .filter-chip:hover,
+.filter-chip-wrap .filter-chip[aria-expanded="true"],
+.filter-chips > .filter-chip:hover {
+  background: var(--surface-sunk);
+}
+.filter-chip-wrap.is-on,
+.filter-chips > .filter-chip.is-on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.filter-chip-wrap.is-on .filter-chip,
+.filter-chip-wrap.is-on .filter-chip-clear,
+.filter-chips > .filter-chip.is-on {
+  color: var(--accent-text);
+}
+.filter-chip-wrap.is-on .filter-chip {
+  padding-right: 4px;
+}
+.filter-chip-wrap.is-on .filter-chip:hover,
+.filter-chip-wrap.is-on .filter-chip[aria-expanded="true"] {
+  background: transparent;
+  opacity: 0.85;
+}
+.filter-chips > .filter-chip.is-on:hover {
+  background: var(--accent);
+  opacity: 0.85;
+}
+.filter-chip-clear {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-right: 2px;
+  border-radius: 999px;
+}
+.filter-chip-clear:hover {
+  background: color-mix(in srgb, var(--accent-text) 18%, transparent);
+}
+.filter-chips-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.filter-chips-clear {
+  margin-left: 4px;
+  padding: 0 6px;
+  font: 400 13px var(--font-sans);
+  color: var(--accent);
+}
+.filter-chips-clear:hover {
+  text-decoration: underline;
+}
+.filter-chip-menu {
+  max-height: min(60vh, 440px);
+  overflow-y: auto;
+}
+.library-toolbar.is-compact:has(> .filter-chips) {
+  flex-wrap: wrap;
+  padding-bottom: 0;
+}
+.library-toolbar.is-compact > .filter-chips {
+  padding-top: 10px;
+}
