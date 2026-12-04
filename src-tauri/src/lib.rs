@@ -1721,6 +1721,24 @@ async fn all_tags(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::m
     with_reader(state, |library| library.all_tags()).await
 }
 
+/// Every book with this author's name, and which person with it each means (author_people.rs).
+#[tauri::command]
+async fn author_books(state: State<'_, AppLibrary>, name: String) -> CommandResult<Vec<tbv_core::author_people::AuthorBook>> {
+    with_reader(state, move |library| library.author_books(&name)).await
+}
+
+/// These books are by the same person as `same_as`; the rest of the name's books aren't.
+#[tauri::command]
+async fn separate_author(state: State<'_, AppLibrary>, name: String, same_as: String, chosen: Vec<String>) -> CommandResult<Vec<tbv_core::author_people::AuthorBook>> {
+    with_library(state, move |library| library.separate_author(&name, &same_as, &chosen)).await
+}
+
+/// The Archive filter for the person a book means by this name.
+#[tauri::command]
+async fn author_filter(state: State<'_, AppLibrary>, book_id: String, name: String) -> CommandResult<String> {
+    with_reader(state, move |library| library.author_filter(&book_id, &name)).await
+}
+
 #[tauri::command]
 async fn detail_suggestions(state: State<'_, AppLibrary>, field: String) -> CommandResult<Vec<String>> {
     with_reader(state, move |library| library.detail_suggestions(&field)).await
@@ -2947,6 +2965,9 @@ pub fn run() {
             move_sanctum_link,
             all_tags,
             detail_suggestions,
+            author_books,
+            separate_author,
+            author_filter,
             add_tag,
             remove_tag,
             set_book_tags,

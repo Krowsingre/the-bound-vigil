@@ -54,3 +54,9 @@ export function authorName(name: string, audioType?: string | null): string {
   if (style === "asBook" || audioType === "music") return name;
   return style === "firstLast" ? firstLast(name) : lastFirst(name);
 }
+
+/**
+ * An author filter's name as shown: without the hidden tag that tells two
+ * people with one name apart (author_people.rs; embre, 4 December).
+ */
+export const personName = (value: string) => value.split("\u001f")[0];

@@ -96,6 +96,7 @@ import type {
   CollectionsOverview,
   DetailChange,
   DetailFieldName,
+  AuthorBook,
   DuplicateGroup,
   SeriesReview,
   TopFavourite,
@@ -541,6 +542,12 @@ export interface Api {
   allTags(): Promise<TagCount[]>;
   /** What the library already has for a detail, A to Z, to finish typing from. */
   detailSuggestions(field: DetailFieldName): Promise<string[]>;
+  /** Every book with this author's name, and which person with it each means (two people, one name: embre, 4 December). */
+  authorBooks?(name: string): Promise<AuthorBook[]>;
+  /** These books (with `sameAs`) are by one person with this name, apart from the name's other books. All chosen: one person again. */
+  separateAuthor?(name: string, sameAs: string, chosen: string[]): Promise<AuthorBook[]>;
+  /** The Archive filter for the person a book means by this name. */
+  authorFilter?(bookId: string, name: string): Promise<string>;
   /** Puts a tag on books. Returns the tag as kept (an existing tag keeps its spelling). */
   addTag(bookIds: string[], tag: string): Promise<string>;
   removeTag(bookIds: string[], tag: string): Promise<void>;
@@ -1508,6 +1515,9 @@ function appApi(): Api {
     },
     allTags: async () => (await core).invoke<TagCount[]>("all_tags"),
     detailSuggestions: async (field) => (await core).invoke<string[]>("detail_suggestions", { field }),
+    authorBooks: async (name) => (await core).invoke<AuthorBook[]>("author_books", { name }),
+    separateAuthor: async (name, sameAs, chosen) => (await core).invoke<AuthorBook[]>("separate_author", { name, sameAs, chosen }),
+    authorFilter: async (bookId, name) => (await core).invoke<string>("author_filter", { bookId, name }),
     addTag: async (bookIds, tag) => (await core).invoke<string>("add_tag", { bookIds, tag }),
     removeTag: async (bookIds, tag) => (await core).invoke("remove_tag", { bookIds, tag }),
     setBookTags: async (bookId, tags) => (await core).invoke("set_book_tags", { bookId, tags }),
