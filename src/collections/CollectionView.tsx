@@ -389,7 +389,8 @@ export function CollectionView({
         </div>
       ) : own?.kind === "reading_list" ? (
         <ol className="reading-list">
-          {detail.books.map((b, i) => (
+          {/* The top-bar search narrows the list; each keeps its place number and moves in the whole list. */}
+          {books.map((b) => [b, detail.books.indexOf(b)] as const).map(([b, i]) => (
             <li key={b.id} className="reading-row" {...bookContextMenu(b, actions, detail.books)}>
               <span className="reading-number">{i + 1}</span>
               <button type="button" className="reading-open" onClick={() => clickBook(b, actions)}>
@@ -449,7 +450,14 @@ export function CollectionView({
           fan={device ? fanOf : undefined}
         />
       ) : (
-        <BookList books={books} actions={actions} inSeries={collection.kind === "series" ? collection.name : undefined} />
+        <BookList
+          books={books}
+          actions={actions}
+          inSeries={collection.kind === "series" ? collection.name : undefined}
+          seriesCounts={device && grouping !== "individual" ? stacks.counts : undefined}
+          onOpenSeries={device ? toggleFan : undefined}
+          fan={device ? fanOf : undefined}
+        />
       )}
 
       {adding && own && (
