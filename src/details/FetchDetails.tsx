@@ -41,6 +41,8 @@ export interface FetchStep {
   onSkip: () => void;
   /** Previous and Next, as in Edit details: keeps what's ticked (if a match is open), then goes on. */
   onMove?: (dir: 1 | -1, changed: boolean) => void;
+  /** Kept with Keep, staying on this book: the library is refreshed when the run ends, however it ends. */
+  onKept?: () => void;
 }
 
 export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep }) {
@@ -175,10 +177,11 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   };
 
   /** After Keep: still on this book, with what it says now and nothing ticked. */
-  // Kept here with Keep (only offered with Previous and Next, where closing never moves on).
+  // Kept here with Keep: Previous and Next say so. Closing still just closes (onKept tells the host).
   const kept = useRef(false);
   const stay = () => {
     kept.current = true;
+    step?.onKept?.();
     setSaving(false);
     setKeep(new Set());
     setCover(false);
@@ -213,7 +216,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       className="dialog fetch-dialog"
       aria-label="Find details online"
       onKeyDown={(e) => {
-          if (e.key === "Escape") return onClose(kept.current);
+          if (e.key === "Escape") return onClose(false);
           // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
           if (step?.onMove && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
             e.preventDefault();
@@ -221,7 +224,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
           }
         }}
       closeOnEscape={false}
-      onClose={() => onClose(kept.current)}
+      onClose={() => onClose(false)}
     >
       <div className="details-head">
         <h2>Find details online</h2>
@@ -313,7 +316,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             )}
           </div>
           <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={() => onClose(kept.current)}>
+            <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
               {step ? "Stop" : "Cancel"}
             </button>
             {step?.onMove ? (
