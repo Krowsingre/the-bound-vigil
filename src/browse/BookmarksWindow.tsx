@@ -17,6 +17,7 @@ import { SiteBadge } from "./SiteBadge";
 import { useBookmarkDrag, type Drop } from "./useBookmarkDrag";
 import { SearchBox } from "../components/SearchBox";
 import { Dialog } from "../components/Dialog";
+import { holdForMenu } from "../components/ContextMenu";
 
 const LAST_FOLDER = "tbv.bookmarks.folder";
 const FOLDED = "tbv.bookmarks.folded";
@@ -426,9 +427,13 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
           aria-expanded={!folded.has(f.id)} style={{ visibility: kids ? "visible" : "hidden" }} onClick={() => fold(f.id)}>
           <Icon name={folded.has(f.id) ? "chevronRight" : "chevronDown"} size={14} />
         </button>
-        <button type="button" className="bookmark-tree-open" aria-current={at === f.id ? "true" : undefined} onClick={() => (setAt(f.id), setQuery(""))}>
+        <button type="button" className="bookmark-tree-open" aria-current={at === f.id ? "true" : undefined} onClick={() => (setAt(f.id), setQuery(""))}
+          {...holdForMenu(f.name, () => folderMenu(f))}>
           <Icon name="folder" size={15} /> <span>{f.name}</span>
         </button>
+        <span className="no-drag bookmark-tree-more">
+          <Menu label={"More for " + f.name} trigger={<Icon name="more" size={16} />} items={folderMenu(f)} />
+        </span>
       </li>,
       ...(folded.has(f.id) ? [] : treeRows(f.id, depth + 1)),
     ];
@@ -459,10 +464,13 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
     </ul>
   ) : (
     <ul className="browser-download-list browser-history-list bookmark-list">
-      {inFolder(at).map(folderRow)}
+      {/* On a computer the folders are only on the left, and the right holds the
+          bookmarks in the folder chosen there (embre, 4 December). A phone has no
+          left side, so its folders stay in the list. */}
+      {narrow && inFolder(at).map(folderRow)}
       {marksIn(at).map((m, i, list) => markRow(m, false, i, list))}
       <li className="bookmark-end" {...drag.target("end:" + (at ?? ""))}>
-        {!inFolder(at).length && !marksIn(at).length ? <span className="muted">{at ? "This folder is empty. Drag bookmarks here, or add one." : "No bookmarks yet."}</span> : <span className="muted bookmark-end-hint">{narrow ? "Hold a bookmark, then slide it to move it." : "Drag to arrange. Drop onto a folder to put it in."}</span>}
+        {(!narrow || !inFolder(at).length) && !marksIn(at).length ? <span className="muted">{at ? "This folder is empty. Drag bookmarks here, or add one." : "No bookmarks yet."}</span> : <span className="muted bookmark-end-hint">{narrow ? "Hold a bookmark, then slide it to move it." : "Drag to arrange. Drop onto a folder to put it in."}</span>}
       </li>
     </ul>
   );

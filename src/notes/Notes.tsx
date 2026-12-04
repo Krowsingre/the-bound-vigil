@@ -4,6 +4,7 @@ import { useRememberedDisclosure } from "../components/RememberedDetails";
 // filters, the notes pinned above the rest, then the rest. Opening a note
 // slides it in at the side, where it can be read and changed.
 
+import { SortIcon, sortEntries } from "../components/SortIcon";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { HighlightColor, NoteItem, NoteKind, NotesPage, NotesQuery, NotesSort, WritingProject } from "../api/types";
@@ -79,15 +80,16 @@ const PINNED_SHOWN = 3;
 const PREFS_KEY = "tbv.notes.view.062";
 const OLD_PREFS_KEY = "tbv.notes.view";
 
-function readPrefs(): { sort: NotesSort; layout: NotesLayout } {
+function readPrefs(): { sort: NotesSort; reverse: boolean; layout: NotesLayout } {
   try {
     const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "null") ?? { sort: JSON.parse(localStorage.getItem(OLD_PREFS_KEY) ?? "{}").sort };
     return {
       sort: SORTS.some((s) => s.sort === p.sort) ? p.sort : "recent",
+      reverse: p.reverse === true,
       layout: LAYOUTS.some((l) => l.layout === p.layout) ? p.layout : "cards",
     };
   } catch {
-    return { sort: "recent", layout: "cards" };
+    return { sort: "recent", reverse: false, layout: "cards" };
   }
 }
 
@@ -198,7 +200,11 @@ export function Notes({
     };
   }, [query, refreshKey, reload]);
 
-  const notes = useMemo(() => (page?.notes ?? []).filter((n) => !type || n.kind === type), [page, type]);
+  // A sort chosen twice is turned round (embre, 4 December).
+  const notes = useMemo(() => {
+    const kept = (page?.notes ?? []).filter((n) => !type || n.kind === type);
+    return prefs.reverse ? kept.reverse() : kept;
+  }, [page, type, prefs.reverse]);
   const pinned = useMemo(
     () => notes.filter((n) => n.pinnedAt).sort((a, b) => (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "")),
     [notes],
@@ -508,15 +514,16 @@ export function Notes({
                 <h2 id="notes-all">{NOTES_HEADING[kindTab]}</h2>
                 <div className="notes-section-tools">
                   <Menu
-                    label={`Sort: ${SORTS.find((s) => s.sort === prefs.sort)?.label}`}
+                    label={`Sort: ${SORTS.find((s) => s.sort === prefs.sort)?.label}${prefs.reverse ? ", reversed" : ""}`}
                     className="notes-filter notes-sort"
                     trigger={
                       <>
+                        <SortIcon reversed={prefs.reverse} size={14} />
                         <span className="muted">Sort:</span> <span>{SORTS.find((s) => s.sort === prefs.sort)?.label}</span>
                         <Icon name="chevronDown" size={13} />
                       </>
                     }
-                    items={SORTS.map((s) => ({ label: s.label, checked: prefs.sort === s.sort, onSelect: () => changePrefs({ sort: s.sort }) }))}
+                    items={() => sortEntries(SORTS.map((s) => ({ value: s.sort, label: s.label })), prefs.sort, prefs.reverse, (sort, reverse) => changePrefs({ sort, reverse }))}
                   />
                   <button
                     type="button"

@@ -3,6 +3,7 @@ import type { CollectionSummary, CoverRef, MissingCover, SeriesSummary, SmartSum
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
+import { holdForMenu } from "../components/ContextMenu";
 import { Stars } from "../components/StarRating";
 import { hashOf } from "../lib/format";
 import { Badge } from "./badges";
@@ -106,6 +107,7 @@ export function PinnedCard({
 export function SmartCard({
   smart,
   info: given,
+  menu,
   selected,
   reorder,
   onSelect,
@@ -114,6 +116,8 @@ export function SmartCard({
   smart: SmartSummary | { count: number };
   /** For a smart compendium that isn't one of the fixed kinds, such as "Downloaded on". */
   info?: { name: string; badge: string; description: string };
+  /** Its right-click (or held) menu, such as Show in Sanctum. */
+  menu?: () => MenuEntry[];
   selected: boolean;
   reorder?: ReorderProps;
   onSelect: () => void;
@@ -122,14 +126,14 @@ export function SmartCard({
   const info = given ?? ("kind" in smart ? SMART_INFO[smart.kind] : undefined);
   if (!info) return null;
   return (
-    <li {...reorder}>
+    <li {...reorder} {...(menu ? holdForMenu(info.name, menu) : {})}>
       <button
         type="button"
         className={`smart-card${selected ? " is-selected" : ""}`}
         onClick={onSelect}
         onDoubleClick={onOpen}
         aria-pressed={selected}
-        title={info.description}
+        title={info.description || undefined}
       >
         <Badge name={info.badge} size={20} />
         <span className="smart-text">

@@ -427,6 +427,7 @@ export function Library({
   const query = {
     shelf,
     sort: view.sort,
+    reverse: view.reverse,
     search: search.trim() || null,
     formats: view.formats,
     location: view.location,

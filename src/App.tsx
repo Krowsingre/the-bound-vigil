@@ -62,7 +62,7 @@ import { Settings } from "./settings/Settings";
 import type { SettingsTab } from "./settings/settingsIndex";
 import { Header } from "./shell/Header";
 import { useSideBySide } from "./lib/useSideBySide";
-import { navFor, navRouteOf, routesFor, type Route } from "./shell/routes";
+import { navFor, navRouteOf, NO_SEARCHES, routesFor, searchAreaOf, type Route, type SearchArea } from "./shell/routes";
 import { useArrowScroll } from "./lib/arrowScroll";
 import { Sidebar } from "./shell/Sidebar";
 import { Icon } from "./components/Icon";
@@ -121,7 +121,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [seriesPage, setSeriesPage] = useState(0);
   const openSeries = (destination: SeriesPlace["route"], name: string) => {
     setSeriesPlace({ route: destination, name, showAll: route !== destination, parentScroll: pageScroller()?.scrollTop ?? 0 });
-    setSeriesSearch(route === destination ? searchText : "");
+    // A series starts with an empty search: the top bar searches only inside it (embre, 4 December).
+    setSeriesSearch("");
     setSeriesPage(0);
   };
   const [documentsView, setDocumentsView] = useState<LibraryView>(() => initialView("documents"));
@@ -129,8 +130,15 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const player = usePlayer();
   // The book the details page shows, and the page to go back to.
   const [details, setDetails] = useState<{ bookId: string; from: Route } | null>(null);
-  const [searchText, setSearchText] = useState("");
-  const [kindleSearch, setKindleSearch] = useState("");
+  // Each page keeps its own search, and Attunement's never touches the others (embre, 4 December).
+  const [searches, setSearches] = useState<Record<SearchArea, string>>(NO_SEARCHES);
+  const area = searchAreaOf(route === "book" ? details?.from ?? "library" : route);
+  const searchText = searches[area];
+  const setSearchText = (text: string, which: SearchArea = area) => setSearches((all) => (all[which] === text ? all : { ...all, [which]: text }));
+  // Inside a collection, series or list on the Compendium page, the top bar searches only
+  // that one, and leaving it clears the search (embre, 4 December).
+  const [insideSearch, setInsideSearch] = useState("");
+  const [compendiumList, setCompendiumList] = useState<string | null>(null);
   const [kindleOpen, setKindleOpen] = useState(false);
   const [browserDraft, setBrowserDraft] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -300,7 +308,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       onShowInLibrary((kind, change) => {
         setSeriesPlace(null);
         setSeriesScroll(null);
-        setSearchText("");
+        setSearchText("", kind === "audiobooks" ? "audiobooks" : "archive");
         if (kind === "documents") changeDocumentsView(change);
         else if (kind === "audiobooks") changeAudiobooksView(change);
         else changeLibraryView(change);
@@ -319,16 +327,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     [changeLibraryView],
   );
 
-  const changeSearch = useCallback(
-    (text: string) => {
-      setSearchText(text);
-      // Typing on the Library page filters it straight away, from page one.
-      setLibraryView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
-      setDocumentsView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
-      setAudiobooksView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
-    },
-    [],
-  );
+  const changeSearch = (text: string) => {
+    setSearchText(text);
+    // Typing on the Library page filters it straight away, from page one.
+    setLibraryView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
+    setDocumentsView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
+    setAudiobooksView((v) => (v.page === 0 ? v : { ...v, page: 0 }));
+  };
 
   useEffect(() => api.onHardcoverNotice((message) => toast(message)), [toast]);
   useEffect(() => api.onSharedBooks((message) => toast(message)), [toast]);
@@ -501,6 +506,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const showingSeries = seriesPlace?.route === route ? seriesPlace : null;
   const showAllSeries = !!showingSeries && (showingSeries.showAll || unfilteredSeries === showingSeries);
   const searchingKindle = route === "collections" && kindleOpen && !openCollection;
+  // Which collection or list is open on the Compendium page, if any: its search is its own.
+  const insideKey = route !== "collections" ? null : openCollection ? JSON.stringify(openCollection) : kindleOpen ? "kindle" : compendiumList;
+  const inside = insideKey !== null;
+  useEffect(() => setInsideSearch(""), [insideKey]);
 
   useEffect(() => {
     if (!requestedRoute) return;
@@ -824,8 +833,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           onOpenMenu={workspaceSplit ? undefined : () => setMenuOpen(true)}
           sync={sync}
           profile={profile}
-          search={route === "catalogs" ? browserDraft : searchingKindle ? kindleSearch : showingSeries ? seriesSearch : searchText}
-          onSearchChange={route === "catalogs" ? setBrowserDraft : searchingKindle ? setKindleSearch : showingSeries ? (value) => { setSeriesSearch(value); setSeriesPage(0); } : changeSearch}
+          search={route === "catalogs" ? browserDraft : inside ? insideSearch : showingSeries ? seriesSearch : searchText}
+          onSearchChange={route === "catalogs" ? setBrowserDraft : inside ? setInsideSearch : showingSeries ? (value) => { setSeriesSearch(value); setSeriesPage(0); } : changeSearch}
           placeholder={
             route === "writing" && writingBook && scribeSideBySide
               ? "Search this book…"
@@ -836,7 +845,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
                 : route === "catalogs"
                   ? "Search or enter a website…"
                   : route === "collections"
-                    ? searchingKindle ? "Find a Kindle title or author…" : "Search the Compendium…"
+                    ? searchingKindle
+                      ? "Find a Kindle title or author…"
+                      : openCollection?.kind === "series"
+                        ? "Search this series…"
+                        : inside
+                          ? "Search this collection…"
+                          : "Search the Compendium…"
                     : route === "settings"
                       ? "Search Attunement…"
                   : undefined
@@ -907,6 +922,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onOpenBook={openBook}
               onOpenCompendium={openCompendium}
               onOpenSeriesNews={openSeriesNews}
+              onOpenRef={(ref) => {
+                setOpenCollection(ref);
+                setRoute("collections");
+              }}
               onOpenCollection={showCollection}
             />
           ) : route === "library" ? (
@@ -959,7 +978,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           ) : route === "collections" ? (
             <Collections
               open={openCollection}
-              kindleOpen={kindleOpen} setKindleOpen={setKindleOpen} kindleSearch={kindleSearch}
+              kindleOpen={kindleOpen} setKindleOpen={setKindleOpen}
+              insideSearch={insideSearch}
+              onClearInsideSearch={() => setInsideSearch("")}
+              onList={setCompendiumList}
               refreshKey={refreshKey}
               onOpen={setOpenCollection}
               onDiscover={navFor({ web: isWeb, home: isHome, android: isAndroid }).some((item) => item.route === "catalogs") ? () => navigate("catalogs") : undefined}

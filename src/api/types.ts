@@ -557,6 +557,8 @@ export interface LibraryQuery {
   audioType?: AudioType | null;
   shelf: Shelf;
   sort: SortOrder;
+  /** The sort turned round (embre, 4 December). */
+  reverse?: boolean;
   search: string | null;
   formats: string[];
   location: Location | null;

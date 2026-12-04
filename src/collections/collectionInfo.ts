@@ -14,14 +14,11 @@ export const SMART_INFO: Record<SmartKind, { name: string; badge: string; descri
   send_to_device: { name: "Sent to device", badge: "phone", description: "Books you've chosen for your phone." },
 };
 
-/** A smart compendium of the books another device holds (embre, 4 December). */
+/** A smart compendium of the books another device holds (embre, 4 December):
+ *  named only by the device, with no description. */
 export const deviceInfo = (d: { name: string; device?: string; kind?: string }) => {
   const kind = d.device ?? d.kind;
-  return {
-    name: `Downloaded on ${d.name}`,
-    badge: kind === "phone" ? "phone" : "computer",
-    description: `Books downloaded on ${d.name}, even if they're downloaded here too.`,
-  };
+  return { name: d.name, badge: kind === "phone" ? "phone" : "computer", description: "" };
 };
 
 /** Name, badge and description of a smart compendium, or null for any other collection. */

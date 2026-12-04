@@ -2282,6 +2282,24 @@
   background: var(--surface-sunk);
 }
 
+/* A folder's ••• on the left, where the folders now live (embre, 4 December). */
+.bookmark-tree-more {
+  flex: none;
+  opacity: 0;
+}
+
+.bookmark-tree-row:hover .bookmark-tree-more,
+.bookmark-tree-row:focus-within .bookmark-tree-more,
+.bookmark-tree-row.active .bookmark-tree-more {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .bookmark-tree-more {
+    opacity: 1;
+  }
+}
+
 .bookmark-tree-fold {
   flex: none;
   width: 24px;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
-import type { HomeViewModel, SmartKind } from "../api/types";
+import type { CollectionRef, HomeViewModel, SmartKind } from "../api/types";
 import { startupStep } from "../splash/startup";
 import { useToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
@@ -37,6 +37,7 @@ export function Home({
   onOpenCompendium,
   onOpenSeriesNews,
   onOpenCollection,
+  onOpenRef,
 }: {
   refreshKey: number;
   onNavigate: (route: Route) => void;
@@ -52,6 +53,8 @@ export function Home({
   onOpenSeriesNews?: () => void;
   /** Opens one of your collections. */
   onOpenCollection: (id: string) => void;
+  /** Opens any compendium, such as another device's. */
+  onOpenRef?: (ref: CollectionRef) => void;
 }) {
   const narrow = useNarrow();
   // Privacy mode › Hide reading activity: what you are reading, how far, and the numbers (embre, 27 November).
@@ -157,7 +160,7 @@ export function Home({
         {inProgress}
         {sigils}
         <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
-        <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onViewAll={() => onNavigate("collections")} />
+        <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
         {/* A stripe under Suggested reading and Compendium (embre, 2 December), split
             with the watch news (embre, 3 December); either one alone takes it all. */}
         <div className="home-news-split">

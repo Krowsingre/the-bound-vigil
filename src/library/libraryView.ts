@@ -8,6 +8,8 @@ export type SeriesGrouping = "individual" | "mixed" | "seriesFirst";
 export interface LibraryView {
   tab: LibraryTab;
   sort: SortOrder;
+  /** The sort turned round: chosen a second time (embre, 4 December). */
+  reverse: boolean;
   formats: string[];
   location: Location | null;
   /** Books with any of these tags. */
@@ -94,10 +96,11 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
  * and the page start fresh.
  */
 export function initialView(kind: ItemKind = "books"): LibraryView {
-  const view: LibraryView = { tab: "all", sort: "recently_added", formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: NO_EXCLUDE, page: 0, layout: "grid", seriesGrouping: "individual" };
+  const view: LibraryView = { tab: "all", sort: "recently_added", reverse: false, formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: NO_EXCLUDE, page: 0, layout: "grid", seriesGrouping: "individual" };
   try {
     const saved = JSON.parse(localStorage.getItem(keyOf(kind)) ?? "{}") as Partial<Omit<LibraryView, "layout">> & { layout?: Layout | "series" };
     if (SORTS.some((s) => s.sort === saved.sort)) view.sort = saved.sort!;
+    view.reverse = saved.reverse === true;
     if (saved.layout === "grid" || saved.layout === "list" || saved.layout === "compact") view.layout = saved.layout;
     if (saved.layout === "series") view.seriesGrouping = "seriesFirst";
     else if (saved.seriesGrouping === "mixed" || saved.seriesGrouping === "seriesFirst") view.seriesGrouping = saved.seriesGrouping;
@@ -143,6 +146,7 @@ export function rememberView(view: LibraryView, kind: ItemKind = "books") {
       keyOf(kind),
       JSON.stringify({
         sort: view.sort,
+        reverse: view.reverse,
         layout: view.layout,
         seriesGrouping: view.seriesGrouping,
         hideRead: view.hideRead,

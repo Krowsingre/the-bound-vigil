@@ -692,9 +692,21 @@
   gap: 8px 12px;
 }
 
-.compendium-search {
-  flex: 1 1 220px;
-  max-width: 360px;
+/* A compendium's Sort, Filter and Series, as in the Archive's toolbar (embre, 4 December). */
+.library-toolbar.is-compact.compendium-toolbar {
+  margin-left: auto;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.library-toolbar.is-compact.compendium-toolbar .toolbar-controls {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.collection-view-tools:has(.compendium-toolbar) {
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .compendium-tools select {

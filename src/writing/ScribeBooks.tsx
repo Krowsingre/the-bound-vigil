@@ -3,6 +3,7 @@
 // (its ••• button, a right-click, or holding it on a phone) with the same
 // windows the open book uses.
 
+import { SortIcon, sortEntries } from "../components/SortIcon";
 import { useMemo, useState } from "react";
 import { api, isWeb } from "../api";
 import type { WritingProject } from "../api/types";
@@ -54,13 +55,13 @@ const VIEW_KEY = "tbv.scribe.books";
 /** The banner's painting: "" for a different one each time, or a gallery name. */
 export const BANNER_KEY = "tbv.scribe.banner";
 
-function readView(): { sort: BookSort; view: BookView; show: ShowField[] } {
+function readView(): { sort: BookSort; reverse: boolean; view: BookView; show: ShowField[] } {
   try {
     const v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "{}");
     const show = Array.isArray(v.show) ? SHOW_FIELDS.map((f) => f.field).filter((f) => v.show.includes(f)) : DEFAULT_SHOW;
-    return { sort: SORTS.some((s) => s.sort === v.sort) ? v.sort : "edited", view: v.view === "list" ? "list" : "grid", show };
+    return { sort: SORTS.some((s) => s.sort === v.sort) ? v.sort : "edited", reverse: v.reverse === true, view: v.view === "list" ? "list" : "grid", show };
   } catch {
-    return { sort: "edited", view: "grid", show: DEFAULT_SHOW };
+    return { sort: "edited", reverse: false, view: "grid", show: DEFAULT_SHOW };
   }
 }
 
@@ -250,10 +251,12 @@ export function ScribeBooks({
     if (prefs.sort === "title") sorted.sort((a, b) => a.title.localeCompare(b.title));
     else if (prefs.sort === "newest") sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     else sorted.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    // A sort chosen twice is turned round (embre, 4 December).
+    if (prefs.reverse) sorted.reverse();
     const q = search.trim().toLowerCase();
     const matches = (p: WritingProject) => [p.title, p.author ?? "", p.series ?? ""].some((t) => t.toLowerCase().includes(q));
     return shelve(sorted).filter((s) => !q || (s.kind === "book" ? matches(s.book) : s.editions.some((e) => matches(e.book))));
-  }, [list, search, prefs.sort]);
+  }, [list, search, prefs.sort, prefs.reverse]);
   const openShelf = shelves.find((s): s is Extract<Shelf, { kind: "linked" }> => s.kind === "linked" && s.group === openGroup) ?? null;
 
   const menuFor = (p: WritingProject): MenuEntry[] => [
@@ -417,15 +420,16 @@ export function ScribeBooks({
         </h2>
         {!openShelf && <div className="scribe-yours-tools">
           <Menu
-            label={`Sort: ${SORTS.find((s) => s.sort === prefs.sort)?.label}`}
+            label={`Sort: ${SORTS.find((s) => s.sort === prefs.sort)?.label}${prefs.reverse ? ", reversed" : ""}`}
             className="notes-filter notes-sort"
             trigger={
               <>
+                <SortIcon reversed={prefs.reverse} size={14} />
                 <span className="muted">Sort:</span> <span>{SORTS.find((s) => s.sort === prefs.sort)?.label}</span>
                 <Icon name="chevronDown" size={13} />
               </>
             }
-            items={SORTS.map((s) => ({ label: s.label, checked: prefs.sort === s.sort, onSelect: () => change({ sort: s.sort }) }))}
+            items={() => sortEntries(SORTS.map((s) => ({ value: s.sort, label: s.label })), prefs.sort, prefs.reverse, (sort, reverse) => change({ sort, reverse }))}
           />
           <Menu
             label="Show under each book"

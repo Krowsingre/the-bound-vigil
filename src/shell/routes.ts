@@ -55,3 +55,27 @@ export function routesFor(flags: { web: boolean; home: boolean; android?: boolea
 export function navRouteOf(route: Route): Route {
   return route === "sync" ? "settings" : route === "notes" ? "writing" : route === "documents" ? "library" : route;
 }
+
+/** The pages that keep a search of their own (embre, 4 December). Pages with
+ *  no search of their own hand what's typed on to the Archive. */
+export type SearchArea = "archive" | "audiobooks" | "collections" | "writing" | "settings";
+export const NO_SEARCHES: Record<SearchArea, string> = { archive: "", audiobooks: "", collections: "", writing: "", settings: "" };
+export function searchAreaOf(route: Route): SearchArea {
+  switch (route) {
+    case "audiobooks":
+      return "audiobooks";
+    case "collections":
+      return "collections";
+    case "notes":
+    case "writing":
+      return "writing";
+    case "settings":
+    case "sync":
+    case "imports":
+    case "activity":
+    case "lining":
+      return "settings";
+    default:
+      return "archive";
+  }
+}
