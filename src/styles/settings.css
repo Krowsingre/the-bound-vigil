@@ -3051,6 +3051,38 @@ kbd {
   width: auto;
 }
 
+/* Watching's boxes finish what's typed from the library (Watching.tsx). */
+.at-form > .watch-suggest {
+  flex: 1 1 160px;
+}
+.watch-suggest > .attune-input {
+  width: 100%;
+}
+.at-form > .attune-input.watch-number {
+  flex: 0 1 96px;
+  min-width: 80px;
+}
+.at-form > .watch-problem {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.watch-edit-dialog {
+  display: grid;
+  gap: 14px;
+  width: min(460px, calc(100vw - 32px));
+}
+.watch-edit-dialog > h2,
+.watch-edit-dialog .field,
+.watch-edit-dialog .dialog-lede,
+.watch-edit-dialog .dialog-actions {
+  margin: 0;
+}
+.watch-edit-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 12px;
+}
+
 .at-row-control > .settings-segmented {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);

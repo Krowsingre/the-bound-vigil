@@ -307,7 +307,7 @@ export async function answerDownload(d: Fetched, how: "add" | "keep", toast: (me
       if (prefs.askDownloadFolder && !folder) return;
       const where = await api.browserKeepDownload(path, folder);
       void updateDownload(d.id, { state: "kept", asking: false, savedTo: where, error: undefined });
-      toast(`Saved to ${where}`);
+      toast(`Saved to ${shownPath(where)}`);
     }
   } catch (e) {
     if (how === "add") void updateDownload(d.id, { state: "importFailed", asking: true, error: String(e) });
@@ -526,6 +526,15 @@ export function listenForDownloads(toast: (message: string) => void) {
   };
 }
 
+/**
+ * A path as people write it: without the "\\?\" Windows puts in front of long
+ * paths (embre, 4 December). Downloads saved before this still have it.
+ */
+export function shownPath(path: string): string {
+  if (path.startsWith("\\\\?\\UNC\\")) return `\\\\${path.slice(8)}`;
+  return path.startsWith("\\\\?\\") ? path.slice(4) : path;
+}
+
 /** What a download's line says under its name. */
 export function downloadState(d: Fetched): string {
   switch (d.state) {
@@ -542,7 +551,7 @@ export function downloadState(d: Fetched): string {
     case "added":
       return "Added to your library";
     case "kept":
-      return d.savedTo ? `Saved to ${d.savedTo}` : "Saved to Downloads";
+      return d.savedTo ? `Saved to ${shownPath(d.savedTo)}` : "Saved to Downloads";
     default:
       return d.from === "cloud" ? "Downloaded to this device" : d.from === "catalog" || d.from === "commune" ? "Downloaded, added to your library" : "Downloaded";
   }

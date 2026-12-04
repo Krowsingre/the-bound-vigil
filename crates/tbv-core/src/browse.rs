@@ -701,6 +701,8 @@ impl Library {
                 names.sort_by_key(|n| n.to_lowercase());
                 Ok(names)
             }
+            // Titles too, for watching a book (embre, 4 December).
+            "title" => text(TITLE),
             "publisher" => text(crate::home::PUBLISHER),
             "language" => self.languages_in_library(None),
             "authors" => self.names_in_library(AUTHORS, None),

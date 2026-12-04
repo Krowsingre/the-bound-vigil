@@ -15,6 +15,8 @@ interface Missing {
   title: string;
   authors: string[];
   links?: SourceLink[];
+  /** Its number in the series, when the list gives one. */
+  position?: number | null;
 }
 
 /** "Title, Author", as copied and searched for. */
@@ -73,7 +75,7 @@ export function missingMenu(
   // The site set in Attunement › Nexus; nothing built in, so no item until one is set (embre, 3 December).
   const search = searchItem(book);
   if (search) items.splice(1, 0, search);
-  const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series });
+  const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series, seriesIndex: book.position });
   if (watch) items.push(watch);
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries });

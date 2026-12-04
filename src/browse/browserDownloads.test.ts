@@ -168,3 +168,12 @@ describe("download progress words", () => {
     expect(progressText({ received: 3_200_000, total: null, speed: 1_000_000 })).toBe("3.2 MB · 1.0 MB/s");
   });
 });
+
+describe("saved paths", () => {
+  it("are shown without Windows' long-path prefix", async () => {
+    const { shownPath } = await import("./browserDownloads");
+    expect(shownPath("\\\\?\\C:\\Users\\a\\Downloads\\b (2).epub")).toBe("C:\\Users\\a\\Downloads\\b (2).epub");
+    expect(shownPath("\\\\?\\UNC\\nas\\books\\b.epub")).toBe("\\\\nas\\books\\b.epub");
+    expect(shownPath("/home/a/b.epub")).toBe("/home/a/b.epub");
+  });
+});

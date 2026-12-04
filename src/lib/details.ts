@@ -141,6 +141,8 @@ export function previewFields(fields: DetailField[]): Partial<BookPreview> {
 export function suggestionsFrom(books: BookPreview[], field: DetailFieldName): string[] {
   const values = books.flatMap((b): (string | null | undefined)[] => {
     switch (field) {
+      case "title":
+        return [b.title];
       case "series":
         return [b.series, ...(b.seriesPlaces ?? []).map((p) => p.name)];
       case "authors":

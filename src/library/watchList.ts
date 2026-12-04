@@ -7,7 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import type { WatchedBook } from "../api/types";
+import type { SeriesReview, WatchedBook } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 
 const LIST_KEY = "tbv.watch.list";
@@ -46,6 +46,15 @@ export interface WatchedTitle {
   series?: string;
   /** The last lookup couldn't reach any source. */
   failed?: boolean;
+  /** When it was last looked up (embre, 4 December: books say so too, like authors and series). */
+  checkedAt?: string;
+  /**
+   * The series it's in and its number there, given when it was watched
+   * (embre, 4 December): it's found by that number, so "Book 7" is never
+   * taken for book 1 of the same name.
+   */
+  inSeries?: string;
+  number?: number;
 }
 
 /** A watched series (embre, 2 December): news when a book of it is announced, and when it's out. */
@@ -154,13 +163,41 @@ export function seriesBooks(missing: { title: string; authors: string[]; publish
   });
 }
 
+/** A watched book's key: its title's, and its number in its series when it has one. */
+export function bookKey(title: string, number?: number | null): string {
+  const key = titleKey(title);
+  return key && number != null ? `${key} #${number}` : key;
+}
+
+/** A typed series number ("7", "2.5"), or undefined when there's none or it isn't a number. */
+export function seriesNumber(typed: string | number | null | undefined): number | undefined {
+  if (typed === null || typed === undefined) return undefined;
+  const n = typeof typed === "number" ? typed : Number(typed.trim().replace(",", "."));
+  return typeof typed === "string" && !typed.trim() ? undefined : Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/** The book of a series' online list with this number (only one: two with it is no answer). */
+export function byNumber(list: { position: number | null; title: string; authors: string[]; published?: string | null; coverUrl: string | null; links?: { url: string }[] }[], number: number) {
+  const same = list.filter((m) => m.position === number);
+  return same.length === 1 ? seriesBooks(same)[0] ?? null : null;
+}
+
+/**
+ * Whether a title found online can be book `number` of its series: it names
+ * no number at all, or names this one ("Book 7", "#7", "Vol. 7", a closing 7).
+ */
+export function sameNumber(title: string, number: number): boolean {
+  const named = [...title.matchAll(/(?:\b(?:book|volume|vol\.?|part|no\.?)\s*|#)(\d+(?:\.\d+)?)\b|\b(\d+(?:\.\d+)?)\s*(?=$|[:)\]])/gi)].map((m) => Number(m[1] ?? m[2]));
+  return named.length === 0 || named.includes(number);
+}
+
 /** A watched book against what's known of it now (`found` is null offline or when it can't be found). */
 export function bookUpdate(book: WatchedTitle, found: WatchedBook | null, now = Date.now(), failed = false) {
   const at = new Date(now).toISOString();
   const was = book.date;
   const next: WatchedTitle = found
-    ? { ...book, date: found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link, failed: false }
-    : { ...book, failed };
+    ? { ...book, date: found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link, failed: false, checkedAt: at }
+    : { ...book, failed, checkedAt: failed ? book.checkedAt : at };
   const items: WatchNews[] = [];
   const asFound: WatchedBook = { key: next.key, title: next.title, authors: [next.author], date: next.date, coverUrl: next.coverUrl, link: next.link };
   if (!next.released && isOut(next.date, now)) {
@@ -209,7 +246,7 @@ function watched() {
   watchedKeys = {
     raw,
     authors: new Set(list.flatMap((w) => (w.kind === "author" ? [fold(w.name)] : []))),
-    books: new Set(list.flatMap((w) => (w.kind === "book" && !w.auto ? [titleKey(w.title)] : []))),
+    books: new Set(list.flatMap((w) => (w.kind === "book" && !w.auto ? [w.key] : []))),
     series: new Set(list.flatMap((w) => (w.kind === "series" ? [fold(w.name)] : []))),
   };
   return watchedKeys;
@@ -217,7 +254,11 @@ function watched() {
 
 export const isWatchingAuthor = (name: string) => watched().authors.has(fold(name));
 
-export const isWatchingBook = (title: string) => watched().books.has(titleKey(title));
+/** Watched by hand: with this number, or by its title alone. */
+export const isWatchingBook = (title: string, number?: number | null) => watched().books.has(bookKey(title, number)) || watched().books.has(titleKey(title));
+
+/** The same book: by its key, or (watched by title alone) by its title. */
+const sameBook = (w: WatchedTitle, title: string, number?: number | null) => w.key === bookKey(title, number) || (w.key === titleKey(w.title) && titleKey(w.title) === titleKey(title));
 
 const sameSeries = (w: Watched, name: string) => w.kind === "series" && fold(w.name) === fold(name);
 
@@ -246,14 +287,72 @@ export function watchAuthor(name: string) {
   void checkWatched();
 }
 
-export function watchBook(title: string, author: string) {
-  const key = titleKey(title);
+/** Watches a book: by its title, or by its number in a series when one is given. */
+export function watchBook(title: string, author: string, place?: { series?: string | null; number?: number | null }) {
+  const series = place?.series?.trim() || undefined;
+  const number = series ? place?.number ?? undefined : undefined;
+  const key = bookKey(title, number);
   if (!key) return;
-  const list = watchList().filter((w) => !(w.kind === "book" && w.auto && titleKey(w.title) === key));
-  if (list.some((w) => w.kind === "book" && titleKey(w.title) === key)) return;
+  const list = watchList().filter((w) => !(w.kind === "book" && w.auto && (w.key === key || titleKey(w.title) === key)));
+  if (list.some((w) => w.kind === "book" && !w.auto && sameBook(w, title, number))) return;
   const book: WatchedTitle = { kind: "book", key, title: title.trim(), author: author.trim(), date: null, coverUrl: null, link: null, addedAt: new Date().toISOString(), released: false };
+  if (series) book.inSeries = series;
+  if (number !== undefined) book.number = number;
   write(LIST_KEY, [...list, book]);
   void checkWatched();
+}
+
+/**
+ * Changes what's watched (embre, 4 December). A book with another title,
+ * series or number is a new lookup: what was found for the old one goes. An
+ * author or series under another name starts again quietly: books already
+ * seen stay seen, so only what's new for the new name is news. Says why it
+ * can't, in words, or null when it's done.
+ */
+export function editWatched(item: Watched, to: { name?: string; title?: string; author?: string; series?: string; number?: number | null }): string | null {
+  const list = watchList();
+  const now = new Date().toISOString();
+  if (item.kind === "book") {
+    const title = (to.title ?? item.title).trim();
+    const author = (to.author ?? item.author).trim();
+    const series = (to.series ?? item.inSeries ?? "").trim() || undefined;
+    const number = series ? (to.number === undefined ? item.number : to.number ?? undefined) : undefined;
+    const key = bookKey(title, number);
+    if (!key) return "Type the book's title.";
+    if (list.some((w) => w.kind === "book" && !w.auto && w.key !== item.key && w.key === key)) return "That book is watched already.";
+    const lookup = key !== item.key || fold(author) !== fold(item.author) || fold(series ?? "") !== fold(item.inSeries ?? "");
+    const next: WatchedTitle = { ...item, key, title, author, inSeries: series, number };
+    if (!series) delete next.inSeries;
+    if (number === undefined) delete next.number;
+    if (lookup) Object.assign(next, { date: null, coverUrl: null, link: null, released: false, failed: false, checkedAt: undefined });
+    write(LIST_KEY, list.map((w) => (w.kind === "book" && w.key === item.key ? next : w)));
+    if (lookup) void checkWatched();
+    return null;
+  }
+  const name = (to.name ?? item.name).trim();
+  if (!name) return item.kind === "author" ? "Type the author's name." : "Type the series' name.";
+  if (item.kind === "author") {
+    if (fold(name) !== fold(item.name) && isWatchingAuthor(name)) return "That author is watched already.";
+    const renamed = fold(name) !== fold(item.name);
+    write(LIST_KEY, list.flatMap((w): Watched[] => {
+      if (w.kind === "author" && fold(w.name) === fold(item.name)) return [{ ...w, name, ...(renamed ? { primed: false, checkedAt: undefined, failed: false } : {}) }];
+      // Books followed for the old name were found for it, not the new one.
+      if (renamed && w.kind === "book" && w.auto && !w.series && fold(w.author) === fold(item.name)) return [];
+      return [w];
+    }));
+    if (renamed) void checkWatched();
+    return null;
+  }
+  const author = (to.author ?? item.author).trim();
+  if (fold(name) !== fold(item.name) && isWatchingSeries(name)) return "That series is watched already.";
+  const changed = fold(name) !== fold(item.name) || fold(author) !== fold(item.author);
+  write(LIST_KEY, list.flatMap((w): Watched[] => {
+    if (sameSeries(w, item.name)) return [{ ...item, name, author, ...(changed ? { primed: false, checkedAt: undefined, failed: false } : {}), addedAt: item.addedAt || now }];
+    if (changed && w.kind === "book" && w.auto && w.series && fold(w.series) === fold(item.name)) return [];
+    return [w];
+  }));
+  if (changed) void checkWatched();
+  return null;
 }
 
 /**
@@ -267,9 +366,9 @@ export function markOut(book: WatchedTitle, now = Date.now()) {
   write(LIST_KEY, watchList().map((w) => (w.kind === "book" && w.key === book.key ? { ...w, released: true, date, failed: false } : w)));
 }
 
-/** Stops watching a book by its title. */
-export function unwatchBook(title: string) {
-  write(LIST_KEY, watchList().filter((w) => !(w.kind === "book" && titleKey(w.title) === titleKey(title))));
+/** Stops watching a book watched by hand: with this number, or by its title alone. */
+export function unwatchBook(title: string, number?: number | null) {
+  write(LIST_KEY, watchList().filter((w) => !(w.kind === "book" && !w.auto && sameBook(w, title, number))));
 }
 
 /** Stops watching one. An author takes the books followed for them along. */
@@ -314,6 +413,17 @@ export function checkWatched(): Promise<number> {
         const latest = new Map<string, WatchedBook>();
         const failedAuthors = new Set<string>();
         const failedSeries = new Set<string>();
+        // Series lists asked for books watched by number, once each per check.
+        const seriesLists = new Map<string, Promise<SeriesReview["missing"]>>();
+        const listOf = (series: string, author: string) => {
+          const at = `${fold(series)}\u0000${fold(author)}`;
+          let list = seriesLists.get(at);
+          if (!list) {
+            list = api.findSeriesBooks(series, author).then((r) => r.missing.filter((m) => !m.removed));
+            seriesLists.set(at, list);
+          }
+          return list;
+        };
         for (const item of watchList()) {
           try {
             if (item.kind === "series") {
@@ -368,15 +478,31 @@ export function checkWatched(): Promise<number> {
             } else {
               // Followed for an author: their lookup just above says what's new, so no lookup of its own.
               let failed = item.auto ? (item.series ? failedSeries.has(fold(item.series)) : failedAuthors.has(fold(item.author))) : false;
-              const online = item.auto
-                ? latest.get(item.key) ?? null
-                : await api.watchFindBook!(item.title, item.author).catch(() => {
+              let online: WatchedBook | null;
+              if (item.auto) online = latest.get(item.key) ?? null;
+              else {
+                // Watched by its number in a series: that book of the series' list, then by its title if the list hasn't it.
+                const numbered =
+                  item.inSeries && item.number !== undefined
+                    ? await listOf(item.inSeries, item.author).then(
+                        (list) => byNumber(list, item.number!),
+                        () => null,
+                      )
+                    : null;
+                online =
+                  numbered ??
+                  (await api.watchFindBook!(item.title, item.author).catch(() => {
                     failed = true;
                     return null;
-                  });
+                  }));
+                // Found by title alone, a numbered book must say the same number, or it's another book of the series.
+                if (!numbered && online && item.number !== undefined && !sameNumber(online.title, item.number)) online = null;
+              }
               // Stopped watching (it, or its author) while it was looked up: nothing of it is kept.
               const current = watchList().find((w): w is WatchedTitle => w.kind === "book" && w.key === item.key);
               if (!current) continue;
+              // Edited while it was looked up: the answer was for what it said before, so it waits for the next check.
+              if (!item.auto && (current.title !== item.title || current.author !== item.author || current.inSeries !== item.inSeries || current.number !== item.number)) continue;
               // As it is now, not as it was when the check began: "It's out" said meanwhile stays said.
               const update = bookUpdate(current, online, Date.now(), failed);
               write(LIST_KEY, watchList().flatMap((w) => {
@@ -481,13 +607,15 @@ export function whenLine(n: Pick<WatchNews, "kind" | "date">): string {
  * author(s) and its series, each watched or let go from here. Null where
  * watching isn't offered.
  */
-export function watchMenu(book: { title: string; authors: string[]; series?: string | null }): MenuEntry | null {
+export function watchMenu(book: { title: string; authors: string[]; series?: string | null; seriesIndex?: number | null }): MenuEntry | null {
   if (!canWatch()) return null;
   const author = book.authors[0] ?? "";
+  // In a series with a number: watched by that number (embre, 4 December).
+  const number = book.series?.trim() ? book.seriesIndex ?? null : null;
   const items: MenuEntry[] = [
-    isWatchingBook(book.title)
-      ? { label: "Stop watching book", icon: "bell", onSelect: () => unwatchBook(book.title) }
-      : { label: "Watch book", icon: "bell", hint: "News when it's announced and when it's out", onSelect: () => watchBook(book.title, author) },
+    isWatchingBook(book.title, number)
+      ? { label: "Stop watching book", icon: "bell", onSelect: () => unwatchBook(book.title, number) }
+      : { label: "Watch book", icon: "bell", hint: "News when it's announced and when it's out", onSelect: () => watchBook(book.title, author, { series: book.series, number }) },
     ...book.authors.slice(0, 3).map((name): MenuEntry =>
       isWatchingAuthor(name)
         ? { label: book.authors.length > 1 ? `Stop watching ${name}` : "Stop watching author", icon: "person", onSelect: () => unwatchAuthor(name) }
