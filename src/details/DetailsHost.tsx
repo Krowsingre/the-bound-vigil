@@ -64,7 +64,7 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
       <FetchDetails
         key={current.id}
         book={current}
-        step={{ ...step, onKept: kept, onSkip: () => (queue().here + 1 < queue().ids.length ? move(1, false) : close(false)) }}
+        step={{ ...step, onSkip: () => (queue().here + 1 < queue().ids.length ? move(1, false) : close(false)) }}
         onClose={close}
       />
     );
@@ -85,20 +85,13 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
         at,
         of: books.length,
         onSkip: next,
-        onKept: () => {
-          changedAny.current = true;
-        },
         onMove: (dir, changed) => {
           if (changed) changedAny.current = true;
           setAt(at + dir);
         },
       }}
-      // Kept: on to the next book. Closed or stopped: the rest are left as they are.
-      onClose={(changed) => {
-        if (!changed) return close(false);
-        changedAny.current = true;
-        next();
-      }}
+      // Save and close ends the run (embre, 4 December); Previous and Next save and move.
+      onClose={close}
     />
   );
 }

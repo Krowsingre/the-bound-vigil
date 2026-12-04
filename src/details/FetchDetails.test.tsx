@@ -30,7 +30,7 @@ it("approves edited found values and leaves unchecked fields out", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Catalogue title/ }));
   fireEvent.change(screen.getByRole("textbox", { name: "Found Authors" }), { target: { value: "First Author\nSecond Author" } });
   fireEvent.click(screen.getByRole("checkbox", { name: "Series" }));
-  fireEvent.click(screen.getByRole("button", { name: "Keep ticked details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
   await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
   expect(saveFetched).toHaveBeenCalledWith("book", "google", {
     authors: '["First Author","Second Author"]',
@@ -57,7 +57,7 @@ it("sets the series found with the same rows as Edit details, kept as your own e
   fireEvent.click(screen.getByRole("button", { name: /Add (another )?series/ }));
   fireEvent.change(screen.getAllByRole("textbox", { name: "Number in series" })[1], { target: { value: "10, 12" } });
   fireEvent.change(screen.getByRole("combobox", { name: "Series 2" }), { target: { value: "Omnibus" } });
-  fireEvent.click(screen.getByRole("button", { name: "Keep ticked details" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
   await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
   expect(saveFetched).not.toHaveBeenCalled();
   expect(editDetails).toHaveBeenCalledWith(["book"], [
@@ -109,13 +109,16 @@ it("goes through several chosen books one at a time, kept or skipped", async () 
   act(() => askFetchManyDetails(books));
   expect(await screen.findByText("1 of 2")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /Catalogue title/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Keep and go to next" }));
+  // Next saves what's ticked and moves on (embre, 4 December).
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText("2 of 2")).toBeTruthy();
   expect(saveFetched).toHaveBeenCalledWith("first", "google", expect.objectContaining({ publisher: "Press" }));
   expect(onChanged).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  // Save and close saves and closes.
+  fireEvent.click(await screen.findByRole("button", { name: /Catalogue title/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(saveFetched).toHaveBeenCalledTimes(1);
+  expect(saveFetched).toHaveBeenCalledTimes(2);
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
