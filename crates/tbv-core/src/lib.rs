@@ -4,6 +4,7 @@
 pub mod ai;
 pub mod alike;
 pub mod archives;
+pub mod author_names;
 pub mod author_people;
 pub mod audio;
 pub mod audiobookshelf;

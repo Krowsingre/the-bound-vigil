@@ -970,6 +970,17 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX downloads_at ON downloads (at);
     "#,
+    // v62: authors' names (embre, 4 December; see author_names.rs): how each
+    // sorts, and which names are one person. Synced.
+    r#"
+    CREATE TABLE author_names (
+        key TEXT PRIMARY KEY,
+        sort_as TEXT NOT NULL DEFAULT '',
+        same_as TEXT NOT NULL DEFAULT '',
+        from_book INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -1087,13 +1098,25 @@ fn register_functions(conn: &Connection, sync_live: &Arc<AtomicBool>) -> Result<
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| s.to_lowercase())),
     )?;
-    // One key for a person however the name is written (people.rs).
+    // One key for a person however the name is written, and whichever of their names it is (people.rs).
+    conn.create_scalar_function("tbv_person", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::people::key(&s)))
+    })?;
+    // One key for a name however it's written, but never another name's.
     conn.create_scalar_function(
-        "tbv_person",
+        "tbv_written",
         1,
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::people::key(&s))),
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::people::written_key(&s))),
     )?;
+    // How a name sorts, surname first (author_names.rs).
+    conn.create_scalar_function("tbv_author_sort", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.map(|s| crate::author_names::sort_name(&s)))
+    })?;
+    // The name a person shows as when other names are the same as them, or null.
+    conn.create_scalar_function("tbv_main_name", 1, FunctionFlags::SQLITE_UTF8, |ctx| {
+        Ok(ctx.get::<Option<String>>(0)?.and_then(|key| crate::author_names::main_name(key.split('\u{1f}').next().unwrap_or_default())))
+    })?;
     // A JSON list of names, each both ways round, for searching.
     conn.create_scalar_function(
         "tbv_people",
@@ -1143,6 +1166,7 @@ impl Library {
         register_functions(&conn, &sync_live)?;
         let mut library = Self { conn, paths, sync_live, sync_epoch: 0 };
         library.migrate()?;
+        library.load_names()?;
         crate::sync::install_triggers(&library.conn)?;
         library.conn.execute_batch(FORGET_FILE_CHECKS)?;
         library.conn.execute_batch(KEEP_HELD)?;
@@ -1481,6 +1505,8 @@ impl Library {
         // Genres and a date are extras; a book still imports without them.
         let _ = self.keep_file_details(&book_id, &metadata.subjects, metadata.published.as_deref());
         let _ = self.split_ranged_series(Some(&book_id));
+        // How its authors' names sort, as the book says (author_names.rs).
+        let _ = self.note_book_sorts(&metadata.author_sorts);
         if let Some(audio) = &metadata.audio {
             self.keep_audio_details(&book_id, audio)?;
             self.keep_audio_kind(&book_id, audio)?;
