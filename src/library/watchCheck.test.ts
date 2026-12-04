@@ -94,3 +94,15 @@ it("news of a book now in the library comes off, and a book watched by hand says
   expect(watchStatus(book as Parameters<typeof watchStatus>[0])).toBe("In your library");
   delete (native as Record<string, unknown>).watchInLibrary;
 });
+
+it("a book shown again after being ignored is found again by its author's next check", async () => {
+  localStorage.clear();
+  const { checkWatched, ignoreWatchResult, unignoreWatchResult, watchNews } = await import("./watchList");
+  const coming = { key: "next one", title: "Next One", authors: ["A. Writer"], date: "2099-01-01", coverUrl: null, link: null };
+  localStorage.setItem("tbv.watch.list", JSON.stringify([{ kind: "author", name: "A. Writer", addedAt: "", known: ["next one"], primed: true }]));
+  ignoreWatchResult(coming);
+  unignoreWatchResult("next one");
+  native.watchAuthorBooks.mockResolvedValueOnce([coming] as never);
+  await checkWatched();
+  expect(watchNews().map((n) => n.title)).toEqual(["Next One"]);
+});

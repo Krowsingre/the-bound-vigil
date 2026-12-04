@@ -97,6 +97,9 @@ export interface WatchNews {
   coverUrl: string | null;
   link: string | null;
   foundAt: string;
+  /** For a book watched by its number in a series: so the library check doesn't take another book of the series for it. */
+  inSeries?: string;
+  number?: number;
 }
 
 /** When a date ("2027-03-04", "2027-03" or "2027") begins. */
@@ -219,11 +222,12 @@ export function bookUpdate(book: WatchedTitle, found: WatchedBook | null, now = 
     : { ...book, failed, checkedAt: failed ? book.checkedAt : at };
   const items: WatchNews[] = [];
   const asFound: WatchedBook = { key: next.key, title: next.title, authors: [next.author], date: next.date, coverUrl: next.coverUrl, link: next.link };
+  const place = next.inSeries && next.number !== undefined ? { inSeries: next.inSeries, number: next.number } : {};
   if (!next.released && isOut(next.date, now)) {
     next.released = true;
-    items.push(news("released", asFound, at));
+    items.push({ ...news("released", asFound, at), ...place });
   } else if (was === null && next.date !== null && !next.released) {
-    items.push(news("announced", asFound, at));
+    items.push({ ...news("announced", asFound, at), ...place });
   }
   return { book: next, news: items };
 }
@@ -275,11 +279,15 @@ export function ignoreWatchResult(book: { key: string; title: string; authors: s
 /** Shows an ignored result again: it's news the next time a check finds it new. */
 export function unignoreWatchResult(key: string) {
   write(IGNORED_KEY, ignoredBooks().filter((i) => i.key !== key));
+  // Forgotten by the authors and series that had seen it, so the next check finds it again.
+  write(LIST_KEY, watchList().map((w) => (w.kind !== "book" && w.known.includes(key) ? { ...w, known: w.known.filter((k) => k !== key) } : w)));
 }
 
 /** A watched book or a piece of news, as the library is asked about it. */
 const probeOf = (b: WatchedTitle | WatchNews): WatchProbe =>
-  b.kind === "book" ? { title: b.title, authors: b.author ? [b.author] : [], series: b.inSeries ?? b.series ?? null, number: b.number ?? null } : { title: b.title, authors: b.authors };
+  b.kind === "book"
+    ? { title: b.title, authors: b.author ? [b.author] : [], series: b.inSeries ?? b.series ?? null, number: b.number ?? null }
+    : { title: b.title, authors: b.authors, series: b.inSeries ?? null, number: b.number ?? null };
 
 /** For each, whether the library has it; all false where the app can't say. */
 async function inLibrary(items: (WatchedTitle | WatchNews)[]): Promise<boolean[]> {
