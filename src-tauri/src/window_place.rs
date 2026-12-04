@@ -26,6 +26,19 @@ pub struct Place {
 }
 
 static LATEST: Mutex<Option<Place>> = Mutex::new(None);
+/// Set once the window is shown as it opens. Before that it's made the size
+/// of the screen it will fill and then maximised, and that size was kept as
+/// its normal one, so Restore down hardly changed it (embre, 4 December).
+static SETTLED: AtomicBool = AtomicBool::new(false);
+
+/// The window is shown as it opens: from now on its moves and sizes are kept.
+pub fn settle() {
+    std::thread::spawn(|| {
+        // Maximising sends its own size changes a moment later.
+        std::thread::sleep(Duration::from_millis(1500));
+        SETTLED.store(true, Ordering::SeqCst);
+    });
+}
 static WAITING: AtomicBool = AtomicBool::new(false);
 /// Whether the window opens maximised, settled once it's made.
 static OPENS_MAXIMIZED: AtomicBool = AtomicBool::new(true);
@@ -54,10 +67,16 @@ pub fn choose(
     min: (f64, f64),
     maximized_first: bool,
 ) -> Option<Place> {
+    let kept_maximized = saved.map(|p| p.maximized);
     let fits = |p: &Place, ((ax, ay), (aw, ah)): &((f64, f64), (f64, f64))| {
         let (cx, cy) = (p.x + p.width.min(200.0) / 2.0, p.y + 10.0);
         cx >= *ax && cx < ax + aw && cy >= *ay && cy < ay + ah
     };
+    // A normal size that fills the screen was the opening size kept by
+    // mistake (before 0.234): it's left out, so Restore down gives three quarters.
+    let saved = saved.filter(|p| {
+        !(p.maximized && areas.iter().any(|(_, (aw, ah))| p.width >= aw * 0.95 && p.height >= ah * 0.95))
+    });
     if let Some(p) = saved {
         if let Some(((_, _), (aw, ah))) = areas.iter().find(|a| fits(&p, a)) {
             return Some(Place {
@@ -77,7 +96,7 @@ pub fn choose(
         y: ay + (ah - height) / 2.0,
         width,
         height,
-        maximized: saved.map_or(maximized_first, |p| p.maximized),
+        maximized: kept_maximized.unwrap_or(maximized_first),
     })
 }
 
@@ -92,6 +111,9 @@ pub fn opens_maximized() -> bool {
 /// Notes the window's size and place after it moves or changes size, and
 /// keeps them a moment later (once a drag has settled).
 pub fn note(window: &tauri::Window) {
+    if !SETTLED.load(Ordering::SeqCst) {
+        return;
+    }
     let maximized = window.is_maximized().unwrap_or(false);
     if window.is_minimized().unwrap_or(false)
         || window.is_fullscreen().unwrap_or(false)
@@ -199,6 +221,14 @@ mod tests {
         let p = choose(Some(kept), &[SCREEN], MIN, false).unwrap();
         assert_eq!((p.x, p.y), (240.0, 130.0));
         assert!(p.maximized, "maximised or not is still kept");
+    }
+
+    #[test]
+    fn a_kept_normal_size_filling_the_screen_while_maximised_gives_three_quarters() {
+        let kept = Place { x: 0.0, y: 0.0, width: 1920.0, height: 1040.0, maximized: true };
+        let p = choose(Some(kept), &[SCREEN], MIN, false).unwrap();
+        assert_eq!((p.width, p.height), (1440.0, 780.0));
+        assert!(p.maximized);
     }
 
     #[test]

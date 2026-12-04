@@ -14,6 +14,23 @@ export const SMART_INFO: Record<SmartKind, { name: string; badge: string; descri
   send_to_device: { name: "Sent to device", badge: "phone", description: "Books you've chosen for your phone." },
 };
 
+/** A smart compendium of the books another device holds (embre, 4 December). */
+export const deviceInfo = (d: { name: string; device?: string; kind?: string }) => {
+  const kind = d.device ?? d.kind;
+  return {
+    name: `Downloaded on ${d.name}`,
+    badge: kind === "phone" ? "phone" : "computer",
+    description: `Books downloaded on ${d.name}, even if they're downloaded here too.`,
+  };
+};
+
+/** Name, badge and description of a smart compendium, or null for any other collection. */
+export function smartInfo(ref: CollectionRef): { name: string; badge: string; description: string } | null {
+  if (ref.kind === "smart") return SMART_INFO[ref.smart];
+  if (ref.kind === "device") return deviceInfo(ref);
+  return null;
+}
+
 export const KIND_LABEL: Record<CollectionKind, string> = {
   shelf: "Built-in shelf",
   collection: "Collection",
@@ -37,4 +54,6 @@ export const sameRef = (a: CollectionRef | null, b: CollectionRef | null) =>
     ? a.id === (b as typeof a).id
     : a.kind === "series"
       ? a.name === (b as typeof a).name
-      : a.smart === (b as typeof a).smart);
+      : a.kind === "device"
+        ? a.id === (b as typeof a).id
+        : a.smart === (b as typeof a).smart);

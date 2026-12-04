@@ -114,6 +114,12 @@ impl Library {
                     values: vec![Value::Text(name.clone())],
                 }
             }
+            CollectionRef::Device { id } => Members {
+                condition: "EXISTS (SELECT 1 FROM book_holders dh WHERE dh.book_id = b.id AND dh.device_id = ?1 AND dh.held = 1)"
+                    .into(),
+                order: format!("b.added_at DESC, {TITLE}"),
+                values: vec![Value::Text(id.clone())],
+            },
             CollectionRef::Smart { smart } => {
                 let (condition, order, values) = match smart {
                     SmartKind::RecentlyAdded => {
@@ -303,7 +309,31 @@ impl Library {
             smart,
             collections: self.summaries("AND kind != 'shelf'")?,
             series: self.series_summaries()?,
+            devices: self.device_summaries()?,
         })
+    }
+
+    /// Every other computer and phone that holds books, for its "Downloaded
+    /// on" smart compendium. The device you're on has the Downloaded filter.
+    fn device_summaries(&self) -> Result<Vec<DeviceSummary>> {
+        let me = self.setting("sync.device_id")?.unwrap_or_default();
+        let devices: Vec<(String, String, String)> = self
+            .conn
+            .prepare(
+                "SELECT device_id, name, kind FROM devices WHERE kind != 'place' AND device_id != ?1
+                 AND EXISTS (SELECT 1 FROM book_holders h WHERE h.device_id = devices.device_id AND h.held = 1)
+                 ORDER BY name COLLATE NOCASE",
+            )?
+            .query_map(params![me], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for (id, name, kind) in devices {
+            let (count, rating) = self.member_stats(&self.members(&CollectionRef::Device { id: id.clone() })?)?;
+            if count > 0 {
+                out.push(DeviceSummary { id, name, kind, count, rating });
+            }
+        }
+        Ok(out)
     }
 
     /// Every series, with its first covers and authors, in one pass over the
@@ -1181,6 +1211,55 @@ mod tests {
         assert_eq!(count(SmartKind::Read), 0);
         assert_eq!(count(SmartKind::InProgress), 1);
         assert_eq!(count(SmartKind::Favorites), 0);
+    }
+
+    #[test]
+    fn each_other_device_has_a_smart_compendium_of_the_books_it_holds() {
+        let (dir, mut library) = open_temp_library();
+        let me = library.device_id().unwrap();
+        let both = add(&mut library, dir.path(), "Both", "");
+        let phone_only = add(&mut library, dir.path(), "Phone only", "");
+        add(&mut library, dir.path(), "Here only", "");
+        // TBV's own list of what this device holds keeps up with its files.
+        let held_here: i64 = library
+            .conn
+            .query_row("SELECT COUNT(*) FROM book_holders WHERE device_id = ?1 AND held = 1", params![me], |r| r.get(0))
+            .unwrap();
+        assert_eq!(held_here, 3);
+        library
+            .conn
+            .execute_batch(&format!(
+                "INSERT INTO devices VALUES ('phone-1', 'iPhone', 'phone', '2026-12-04T00:00:00.000Z');
+                 INSERT INTO devices VALUES ('place-1', 'Dropbox', 'place', '2026-12-04T00:00:00.000Z');
+                 INSERT INTO devices VALUES ('pc-2', 'Old laptop', 'computer', '2026-12-04T00:00:00.000Z');
+                 INSERT INTO book_holders VALUES ('phone-1', '{both}', 1, '2026-12-04T00:00:00.000Z');
+                 INSERT INTO book_holders VALUES ('phone-1', '{phone_only}', 1, '2026-12-04T00:00:00.000Z');
+                 INSERT INTO book_holders VALUES ('place-1', '{both}', 1, '2026-12-04T00:00:00.000Z');
+                 INSERT INTO book_holders VALUES ('pc-2', '{both}', 0, '2026-12-04T00:00:00.000Z');"
+            ))
+            .unwrap();
+
+        let overview = library.collections_overview().unwrap();
+        assert_eq!(overview.devices.len(), 1, "not this device, a sync place, or one holding nothing");
+        assert_eq!(overview.devices[0].name, "iPhone");
+        assert_eq!(overview.devices[0].count, 2);
+        let mut on_phone: Vec<_> = library
+            .collection_detail(&CollectionRef::Device { id: "phone-1".into() })
+            .unwrap()
+            .books
+            .into_iter()
+            .map(|b| b.title)
+            .collect();
+        on_phone.sort();
+        assert_eq!(on_phone, ["Both", "Phone only"]);
+
+        // Removing a file here takes it off this device's list straight away.
+        library.conn.execute("UPDATE local_files SET path = NULL WHERE book_id = ?1", params![both]).unwrap();
+        let held_here: i64 = library
+            .conn
+            .query_row("SELECT COUNT(*) FROM book_holders WHERE device_id = ?1 AND held = 1", params![me], |r| r.get(0))
+            .unwrap();
+        assert_eq!(held_here, 2);
     }
 
     #[test]

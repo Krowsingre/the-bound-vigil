@@ -758,6 +758,22 @@ pub struct CollectionsOverview {
     /// The user's own collections and reading lists (not shelves).
     pub collections: Vec<CollectionSummary>,
     pub series: Vec<SeriesSummary>,
+    /// One smart compendium for each other device, of the books it holds
+    /// (embre, 4 December). Sync places have none.
+    #[serde(default)]
+    pub devices: Vec<DeviceSummary>,
+}
+
+/// Another device's "Downloaded on" smart compendium.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSummary {
+    pub id: String,
+    pub name: String,
+    /// "computer" or "phone".
+    pub kind: String,
+    pub count: u32,
+    pub rating: Option<f64>,
 }
 
 /// Which collection to open.
@@ -767,6 +783,8 @@ pub enum CollectionRef {
     Collection { id: String },
     Series { name: String },
     Smart { smart: SmartKind },
+    /// Every book another device holds (its "Downloaded on" smart compendium).
+    Device { id: String },
 }
 
 /// One collection with its books, in the collection's own order.

@@ -392,6 +392,8 @@ export interface Api {
   /** Quits the whole app. */
   quit(): Promise<void>;
   getCollectionsOverview(): Promise<CollectionsOverview>;
+  /** Reads the book folder once and updates this device's list of what it holds; true when it changed. App only. */
+  noteDownloads?(): Promise<boolean>;
   getCollection(collection: CollectionRef): Promise<CollectionDetail>;
   createCollection(input: CollectionInput): Promise<CollectionSummary>;
   /** How many books these rules would hold. */
@@ -1379,6 +1381,7 @@ function appApi(): Api {
     setSetting: async (key, value) => (await core).invoke("set_setting", { key, value }),
     quit: async () => (await core).invoke("quit_app"),
     getCollectionsOverview: async () => (await core).invoke<CollectionsOverview>("get_collections_overview"),
+    noteDownloads: async () => (await core).invoke<boolean>("note_downloads"),
     getCollection: async (collection) => (await core).invoke<CollectionDetail>("get_collection", { collection }),
     createCollection: async (input) => (await core).invoke<CollectionSummary>("create_collection", { input }),
     countRuleMatches: async (rules) => (await core).invoke<number>("count_rule_matches", { rules }),

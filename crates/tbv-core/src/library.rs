@@ -1046,6 +1046,32 @@ pub(crate) fn forget_file_checks() {
     }
 }
 
+/// This device's list of the books it holds (sync/holdings.rs) follows every
+/// book file TBV adds or takes away here, straight away, so Downloaded and
+/// the devices' smart compendiums don't wait for a sync (embre, 4 December).
+const KEEP_HELD: &str = "
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_held_added AFTER INSERT ON main.local_files WHEN NEW.path IS NOT NULL BEGIN
+        INSERT INTO book_holders (device_id, book_id, held, updated_at)
+        SELECT value, NEW.book_id, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM device_settings WHERE key = 'sync.device_id'
+        ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at WHERE held != 1;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_held_now AFTER UPDATE OF path ON main.local_files
+    WHEN OLD.path IS NULL AND NEW.path IS NOT NULL BEGIN
+        INSERT INTO book_holders (device_id, book_id, held, updated_at)
+        SELECT value, NEW.book_id, 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM device_settings WHERE key = 'sync.device_id'
+        ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at WHERE held != 1;
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_held_no_more AFTER UPDATE OF path ON main.local_files
+    WHEN OLD.path IS NOT NULL AND NEW.path IS NULL BEGIN
+        UPDATE book_holders SET held = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE book_id = OLD.book_id AND held = 1 AND device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id');
+    END;
+    CREATE TEMP TRIGGER IF NOT EXISTS tbv_held_gone AFTER DELETE ON main.local_files BEGIN
+        UPDATE book_holders SET held = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        WHERE book_id = OLD.book_id AND held = 1 AND device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id');
+    END;
+";
+
 /// Book files TBV adds, moves or removes are looked for again (see `file_is_here`).
 const FORGET_FILE_CHECKS: &str = "
     CREATE TEMP TRIGGER IF NOT EXISTS tbv_files_added AFTER INSERT ON main.local_files BEGIN SELECT tbv_forget_file_checks(); END;
@@ -1119,6 +1145,7 @@ impl Library {
         library.migrate()?;
         crate::sync::install_triggers(&library.conn)?;
         library.conn.execute_batch(FORGET_FILE_CHECKS)?;
+        library.conn.execute_batch(KEEP_HELD)?;
         library.conn.execute_batch(RETIRED_SHELVES)?;
         library.adopt_device_avatar()?;
         library.sync_discover_history_once()?;
