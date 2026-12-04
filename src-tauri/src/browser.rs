@@ -2878,7 +2878,7 @@ pub async fn browser_keep_download(app: tauri::AppHandle, path: String, folder: 
                     let _ = std::fs::remove_dir(folder);
                 }
             }
-            return Ok(target.to_string_lossy().into_owned());
+            return Ok(shown_path(&target.to_string_lossy()));
         }
         unreachable!()
     }).await.map_err(|e| e.to_string())?
@@ -3250,4 +3250,28 @@ pub async fn remove_browser_session(state: State<'_, AppLibrary>, id: String) ->
 #[tauri::command]
 pub async fn trim_browser_history(state: State<'_, AppLibrary>, before: i64) -> CommandResult<()> {
     with_library(state, move |library| library.trim_browser_history(before)).await
+}
+
+/// A Windows path as people write it: without the `\\?\` that canonicalising
+/// puts in front (embre, 4 December: "Saved to \\?\C:\Users\…").
+pub(crate) fn shown_path(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        path.to_string()
+    }
+}
+
+#[cfg(test)]
+mod shown_path_tests {
+    use super::shown_path;
+
+    #[test]
+    fn drops_the_long_path_prefix() {
+        assert_eq!(shown_path(r"\\?\C:\Users\a\Downloads\b.epub"), r"C:\Users\a\Downloads\b.epub");
+        assert_eq!(shown_path(r"\\?\UNC\server\share\b.epub"), r"\\server\share\b.epub");
+        assert_eq!(shown_path("/home/a/b.epub"), "/home/a/b.epub");
+    }
 }

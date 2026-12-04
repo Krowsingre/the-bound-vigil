@@ -19,6 +19,7 @@ import { previewWriting } from "../preview/writing";
 import { previewKindle } from "../preview/kindle";
 import { browseStub } from "../preview/browse";
 import type {
+
   ReadingGoal,
   Suggestion,
   AiShown,
@@ -53,6 +54,9 @@ import type {
   TimeSpent,
   DeletedBook,
 } from "./types";
+
+/** Which person each book means by an author's name, in the preview: "bookId|name" to tag. */
+const previewPeople = new Map<string, string>();
 
 const day = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
@@ -1234,7 +1238,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.229.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.232.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1279,6 +1283,32 @@ export function previewApi(): Api {
     coverOnView: async () => null,
     allTags: async () => tagCounts(library()),
     detailSuggestions: async (field) => suggestionsFrom(library(), field),
+    // Two people with one name, told apart (author_people.rs), kept for this visit.
+    authorBooks: async (name) => {
+      const key = name.trim().toLowerCase();
+      return library()
+        .filter((b) => b.authors.some((a) => a.trim().toLowerCase() === key))
+        .map((b) => ({ id: b.id, title: b.title, person: previewPeople.get(`${b.id}|${key}`) ?? null }))
+        .sort((a, b) => a.title.localeCompare(b.title));
+    },
+    separateAuthor: async (name, sameAs, chosen) => {
+      const key = name.trim().toLowerCase();
+      const books = library().filter((b) => b.authors.some((a) => a.trim().toLowerCase() === key));
+      const all = books.every((b) => b.id === sameAs || chosen.includes(b.id));
+      const theirs = previewPeople.get(`${sameAs}|${key}`) ?? null;
+      const tag = all ? null : theirs ?? Math.random().toString(16).slice(2, 10);
+      for (const b of books) {
+        const was = previewPeople.get(`${b.id}|${key}`) ?? null;
+        const now = all ? null : b.id === sameAs || chosen.includes(b.id) ? tag : was !== null && was === theirs ? null : was;
+        if (now === null) previewPeople.delete(`${b.id}|${key}`);
+        else previewPeople.set(`${b.id}|${key}`, now);
+      }
+      return books.map((b) => ({ id: b.id, title: b.title, person: previewPeople.get(`${b.id}|${key}`) ?? null }));
+    },
+    authorFilter: async (bookId, name) => {
+      const tag = previewPeople.get(`${bookId}|${name.trim().toLowerCase()}`);
+      return tag ? `${name.trim()}\u001f${tag}` : name.trim();
+    },
     addTag: async (bookIds, tag) => {
       const clean = cleanTag(tag);
       if (!clean) throw new Error("Type a tag first.");
