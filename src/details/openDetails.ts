@@ -4,10 +4,20 @@
 import type { BookPreview, ItemKind } from "../api/types";
 import type { LibraryView } from "../library/libraryView";
 
+/**
+ * The books one book is stepped through among, read again at every step
+ * (embre, 4 December): a book deleted, or left out by a filter, since the
+ * dialog opened is no longer among them.
+ */
+export type Around = () => BookPreview[];
+/** A list as it stands, or one read live. */
+export type AroundList = BookPreview[] | Around;
+const live = (around?: AroundList): Around | undefined => (around === undefined ? undefined : Array.isArray(around) ? () => around : around);
+
 /** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
-  | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: BookPreview[] }
-  | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: BookPreview[] }
+  | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: Around }
+  | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: Around }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
@@ -49,13 +59,15 @@ export function showInLibrary(kind: ItemKind, change: Partial<LibraryView>) {
  * the books one book is edited among (a selection it's in, or its open series
  * stack), stepped through with Previous and Next (embre, 2 December).
  */
-export function askEditDetails(books: BookPreview[], onDone?: () => void, around?: BookPreview[]) {
-  if (books.length) dialogListener?.({ kind: "edit", books, onDone, around: books.length === 1 && around && around.length > 1 ? around : undefined });
+export function askEditDetails(books: BookPreview[], onDone?: () => void, around?: AroundList) {
+  const list = live(around);
+  if (books.length) dialogListener?.({ kind: "edit", books, onDone, around: books.length === 1 && list && list().length > 1 ? list : undefined });
 }
 
 /** Looks a book up online and keeps what the person picks. `around`: as for Edit details, stepped through with Previous and Next. */
-export function askFetchDetails(book: BookPreview, onDone?: () => void, around?: BookPreview[]) {
-  dialogListener?.({ kind: "fetch", book, onDone, around: around && around.length > 1 ? around : undefined });
+export function askFetchDetails(book: BookPreview, onDone?: () => void, around?: AroundList) {
+  const list = live(around);
+  dialogListener?.({ kind: "fetch", book, onDone, around: list && list().length > 1 ? list : undefined });
 }
 
 /** Looks chosen books up online one after another, each kept or skipped in turn. */

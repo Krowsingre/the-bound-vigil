@@ -57,8 +57,9 @@ export interface BookActions {
   /**
    * The books this one is edited among, when it's one of several chosen or in an
    * open series stack: Edit details then steps through them (embre, 2 December).
+   * Read again at every step, so deleted or filtered-out books drop out (4 December).
    */
-  editAround?: (book: BookPreview) => BookPreview[] | undefined;
+  editAround?: (book: BookPreview) => (() => BookPreview[]) | undefined;
   /** Hides the book: out of every list and count, into the locked Hidden collection. */
   hide?: (book: BookPreview) => void;
   /** Set inside the Hidden collection: brings the book back. */
@@ -86,6 +87,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   // Edit info and Find info online step with Previous and Next through the list the book
   // is shown in, wherever that is: the page's own choice (the books selected, an open
   // stack) first, else the list itself (embre, 3 December: the same everywhere).
+  // Read live where the page can (the Archive): a list kept up as books change.
   const among = () => actions.editAround?.(book) ?? around;
   const audio = isAudio(book.format);
   const types: [AudioType, string][] = [["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]];

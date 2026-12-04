@@ -382,7 +382,7 @@ function fallBack(row: Fetched | undefined, toast: (message: string) => void) {
   void updateDownload(row.id, { fellBack: true });
   // TBV's own download carries on where it stopped; a page's starts over in TBV's own.
   void (row.direct ? api.downloadWebBook(row.url, row.name, row.sourceUrl, row.id, row.tab || undefined) : api.downloadWebBook(row.url, row.name, row.sourceUrl, undefined, row.tab)).then(
-    () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” didn't finish in the page, so TBV downloaded it itself.`),
+    () => toast(cutOff ? `“${row.name}” was cut off when TBV closed, so TBV downloaded it again.` : `“${row.name}” failed in the page, so TBV downloaded it itself.`),
     () => undefined,
   );
 }
@@ -543,7 +543,8 @@ export function downloadState(d: Fetched): string {
     case "checking":
       return "Checking file…";
     case "failed":
-      return d.retried ? "Didn't finish, came down later" : d.error === STOPPED_BY_YOU ? "Stopped" : "Didn't finish";
+      // Plain words (embre, 4 December): failed, and redownloaded once it came down again.
+      return d.retried ? "Download failed, redownload successful" : d.error === STOPPED_BY_YOU ? "Stopped" : "Download failed";
     case "importing":
       return "Adding to your library…";
     case "importFailed":

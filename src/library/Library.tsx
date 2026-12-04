@@ -339,24 +339,30 @@ export function Library({
   // Find alike (embre, 21 November): books and audiobooks, not documents or music.
   const canFindAlike = !!api.findAlike && !(kind === "audiobooks" && view.audioType === "music");
   // Edit details on one book among others steps through them (embre, 2 December): the
-  // chosen books when it's one of them, in the order they show; else its open stack, or
-  // the series page it's on, in series order.
-  const editAround = useRef<(book: BookPreview) => BookPreview[] | undefined>(() => undefined);
+  // chosen books when it's one of them, in the order they show; else its open stack,
+  // the pinned books, or the books on the page. The list is read live at every step
+  // (embre, 4 December), so a book deleted or filtered out since is not among them.
+  const liveNow = useRef<{ selected: Map<string, BookPreview> | null; fanned: Record<string, BookPreview[] | null>; pins: BookPreview[]; shown: BookPreview[] }>({ selected: null, fanned: {}, pins: [], shown: [] });
+  const editAround = useRef<(book: BookPreview) => (() => BookPreview[]) | undefined>(() => undefined);
   editAround.current = (book) => {
-    const shown = [...(load.state === "ready" ? load.data.books : []), ...later.flatMap((page) => page.books)];
-    const stacks = Object.values(fanned).filter((books): books is BookPreview[] => !!books);
-    if (selected && selected.size > 1 && selected.has(book.id)) {
-      const order = new Map<string, number>();
-      for (const b of [...shown, ...stacks.flat()]) if (!order.has(b.id)) order.set(b.id, order.size);
-      const chosenNow = [...selected.values()];
-      return chosenNow
-        .map((b, i) => [b, order.get(b.id) ?? order.size + i] as const)
-        .sort((a, b) => a[1] - b[1])
-        .map(([b]) => b);
+    const now = liveNow.current;
+    const has = (books: BookPreview[] | null | undefined) => !!books && books.length > 1 && books.some((b) => b.id === book.id);
+    if (now.selected && now.selected.size > 1 && now.selected.has(book.id)) {
+      return () => {
+        const { selected: chosenNow, shown, fanned: open } = liveNow.current;
+        if (!chosenNow) return [];
+        const order = new Map<string, number>();
+        for (const b of [...shown, ...Object.values(open).flatMap((books) => books ?? [])]) if (!order.has(b.id)) order.set(b.id, order.size);
+        return [...chosenNow.values()]
+          .map((b, i) => [b, order.get(b.id) ?? order.size + i] as const)
+          .sort((a, b) => a[1] - b[1])
+          .map(([b]) => b);
+      };
     }
-    const stack = stacks.find((books) => books.length > 1 && books.some((b) => b.id === book.id));
-    if (stack) return stack;
-    if (seriesBack && shown.length > 1 && shown.some((b) => b.id === book.id)) return shown;
+    const stack = Object.entries(now.fanned).find(([, books]) => has(books))?.[0];
+    if (stack !== undefined) return () => liveNow.current.fanned[stack] ?? [];
+    if (has(now.pins)) return () => liveNow.current.pins;
+    if (has(now.shown)) return () => liveNow.current.shown;
     return undefined;
   };
   const actions = useMemo(
@@ -1145,6 +1151,8 @@ export function Library({
     ? { book: leadHere, label: kind === "audiobooks" ? "Last listened" : "Last read" }
     : undefined;
   const shownBooks = page?.books ?? [];
+  // What the page shows now, for stepping through books in the details dialogs.
+  liveNow.current = { selected, fanned, pins, shown: leadCard ? [leadCard.book, ...shownBooks.filter((b) => b.id !== leadCard.book.id)] : shownBooks };
   const firstShown = leadCard?.book.id ?? shownBooks[0]?.id ?? null;
   const pageReady = !!page;
   useEffect(() => {
