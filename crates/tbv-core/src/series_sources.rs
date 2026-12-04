@@ -37,10 +37,29 @@ fn same_author(authors: &[String], author: &str) -> bool {
     want.is_empty() || authors.is_empty() || authors.iter().any(|a| author_key(std::slice::from_ref(a)) == want)
 }
 
+/// Hardcover lists everything filed under a series' name, whoever made it: a
+/// game's strategy guide sits beside the novels (embre, 4 December). When most
+/// of the list is by the author searched for, the books by nobody else are
+/// left out; a series written by many (Star Wars) keeps them all.
+pub fn keep_main_author(entries: Vec<SeriesEntry>, author: &str) -> Vec<SeriesEntry> {
+    if author_key(&[author.to_string()]).is_empty() {
+        return entries;
+    }
+    let theirs = |e: &SeriesEntry| !e.authors.is_empty() && same_author(&e.authors, author);
+    let matching = entries.iter().filter(|e| theirs(e)).count();
+    // A strict majority: a series half by one author and half by another keeps everything.
+    if matching * 2 <= entries.len() {
+        return entries;
+    }
+    entries.into_iter().filter(|e| e.authors.is_empty() || theirs(e)).collect()
+}
+
 // Wikidata: books say which series they're "part of" (P179), with their
 // number in it as a "series ordinal" (P1545). Only items with an author (P50)
 // count: a series of games and novels ("Perfect Dark") would otherwise list its
-// games as missing books (embre, 3 December).
+// games as missing books (embre, 3 December). Anything that is a game, film,
+// TV series, album or board game, or a kind of one, is left out too (embre,
+// 4 December: Perfect Dark Zero still showed).
 
 /// The SPARQL query for the books of every series with this name.
 pub fn wikidata_query(name: &str) -> String {
@@ -57,7 +76,8 @@ pub fn wikidata_query(name: &str) -> String {
          ?book p:P179 ?statement . ?statement ps:P179 ?series . \
          OPTIONAL {{ ?statement pq:P1545 ?ordinal . }} \
          ?book wdt:P50 ?author . \
-         FILTER NOT EXISTS {{ ?book wdt:P31 wd:Q7889 . }} \
+         FILTER NOT EXISTS {{ ?book wdt:P31/wdt:P279* ?other . \
+         VALUES ?other {{ wd:Q7889 wd:Q11424 wd:Q5398426 wd:Q482994 wd:Q131436 }} }} \
          SERVICE wikibase:label {{ bd:serviceParam wikibase:language \"en\". }} \
          }} LIMIT 1000",
         names.join(" ")
@@ -331,6 +351,26 @@ mod tests {
         assert_eq!(found[1].links, SourceLink::new("Wikidata", "https://www.wikidata.org/wiki/Q42".into()));
         assert!(found[0].links.is_empty());
         assert!(wikidata_query("Say \"hi\"").contains(r#""Say \"hi\""@en"#));
+        assert!(wikidata_query("Perfect Dark").contains("wd:Q7889 wd:Q11424"));
+    }
+
+    #[test]
+    fn a_guide_by_someone_else_leaves_a_one_author_series() {
+        let entry = |title: &str, author: &str| SeriesEntry { title: title.into(), authors: vec![author.into()], ..Default::default() };
+        let perfect_dark = vec![
+            entry("Initial Vector", "Greg Rucka"),
+            entry("Second Front", "Greg Rucka"),
+            entry("Janus' Tears", "Greg Rucka"),
+            entry("Perfect Dark Zero", "David Hodgson"),
+            SeriesEntry { title: "Unknown".into(), ..Default::default() },
+        ];
+        let kept = keep_main_author(perfect_dark, "Greg Rucka");
+        assert_eq!(kept.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Initial Vector", "Second Front", "Janus' Tears", "Unknown"]);
+        // Many hands: nothing goes.
+        let star_wars = vec![entry("Heir to the Empire", "Timothy Zahn"), entry("Shadows of the Empire", "Steve Perry"), entry("I, Jedi", "Michael A. Stackpole")];
+        assert_eq!(keep_main_author(star_wars, "Timothy Zahn").len(), 3);
+        let halves = vec![entry("One", "Ann Leckie"), entry("Two", "Someone Else")];
+        assert_eq!(keep_main_author(halves, "Ann Leckie").len(), 2);
     }
 
     #[test]

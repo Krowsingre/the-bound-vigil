@@ -479,8 +479,16 @@ export function unwatch(item: Watched) {
   }));
 }
 
-export function clearWatchNews(key?: string) {
-  write(NEWS_KEY, key === undefined ? [] : watchNews().filter((n) => n.key !== key));
+export function clearWatchNews(key?: string | string[]) {
+  const keys = key === undefined ? null : new Set(Array.isArray(key) ? key : [key]);
+  write(NEWS_KEY, keys === null ? [] : watchNews().filter((n) => !keys.has(n.key)));
+}
+
+/** Puts cleared news back (the toast's Undo): what's there now stays, the rest returns. */
+export function restoreWatchNews(news: WatchNews[]) {
+  const now = watchNews();
+  const have = new Set(now.map((n) => n.key));
+  write(NEWS_KEY, [...now, ...news.filter((n) => !have.has(n.key))]);
 }
 
 let running: Promise<number> | null = null;
