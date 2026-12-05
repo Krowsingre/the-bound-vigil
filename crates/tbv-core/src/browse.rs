@@ -290,6 +290,22 @@ const NOT_HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE
      ELSE NOT EXISTS (SELECT 1 FROM book_holders hh WHERE hh.book_id = b.id AND hh.held = 1 \
      AND hh.device_id = (SELECT value FROM device_settings WHERE key = 'sync.device_id')) END)";
 
+
+/// A search or any filter besides Downloaded is on: stacks then hold only their
+/// books that match.
+fn filters_on(query: &LibraryQuery) -> bool {
+    let e = &query.exclude;
+    query.search.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || query.hide_read
+        || query.only_read
+        || [&query.formats, &query.tags, &query.genres, &query.authors, &query.narrators, &query.languages, &query.ratings]
+            .iter()
+            .any(|list| !list.is_empty())
+        || [&e.formats, &e.tags, &e.genres, &e.authors, &e.narrators, &e.series, &e.languages, &e.ratings]
+            .iter()
+            .any(|list| !list.is_empty())
+}
+
 /// Downloaded or Cloud only, as a condition (None: wherever the book is).
 fn location_condition(location: Option<Location>) -> Option<&'static str> {
     match location {
@@ -482,13 +498,14 @@ impl Library {
             let sql = format!(
                 "WITH ranked AS (
                     SELECT b.id, {pin_rank} AS pin_rank, {rank} AS series_rank, {group} AS stack,
+                           COUNT(*) OVER (PARTITION BY {group}) AS matched,
                            ROW_NUMBER() OVER (PARTITION BY {group} ORDER BY {order}) AS pick,
                            ROW_NUMBER() OVER (ORDER BY {position_order}) AS position
                     {book_from} {filter}
                 ), page AS (
-                    SELECT id, stack, position, pin_rank, series_rank FROM ranked WHERE pick = 1 ORDER BY pin_rank, series_rank, position {limit}
+                    SELECT id, stack, position, pin_rank, series_rank, matched FROM ranked WHERE pick = 1 ORDER BY pin_rank, series_rank, position {limit}
                 )
-                {BOOK_COLUMNS}, (SELECT 1 FROM page WHERE page.id = b.id AND stack LIKE 'series:%') AS series_marker
+                {BOOK_COLUMNS}, (SELECT matched FROM page WHERE page.id = b.id AND stack LIKE 'series:%') AS series_marker
                 {book_from} AND b.id IN (SELECT id FROM page)
                 ORDER BY (SELECT pin_rank FROM page WHERE page.id = b.id),
                          (SELECT series_rank FROM page WHERE page.id = b.id),
@@ -584,12 +601,18 @@ impl Library {
         let books = stmt.query_map(params![keys, choices], |row| {
             Ok((book_from_row(row)?, row.get::<_, u32>("owned_count")?, row.get::<_, Option<u32>>("published_count")?))
         })?;
+        // With a search or a filter on, a stack holds just its books that match: its
+        // count is theirs (from the page's own query), and a stack with one match
+        // stays a stack of that one (embre, 5 December). Its cover is still the series'.
+        let filtered = filters_on(query);
         let mut result = std::collections::BTreeMap::new();
         let mut published = std::collections::BTreeMap::new();
         for book in books {
             let (book, owned, listed) = book?;
             if let Some(id) = book.series.as_deref().and_then(|name| names.get(&name.trim().to_lowercase())) {
-                counts.insert(id.clone(), owned);
+                if !filtered {
+                    counts.insert(id.clone(), owned);
+                }
                 if let Some(listed) = listed.filter(|listed| *listed > owned) {
                     published.insert(id.clone(), listed);
                 }
@@ -597,7 +620,7 @@ impl Library {
             }
         }
         // There, a series with just one of its books there shows as that book.
-        if !only.is_empty() {
+        if !only.is_empty() && !filtered {
             counts.retain(|id, owned| !(names.values().any(|n| n == id) && *owned < 2));
             result.retain(|id, _| counts.contains_key(id));
             published.retain(|id, _| counts.contains_key(id));
@@ -684,7 +707,7 @@ impl Library {
         }
         let counted = |sql: String| -> Result<Vec<FacetCount>> {
             let mut statement = self.conn.prepare(&sql)?;
-            let rows = statement.query_map([], |r| Ok(FacetCount { name: r.get::<_, Option<String>>(0)?.unwrap_or_default(), count: r.get(1)? }))?;
+            let rows = statement.query_map([], |r| Ok(FacetCount { name: r.get::<_, Option<String>>(0)?.unwrap_or_default(), count: r.get(1)?, sort: None }))?;
             Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|f| !f.name.trim().is_empty()).collect())
         };
         let list = |column: &str| -> Result<Vec<FacetCount>> {
@@ -701,6 +724,19 @@ impl Library {
              COUNT(DISTINCT id) FROM (SELECT x.id AS id, g.value AS name, {person} AS key FROM (SELECT b.id AS id, {AUTHORS} AS names {BOOK_FROM}{only}) x, \
              json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g WHERE trim(g.value) != '') GROUP BY key ORDER BY key"
         ))?;
+        // Surname first, as "Sorted as" says or TBV guesses, so they fold under the surname's letter (embre, 5 December).
+        let mut authors: Vec<FacetCount> = authors
+            .into_iter()
+            .map(|mut a| {
+                let shown = crate::author_people::split(&a.name).0.to_string();
+                a.sort = Some(crate::author_names::sort_name(&shown));
+                a
+            })
+            .collect();
+        authors.sort_by(|a, b| {
+            let (x, y) = (a.sort.as_deref().unwrap_or_default().to_lowercase(), b.sort.as_deref().unwrap_or_default().to_lowercase());
+            x.cmp(&y).then_with(|| a.name.cmp(&b.name))
+        });
         let series = counted(format!(
             "SELECT MIN(trim({SERIES})), COUNT(*) {BOOK_FROM}{only} AND NULLIF(trim({SERIES}), '') IS NOT NULL \
              GROUP BY tbv_fold(trim({SERIES})) ORDER BY tbv_fold(trim({SERIES}))"
@@ -1207,7 +1243,7 @@ mod tests {
         assert_eq!(sorted(&|q| q.exclude.ratings = vec!["none".into()]), ["Carmilla", "Dracula"]);
         assert_eq!(sorted(&|q| q.only_read = true), ["Dracula"]);
         let counts = library.facet_counts(None, None).unwrap();
-        assert_eq!(counts.tags, [FacetCount { name: "Gothic".into(), count: 2 }]);
+        assert_eq!(counts.tags, [FacetCount { name: "Gothic".into(), count: 2, sort: None }]);
         assert_eq!(counts.ratings.iter().map(|r| (r.name.as_str(), r.count)).collect::<Vec<_>>(), [("4", 1), ("2", 1), ("none", 1)]);
         assert_eq!(counts.authors.len(), 3);
         assert!(counts.formats.iter().any(|f| f.name == "epub" && f.count == 3));
@@ -1595,7 +1631,8 @@ mod tests {
         });
         let page = library.library_page(&q).unwrap();
         assert_eq!(page.books[0].id, second);
-        assert_eq!(page.series_counts[&second], 2);
+        // Only the book that's left after the filter: a stack of one (embre, 5 December).
+        assert_eq!(page.series_counts[&second], 1);
         assert!(page.series_published.is_empty());
 
         let listed = [
@@ -1615,7 +1652,7 @@ mod tests {
             .collect();
         library.save_series_found("Shared Series", listed).unwrap();
         let page = library.library_page(&q).unwrap();
-        assert_eq!(page.series_counts[&second], 2);
+        assert_eq!(page.series_counts[&second], 1);
         assert_eq!(page.series_published[&second], 3);
 
         library.set_status(&second, ReadStatus::Dropped).unwrap();
@@ -1642,7 +1679,8 @@ mod tests {
         let cover = |library: &Library, q: &LibraryQuery| {
             let page = library.library_page(q).unwrap();
             assert_eq!(page.books[0].id, three);
-            assert_eq!(page.series_counts[&three], 3);
+            // The search matches one book of the three: the stack holds that one.
+            assert_eq!(page.series_counts[&three], 1);
             assert!(page.series_names.is_empty());
             page.series_covers[&three].id.clone()
         };
@@ -1978,6 +2016,36 @@ mod tests {
         assert_eq!(seen.len(), 7);
         let past = page_of(9);
         assert_eq!((past.page, past.total, past.books.len()), (2, 7, 1));
+    }
+
+    #[test]
+    fn a_renamed_author_leaves_the_filter_and_their_stack() {
+        // embre, 5 December: filtered by an author, a book whose author is renamed
+        // goes, and the stack it was in counts only the books still matching.
+        let (dir, mut library) = open_temp_library();
+        let series = r#"<meta name="calibre:series" content="Druids"/>"#;
+        let moon = add_with(&mut library, dir.path(), "Moon Druid", "Jaz Primo", series);
+        let star = add_with(&mut library, dir.path(), "Star Druid", "Jaz Primo", series);
+        add(&mut library, dir.path(), "Emma", "Jane Austen");
+        let stacks = |library: &Library| library.library_page(&query(|q| {
+            q.authors = vec!["Jaz Primo".into()];
+            q.group_series = true;
+        })).unwrap();
+        let before = stacks(&library);
+        assert_eq!(before.series_counts.values().copied().collect::<Vec<_>>(), [2]);
+        library
+            .edit_details(std::slice::from_ref(&moon), &[crate::details::DetailChange { field: "authors".into(), value: Some(r#"["Jasper Primo"]"#.into()) }])
+            .unwrap();
+        let after = stacks(&library);
+        assert_eq!(titles(&after), ["Star Druid"]);
+        assert_eq!(after.series_counts[&star], 1);
+        let fanned = library.library_page(&query(|q| {
+            q.authors = vec!["Jaz Primo".into()];
+            q.series = vec!["Druids".into()];
+        })).unwrap();
+        assert_eq!(titles(&fanned), ["Star Druid"]);
+        let facets = library.facet_counts(None, None).unwrap();
+        assert!(facets.authors.iter().any(|a| a.name == "Jasper Primo" && a.sort.as_deref() == Some("Primo, Jasper")), "{:?}", facets.authors);
     }
 }
 

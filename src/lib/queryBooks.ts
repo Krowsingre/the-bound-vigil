@@ -144,6 +144,8 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
   const turn = q.reverse ? -1 : 1;
   list = [...list].sort((a, b) => pins(a, b) || turn * sorters[q.sort](a, b));
   const seriesCounts: Record<string, number> = {};
+  // How many of each stack's books match the search and filters.
+  const matched: Record<string, number> = {};
   if (q.groupSeries) {
     const stacks = new Map<string, BookPreview>();
     list = list.filter((book) => {
@@ -151,6 +153,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
       if (!name || (q.pinnedFirst && book.pinnedAt)) return true;
       const first = stacks.get(name);
       if (first) {
+        matched[first.id] = (matched[first.id] ?? 1) + 1;
         return false;
       }
       stacks.set(name, book);
@@ -172,8 +175,15 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
   const seriesCovers: Record<string, BookPreview> = {};
   const seriesAuthors: Record<string, string> = {};
   const seriesKey = (b: BookPreview) => b.series?.trim().toLowerCase();
+  // With a search or a filter on, a stack holds just its matching books, its
+  // cover is the matching book's own, and one match stays a stack (browse.rs filters_on).
+  const filtered = filtersOn(q);
   for (const book of books) {
     if (!seriesCounts[book.id]) continue;
+    if (filtered) {
+      seriesCounts[book.id] = matched[book.id] ?? 1;
+      continue;
+    }
     const name = seriesKey(book);
     const chosen = name && q.seriesCoverChoices?.[name];
     // With Downloaded or Cloud only on, a stack is only its books that are there (embre, 3 December).
@@ -228,7 +238,8 @@ function facetCounts(all: BookPreview[], audio: boolean): FacetCounts {
     tagCounts(all.map((b) => ({ ...b, tags: [...new Set(names(b).filter((n): n is string => !!n?.trim()))] })));
   const ratings = count((b) => [starsOf(b)]).sort((a, b) => (a.name === "none" ? 10 : 5 - Number(a.name)) - (b.name === "none" ? 10 : 5 - Number(b.name)));
   return {
-    authors: count((b) => b.authors),
+    // Surname first, as browse.rs sorts them.
+    authors: count((b) => b.authors).map((a) => ({ ...a, sort: lastFirst(firstLast(a.name)) })).sort((a, b) => a.sort.localeCompare(b.sort)),
     series: count((b) => [b.series]),
     tags: count((b) => b.tags),
     genres: count((b) => b.genres ?? []),
@@ -272,3 +283,11 @@ export function cleanTag(tag: string): string | null {
 
 /** A format as people know it. A folder of audio files kept as one book is "Audio". */
 export const formatLabel = (format: string) => (format === "tbvaudio" ? "Audio" : format.toUpperCase());
+
+/** A search or any filter besides Downloaded is on (filters_on in browse.rs). */
+export function filtersOn(q: Pick<LibraryQuery, "search" | "hideRead" | "onlyRead" | "formats" | "tags" | "genres" | "authors" | "narrators" | "languages" | "ratings" | "exclude">): boolean {
+  const e = q.exclude;
+  return !!q.search?.trim() || !!q.hideRead || !!q.onlyRead ||
+    [q.formats, q.tags, q.genres, q.authors, q.narrators, q.languages, q.ratings].some((list) => !!list?.length) ||
+    (!!e && [e.formats, e.tags, e.genres, e.authors, e.narrators, e.series, e.languages, e.ratings].some((list) => !!list?.length));
+}

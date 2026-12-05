@@ -493,6 +493,10 @@ pub struct LibraryPage {
 pub struct FacetCount {
     pub name: String,
     pub count: u32,
+    /// Authors only: how the name sorts, surname first ("Le Guin, Ursula K."),
+    /// so the side filter can fold them under the surname's letter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<String>,
 }
 
 /// The side filter's lists (embre, 5 December: a Calibre-like side bar of the

@@ -628,6 +628,8 @@ export interface LibraryExclude {
 export interface FacetCount {
   name: string;
   count: number;
+  /** Authors only: surname first, for folding under the surname's letter. */
+  sort?: string;
 }
 
 /** The side filter's lists (Archive and Resonance on a computer). */

@@ -2,7 +2,7 @@ import { downloadable, useBatchDownloads } from "./BatchDownloads";
 import { askOathkin } from "./SendToOathkin";
 import { counted, failedNote } from "../lib/counted";
 import { formatBytes } from "../settings/controls";
-import { kindOf, sameShelf } from "../lib/queryBooks";
+import { filtersOn as searchOrFilterOn, kindOf, sameShelf } from "../lib/queryBooks";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
@@ -162,6 +162,8 @@ export function Library({
    * filter leaves out (embre, 3 December).
    */
   const fanBooks = async (name: string) => {
+    // With a search or a filter on, only the books of it that match (embre, 5 December).
+    if (searchOrFilterOn(query)) return seriesShown(name);
     const books = await seriesBooks(name);
     const where = view.location;
     if (where === "on_device") return books.filter((book) => book.availability === "local");
@@ -186,10 +188,10 @@ export function Library({
     setDownloadPlan({ books: list, sizes, kept: here.length - list.length });
     setAsking("download");
   }
-  const askRemoveSeriesDownloads = async (name: string) => {
+  const askRemoveSeriesDownloads = async (name: string, from: (name: string) => Promise<BookPreview[]> = seriesBooks) => {
     setBusy("Checking downloads…");
     try {
-      const books = await seriesBooks(name);
+      const books = await from(name);
       setSeriesRemoval({ name, books });
       await planDownloads(books);
     } catch (error) {
@@ -278,7 +280,10 @@ export function Library({
     const pinned = pinnedSeries.some((value) => value.trim().toLowerCase() === key);
     // Edit a whole series or album at once, without choosing it first (embre, 20 November).
     const withBooks = (then: (books: BookPreview[]) => void) => () =>
-      void wholeSeries(name).then((books) => books.length && then(books), (e: unknown) => toast(String(e)));
+      void stackMembers(name).then((books) => books.length && then(books), (e: unknown) => toast(String(e)));
+    // With a search or a filter on, a stack's menu acts on just its books that match, all
+    // at once (embre, 5 December); otherwise on the whole series.
+    const filteredStack = searchOrFilterOn(query);
     // A stack's menu (embre, 3 December): no Select, Tags or Remove from library, and plainer names.
     const plainer: Record<string, string> = {
       "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
@@ -293,9 +298,11 @@ export function Library({
       }))
       .map((a) => {
         if (a === "divider") return a;
-        // A stack's downloads cover the whole series, whatever the filters show.
-        if (a.label === "Download") return { label: a.label, icon: a.icon, disabled: !!busy || !canGetSeries(name), onSelect: () => void downloadSeries(name) };
-        if (a.label === "Remove download") return { label: a.label, icon: a.icon, disabled: !!busy || !hasSeriesHere(name), onSelect: () => void askRemoveSeriesDownloads(name) };
+        // A stack's downloads cover its matching books with a search or filter on, else the whole series.
+        if (a.label === "Download") return { label: a.label, icon: a.icon, disabled: !!busy || !canGetSeries(name),
+          onSelect: () => void (filteredStack ? downloads.download(() => seriesShown(name)) : downloadSeries(name)) };
+        if (a.label === "Remove download") return { label: a.label, icon: a.icon, disabled: !!busy || !hasSeriesHere(name),
+          onSelect: () => void askRemoveSeriesDownloads(name, filteredStack ? seriesShown : seriesBooks) };
         return {
           label: a.label, icon: a.icon, hint: a.hint, danger: a.danger, disabled: !!busy, group: a.group,
           onSelect: withBooks((books) => (a.can && !a.can(books) ? toast(`Nothing in “${name}” for that.`) : a.run(books, name))),
@@ -847,7 +854,11 @@ export function Library({
     }
     return found;
   }
-  /** Every book of a stack, whatever search or filter is on: a stack's own menu acts on all of it. */
+  /** A stack's books for its menu: those that match with a search or filter on, else the whole series. */
+  function stackMembers(name: string): Promise<BookPreview[]> {
+    return searchOrFilterOn(query) ? seriesShown(name) : wholeSeries(name);
+  }
+  /** Every book of a stack, whatever search or filter is on. */
   async function wholeSeries(name: string): Promise<BookPreview[]> {
     const found: BookPreview[] = [];
     for (let p = 0; ; p++) {
@@ -1539,7 +1550,7 @@ export function Library({
           </button>
         </div>
       ) : (
-        <SideFilter kind={kind} view={view} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} />
+        <SideFilter kind={kind} view={view} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} onEdited={() => setReload((n) => n + 1)} />
       )}
     </div>
   );
