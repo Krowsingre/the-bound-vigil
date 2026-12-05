@@ -138,6 +138,8 @@ export function Audiobooks({
         search: null,
         formats: [],
         location: view.location,
+        hideRead: view.hideRead,
+        onlyRead: view.onlyRead,
         audioType,
         page: 0,
         pageSize: 1,
@@ -150,7 +152,7 @@ export function Audiobooks({
     return () => {
       current = false;
     };
-  }, [refreshKey, reload, player.playing, pairing, view.location, audioType]);
+  }, [refreshKey, reload, player.playing, pairing, view.location, view.hideRead, view.onlyRead, audioType]);
 
   // The side bar is always there (embre, 20 November): the item chosen, else the one playing
   // (if it's on this tab and in the library, not played from a server), else the last listened

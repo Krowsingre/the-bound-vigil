@@ -295,6 +295,19 @@ test("the Archive leads with the last book read, marked Last read", async () => 
   expect(titles).toEqual(["More for Book 3", "More for Book 1", "More for Book 3"]);
 });
 
+test("Last read still leads whatever the sort, its direction, or the Downloaded and Finished buttons", async () => {
+  getLibrary.mockImplementation(async (query) => ({
+    books: query?.sort === "recently_opened" && query.pageSize === 1 ? [book(3, { lastOpenedAt: "2026-11-19T10:00:00.000Z" })] : [book(1), book(3)],
+    total: 2, page: 0, pageSize: query?.pageSize ?? 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [],
+  }));
+  renderLibrary({ view: { ...view, sort: "title", reverse: true, location: "on_device", hideRead: true } });
+  expect(await screen.findByText("Last read")).toBeInTheDocument();
+  const titles = screen.getAllByRole("button", { name: /^More for Book/ }).map((b) => b.getAttribute("aria-label"));
+  expect(titles[0]).toBe("More for Book 3");
+  // The last read of the books those buttons leave showing.
+  expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ sort: "recently_opened", pageSize: 1, location: "on_device", hideRead: true }));
+});
+
 test("no Last read card once a filter or search narrows the list", async () => {
   getLibrary.mockImplementation(async (query) => ({
     books: query?.sort === "recently_opened" && query.pageSize === 1 ? [book(3, { lastOpenedAt: "2026-11-19T10:00:00.000Z" })] : [book(1)],
