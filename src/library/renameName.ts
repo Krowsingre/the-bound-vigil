@@ -6,6 +6,8 @@
 import { api } from "../api";
 import type { BookPreview, DetailFieldName, ItemKind, LibraryQuery } from "../api/types";
 import { personKey, personName } from "../lib/authorNames";
+import { placesOf } from "../lib/details";
+import { placeChanges } from "../details/SeriesEditor";
 
 /** The side filter lists whose names can be renamed or removed. */
 export type NamedList = "authors" | "narrators" | "series" | "tags" | "genres";
@@ -64,10 +66,22 @@ export async function renameOn(books: BookPreview[], list: NamedList, from: stri
     return ids.length;
   }
   if (list === "series") {
-    // Only books whose own series it is; a book with it as one of its other series keeps that.
-    const own = books.filter((b) => b.series && fold(b.series) === fold(shown)).map((b) => b.id);
-    if (own.length) await api.editDetails(own, [{ field: "series", value: to === null ? "" : to.trim() }]);
-    return own.length;
+    // A book in one series: its series changes. A book in several (or an omnibus):
+    // the place with that name is renamed or taken out, its numbers kept, so it
+    // leaves the old series everywhere it was.
+    const simple = books.filter((b) => !b.seriesPlaces?.length && b.series && fold(b.series) === fold(shown)).map((b) => b.id);
+    if (simple.length) await api.editDetails(simple, [{ field: "series", value: to === null ? "" : to.trim() }]);
+    let changed = simple.length;
+    for (const book of books.filter((b) => b.seriesPlaces?.length)) {
+      const places = placesOf(book);
+      if (!places.some((p) => fold(p.name) === fold(shown))) continue;
+      const next = to === null
+        ? places.filter((p) => fold(p.name) !== fold(shown))
+        : places.map((p) => (fold(p.name) === fold(shown) ? { ...p, name: to.trim() } : p));
+      await api.editDetails([book.id], placeChanges(next));
+      changed += 1;
+    }
+    return changed;
   }
   const field: DetailFieldName = list;
   const groups = new Map<string, string[]>();
