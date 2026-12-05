@@ -1,4 +1,11 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
+import { Icon } from "../components/Icon";
+
+/**
+ * Sanctum's folding rows on a computer (embre, 5 December): no bar of their own;
+ * each card's title folds it, and folding one folds the card beside it too.
+ */
+export const SectionFold = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
 export function Section({
   title,
@@ -15,12 +22,22 @@ export function Section({
   children: ReactNode;
 }) {
   const id = `section-${title.toLowerCase().replace(/\W+/g, "-")}`;
+  const fold = useContext(SectionFold);
   return (
-    <section className={`section ${className}`} aria-labelledby={id}>
+    <section className={`section ${className}${fold && !fold.open ? " is-folded" : ""}`} aria-labelledby={id}>
       <div className="section-head">
-        <h2 id={id} className="section-title">
-          {title}
-        </h2>
+        {fold ? (
+          <button type="button" className="section-fold" aria-expanded={fold.open} title={fold.open ? "Fold this row" : "Open this row"} onClick={fold.toggle}>
+            <Icon name="chevronRight" size={14} />
+            <h2 id={id} className="section-title">
+              {title}
+            </h2>
+          </button>
+        ) : (
+          <h2 id={id} className="section-title">
+            {title}
+          </h2>
+        )}
         {action}
         {onViewAll && (
           <button type="button" className="view-all" onClick={onViewAll}>
@@ -28,7 +45,7 @@ export function Section({
           </button>
         )}
       </div>
-      {children}
+      {(!fold || fold.open) && children}
     </section>
   );
 }

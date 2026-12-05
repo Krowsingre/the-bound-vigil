@@ -231,8 +231,9 @@ export function clickBook(book: BookPreview, actions: BookActions) {
 /** The audiobook tapped last, to tell a double tap (iPhone has no double-click). */
 const lastTap = { id: "", at: 0 };
 const DOUBLE_TAP_MS = 400;
-/** The Audiobooks page shows a tapped audiobook in its own panel. */
-const onAudiobooksPage = () => !!document.querySelector(".audiobooks");
+/** The Audiobooks page shows a tapped audiobook in its own panel, on a phone
+ *  only: on a computer the side bar is the filter, so details open instead. */
+const onAudiobooksPage = () => !!document.querySelector(".audiobooks:not(.is-filtered)");
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
 export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {

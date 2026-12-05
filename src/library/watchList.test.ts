@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -41,7 +41,7 @@ describe("watching", () => {
 
   it("says when", () => {
     expect(whenLine({ kind: "released", date: "2020" })).toBe("Out now");
-    expect(whenLine({ kind: "announced", date: null })).toBe("Announced");
+    expect(whenLine({ kind: "announced", date: null })).toBe("No date found");
     expect(whenLine({ kind: "announced", date: "2027" })).toBe("Coming 2027");
   });
   it("a watched book's date can move later without calling it out", () => {
@@ -150,5 +150,14 @@ describe("watching", () => {
     expect(editWatched(watchList()[0], { name: "Patrick Stewart" })).toBeNull();
     expect(watchList()).toEqual([expect.objectContaining({ kind: "author", name: "Patrick Stewart", primed: false })]);
     localStorage.clear();
+  });
+});
+
+describe("realDate", () => {
+  it("drops placeholder years and keeps only the year of a 1 January guess", () => {
+    expect(realDate("2200-01-01")).toBeNull();
+    expect(realDate("2031-01-01")).toBe("2031");
+    expect(realDate("2026-11-04")).toBe("2026-11-04");
+    expect(realDate(null)).toBeNull();
   });
 });

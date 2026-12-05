@@ -8,7 +8,7 @@ import { Icon } from "../components/Icon";
 import { Menu } from "../components/Menu";
 import { chapterLength, clock, SPEEDS, usePlayer } from "./player";
 
-export function PlayerBar({ onShowAudiobooks }: { onShowAudiobooks: () => void }) {
+export function PlayerBar({ onShowAudiobooks, onReadAlong }: { onShowAudiobooks: () => void; onReadAlong?: (ebookId: string) => void }) {
   const player = usePlayer();
   // While dragging, the bar shows where you'd land.
   const [dragging, setDragging] = useState<number | null>(null);
@@ -157,6 +157,12 @@ export function PlayerBar({ onShowAudiobooks }: { onShowAudiobooks: () => void }
               onSelect: () => player.seek(c.startMs),
             }))}
           />
+        )}
+        {/* Read along sits here now that Resonance's side bar is the filter (embre, 5 December). */}
+        {book.ebook && onReadAlong && (
+          <button type="button" className="icon-btn" aria-label="Read along" title={`Read ${book.ebook.name} as you listen`} onClick={() => onReadAlong(book.ebook!.id)}>
+            <Icon name="library" size={18} />
+          </button>
         )}
         <button type="button" className="icon-btn" aria-label="Close the player" title="Close the player" onClick={player.close}>
           <Icon name="close" size={18} />

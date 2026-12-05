@@ -42,7 +42,8 @@ export function authorLine(a: WatchedAuthor | WatchedSeries, list: Watched[]): s
     a.kind === "series"
       ? list.filter((w) => w.kind === "book" && w.auto && w.series?.toLowerCase() === a.name.toLowerCase() && !w.released).length
       : list.filter((w) => w.kind === "book" && w.auto && !w.series && w.author.toLowerCase() === a.name.toLowerCase() && !w.released).length;
-  return coming ? `${checked} · ${coming} coming` : `${checked} · nothing coming`;
+  // The same words as a book's line when nothing dated is found (embre, 5 December).
+  return coming ? `${checked} · ${coming} coming` : `${checked} · No date found`;
 }
 
 /** "The Land of Chaos #7", for a book watched by its number in a series. */

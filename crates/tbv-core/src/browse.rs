@@ -209,7 +209,12 @@ struct Filters<'q> {
     narrators: &'q [String],
     series: &'q [String],
     languages: &'q [String],
+    ratings: &'q [String],
 }
+
+/// A book's rating as whole stars, "1" to "5", or "none" when unrated (the side filter's Rating).
+const RATING_STARS: &str = "(CASE WHEN COALESCE(b.stars, b.rating) IS NULL THEN 'none' \
+     ELSE CAST(MAX(1, MIN(5, CAST(COALESCE(b.stars, b.rating) AS INTEGER))) AS TEXT) END)";
 
 impl Filters<'_> {
     /// Each condition is whole in brackets and never NULL, so it can be turned round with NOT.
@@ -264,6 +269,10 @@ impl Filters<'_> {
         if !self.languages.is_empty() {
             let s = slots(values, self.languages.iter().map(|l| language_code(l).unwrap_or_default()).collect());
             conditions.push(format!("(COALESCE(tbv_language({LANGUAGE}), '') IN ({s}))"));
+        }
+        if !self.ratings.is_empty() {
+            let s = slots(values, self.ratings.iter().map(|r| r.trim().to_lowercase()).collect());
+            conditions.push(format!("({RATING_STARS} IN ({s}))"));
         }
         conditions
     }
@@ -363,6 +372,7 @@ impl Library {
             narrators: &query.narrators,
             series: &query.series,
             languages: &query.languages,
+            ratings: &query.ratings,
         };
         let e = &query.exclude;
         let exclude = Filters {
@@ -373,6 +383,7 @@ impl Library {
             narrators: &e.narrators,
             series: &e.series,
             languages: &e.languages,
+            ratings: &e.ratings,
         };
         for (filters, keep) in [(include, true), (exclude, false)] {
             for condition in filters.conditions(&mut values) {
@@ -381,6 +392,9 @@ impl Library {
         }
         if query.hide_read {
             conditions.push("b.status NOT IN ('read', 'dropped')".into());
+        }
+        if query.only_read {
+            conditions.push("b.status IN ('read', 'dropped')".into());
         }
 
         if let Some(kind) = query.kind {
@@ -518,6 +532,7 @@ impl Library {
             // Only audiobooks filter by author and narrator; other pages search instead.
             authors: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.people_in_library(query.kind)? } else { Vec::new() },
             narrators: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.names_in_library(NARRATORS, query.kind)? } else { Vec::new() },
+            facet_counts: if query.facet_counts { Some(self.facet_counts(query.kind, query.audio_type.as_deref())?) } else { None },
         })
     }
 
@@ -656,6 +671,66 @@ impl Library {
         here.to_get = to_get_names.into_iter().collect();
         here.here = here_names.into_iter().collect();
         Ok(here)
+    }
+
+    /// The side filter's lists for one kind of book (and one kind of audio):
+    /// every author, series, tag, genre, format, language, rating and narrator,
+    /// each with how many books carry it, A to Z (ratings 5 stars down).
+    pub fn facet_counts(&self, kind: Option<ItemKind>, audio_type: Option<&str>) -> Result<FacetCounts> {
+        let mut only = kind.map(|k| format!(" AND {}", kind_condition(k))).unwrap_or_default();
+        // Only the four kinds of audio there are, so it can sit in the text safely.
+        if let Some(t) = audio_type.filter(|t| ["audiobook", "podcast", "music", "other"].contains(t)) {
+            only.push_str(&format!(" AND COALESCE(b.audio_type, 'audiobook') = '{t}'"));
+        }
+        let counted = |sql: String| -> Result<Vec<FacetCount>> {
+            let mut statement = self.conn.prepare(&sql)?;
+            let rows = statement.query_map([], |r| Ok(FacetCount { name: r.get::<_, Option<String>>(0)?.unwrap_or_default(), count: r.get(1)? }))?;
+            Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?.into_iter().filter(|f| !f.name.trim().is_empty()).collect())
+        };
+        let list = |column: &str| -> Result<Vec<FacetCount>> {
+            let fold = if column == NARRATORS { "tbv_person" } else { "tbv_fold" };
+            counted(format!(
+                "SELECT MIN(g.value), COUNT(DISTINCT x.id) FROM (SELECT b.id AS id, {column} AS names {BOOK_FROM}{only}) x, \
+                 json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g WHERE trim(g.value) != '' \
+                 GROUP BY {fold}(g.value) ORDER BY {fold}(g.value)"
+            ))
+        };
+        let person = crate::author_people::person_sql("g.value", "x.id");
+        let authors = counted(format!(
+            "SELECT COALESCE(tbv_main_name(key), MIN(name)) || CASE WHEN instr(key, char(31)) > 0 THEN substr(key, instr(key, char(31))) ELSE '' END, \
+             COUNT(DISTINCT id) FROM (SELECT x.id AS id, g.value AS name, {person} AS key FROM (SELECT b.id AS id, {AUTHORS} AS names {BOOK_FROM}{only}) x, \
+             json_each(CASE WHEN json_valid(x.names) THEN x.names ELSE '[]' END) g WHERE trim(g.value) != '') GROUP BY key ORDER BY key"
+        ))?;
+        let series = counted(format!(
+            "SELECT MIN(trim({SERIES})), COUNT(*) {BOOK_FROM}{only} AND NULLIF(trim({SERIES}), '') IS NOT NULL \
+             GROUP BY tbv_fold(trim({SERIES})) ORDER BY tbv_fold(trim({SERIES}))"
+        ))?;
+        let tags = counted(format!(
+            "SELECT MIN(t.tag), COUNT(DISTINCT t.book_id) FROM book_tags t WHERE t.removed_at IS NULL AND t.book_id IN (SELECT b.id {BOOK_FROM}{only}) \
+             GROUP BY lower(trim(t.tag)) ORDER BY lower(trim(t.tag))"
+        ))?;
+        // A book counts under every format it has, its other copies' too (as the format filter matches them).
+        let formats = counted(format!(
+            "SELECT f, COUNT(DISTINCT id) FROM (SELECT b.id AS id, lower(b.format) AS f {BOOK_FROM}{only} \
+             UNION ALL SELECT c.same_as, lower(c.format) FROM books c WHERE c.deleted_at IS NULL AND c.same_as IN (SELECT b.id {BOOK_FROM}{only}) \
+             ) GROUP BY f ORDER BY f"
+        ))?;
+        let languages = counted(format!(
+            "SELECT tbv_language({LANGUAGE}) AS l, COUNT(*) {BOOK_FROM}{only} AND l IS NOT NULL GROUP BY l ORDER BY l"
+        ))?;
+        let mut ratings = counted(format!("SELECT {RATING_STARS} AS r, COUNT(*) {BOOK_FROM}{only} GROUP BY r"))?;
+        // Five stars first, unrated last.
+        ratings.sort_by_key(|r| if r.name == "none" { 10 } else { 5 - r.name.parse::<i32>().unwrap_or(0) });
+        Ok(FacetCounts {
+            authors,
+            series,
+            tags,
+            genres: list(GENRES)?,
+            formats,
+            languages,
+            ratings,
+            narrators: if kind == Some(ItemKind::Audiobooks) { list(NARRATORS)? } else { Vec::new() },
+        })
     }
 
     fn series_names(&self, kind: Option<ItemKind>) -> Result<Vec<String>> {
@@ -1105,6 +1180,40 @@ mod tests {
         assert_eq!(sorted(&|q| q.hide_read = true), ["Carmilla", "Emma"]);
         // A shelf left out: the same, by its second click in Filter.
         assert_eq!(sorted(&|q| q.exclude.shelves = vec![Shelf::Read]), ["Carmilla", "Emma"]);
+    }
+
+    #[test]
+    fn the_side_filter_counts_names_and_picks_by_rating_and_finished() {
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "Dracula", "Bram Stoker");
+        let b = add(&mut library, dir.path(), "Carmilla", "Sheridan Le Fanu");
+        let emma = add(&mut library, dir.path(), "Emma", "Jane Austen");
+        // Emma's other copy, a MOBI: counted under MOBI too.
+        let copy = add(&mut library, dir.path(), "Emma Copy", "Jane Austen");
+        library.conn.execute("UPDATE books SET format = 'mobi', same_as = ?1 WHERE id = ?2", rusqlite::params![emma, copy]).unwrap();
+        library.add_tag(&[a.clone(), b.clone()], "Gothic").unwrap();
+        library.set_status(&a, ReadStatus::Read).unwrap();
+        library.set_rating(&a, Some(4.5)).unwrap();
+        library.set_rating(&b, Some(2.0)).unwrap();
+        let sorted = |f: &dyn Fn(&mut LibraryQuery)| {
+            let page = library.library_page(&query(|q| {
+                q.sort = SortOrder::Title;
+                f(q)
+            }));
+            titles(&page.unwrap()).into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(sorted(&|q| q.ratings = vec!["4".into()]), ["Dracula"]);
+        assert_eq!(sorted(&|q| q.ratings = vec!["none".into()]), ["Emma"]);
+        assert_eq!(sorted(&|q| q.exclude.ratings = vec!["none".into()]), ["Carmilla", "Dracula"]);
+        assert_eq!(sorted(&|q| q.only_read = true), ["Dracula"]);
+        let counts = library.facet_counts(None, None).unwrap();
+        assert_eq!(counts.tags, [FacetCount { name: "Gothic".into(), count: 2 }]);
+        assert_eq!(counts.ratings.iter().map(|r| (r.name.as_str(), r.count)).collect::<Vec<_>>(), [("4", 1), ("2", 1), ("none", 1)]);
+        assert_eq!(counts.authors.len(), 3);
+        assert!(counts.formats.iter().any(|f| f.name == "epub" && f.count == 3));
+        assert!(counts.formats.iter().any(|f| f.name == "mobi" && f.count == 1), "{:?}", counts.formats);
+        let page = library.library_page(&query(|q| q.facet_counts = true)).unwrap();
+        assert!(page.facet_counts.is_some());
     }
 
     #[test]
