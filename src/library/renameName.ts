@@ -83,6 +83,12 @@ export async function renameOn(books: BookPreview[], list: NamedList, from: stri
     }
     return changed;
   }
+  // An author's pen names ("Same person as") belong to the person: they move to the
+  // new name, so the books credited to them stay with that person. The pen names
+  // themselves are names in their own right and aren't renamed.
+  const pens = list === "authors" && to !== null && api.authorName && api.setPenNames
+    ? (await api.authorName(shown).catch(() => null))?.alsoAs ?? []
+    : [];
   const field: DetailFieldName = list;
   const groups = new Map<string, string[]>();
   for (const book of books) {
@@ -97,6 +103,10 @@ export async function renameOn(books: BookPreview[], list: NamedList, from: stri
   for (const [value, group] of groups) {
     await api.editDetails(group, [{ field, value }]);
     changed += group.length;
+  }
+  if (pens.length && to !== null && api.setPenNames) {
+    await api.setPenNames(shown, []);
+    await api.setPenNames(to.trim(), pens);
   }
   return changed;
 }

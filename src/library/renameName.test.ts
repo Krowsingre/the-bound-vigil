@@ -34,3 +34,14 @@ test("renaming a series renames it among a book's other series too, numbers kept
     { field: "series_list", value: null },
   ]);
 });
+
+test("renaming an author keeps their pen names with them and leaves pen-name credits alone", async () => {
+  const { api } = await import("../api");
+  const setPenNames = vi.fn(async () => ({}));
+  Object.assign(api, { authorName: async () => ({ name: "Stephen King", sortAs: "King, Stephen", sortFrom: "guess", sameAs: null, alsoAs: ["Richard Bachman"] }), setPenNames });
+  const books = [book("a", { authors: ["Stephen King"] }), book("b", { authors: ["Richard Bachman"] })];
+  expect(await renameOn(books, "authors", "Stephen King", "Stephen E. King")).toBe(1);
+  expect(editDetails).toHaveBeenCalledWith(["a"], [{ field: "authors", value: '["Stephen E. King"]' }]);
+  expect(setPenNames).toHaveBeenCalledWith("Stephen King", []);
+  expect(setPenNames).toHaveBeenCalledWith("Stephen E. King", ["Richard Bachman"]);
+});
