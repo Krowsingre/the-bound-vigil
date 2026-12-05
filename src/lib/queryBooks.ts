@@ -1,6 +1,6 @@
 // The Library page's filtering, sorting and paging, done in the page itself.
 
-import type { BookPreview, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, Shelf, TagCount } from "../api/types";
+import type { BookPreview, FacetCounts, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, Shelf, TagCount } from "../api/types";
 import { firstLast, lastFirst } from "./authorNames";
 import { placeIn, placesOf } from "./details";
 
@@ -73,6 +73,7 @@ function excluded(b: BookPreview, x: LibraryExclude): boolean {
     any(b.narrators ?? [], x.narrators) ||
     any([b.series], x.series) ||
     any([b.language], x.languages) ||
+    (x.ratings ?? []).includes(starsOf(b)) ||
     (x.shelves ?? []).some((shelf) => onShelf(b, shelf))
   );
 }
@@ -108,6 +109,8 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (q.languages?.length && !q.languages.includes(b.language ?? "")) return false;
     if (q.downloadable && !b.inCloud) return false;
     if (q.hideRead && (b.status === "read" || b.status === "dropped")) return false;
+    if (q.onlyRead && !(b.status === "read" || b.status === "dropped")) return false;
+    if (q.ratings?.length && !q.ratings.includes(starsOf(b))) return false;
     if (q.pinned != null && !!b.pinnedAt !== q.pinned) return false;
     if (q.audioType && (b.audioType ?? "audiobook") !== q.audioType) return false;
     if (q.paired != null && !!b.paired !== q.paired) return false;
@@ -212,6 +215,27 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     languages: q.omitFacets ? [] : [...new Set(all.flatMap((b) => (b.language ? [b.language] : [])))].sort(),
     authors: !q.omitFacets && q.kind === "audiobooks" ? namesIn(all, (b) => b.authors) : [],
     narrators: !q.omitFacets && q.kind === "audiobooks" ? namesIn(all, (b) => b.narrators ?? []) : [],
+    ...(q.facetCounts ? { facetCounts: facetCounts(all.filter((b) => !q.audioType || (b.audioType ?? "audiobook") === q.audioType), q.kind === "audiobooks") } : {}),
+  };
+}
+
+/** A book's rating in whole stars, as the side filter lists it ("1" to "5", or "none"). */
+const starsOf = (b: BookPreview) => (b.rating == null ? "none" : String(Math.max(1, Math.min(5, Math.trunc(b.rating)))));
+
+/** The side filter's lists with how many books carry each name (facet_counts in browse.rs). */
+function facetCounts(all: BookPreview[], audio: boolean): FacetCounts {
+  const count = (names: (b: BookPreview) => (string | null | undefined)[]) =>
+    tagCounts(all.map((b) => ({ ...b, tags: [...new Set(names(b).filter((n): n is string => !!n?.trim()))] })));
+  const ratings = count((b) => [starsOf(b)]).sort((a, b) => (a.name === "none" ? 10 : 5 - Number(a.name)) - (b.name === "none" ? 10 : 5 - Number(b.name)));
+  return {
+    authors: count((b) => b.authors),
+    series: count((b) => [b.series]),
+    tags: count((b) => b.tags),
+    genres: count((b) => b.genres ?? []),
+    formats: count((b) => [b.format]),
+    languages: count((b) => [b.language]),
+    ratings,
+    narrators: audio ? count((b) => b.narrators ?? []) : [],
   };
 }
 

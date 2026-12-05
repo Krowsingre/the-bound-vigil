@@ -200,9 +200,12 @@ export function Audiobooks({
   };
   const deskFolded = desk && folded;
 
+  // On a computer the right side bar is the filter (embre, 5 December): no
+  // audiobook panel, and a click puts the audiobook in the player bar.
+  const sideFiltered = !narrow;
   return (
-    <div className={`audiobooks${desk ? " is-desk" : ""}${deskFolded ? " is-folded" : ""}`}>
-      <div className={`audiobooks-main${desk ? " page-scroll" : ""}`}>
+    <div className={`audiobooks${sideFiltered ? " is-filtered" : desk ? " is-desk" : ""}${deskFolded && !sideFiltered ? " is-folded" : ""}`}>
+      <div className={`audiobooks-main${desk && !sideFiltered ? " page-scroll" : ""}`}>
         <Library
           kind="audiobooks"
           onOpenSeries={onOpenSeries}
@@ -210,7 +213,7 @@ export function Audiobooks({
           onShowAllSeries={onShowAllSeries}
           restoreScroll={restoreScroll}
           onScrollRestored={onScrollRestored}
-          paired={(seriesBack && !onShowAllSeries) || pairing === "all" ? null : pairing === "paired"}
+          paired={sideFiltered || (seriesBack && !onShowAllSeries) || pairing === "all" ? null : pairing === "paired"}
           onPairing={(value) => choosePairing(value === null ? "all" : value ? "paired" : "alone")}
           switcher={!seriesBack && (
             <div className="segmented page-switch" role="group" aria-label="Audio type">
@@ -243,14 +246,14 @@ export function Audiobooks({
           onOpenCollection={onOpenCollection}
         />
       </div>
-      {deskFolded && (
+      {deskFolded && !sideFiltered && (
         <div className="audio-panel-rail">
           <button type="button" className="icon-btn" aria-label="Show the side bar" title="Show the side bar" onClick={() => fold(false)}>
             <Icon name="panelRight" size={18} />
           </button>
         </div>
       )}
-      {shown && (!narrow || sheet) && !deskFolded && (
+      {shown && !sideFiltered && (!narrow || sheet) && !deskFolded && (
         <>
           {narrow && <div className="audio-sheet-backdrop" aria-hidden onClick={() => setSheet(false)} />}
           <AudiobookPanel

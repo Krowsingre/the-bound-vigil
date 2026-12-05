@@ -113,10 +113,11 @@ pub fn books_from_hardcover(data: &Value, author: &str) -> Vec<WatchedBook> {
 fn one_per_title(lists: Vec<Vec<WatchedBook>>, author: &str) -> Vec<WatchedBook> {
     let mut found: Vec<WatchedBook> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
-    for book in lists.into_iter().flatten() {
-        if book.key.is_empty() || book.authors.is_empty() || !by(&book.authors, author) {
+    for mut book in lists.into_iter().flatten() {
+        if book.key.is_empty() || book.authors.is_empty() || !by(&book.authors, author) || not_one_book(&book.title) {
             continue;
         }
+        book.date = book.date.and_then(|d| real_date(&d));
         match at.get(&book.key) {
             None => {
                 at.insert(book.key.clone(), found.len());
@@ -144,7 +145,31 @@ fn one_per_title(lists: Vec<Vec<WatchedBook>>, author: &str) -> Vec<WatchedBook>
             }
         }
     }
+    // Hardcover keeps placeholder records for books it hasn't named yet
+    // (embre, 5 December: "Medieval England", dated 2200, was really The
+    // Frugal Wizard's Handbook for Surviving Medieval England): an undated
+    // title that is only the end of another title by the author is that book.
+    let keys: Vec<String> = found.iter().map(|b| b.key.clone()).collect();
+    found.retain(|b| b.date.is_some() || b.key.split(' ').count() < 2 || !keys.iter().any(|k| k != &b.key && k.ends_with(&format!(" {}", b.key))));
     found
+}
+
+/// A date sites write for a book they don't have one for yet is no date:
+/// 2100 or later (Hardcover's "2200-01-01"). A 1 January date is usually a
+/// guess at the year, so only the year is kept.
+fn real_date(date: &str) -> Option<String> {
+    let year: u32 = date.get(..4)?.parse().ok()?;
+    if year >= 2100 {
+        return None;
+    }
+    Some(if date.len() == 10 && date.ends_with("-01-01") { date[..4].to_string() } else { date.to_string() })
+}
+
+/// Whether a listing is a translation listed with its original title
+/// ("Elantris / Elantris (Spanish)") or a box set of books, not one book.
+fn not_one_book(title: &str) -> bool {
+    let t = title.to_lowercase();
+    t.contains(" / ") || ["box set", "boxed set", "boxset", "box-set", "collection set"].iter().any(|w| t.contains(w))
 }
 
 /// The answers of every source asked, as one list: an error only when none of them answered.
@@ -467,6 +492,24 @@ mod tests {
         assert_eq!(found[0].cover_url.as_deref(), Some("https://books.google.com/c.jpg"));
         assert_eq!(found[0].link.as_deref(), Some("https://books.google.com/a"));
         assert_eq!(found[2].date, None);
+    }
+
+    #[test]
+    fn placeholder_dates_and_titles_are_not_news() {
+        let data = json!({ "books": [
+            { "title": "The Frugal Wizard's Handbook for Surviving Medieval England", "release_date": "2023-07-11", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] },
+            { "title": "Medieval England", "release_date": "2200-01-01", "slug": "medieval-england-2200", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] },
+            { "title": "Untitled Stormlight Book", "release_date": "2031-01-01", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] },
+            { "title": "Elantris / Elantris (Spanish)", "release_date": "2026-11-01", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] },
+            { "title": "Mistborn Box Set", "release_date": "2026-11-01", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] },
+            { "title": "Isles of the Emberdark", "release_date": "2025-11-04", "contributions": [{ "author": { "name": "Brandon Sanderson" } }] }
+        ]});
+        let found = books_from_hardcover(&data, "Brandon Sanderson");
+        let titles: Vec<&str> = found.iter().map(|b| b.title.as_str()).collect();
+        assert_eq!(titles, ["The Frugal Wizard's Handbook for Surviving Medieval England", "Untitled Stormlight Book", "Isles of the Emberdark"]);
+        assert_eq!(found[1].date.as_deref(), Some("2031"));
+        assert_eq!(found[2].date.as_deref(), Some("2025-11-04"));
+        assert_eq!(real_date("2200-01-01"), None);
     }
 
     #[test]

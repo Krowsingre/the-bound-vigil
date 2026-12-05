@@ -28,6 +28,10 @@ export interface LibraryView {
   narrators: string[];
   /** Leaves out books marked read. Remembered, like sort and layout. */
   hideRead: boolean;
+  /** Only books marked finished: the Finished button's first state (embre, 5 December). */
+  onlyRead: boolean;
+  /** Books rated in any of these whole stars ("1" to "5", "none"). */
+  ratings: string[];
   /** Resonance's tab: always one kind of audio, Audiobooks to start (embre, 20 November). */
   audioType?: AudioType | null;
   /** Filters turned round (a second click): books with any of these are left out. */
@@ -42,7 +46,7 @@ export const PAGE_SIZE = 24;
 /** The shelves a book can be on (Filter's Shelf group). */
 export const SHELVES: Shelf[] = ["favorites", "want_to_read", "send_to_device", "in_progress", "read", "unread"];
 
-export const NO_EXCLUDE: LibraryExclude = { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [], shelves: [] };
+export const NO_EXCLUDE: LibraryExclude = { formats: [], tags: [], genres: [], authors: [], narrators: [], series: [], languages: [], ratings: [], shelves: [] };
 
 /** How many things are left out. */
 export const excludeCount = (x: LibraryExclude) => Object.values(x).reduce((n, list) => n + list.length, 0);
@@ -59,6 +63,8 @@ export const NO_FILTERS: Partial<LibraryView> = {
   series: [],
   narrators: [],
   hideRead: false,
+  onlyRead: false,
+  ratings: [],
   exclude: NO_EXCLUDE,
 };
 
@@ -96,7 +102,7 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
  * and the page start fresh.
  */
 export function initialView(kind: ItemKind = "books"): LibraryView {
-  const view: LibraryView = { tab: "all", sort: "recently_added", reverse: false, formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, exclude: NO_EXCLUDE, page: 0, layout: "grid", seriesGrouping: "individual" };
+  const view: LibraryView = { tab: "all", sort: "recently_added", reverse: false, formats: [], location: null, tags: [], genres: [], languages: [], downloadable: false, authors: [], series: [], narrators: [], hideRead: false, onlyRead: false, ratings: [], exclude: NO_EXCLUDE, page: 0, layout: "grid", seriesGrouping: "individual" };
   try {
     const saved = JSON.parse(localStorage.getItem(keyOf(kind)) ?? "{}") as Partial<Omit<LibraryView, "layout">> & { layout?: Layout | "series" };
     if (SORTS.some((s) => s.sort === saved.sort)) view.sort = saved.sort!;
@@ -105,6 +111,8 @@ export function initialView(kind: ItemKind = "books"): LibraryView {
     if (saved.layout === "series") view.seriesGrouping = "seriesFirst";
     else if (saved.seriesGrouping === "mixed" || saved.seriesGrouping === "seriesFirst") view.seriesGrouping = saved.seriesGrouping;
     view.hideRead = saved.hideRead === true;
+    view.onlyRead = saved.onlyRead === true && !view.hideRead;
+    view.ratings = strings(saved.ratings);
     view.formats = strings(saved.formats);
     view.tags = strings(saved.tags);
     view.genres = strings(saved.genres);
@@ -123,6 +131,7 @@ export function initialView(kind: ItemKind = "books"): LibraryView {
       narrators: strings(x.narrators),
       series: strings(x.series),
       languages: strings(x.languages),
+      ratings: strings(x.ratings),
       shelves: strings(x.shelves).filter((s): s is Shelf => SHELVES.includes(s as Shelf)),
     };
   } catch {
@@ -150,6 +159,8 @@ export function rememberView(view: LibraryView, kind: ItemKind = "books") {
         layout: view.layout,
         seriesGrouping: view.seriesGrouping,
         hideRead: view.hideRead,
+        onlyRead: view.onlyRead,
+        ratings: view.ratings,
         formats: view.formats,
         location: view.location,
         tags: view.tags,

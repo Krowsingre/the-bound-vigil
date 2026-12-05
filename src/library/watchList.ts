@@ -250,8 +250,23 @@ function write(key: string, value: unknown) {
   window.dispatchEvent(new Event(WATCH_CHANGED));
 }
 
-export const watchList = (): Watched[] => read<Watched[]>(LIST_KEY, []);
-export const watchNews = (): WatchNews[] => read<WatchNews[]>(NEWS_KEY, []);
+/**
+ * A date as saved, without sites' stand-ins (embre, 5 December): 2100 or
+ * later is a placeholder for "no date yet" (Hardcover's 2200-01-01), and a
+ * 1 January date is a guess at the year, so only the year is kept.
+ */
+export function realDate(date: string | null | undefined): string | null {
+  if (!date) return null;
+  if (Number(date.slice(0, 4)) >= 2100) return null;
+  return /^\d{4}-01-01$/.test(date) ? date.slice(0, 4) : date;
+}
+
+const placeholder = (date: string | null | undefined) => !!date && realDate(date) === null;
+
+export const watchList = (): Watched[] =>
+  read<Watched[]>(LIST_KEY, []).map((w) => (w.kind === "book" && w.date !== realDate(w.date) ? { ...w, date: realDate(w.date) } : w));
+// A placeholder record (Hardcover's "Medieval England", dated 2200) was never a book.
+export const watchNews = (): WatchNews[] => read<WatchNews[]>(NEWS_KEY, []).filter((n) => !placeholder(n.date)).map((n) => (n.date !== realDate(n.date) ? { ...n, date: realDate(n.date) } : n));
 export const ignoredBooks = (): IgnoredBook[] => read<IgnoredBook[]>(IGNORED_KEY, []);
 
 /** How many days back a first look reports books already out (Attunement › Watching). */
@@ -705,7 +720,8 @@ export function watchStatus(b: WatchedTitle, now = Date.now()): string {
 /** "Out now", "Coming 4 March 2027", "Coming March 2027" or "Coming 2027". */
 export function whenLine(n: Pick<WatchNews, "kind" | "date">): string {
   if (n.kind === "released") return "Out now";
-  if (!n.date) return "Announced";
+  // No date online: the same words as everywhere else (embre, 5 December).
+  if (!n.date) return "No date found";
   const parts = n.date.split("-");
   const when = new Date(dateStart(n.date));
   const opts: Intl.DateTimeFormatOptions =

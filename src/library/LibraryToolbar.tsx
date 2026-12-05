@@ -100,16 +100,6 @@ export function LibraryToolbar({
   const [opened, setOpened] = useState(readOpened);
   // Filter opens a panel at the right, like Compendium's, and the books beside it change as you choose (embre, 2 December).
   const [panel, setPanel] = useState(false);
-  // On a computer Filter shows a row of chips under the toolbar instead (embre chose the chips, 4 December).
-  const [chipsShown, setChipsShown] = useState(readChipsShown);
-  const showChips = (on: boolean) => {
-    setChipsShown(on);
-    try {
-      localStorage.setItem(CHIPS_KEY, on ? "1" : "0");
-    } catch {
-      // Remembering is only a convenience.
-    }
-  };
   // iPhone, portrait iPad and a Duo that's closed or upright: Covers is one on/off button.
   const phoneList = useNarrow(PHONE_LIST);
   const narrow = useNarrow();
@@ -252,37 +242,6 @@ export function LibraryToolbar({
     ]),
   ];
 
-  // The chips: one for each kind of filter, opening its own short menu, plus the on/off ones.
-  const listChip = (list: FilterList, name: string, values: { value: string; label: string }[], search = false): Chip | null => {
-    if (!values.length) return null;
-    const chosen = [...view[list].map((v) => values.find((x) => x.value === v)?.label ?? v), ...view.exclude[list].map((v) => `Not ${values.find((x) => x.value === v)?.label ?? v}`)];
-    return {
-      name,
-      chosen,
-      search,
-      entries: values.map(({ value, label }): MenuEntry => ({ id: value, label, checked: view[list].includes(value), excluded: view.exclude[list].includes(value), onSelect: () => toggleValue(list, value) })),
-      clear: () => onChange({ [list]: [], exclude: { ...view.exclude, [list]: [] }, page: 0 }),
-    };
-  };
-  const shelfEntries: MenuEntry[] = TABS.filter(({ tab }) => tab !== "send_to_device" || phoneChoiceShown()).map(({ tab }): MenuEntry => {
-    const hint = counts?.[COUNT_OF[tab]] !== undefined ? String(counts[COUNT_OF[tab]]) : undefined;
-    const shelf = SHELVES.find((s) => s === tab);
-    if (!shelf) return { label: tabName(tab), hint, checked: view.tab === tab && (tab !== "all" || !leftOut.length),
-      onSelect: () => onChange({ tab, exclude: { ...view.exclude, shelves: [] }, page: 0 }) };
-    return { label: tabName(tab), hint, checked: view.tab === tab, excluded: leftOut.includes(shelf), onSelect: () => cycleShelf(shelf) };
-  });
-  const chips: Chip[] = [
-    { name: "Shelf", chosen: [...(view.tab !== "all" ? [tabName(view.tab)] : []), ...leftOut.map((shelf) => `Not ${tabName(shelf)}`)], entries: shelfEntries,
-      clear: () => onChange({ tab: "all", exclude: { ...view.exclude, shelves: [] }, page: 0 }) },
-    listChip("formats", "Format", all("formats", formats).map((f) => ({ value: f, label: formatLabel(f) }))),
-    listChip("series", "Series", all("series", seriesNames).map((v) => ({ value: v, label: v })), true),
-    listChip("authors", "Author", all("authors", authors).map((v) => ({ value: v, label: personName(v) })), true),
-    listChip("narrators", "Narrator", all("narrators", narrators).map((v) => ({ value: v, label: personName(v) })), true),
-    listChip("genres", "Genre", all("genres", genres).map((v) => ({ value: v, label: v })), true),
-    listChip("tags", "Tags", all("tags", tags).map((v) => ({ value: v, label: v })), true),
-    listChip("languages", "Language", all("languages", languages).map((code) => ({ value: code, label: languageName(code) })).sort((a, b) => a.label.localeCompare(b.label))),
-  ].filter((chip): chip is Chip => !!chip);
-
   // Select goes straight into choosing, lit while on; pressing it again ends it.
   const selectButton = (className: string) => (
     <button
@@ -339,17 +298,18 @@ export function LibraryToolbar({
             }}
           />
         )}
-        <button
+        {/* On a computer the side filter replaces Filter (embre, 5 December); the phone keeps it. */}
+        {narrow && <button
           type="button"
-          className={`toolbar-button${filterBadge ? " is-on" : ""}${(narrow ? panel : chipsShown) ? " is-lit" : ""}`}
+          className={`toolbar-button${filterBadge ? " is-on" : ""}${panel ? " is-lit" : ""}`}
           aria-label="Filter"
           title="Filter"
-          aria-pressed={narrow ? panel : chipsShown}
-          onClick={() => (narrow ? setPanel(!panel) : showChips(!chipsShown))}
+          aria-pressed={panel}
+          onClick={() => setPanel(!panel)}
         >
           <Icon name="filter" size={16} />
           {filterBadge > 0 && <span className="tab-count num">{filterBadge}</span>}
-        </button>
+        </button>}
         {panel && narrow && <FilterPanel entries={filterItems} side={false} onClose={() => setPanel(false)} />}
         {view.tab !== "collections" && !headerSlot && selectButton("toolbar-button")}
         {view.tab !== "collections" && phoneList && (
@@ -371,8 +331,25 @@ export function LibraryToolbar({
           <>
 
             <span className="toolbar-divider" aria-hidden />
-            {/* A shelf other than everything is named here; it's chosen in Filter. */}
-            {(view.tab !== "all" || view.location === "on_device") && (
+            {/* On a computer: Downloaded and Finished, three states each, icons only (embre, 5 December). */}
+            {!narrow && (
+              <>
+                <StateButton
+                  state={view.location === "on_device" ? "only" : view.location === "cloud_only" ? "hide" : "off"}
+                  icons={{ only: "computer", hide: "cloud", off: "computer" }}
+                  titles={{ only: "Only downloaded", hide: "Only on the cloud", off: "Downloaded: no filter" }}
+                  onNext={(next) => onChange({ location: next === "only" ? "on_device" : next === "hide" ? "cloud_only" : null, page: 0 })}
+                />
+                <StateButton
+                  state={view.onlyRead ? "only" : view.hideRead ? "hide" : "off"}
+                  icons={{ only: "bookClosed", hide: "bookOpen", off: "bookClosed" }}
+                  titles={{ only: "Only finished", hide: "Finished hidden", off: "Finished: no filter" }}
+                  onNext={(next) => onChange({ onlyRead: next === "only", hideRead: next === "hide", page: 0 })}
+                />
+              </>
+            )}
+            {/* A shelf other than everything is named here on a phone; it's chosen in Filter. */}
+            {narrow && (view.tab !== "all" || view.location === "on_device") && (
               <span className="tabs-menu">
                 {tabName(view.tab)}
                 {view.location === "on_device" && " · Downloaded"}
@@ -418,85 +395,8 @@ export function LibraryToolbar({
           </>
         )}
       </div>
-      {!narrow && chipsShown && (
-        <div className="filter-chips" role="group" aria-label="Filters">
-          {chips.map((chip) => (
-            <FilterChip key={chip.name} chip={chip} />
-          ))}
-          <span className="filter-chips-divider" aria-hidden />
-          <button type="button" className={`filter-chip${view.hideRead ? " is-on" : ""}`} aria-pressed={view.hideRead}
-            onClick={() => onChange({ hideRead: !view.hideRead, page: 0 })}>
-            Hide finished
-          </button>
-          <button type="button" className={`filter-chip${view.location === "on_device" ? " is-on" : ""}`} aria-pressed={view.location === "on_device"}
-            onClick={() => onChange({ location: view.location === "on_device" ? null : "on_device", page: 0 })}>
-            Hide not on device
-          </button>
-          {onPairing && (
-            // Three clicks, like the rest: paired, then not paired, then either.
-            <button type="button" className={`filter-chip${paired !== null ? " is-on" : ""}`} aria-pressed={paired === null ? false : paired ? true : "mixed"}
-              onClick={() => onPairing(paired === null ? true : paired ? false : null)}>
-              {paired === false ? "Not paired" : "Paired"}
-            </button>
-          )}
-          {filterBadge > 0 && (
-            <button type="button" className="filter-chips-clear" onClick={clearFilters}>
-              Clear all
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
-}
-
-interface Chip {
-  name: string;
-  /** What's chosen in it, "Not …" for the ones left out. */
-  chosen: string[];
-  entries: MenuEntry[];
-  /** Long lists get a search box at the top of their menu. */
-  search?: boolean;
-  clear: () => void;
-}
-
-/** One filter chip: its menu, and while something's chosen, dark with a ✕ that clears it. */
-function FilterChip({ chip }: { chip: Chip }) {
-  const on = chip.chosen.length > 0;
-  const text = !on ? chip.name : chip.chosen.length === 1 ? `${chip.name}: ${chip.chosen[0]}` : `${chip.name}: ${chip.chosen.length}`;
-  return (
-    <span className={`filter-chip-wrap${on ? " is-on" : ""}`} title={on ? chip.chosen.join(" · ") : undefined}>
-      <Menu
-        label={chip.name}
-        align="start"
-        className="filter-chip"
-        menuClassName="filter-chip-menu"
-        searchLabel={chip.search && chip.entries.length > 8 ? `Find ${chip.name.toLowerCase()}…` : undefined}
-        trigger={
-          <>
-            <span className="filter-chip-text">{text}</span>
-            <Icon name="chevronDown" size={12} />
-          </>
-        }
-        items={() => chip.entries}
-      />
-      {on && (
-        <button type="button" className="filter-chip-clear" aria-label={`Clear ${chip.name}`} title={`Clear ${chip.name}`} onClick={chip.clear}>
-          <Icon name="close" size={12} />
-        </button>
-      )}
-    </span>
-  );
-}
-
-const CHIPS_KEY = "tbv.library.filterChips";
-/** The chips row is shown until it's turned off with Filter. */
-function readChipsShown(): boolean {
-  try {
-    return localStorage.getItem(CHIPS_KEY) !== "0";
-  } catch {
-    return true;
-  }
 }
 
 /** The page numbers beside the page mode button. The last numbers stay while they fold away. */
@@ -627,5 +527,33 @@ function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: b
       </div>
     </aside>,
     document.body,
+  );
+}
+
+type FilterState = "only" | "hide" | "off";
+
+/**
+ * One of the toolbar's three-state buttons (embre, 5 December): each click
+ * moves on, only these, then these hidden, then no filter. The icon and its
+ * colour say which: the accent colour, the highlight colour, or the plain one.
+ */
+function StateButton({ state, icons, titles, onNext }: {
+  state: FilterState;
+  icons: Record<FilterState, "computer" | "cloud" | "bookClosed" | "bookOpen">;
+  titles: Record<FilterState, string>;
+  onNext: (next: FilterState) => void;
+}) {
+  const next: FilterState = state === "only" ? "hide" : state === "hide" ? "off" : "only";
+  return (
+    <button
+      type="button"
+      className={`toolbar-button state-button is-${state}`}
+      aria-label={titles[state]}
+      title={titles[state]}
+      aria-pressed={state === "only" ? true : state === "hide" ? "mixed" : false}
+      onClick={() => onNext(next)}
+    >
+      <Icon name={icons[state]} size={17} />
+    </button>
   );
 }

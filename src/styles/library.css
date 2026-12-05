@@ -2671,3 +2671,152 @@ button.missing-cover:disabled {
 .library-toolbar.is-compact > .filter-chips {
   padding-top: 10px;
 }
+
+/* The side filter of the Archive and Resonance on a computer (embre, 5 December):
+   the books scroll in their own column and the filter stays put at the right. */
+.content:has(.side-filtered) {
+  overflow: hidden;
+}
+.audiobooks.is-filtered {
+  display: block;
+  height: 100%;
+}
+.audiobooks.is-filtered .audiobooks-main {
+  height: 100%;
+}
+.side-filtered {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+.side-filtered.is-folded {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.side-filtered-main {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.side-filter-rail {
+  display: flex;
+  justify-content: center;
+  padding-top: 14px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.side-filter-rail .icon-btn {
+  position: relative;
+}
+.side-filter-rail .tab-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+}
+.side-filter {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.side-filter-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 12px 10px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.side-filter-head .section-title {
+  flex: 1;
+}
+.side-filter-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 0 24px;
+  scrollbar-width: thin;
+}
+.side-filter-wait {
+  padding: 12px 18px;
+}
+.side-filter-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px 8px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 600 13px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.side-filter-heading:hover {
+  background: var(--surface-sunk);
+}
+.side-filter-heading > span:nth-child(2) {
+  flex: 1;
+}
+.side-filter-find {
+  margin: 2px 14px 6px 36px;
+}
+.side-filter-names {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+}
+.side-filter-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 14px 5px 14px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 400 13px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.side-filter-name:hover {
+  background: var(--surface-sunk);
+}
+.side-filter-mark {
+  display: inline-flex;
+  justify-content: center;
+  width: 14px;
+  flex: none;
+  margin-left: 8px;
+}
+.side-filter-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.side-filter-name.is-only {
+  color: var(--accent);
+  font-weight: 600;
+}
+.side-filter-name.is-not .side-filter-label {
+  text-decoration: line-through;
+  color: var(--text-muted, var(--muted));
+}
+.side-filter-name.is-not .side-filter-mark {
+  color: var(--highlight, #c9a227);
+}
+
+/* Downloaded and Finished: only (accent), hidden (highlight), no filter (plain). */
+.library-toolbar .state-button.is-only {
+  color: var(--accent);
+}
+.library-toolbar .state-button.is-hide {
+  color: var(--highlight, #c9a227);
+}
+.library-toolbar .state-button.is-off {
+  color: var(--text-muted, var(--muted));
+}

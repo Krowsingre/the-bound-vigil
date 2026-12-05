@@ -20,6 +20,20 @@ body {
   font: 14px/1.45 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  /* Any words can be selected and copied, Select all too (embre, 5 December);
+     only controls and things dragged stay unselectable, below. */
+  user-select: text;
+}
+
+button,
+[role="button"],
+[role="menu"],
+[role="menuitem"],
+[role="tab"],
+[draggable="true"],
+.context-menu,
+.menu {
+  -webkit-user-select: none;
   user-select: none;
 }
 

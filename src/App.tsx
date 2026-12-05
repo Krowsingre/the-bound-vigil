@@ -1128,7 +1128,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         />
       )}
       {!isWeb && !isHome && <LocalSendOffers />}
-      <PlayerBar onShowAudiobooks={() => navigate("audiobooks")} />
+      <PlayerBar onShowAudiobooks={() => navigate("audiobooks")} onReadAlong={(ebookId) => openBook(ebookId)} />
       <AddToCollectionHost onChanged={refresh} />
       <BookDialogsHost onChanged={refresh} />
       <CoverPreviewHost />

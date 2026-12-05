@@ -30,6 +30,7 @@ import { excludeCount, NO_FILTERS, PAGE_SIZE, type LibraryView } from "./library
 import { pageCount, Pagination } from "./Pagination";
 import { usePageFit } from "./pageFit";
 import { askHide } from "./hidden";
+import { SideFilter, sideFilterCount } from "./SideFilter";
 import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
 import { useAppSettings } from "../settings/appSettings";
 
@@ -201,6 +202,15 @@ export function Library({
   // On a phone there are no pages: more books load as the list nears its end.
   // A computer can ask for the same in Settings.
   const narrow = useNarrow();
+  const [sideFolded, setSideFolded] = useState(readSideFolded);
+  const foldSide = (folded: boolean) => {
+    setSideFolded(folded);
+    try {
+      localStorage.setItem(SIDE_FOLDED_KEY, folded ? "1" : "0");
+    } catch {
+      // Remembering is only a convenience.
+    }
+  };
   const { settings: { scrollLibrary, privacy }, change: changeSettings } = useAppSettings();
   const [pins, setPins] = useState<BookPreview[]>([]);
   const [pinnedSeries, setPinnedSeries] = useState<string[]>([]);
@@ -439,6 +449,8 @@ export function Library({
     series: view.series,
     narrators: view.narrators,
     hideRead: view.hideRead,
+    onlyRead: view.onlyRead,
+    ratings: view.ratings,
     exclude: view.exclude,
     kind,
     paired,
@@ -774,7 +786,7 @@ export function Library({
   }, [hasMore, later.length]);
   const counts = facets?.counts ?? null;
   const filtered =
-    view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || view.downloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || excludeCount(view.exclude) > 0;
+    view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || view.downloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || view.onlyRead || view.ratings.length > 0 || excludeCount(view.exclude) > 0;
   const selection: Selection | null = selected && {
     has: (id) => selected.has(id),
     toggle: (book, range) => {
@@ -1300,7 +1312,7 @@ export function Library({
     );
   }
 
-  return (
+  const page_ = (
     <div className="library" ref={libraryRoot}>
       <header className="library-head is-stacked">
         {seriesBack && <button type="button" className="back-link" onClick={seriesBack}><Icon name="chevronLeft" size={14} /> Back to {words.title}</button>}
@@ -1506,6 +1518,37 @@ export function Library({
       )}
     </div>
   );
+  // On a computer the Archive and Resonance have the side filter at the right
+  // (embre, 5 December); the books scroll beside it and it folds away.
+  const sided = !narrow && !seriesBack && !showPinned && view.tab !== "collections";
+  if (!sided) return page_;
+  const filtersOn = sideFilterCount(view);
+  return (
+    <div className={`side-filtered${sideFolded ? " is-folded" : ""}`}>
+      <div className="side-filtered-main page-scroll">{page_}</div>
+      {sideFolded ? (
+        <div className="side-filter-rail">
+          <button type="button" className="icon-btn" aria-label="Show the filter" title="Show the filter" onClick={() => foldSide(false)}>
+            <Icon name="panelRight" size={18} />
+            {filtersOn > 0 && <span className="tab-count num">{filtersOn}</span>}
+          </button>
+        </div>
+      ) : (
+        <SideFilter kind={kind} view={view} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} />
+      )}
+    </div>
+  );
+}
+
+const SIDE_FOLDED_KEY = "tbv.sideFilter.folded";
+
+/** Whether the side filter was folded away on this computer. */
+function readSideFolded(): boolean {
+  try {
+    return localStorage.getItem(SIDE_FOLDED_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 /** A book that can be downloaded here: only in the cloud, or its file gone from here. */

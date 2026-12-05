@@ -578,6 +578,12 @@ export interface LibraryQuery {
   series?: string[];
   /** Leaves out books marked read. */
   hideRead?: boolean;
+  /** Only books marked finished (the Finished button's first state). */
+  onlyRead?: boolean;
+  /** Books rated in any of these whole stars ("1" to "5"), or "none" for unrated. */
+  ratings?: string[];
+  /** Ask for the side filter's names with their book counts. */
+  facetCounts?: boolean;
   /** Books with any of these are left out. */
   exclude?: LibraryExclude;
   /** Only books, documents or audiobooks. Left out: all of them. */
@@ -612,8 +618,29 @@ export interface LibraryExclude {
   narrators: string[];
   series: string[];
   languages: string[];
+  /** Whole stars ("1" to "5", or "none") whose books are left out. */
+  ratings?: string[];
   /** Shelves whose books are left out (a shelf's second click in Filter). */
   shelves?: Shelf[];
+}
+
+/** One name in the side filter, with how many books carry it. */
+export interface FacetCount {
+  name: string;
+  count: number;
+}
+
+/** The side filter's lists (Archive and Resonance on a computer). */
+export interface FacetCounts {
+  authors: FacetCount[];
+  series: FacetCount[];
+  tags: FacetCount[];
+  genres: FacetCount[];
+  formats: FacetCount[];
+  languages: FacetCount[];
+  /** "5" to "1", then "none". */
+  ratings: FacetCount[];
+  narrators: FacetCount[];
 }
 
 export interface ShelfCounts {
@@ -660,6 +687,8 @@ export interface LibraryPage {
   /** For audiobooks: their authors and narrators, A to Z. */
   authors: string[];
   narrators: string[];
+  /** Asked for with `facetCounts`. */
+  facetCounts?: FacetCounts;
 }
 
 export type DetailFieldName =

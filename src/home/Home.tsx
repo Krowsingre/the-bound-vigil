@@ -5,6 +5,7 @@ import type { CollectionRef, HomeViewModel, SmartKind } from "../api/types";
 import { startupStep } from "../splash/startup";
 import { useToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
+import { SectionFold } from "./Section";
 import { greeting } from "../lib/format";
 import type { LibraryView } from "../library/libraryView";
 import type { Route } from "../shell/routes";
@@ -167,7 +168,7 @@ export function Home({
         {inProgress}
         {sigils}
         {/* Suggested reading with the Compendium, one row that folds (embre, 4 December). */}
-        <SanctumFold id="suggested" names={[{ name: "Suggested reading" }, { name: "Compendium" }]}>
+        <SanctumFold id="suggested">
           <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
           <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
         </SanctumFold>
@@ -175,13 +176,7 @@ export function Home({
             with the watch news (embre, 3 December); either one alone takes it all.
             It folds as one row too (embre, 4 December). */}
         {(missingCount > 0 || comingCount > 0) && (
-          <SanctumFold
-            id="news"
-            names={[
-              ...(missingCount ? [{ name: "Missing from your library", count: missingCount }] : []),
-              ...(comingCount ? [{ name: "Coming soon", count: comingCount }] : []),
-            ]}
-          >
+          <SanctumFold id="news">
             <div className="home-news-split">
               {seriesNews}
               <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
@@ -221,11 +216,11 @@ function foldsOpen(): Record<string, boolean> {
 }
 
 /**
- * One of Sanctum's rows on a computer, folded to a bar that names what's in it
- * until opened (embre, 4 December: closed at first). Open or closed is kept on
- * this computer.
+ * One of Sanctum's rows on a computer that folds (embre, 5 December: no bar
+ * above it): the cards' own titles fold it, and the cards in the row fold and
+ * open together. Open or closed is kept on this computer; closed at first.
  */
-function SanctumFold({ id, names, children }: { id: string; names: { name: string; count?: number }[]; children: ReactNode }) {
+function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
   const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);
   const toggle = () => {
     const next = !open;
@@ -236,25 +231,9 @@ function SanctumFold({ id, names, children }: { id: string; names: { name: strin
       // Not kept: it opens closed next time.
     }
   };
-  const bodyId = `sanctum-fold-${id}`;
   return (
-    <div className={`home-fold${open ? " is-open" : ""}`}>
-      <button type="button" className="home-fold-head" aria-expanded={open} aria-controls={bodyId} onClick={toggle} title={open ? "Fold this row" : "Show this row"}>
-        <Icon name="chevronRight" size={16} />
-        <span className="home-fold-names">
-          {names.map((n) => (
-            <span key={n.name} className="section-title">
-              {n.name}
-              {n.count !== undefined && <span className="home-fold-count">{n.count}</span>}
-            </span>
-          ))}
-        </span>
-      </button>
-      {open && (
-        <div id={bodyId} className="home-fold-body">
-          {children}
-        </div>
-      )}
-    </div>
+    <SectionFold.Provider value={{ open, toggle }}>
+      <div className={`home-fold-body${open ? " is-open" : " is-folded"}`}>{children}</div>
+    </SectionFold.Provider>
   );
 }

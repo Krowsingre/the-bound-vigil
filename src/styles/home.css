@@ -695,66 +695,6 @@
   grid-column: span 12;
 }
 
-/* Two of Sanctum's rows fold on a computer, closed at first (embre, 4 December):
-   Suggested reading with the Compendium, and Missing from your library with Coming
-   soon. The whole row folds; the bar says what's in it. */
-.home-desk > .home-fold {
-  grid-column: span 12;
-  min-width: 0;
-}
-
-.home-fold-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 12px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.home-fold-head > svg {
-  flex: none;
-  color: var(--text-muted);
-  transition: transform 160ms ease;
-}
-
-.home-fold.is-open .home-fold-head > svg {
-  transform: rotate(90deg);
-}
-
-.home-fold-names {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 18px;
-  min-width: 0;
-}
-
-.home-fold-count {
-  margin-left: 8px;
-  color: var(--text-muted);
-  font: 400 12px/1 var(--font-sans);
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-@media (hover: hover) {
-  .home-fold-head:hover {
-    background: var(--surface-raised, var(--surface));
-  }
-
-  .home-fold-head:hover > svg {
-    color: var(--text);
-  }
-}
-
 .home-fold-body {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
@@ -1244,7 +1184,7 @@
     order: 3;
   }
 
-  .home-desk > .home-fold {
+  .home-desk > .home-fold-body {
     order: 4;
   }
 
@@ -2114,3 +2054,39 @@
 .reading-goal.pace-ahead { --pace: var(--sync-ok); }
 .reading-goal.pace-behind { --pace: var(--sync-busy); }
 .reading-goal.pace-far { --pace: var(--danger); }
+
+/* Sanctum's folding rows (embre, 5 December): no bar above them; each card's
+   title folds the row, and both cards in it fold together. */
+.home-desk > .home-fold-body {
+  grid-column: span 12;
+  min-width: 0;
+  margin-top: 0;
+}
+.section-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.section-fold > svg {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 160ms ease;
+}
+.section-fold[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+@media (hover: hover) {
+  .section-fold:hover > svg {
+    color: var(--text);
+  }
+}
+.home-fold-body.is-folded .section {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}

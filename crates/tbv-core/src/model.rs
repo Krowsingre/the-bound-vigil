@@ -368,6 +368,15 @@ pub struct LibraryQuery {
     /// Leaves out books marked read (Filter › Hide finished books).
     #[serde(default)]
     pub hide_read: bool,
+    /// Only books marked finished (the Finished button's first state, embre 5 December).
+    #[serde(default)]
+    pub only_read: bool,
+    /// Books rated in any of these whole stars ("1" to "5"), or "none" for unrated.
+    #[serde(default)]
+    pub ratings: Vec<String>,
+    /// Ask for how many books carry each name in the side filter (Archive and Resonance).
+    #[serde(default)]
+    pub facet_counts: bool,
     /// Books to leave out: any with one of these, whatever else matches.
     #[serde(default)]
     pub exclude: LibraryExclude,
@@ -435,6 +444,8 @@ pub struct LibraryExclude {
     pub narrators: Vec<String>,
     pub series: Vec<String>,
     pub languages: Vec<String>,
+    /// Whole stars ("1" to "5", or "none") whose books are left out.
+    pub ratings: Vec<String>,
     /// Shelves whose books are left out (Filter, a shelf's second click).
     pub shelves: Vec<Shelf>,
 }
@@ -471,6 +482,33 @@ pub struct LibraryPage {
     /// For audiobooks: their authors and narrators, A to Z, for the filter menus.
     pub authors: Vec<String>,
     pub narrators: Vec<String>,
+    /// How many books carry each name, for the side filter: asked for with `facet_counts`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub facet_counts: Option<FacetCounts>,
+}
+
+/// One name in the side filter, with how many books carry it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FacetCount {
+    pub name: String,
+    pub count: u32,
+}
+
+/// The side filter's lists (embre, 5 December: a Calibre-like side bar of the
+/// books' own details): each name with how many books of this kind carry it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FacetCounts {
+    pub authors: Vec<FacetCount>,
+    pub series: Vec<FacetCount>,
+    pub tags: Vec<FacetCount>,
+    pub genres: Vec<FacetCount>,
+    pub formats: Vec<FacetCount>,
+    pub languages: Vec<FacetCount>,
+    /// "5" to "1", then "none".
+    pub ratings: Vec<FacetCount>,
+    pub narrators: Vec<FacetCount>,
 }
 
 /// This device's own settings. Not synced.
