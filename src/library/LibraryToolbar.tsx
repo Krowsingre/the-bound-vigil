@@ -337,8 +337,11 @@ export function LibraryToolbar({
       <div className="toolbar-controls" ref={controls}>
         {/* Sort, Filter and Select are one joined group, like the layout buttons; on a phone or a
             portrait iPad, Covers joins it as a fourth button (embre, 20 November). */}
-        <div className="toolbar-group" role="group" aria-label="Sort, filter and select">
+        {/* On a computer Downloaded and Finished join Sort in the one bar, as the layout
+            buttons are joined (embre, 5 December). */}
+        {(narrow || (view.tab !== "collections" && !tucked) || !headerSlot) && <div className="toolbar-group" role="group" aria-label="Sort, filter and select">
         {view.tab !== "collections" && !tucked && sortMenu("toolbar-button")}
+        {view.tab !== "collections" && !narrow && !tucked && stateButtons("toolbar-button")}
         {/* On a computer the side filter replaces Filter (embre, 5 December); the phone keeps it. */}
         {narrow && <button
           type="button"
@@ -366,14 +369,12 @@ export function LibraryToolbar({
             <Icon name="grid" size={16} />
           </button>
         )}
-        </div>
+        </div>}
         {view.tab === "collections" && <span className="tabs-menu">{tabName(view.tab)}</span>}
         {view.tab !== "collections" && (
           <>
 
             <span className="toolbar-divider" aria-hidden />
-            {/* On a computer: Downloaded and Finished, three states each, icons only (embre, 5 December). */}
-            {!narrow && !tucked && stateButtons("toolbar-button")}
             {/* A shelf other than everything is named here on a phone; it's chosen in Filter. */}
             {narrow && (view.tab !== "all" || view.location === "on_device") && (
               <span className="tabs-menu">

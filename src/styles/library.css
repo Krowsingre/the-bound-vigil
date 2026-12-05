@@ -2810,15 +2810,26 @@ button.missing-cover:disabled {
   color: var(--highlight, #c9a227);
 }
 
-/* Downloaded and Finished: only (accent), hidden (highlight), no filter (plain). */
-.state-button.is-only {
-  color: var(--accent);
+/* Downloaded and Finished: only (accent fill), hidden (highlight fill), no filter
+   (plain), filled like the lit layout button (embre, 5 December). The toolbar's own
+   button colours are more specific, so these name the toolbar and the top bar. */
+.library-toolbar.is-compact .toolbar-controls .toolbar-group .toolbar-button.state-button.is-only,
+.library-toolbar.is-compact .toolbar-controls .toolbar-group .toolbar-button.state-button.is-only:hover,
+.header-tucked .header-tool.state-button.is-only,
+.header-tucked .header-tool.state-button.is-only:hover {
+  background: var(--accent);
+  color: var(--accent-text);
 }
-.state-button.is-hide {
-  color: var(--highlight, #c9a227);
+.library-toolbar.is-compact .toolbar-controls .toolbar-group .toolbar-button.state-button.is-hide,
+.library-toolbar.is-compact .toolbar-controls .toolbar-group .toolbar-button.state-button.is-hide:hover,
+.header-tucked .header-tool.state-button.is-hide,
+.header-tucked .header-tool.state-button.is-hide:hover {
+  background: var(--highlight, color-mix(in srgb, var(--accent) 30%, var(--surface)));
+  color: var(--text);
 }
-.state-button.is-off {
-  color: var(--text-muted, var(--muted));
+.header-tucked .header-tool.state-button.is-only,
+.header-tucked .header-tool.state-button.is-hide {
+  border-color: transparent;
 }
 
 /* Sort, Downloaded and Finished, moved up beside Find alike while the toolbar is
@@ -2837,4 +2848,56 @@ button.missing-cover:disabled {
   display: block;
   width: 16px;
   height: 16px;
+}
+
+/* Up in the top bar the three stay joined as one bar too (embre, 5 December). */
+.header-tucked {
+  gap: 0;
+}
+.header-tucked .header-tool {
+  border-radius: 0;
+}
+.header-tucked > * + .header-tool,
+.header-tucked > * + * .header-tool {
+  margin-left: -1px;
+}
+.header-tucked > :first-child,
+.header-tucked > :first-child .header-tool,
+.header-tucked > .header-tool:first-child {
+  border-top-left-radius: 18px;
+  border-bottom-left-radius: 18px;
+}
+.header-tucked > .header-tool:last-child {
+  border-top-right-radius: 18px;
+  border-bottom-right-radius: 18px;
+}
+
+/* The side filter's letters (embre, 5 December): a list folds under the first
+   letter of its names, authors under their surname's. */
+.side-filter-letter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 14px 4px 30px;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: 600 12px var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+}
+.side-filter-letter:hover {
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+.side-filter-letter > span:nth-child(2) {
+  flex: 1;
+}
+.side-filter-name.is-lettered {
+  padding-left: 30px;
+}
+/* A chosen name no book has any more: still there to be turned off. */
+.side-filter-name.is-gone .side-filter-label {
+  font-style: italic;
 }

@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BookPreview, LibraryPage, LibraryQuery } from "../api/types";
+import { ContextMenuHost } from "../components/ContextMenu";
 import { ToastProvider } from "../components/Toast";
 import { queryBooks } from "../lib/queryBooks";
 import { Library } from "./Library";
@@ -13,6 +14,7 @@ const removeDownload = vi.fn<(id: string) => Promise<void>>(async () => {});
 const getCollection = vi.fn();
 const archiveSeriesPins = vi.fn<() => Promise<string[]>>(async () => []);
 const setBookStatus = vi.fn<(id: string, status: string) => Promise<void>>(async () => {});
+const editDetails = vi.fn(async (_ids: string[], _changes: unknown[]) => {});
 vi.mock("../api", () => ({
   isApp: false,
   isWeb: false,
@@ -31,6 +33,7 @@ vi.mock("../api", () => ({
     setBookStatus: (id: string, status: string) => setBookStatus(id, status),
     archiveSeriesPins: () => archiveSeriesPins(),
     coverUrl: () => "",
+    editDetails: (ids: string[], changes: unknown[]) => editDetails(ids, changes),
   },
 }));
 
@@ -138,6 +141,8 @@ test("the side filter lists names with counts, and a name takes three clicks", a
     facetCounts: query?.facetCounts ? { authors: [{ name: "Ann Leckie", count: 3 }], series: [], tags: [], genres: [], formats: [], languages: [], ratings: [{ name: "5", count: 2 }, { name: "none", count: 1 }], narrators: [] } : undefined,
   }));
   const onChange = renderLibrary({ view: { ...view, exclude: { ...view.exclude, ratings: [] } } });
+  // Authors fold under their surname's letter (embre, 5 December): L for Leckie.
+  fireEvent.click(await screen.findByRole("button", { name: /^L\s*1$/ }));
   const author = await screen.findByRole("button", { name: /Ann Leckie\s*3/ });
   fireEvent.click(author);
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ authors: ["Ann Leckie"] }));
@@ -356,7 +361,7 @@ test("the book menu can add a favourite", async () => {
   expect(setFavorite).toHaveBeenCalledWith("sha256:7", true);
 });
 
-test("series stacks count the whole series and apply combined filters to the same book", () => {
+test("with a filter on, a series stack counts only its matching books (embre, 5 December)", () => {
   const books = [
     book(1, { series: "Shared series", status: "read" }),
     book(2, { series: "Shared series", availability: "cloud" }),
@@ -365,7 +370,7 @@ test("series stacks count the whole series and apply combined filters to the sam
   const query: LibraryQuery = { kind: "books", shelf: "all", sort: "title", search: null, formats: [], location: null, hideRead: true, groupSeries: true, page: 0, pageSize: 24 };
   const page = queryBooks(books, query, 0);
   expect(page.books.map(({ id }) => id)).toEqual([books[1].id]);
-  expect(page.seriesCounts?.[books[1].id]).toBe(3);
+  expect(page.seriesCounts?.[books[1].id]).toBe(1);
   expect(queryBooks(books, { ...query, location: "on_device" }, 0).total).toBe(0);
 });
 
@@ -533,4 +538,27 @@ test("a new filter never shows the books asked for under the old one", async () 
   await waitFor(() => expect(screen.queryByRole("button", { name: "More for Book 9" })).toBeNull());
   release(page([book(1)]));
   expect(await screen.findByRole("button", { name: "More for Book 1" })).toBeInTheDocument();
+});
+
+test("the side filter keeps a chosen name no book has any more, and right-click renames a name on every book", async () => {
+  getLibrary.mockImplementation(async (query) => ({
+    books: query?.authors?.includes("Jaz Primo") ? [book(1, { authors: ["Jaz Primo", "Ann Leckie"] }), book(2, { authors: ["Jaz Primo"] })] : [book(1)],
+    total: query?.authors?.includes("Jaz Primo") ? 2 : 1, page: 0, pageSize: query?.pageSize ?? 24, counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [],
+    facetCounts: query?.facetCounts ? { authors: [{ name: "Jaz Primo", count: 2, sort: "Primo, Jaz" }], series: [], tags: [], genres: [], formats: [], languages: [], ratings: [], narrators: [] } : undefined,
+  }));
+  renderLibrary({ view: { ...view, authors: ["Old Name"] } });
+  // "Old Name" was renamed away: still listed (at 0) so it can be turned off.
+  fireEvent.click(await screen.findByRole("button", { name: /^N\s*1\s*1$/ }));
+  expect(screen.getByRole("button", { name: /Old Name\s*0/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^P\s*1$/ }));
+  render(<ContextMenuHost />);
+  fireEvent.contextMenu(screen.getByRole("button", { name: /Jaz Primo\s*2/ }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "New name" }), { target: { value: "Jasper Primo" } });
+  fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+  await waitFor(() => expect(editDetails).toHaveBeenCalledTimes(2));
+  expect(editDetails).toHaveBeenCalledWith(["sha256:1"], [{ field: "authors", value: '["Jasper Primo","Ann Leckie"]' }]);
+  expect(editDetails).toHaveBeenCalledWith(["sha256:2"], [{ field: "authors", value: '["Jasper Primo"]' }]);
+  expect(await screen.findByText(/Renamed “Jaz Primo” to “Jasper Primo” on 2 books/)).toBeInTheDocument();
+  localStorage.clear();
 });
