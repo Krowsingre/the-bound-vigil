@@ -242,6 +242,63 @@ export function LibraryToolbar({
     ]),
   ];
 
+  // Sort, and on a computer Downloaded and Finished: when the toolbar scrolls out of
+  // view they move up beside Find alike, and come back with it (embre, 5 December).
+  const sortMenu = (className: string) => (
+          <Menu
+            label={`Sort by ${sortLabel}${view.reverse ? ", reversed" : ""}`}
+            className={className}
+            trigger={
+              <>
+                <SortIcon reversed={view.reverse} className="toolbar-icon" />
+                <Icon name="chevronDown" size={12} className="toolbar-chevron" />
+              </>
+            }
+            items={() => {
+              // Choosing the sort that's on turns it round (embre, 4 December).
+              const options = SORTS.map((entry) => ({ value: entry.sort, label: entry.label }));
+              const pick = (sort: SortOrder, reverse: boolean) => onChange({ sort, reverse });
+              const more = SORTS.slice(5).some((entry) => entry.sort === view.sort);
+              return [
+                ...sortEntries(options.slice(0, 5), view.sort, view.reverse, pick),
+                { label: "More sort options", hint: more ? `${sortLabel}${view.reverse ? ", reversed" : ""}` : undefined,
+                  submenu: sortEntries(options.slice(5), view.sort, view.reverse, pick) },
+              ];
+            }}
+          />
+  );
+  const stateButtons = (base: string) => (
+              <>
+                <StateButton
+                  base={base}
+                  state={view.location === "on_device" ? "only" : view.location === "cloud_only" ? "hide" : "off"}
+                  icons={{ only: "computer", hide: "cloud", off: "computer" }}
+                  titles={{ only: "Only downloaded", hide: "Only on the cloud", off: "Downloaded: no filter" }}
+                  onNext={(next) => onChange({ location: next === "only" ? "on_device" : next === "hide" ? "cloud_only" : null, page: 0 })}
+                />
+                <StateButton
+                  base={base}
+                  state={view.onlyRead ? "only" : view.hideRead ? "hide" : "off"}
+                  icons={{ only: "bookClosed", hide: "bookOpen", off: "bookClosed" }}
+                  titles={{ only: "Only finished", hide: "Finished hidden", off: "Finished: no filter" }}
+                  onNext={(next) => onChange({ onlyRead: next === "only", hideRead: next === "hide", page: 0 })}
+                />
+              </>
+  );
+  const controls = useRef<HTMLDivElement>(null);
+  const [tucked, setTucked] = useState(false);
+  const canTuck = !!headerSlot && !narrow && view.tab !== "collections";
+  useEffect(() => {
+    const element = controls.current;
+    if (!canTuck || !element || typeof IntersectionObserver === "undefined") {
+      setTucked(false);
+      return;
+    }
+    const watch = new IntersectionObserver(([entry]) => setTucked(!entry.isIntersecting));
+    watch.observe(element);
+    return () => watch.disconnect();
+  }, [canTuck]);
+
   // Select goes straight into choosing, lit while on; pressing it again ends it.
   const selectButton = (className: string) => (
     <button
@@ -268,36 +325,20 @@ export function LibraryToolbar({
               Find alike
             </button>
           )}
+          {tucked && (
+            <div className="header-tucked">
+              {sortMenu("header-tool")}
+              {stateButtons("header-tool")}
+            </div>
+          )}
         </div>,
         headerSlot,
       )}
-      <div className="toolbar-controls">
+      <div className="toolbar-controls" ref={controls}>
         {/* Sort, Filter and Select are one joined group, like the layout buttons; on a phone or a
             portrait iPad, Covers joins it as a fourth button (embre, 20 November). */}
         <div className="toolbar-group" role="group" aria-label="Sort, filter and select">
-        {view.tab !== "collections" && (
-          <Menu
-            label={`Sort by ${sortLabel}${view.reverse ? ", reversed" : ""}`}
-            className="toolbar-button"
-            trigger={
-              <>
-                <SortIcon reversed={view.reverse} className="toolbar-icon" />
-                <Icon name="chevronDown" size={12} className="toolbar-chevron" />
-              </>
-            }
-            items={() => {
-              // Choosing the sort that's on turns it round (embre, 4 December).
-              const options = SORTS.map((entry) => ({ value: entry.sort, label: entry.label }));
-              const pick = (sort: SortOrder, reverse: boolean) => onChange({ sort, reverse });
-              const more = SORTS.slice(5).some((entry) => entry.sort === view.sort);
-              return [
-                ...sortEntries(options.slice(0, 5), view.sort, view.reverse, pick),
-                { label: "More sort options", hint: more ? `${sortLabel}${view.reverse ? ", reversed" : ""}` : undefined,
-                  submenu: sortEntries(options.slice(5), view.sort, view.reverse, pick) },
-              ];
-            }}
-          />
-        )}
+        {view.tab !== "collections" && !tucked && sortMenu("toolbar-button")}
         {/* On a computer the side filter replaces Filter (embre, 5 December); the phone keeps it. */}
         {narrow && <button
           type="button"
@@ -332,22 +373,7 @@ export function LibraryToolbar({
 
             <span className="toolbar-divider" aria-hidden />
             {/* On a computer: Downloaded and Finished, three states each, icons only (embre, 5 December). */}
-            {!narrow && (
-              <>
-                <StateButton
-                  state={view.location === "on_device" ? "only" : view.location === "cloud_only" ? "hide" : "off"}
-                  icons={{ only: "computer", hide: "cloud", off: "computer" }}
-                  titles={{ only: "Only downloaded", hide: "Only on the cloud", off: "Downloaded: no filter" }}
-                  onNext={(next) => onChange({ location: next === "only" ? "on_device" : next === "hide" ? "cloud_only" : null, page: 0 })}
-                />
-                <StateButton
-                  state={view.onlyRead ? "only" : view.hideRead ? "hide" : "off"}
-                  icons={{ only: "bookClosed", hide: "bookOpen", off: "bookClosed" }}
-                  titles={{ only: "Only finished", hide: "Finished hidden", off: "Finished: no filter" }}
-                  onNext={(next) => onChange({ onlyRead: next === "only", hideRead: next === "hide", page: 0 })}
-                />
-              </>
-            )}
+            {!narrow && !tucked && stateButtons("toolbar-button")}
             {/* A shelf other than everything is named here on a phone; it's chosen in Filter. */}
             {narrow && (view.tab !== "all" || view.location === "on_device") && (
               <span className="tabs-menu">
@@ -537,7 +563,8 @@ type FilterState = "only" | "hide" | "off";
  * moves on, only these, then these hidden, then no filter. The icon and its
  * colour say which: the accent colour, the highlight colour, or the plain one.
  */
-function StateButton({ state, icons, titles, onNext }: {
+function StateButton({ base, state, icons, titles, onNext }: {
+  base: string;
   state: FilterState;
   icons: Record<FilterState, "computer" | "cloud" | "bookClosed" | "bookOpen">;
   titles: Record<FilterState, string>;
@@ -547,7 +574,7 @@ function StateButton({ state, icons, titles, onNext }: {
   return (
     <button
       type="button"
-      className={`toolbar-button state-button is-${state}`}
+      className={`${base} state-button is-${state}`}
       aria-label={titles[state]}
       title={titles[state]}
       aria-pressed={state === "only" ? true : state === "hide" ? "mixed" : false}

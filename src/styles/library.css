@@ -2811,12 +2811,30 @@ button.missing-cover:disabled {
 }
 
 /* Downloaded and Finished: only (accent), hidden (highlight), no filter (plain). */
-.library-toolbar .state-button.is-only {
+.state-button.is-only {
   color: var(--accent);
 }
-.library-toolbar .state-button.is-hide {
+.state-button.is-hide {
   color: var(--highlight, #c9a227);
 }
-.library-toolbar .state-button.is-off {
+.state-button.is-off {
   color: var(--text-muted, var(--muted));
+}
+
+/* Sort, Downloaded and Finished, moved up beside Find alike while the toolbar is
+   scrolled out of view (embre, 5 December). */
+.header-tucked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.header-tucked .header-tool.state-button,
+.header-tucked .header-tool:first-child {
+  min-width: 36px;
+  padding: 0 10px;
+}
+.header-tucked .toolbar-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
 }

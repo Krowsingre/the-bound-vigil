@@ -199,8 +199,9 @@ test("Pinned's Select all takes a pinned series as the shelf shows it", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
   expect(await screen.findByText("1 chosen")).toBeInTheDocument();
-  // The series' books come from the shelf showing, not the whole library.
-  expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ series: ["Saga"], shelf: "in_progress", groupSeries: false }));
+  // The series' books come from the shelf showing: on a computer always the whole
+  // library, since a shelf kept from before the side filter no longer applies there.
+  expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ series: ["Saga"], shelf: "all", groupSeries: false }));
 });
 
 test("chosen pinned books keep up with changes, so the right actions stay open", async () => {

@@ -709,7 +709,12 @@ impl Library {
             "SELECT MIN(t.tag), COUNT(DISTINCT t.book_id) FROM book_tags t WHERE t.removed_at IS NULL AND t.book_id IN (SELECT b.id {BOOK_FROM}{only}) \
              GROUP BY lower(trim(t.tag)) ORDER BY lower(trim(t.tag))"
         ))?;
-        let formats = counted(format!("SELECT lower(b.format), COUNT(*) {BOOK_FROM}{only} GROUP BY lower(b.format) ORDER BY lower(b.format)"))?;
+        // A book counts under every format it has, its other copies' too (as the format filter matches them).
+        let formats = counted(format!(
+            "SELECT f, COUNT(DISTINCT id) FROM (SELECT b.id AS id, lower(b.format) AS f {BOOK_FROM}{only} \
+             UNION ALL SELECT c.same_as, lower(c.format) FROM books c WHERE c.deleted_at IS NULL AND c.same_as IN (SELECT b.id {BOOK_FROM}{only}) \
+             ) GROUP BY f ORDER BY f"
+        ))?;
         let languages = counted(format!(
             "SELECT tbv_language({LANGUAGE}) AS l, COUNT(*) {BOOK_FROM}{only} AND l IS NOT NULL GROUP BY l ORDER BY l"
         ))?;
@@ -1182,7 +1187,10 @@ mod tests {
         let (dir, mut library) = open_temp_library();
         let a = add(&mut library, dir.path(), "Dracula", "Bram Stoker");
         let b = add(&mut library, dir.path(), "Carmilla", "Sheridan Le Fanu");
-        add(&mut library, dir.path(), "Emma", "Jane Austen");
+        let emma = add(&mut library, dir.path(), "Emma", "Jane Austen");
+        // Emma's other copy, a MOBI: counted under MOBI too.
+        let copy = add(&mut library, dir.path(), "Emma Copy", "Jane Austen");
+        library.conn.execute("UPDATE books SET format = 'mobi', same_as = ?1 WHERE id = ?2", rusqlite::params![emma, copy]).unwrap();
         library.add_tag(&[a.clone(), b.clone()], "Gothic").unwrap();
         library.set_status(&a, ReadStatus::Read).unwrap();
         library.set_rating(&a, Some(4.5)).unwrap();
@@ -1203,6 +1211,7 @@ mod tests {
         assert_eq!(counts.ratings.iter().map(|r| (r.name.as_str(), r.count)).collect::<Vec<_>>(), [("4", 1), ("2", 1), ("none", 1)]);
         assert_eq!(counts.authors.len(), 3);
         assert!(counts.formats.iter().any(|f| f.name == "epub" && f.count == 3));
+        assert!(counts.formats.iter().any(|f| f.name == "mobi" && f.count == 1), "{:?}", counts.formats);
         let page = library.library_page(&query(|q| q.facet_counts = true)).unwrap();
         assert!(page.facet_counts.is_some());
     }

@@ -383,7 +383,12 @@ export function Library({
     [toast, onOpenBook],
   );
 
-  const shelf = view.tab === "collections" ? "all" : view.tab;
+  // On a computer the side filter and the Downloaded / Finished buttons are the
+  // only filters, so a shelf, shelf exclusion or Downloadable kept from before
+  // 0.243 (which nothing there shows) doesn't apply.
+  const shelf = view.tab === "collections" || !narrow ? "all" : view.tab;
+  const exclude = narrow ? view.exclude : { ...view.exclude, shelves: [] };
+  const onlyDownloadable = narrow && view.downloadable;
   // iPhone, portrait iPad and an upright Duo: covers, or the list of names (embre, 20 November).
   const phoneList = useNarrow(PHONE_LIST);
   const Layout = phoneList && view.layout !== "grid" ? PhoneList : { grid: BookGrid, list: BookList, compact: BookTable }[view.layout];
@@ -444,14 +449,14 @@ export function Library({
     tags: view.tags,
     genres: view.genres,
     languages: view.languages,
-    downloadable: view.downloadable,
+    downloadable: onlyDownloadable,
     authors: view.authors,
     series: view.series,
     narrators: view.narrators,
     hideRead: view.hideRead,
     onlyRead: view.onlyRead,
     ratings: view.ratings,
-    exclude: view.exclude,
+    exclude,
     kind,
     paired,
     audioType: view.audioType,
@@ -786,7 +791,7 @@ export function Library({
   }, [hasMore, later.length]);
   const counts = facets?.counts ?? null;
   const filtered =
-    view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || view.downloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || view.onlyRead || view.ratings.length > 0 || excludeCount(view.exclude) > 0;
+    view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || onlyDownloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || view.onlyRead || view.ratings.length > 0 || excludeCount(exclude) > 0;
   const selection: Selection | null = selected && {
     has: (id) => selected.has(id),
     toggle: (book, range) => {
