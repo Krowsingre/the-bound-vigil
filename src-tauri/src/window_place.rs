@@ -130,7 +130,16 @@ pub fn note(window: &tauri::Window) {
         return;
     };
     let mut latest = LATEST.lock().unwrap_or_else(|e| e.into_inner());
-    let place = if maximized {
+    // Maximised, Windows still knows the size and place it goes back to, and
+    // moves that along when the window goes to another screen (Win+Shift+Arrow),
+    // so it opens on that screen next time (embre, 6 December).
+    #[cfg(windows)]
+    let restored = maximized.then(|| restored_place(window)).flatten();
+    #[cfg(not(windows))]
+    let restored: Option<Place> = None;
+    let place = if let Some(p) = restored {
+        p
+    } else if maximized {
         // Only that it's maximised: the normal size stays what it was.
         match *latest {
             Some(p) => Place {
@@ -172,6 +181,45 @@ pub fn note(window: &tauri::Window) {
         WAITING.store(false, Ordering::SeqCst);
         keep(&app);
     });
+}
+
+/// The size and place a maximised window goes back to, as Windows keeps it.
+/// Windows gives it relative to the working area of the screen it's on, so
+/// that screen's taskbar offset is added back.
+#[cfg(windows)]
+fn restored_place(window: &tauri::Window) -> Option<Place> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowPlacement, WINDOWPLACEMENT};
+    let hwnd = HWND(window.hwnd().ok()?.0 as _);
+    let mut placement = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: the window handle is alive (the window is), and the struct is one Windows fills in.
+    unsafe { GetWindowPlacement(hwnd, &mut placement) }.ok()?;
+    let monitor = window.current_monitor().ok()??;
+    let (screen, work) = (monitor.position(), monitor.work_area().position);
+    let scale = window.scale_factor().ok()?;
+    let r = placement.rcNormalPosition;
+    let (width, height) = (f64::from(r.right - r.left), f64::from(r.bottom - r.top));
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let (x, y) = (f64::from(r.left + work.x - screen.x), f64::from(r.top + work.y - screen.y));
+    Some(Place { x: x / scale, y: y / scale, width: width / scale, height: height / scale, maximized: true })
+}
+
+/// The working area (position, size; logical) of the screen the window was
+/// last on, if it's still there: the splash card opens on it (embre, 6 December).
+pub fn last_screen(app: &AppHandle) -> Option<((f64, f64), (f64, f64))> {
+    let place = saved(app)?;
+    let (cx, cy) = (place.x + place.width.min(200.0) / 2.0, place.y + 10.0);
+    app.available_monitors().ok()?.iter().map(work_area).find(|((ax, ay), (aw, ah))| cx >= *ax && cx < ax + aw && cy >= *ay && cy < ay + ah)
+}
+
+/// A screen's working area (without the taskbar), in logical pixels.
+pub fn work_area(m: &tauri::Monitor) -> ((f64, f64), (f64, f64)) {
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    let (at, size) = (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale));
+    ((at.x, at.y), (size.width, size.height))
 }
 
 /// Writes the latest place to disk.

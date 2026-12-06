@@ -51,15 +51,14 @@ pub fn open(app: &tauri::App) -> tauri::Result<()> {
     let config = app.config().app.windows.iter().find(|w| w.label == "main").cloned().ok_or(tauri::Error::WindowNotFound)?;
     #[cfg(desktop)]
     {
-        // As much room round the card as the screen allows.
-        let (width, height) = app
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .map(|m| m.work_area().size.to_logical::<f64>(m.scale_factor()))
-            .map(|area| ((CARD.0 + 2.0 * ROOM).min(area.width), (CARD.1 + 2.0 * ROOM).min(area.height)))
+        // The card opens on the screen TBV was last on (embre, 6 December),
+        // with as much room round it as that screen allows.
+        let screen = crate::window_place::last_screen(app.handle())
+            .or_else(|| app.primary_monitor().ok().flatten().as_ref().map(crate::window_place::work_area));
+        let (width, height) = screen
+            .map(|(_, (w, h))| ((CARD.0 + 2.0 * ROOM).min(w), (CARD.1 + 2.0 * ROOM).min(h)))
             .unwrap_or((CARD.0 + 36.0, CARD.1 + 36.0));
-        let card = build_card(app.handle(), width, height)?;
+        let card = build_card(app.handle(), width, height, screen)?;
         let main = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.visible(false);
         // The Mac keeps its own window buttons, over the top of the sidebar.
         #[cfg(target_os = "macos")]
@@ -69,12 +68,7 @@ pub fn open(app: &tauri::App) -> tauri::Result<()> {
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
         // Every screen's working area (without the taskbar), the card's first.
-        let logical = |m: &tauri::Monitor| {
-            let scale = m.scale_factor();
-            let area = m.work_area();
-            let (at, size) = (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale));
-            ((at.x, at.y), (size.width, size.height))
-        };
+        let logical = crate::window_place::work_area;
         let first = card.current_monitor().ok().flatten().or_else(|| app.primary_monitor().ok().flatten());
         let mut areas: Vec<_> = first.iter().map(logical).collect();
         let lead = areas.first().copied();
@@ -122,13 +116,14 @@ pub fn open(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
-/// The splash card's window, the size given (with room round it for its specks).
+/// The splash card's window, the size given (with room round it for its
+/// specks), centred on the screen given (its working area), else the main one.
 #[cfg(desktop)]
-fn build_card(app: &AppHandle, width: f64, height: f64) -> tauri::Result<tauri::WebviewWindow> {
+fn build_card(app: &AppHandle, width: f64, height: f64, screen: Option<((f64, f64), (f64, f64))>) -> tauri::Result<tauri::WebviewWindow> {
     let card = tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("splash.html".into()))
         .title("The Bound Vigil")
-        .inner_size(width, height)
-        .center()
+        .inner_size(width, height);
+    let card = centred(card, (width, height), screen)
         .resizable(false)
         .maximizable(false)
         .decorations(false)
@@ -140,9 +135,53 @@ fn build_card(app: &AppHandle, width: f64, height: f64) -> tauri::Result<tauri::
     #[cfg(target_os = "macos")]
     let card = {
         let _ = (width, height);
-        card.inner_size(CARD.0, CARD.1).center().background_color(tauri::window::Color(11, 12, 14, 255))
+        centred(card.inner_size(CARD.0, CARD.1), CARD, screen).background_color(tauri::window::Color(11, 12, 14, 255))
     };
-    card.build()
+    let card = card.build()?;
+    to_front(&card);
+    Ok(card)
+}
+
+/// Centres a window of the size given on the screen given (its working area), else on the main screen.
+#[cfg(desktop)]
+fn centred<'a, R: tauri::Runtime, M: Manager<R>>(
+    builder: tauri::WebviewWindowBuilder<'a, R, M>,
+    (w, h): (f64, f64),
+    screen: Option<((f64, f64), (f64, f64))>,
+) -> tauri::WebviewWindowBuilder<'a, R, M> {
+    match screen {
+        Some(((ax, ay), (aw, ah))) => builder.position(ax + (aw - w).max(0.0) / 2.0, ay + (ah - h).max(0.0) / 2.0),
+        None => builder.center(),
+    }
+}
+
+/// Brings the card in front of other windows once as it opens, without
+/// keeping it there (embre, 6 December): on for a moment and straight off
+/// again, which is how Windows lets a window just started come to the front.
+#[cfg(desktop)]
+fn to_front(card: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        let _ = card.set_always_on_top(true);
+        let _ = card.set_always_on_top(false);
+    }
+    let _ = card.set_focus();
+}
+
+/// Ties the card to the main window, as a dialog is to its app: it stays in
+/// front of TBV's window while that draws behind it, but other apps can still
+/// go over it (embre, 6 December). None takes the tie off again.
+#[cfg(windows)]
+fn tie_to(card: &tauri::WebviewWindow, main: Option<&tauri::WebviewWindow>) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowLongPtrW, GWLP_HWNDPARENT};
+    let Ok(hwnd) = card.hwnd() else { return };
+    let owner = main.and_then(|m| m.hwnd().ok()).map_or(0, |h| h.0 as isize);
+    // SAFETY: the card's window handle is alive (the card is), and the owner
+    // is the main window's live handle or none.
+    unsafe {
+        let _ = SetWindowLongPtrW(HWND(hwnd.0 as _), GWLP_HWNDPARENT, owner);
+    }
 }
 
 /// Updating: the splash card comes back in place of the window, and says how
@@ -154,7 +193,9 @@ pub fn show_for_update(app: &AppHandle) -> bool {
     if app.get_webview_window(LABEL).is_some() {
         return false;
     }
-    let made = build_card(app, CARD.0 + 36.0, CARD.1 + 36.0).is_ok();
+    // On the screen the window is on.
+    let screen = app.get_webview_window("main").and_then(|m| m.current_monitor().ok().flatten()).as_ref().map(crate::window_place::work_area);
+    let made = build_card(app, CARD.0 + 36.0, CARD.1 + 36.0, screen).is_ok();
     if made {
         if let Some(main) = app.get_webview_window("main") {
             let _ = main.hide();
@@ -204,8 +245,13 @@ fn show_main(app: &AppHandle) {
     if SHOWN.swap(true, Ordering::SeqCst) {
         return;
     }
-    // The card stays in front while the window behind it draws.
-    #[cfg(desktop)]
+    // The card stays in front of the window while it draws behind it: tied
+    // to it on Windows (not over other apps), kept on top elsewhere.
+    #[cfg(windows)]
+    if let Some(card) = app.get_webview_window(LABEL) {
+        tie_to(&card, app.get_webview_window("main").as_ref());
+    }
+    #[cfg(all(desktop, not(windows)))]
     if let Some(card) = app.get_webview_window(LABEL) {
         let _ = card.set_always_on_top(true);
     }
@@ -240,6 +286,11 @@ fn reveal(app: &AppHandle, still: bool, pop: bool) {
         // Minimizing exists only on computers; phones always focus.
         #[cfg(desktop)]
         if started_minimized() {
+            // Untied first, or the card would go down with the window and its pages never fall.
+            #[cfg(windows)]
+            if let Some(card) = app.get_webview_window(LABEL) {
+                tie_to(&card, None);
+            }
             let _ = main.minimize();
         } else {
             let _ = main.set_focus();
