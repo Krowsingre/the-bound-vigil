@@ -316,7 +316,7 @@
 }
 
 /* Under a cover: one line, cut with an ellipsis, and a long title scrolls
-   slowly to show the rest (Marquee; embre, 6 December). */
+   slowly to show the rest, only while the mouse is over that book (Marquee; embre, 6 December). */
 .book-title.marquee {
   display: block;
   -webkit-line-clamp: unset;

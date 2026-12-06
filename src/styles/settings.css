@@ -2459,28 +2459,31 @@ kbd {
 .deleted-books-item .btn {
   flex: none;
 }
-/* A long title: an ellipsis, and a slow scroll to show the rest unless Reduce motion is on (embre, 28 November). */
+/* A long title: an ellipsis, and a slow scroll to show the rest only while the
+   mouse is over its book (Marquee), unless Reduce motion is on (embre, 28 November;
+   6 December). Idle, the text is plain inline so the ellipsis shows and nothing runs. */
 .marquee-text {
-  display: inline-block;
+  display: inline;
 }
-.marquee.is-over {
+.marquee.is-moving {
   text-overflow: clip;
 }
-.marquee.is-over .marquee-text {
+.marquee.is-moving .marquee-text {
+  display: inline-block;
   animation: tbv-marquee var(--marquee-time, 8s) ease-in-out infinite;
 }
-:root[data-reduce-motion] .marquee.is-over {
+:root[data-reduce-motion] .marquee.is-moving {
   text-overflow: ellipsis;
 }
-:root[data-reduce-motion] .marquee.is-over .marquee-text {
+:root[data-reduce-motion] .marquee.is-moving .marquee-text {
   animation: none;
   display: inline;
 }
 @media (prefers-reduced-motion: reduce) {
-  .marquee.is-over {
+  .marquee.is-moving {
     text-overflow: ellipsis;
   }
-  .marquee.is-over .marquee-text {
+  .marquee.is-moving .marquee-text {
     animation: none;
     display: inline;
   }
