@@ -169,9 +169,10 @@ final class TbvBackgroundWork: NSObject {
       TbvBackgroundWork.shared.scheduleLongSync()
       TbvBackgroundWork.shared.endLongSync(success: false)
     }
+    // A C callback can't hold `task`; the one still running is the one in longSync.
     tbvBackgroundSyncLong { finished in
       DispatchQueue.main.async {
-        guard TbvBackgroundWork.shared.longSync === task else { return }
+        guard TbvBackgroundWork.shared.longSync != nil else { return }
         if finished {
           TbvBackgroundWork.shared.syncFinished()
         } else {
