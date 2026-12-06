@@ -1,5 +1,5 @@
 import { FinishedDownloadPrompt } from "../library/FinishedDownloadPrompt";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { App } from "../App";
 import { SplitDivider } from "../browse/SplitDivider";
 import { clearWorkspaceBrowser } from "../browse/workspaceBrowser";
@@ -25,21 +25,41 @@ export function Workspace() {
   const [route, setRoute] = useState<Route | null>(null);
   const [ratio, setRatio] = useState(50);
   const [compactReader, setCompactReader] = useState(false);
-  const [stacked, setStacked] = useState(() => matchMedia(narrowSplit).matches);
+  const [stacked, setStacked] = useState(() => workspaceHost.matchMedia(narrowSplit).matches);
+  const closeInRail = !isIOS && !isAndroid && !stacked;
   const [primaryRoute, setPrimaryRoute] = useState<Route>();
   const [secondaryRoute, setSecondaryRoute] = useState<string>();
   /** The book whose details the other pane opens on. */
   const [book, setBook] = useState<string>();
   const frame = useRef<HTMLIFrameElement>(null);
   const primary = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
 
   useEffect(() => {
-    if (workspaceFrame) return;
-    const query = matchMedia(narrowSplit);
+    // The secondary iframe follows the host window, not its own narrower viewport.
+    const query = workspaceHost.matchMedia(narrowSplit);
     const change = () => setStacked(query.matches);
     query.addEventListener("change", change);
     return () => query.removeEventListener("change", change);
   }, []);
+
+  const close = useCallback(async () => {
+    const pane = frame.current;
+    if (!pane || pane.hasAttribute("data-tbv-closing")) return;
+    pane.setAttribute("data-tbv-closing", "");
+    await workspaceHost.tbvWorkspace?.flush?.().catch(() => undefined);
+    workspaceHost.tbvWorkspace?.dispose?.();
+    if (isAppBrowser()) void clearWorkspaceBrowser(true).catch(() => undefined);
+    restoreFocus.current = true;
+    setRoute(null);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (route || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    // Removing the focused iframe can reset focus, so return it after unmount.
+    primary.current?.focus();
+  }, [route]);
 
   useEffect(() => {
     if (workspaceFrame) {
@@ -66,7 +86,7 @@ export function Workspace() {
       if (isAppBrowser()) await clearWorkspaceBrowser(false).catch(() => undefined);
       window.location.reload();
     };
-    const host = { refresh, open: (next: string) => {
+    const host = { refresh, close, open: (next: string) => {
       const found = routes.find((entry) => entry === next) as Route | undefined;
       if (found) setPrimaryRoute(found);
     } };
@@ -81,7 +101,7 @@ export function Workspace() {
       window.removeEventListener("keydown", shortcut);
       delete workspaceHost.tbvWorkspace;
     };
-  }, []);
+  }, [close]);
 
   useEffect(() => {
     if (!secondaryRoute || !frame.current?.contentWindow) return;
@@ -108,7 +128,8 @@ export function Workspace() {
   }, [route]);
 
   if (workspaceFrame) return <>
-    <App workspaceSplit initialRoute={requestedRoute()} onSplit={(next) => workspaceHost.tbvWorkspace?.open(next)} />
+    <App workspaceSplit initialRoute={requestedRoute()} onSplit={(next) => workspaceHost.tbvWorkspace?.open(next)}
+      onCloseSplit={closeInRail ? () => void workspaceHost.tbvWorkspace?.close?.() : undefined} />
     <FinishedDownloadPrompt />
   </>;
 
@@ -118,14 +139,6 @@ export function Workspace() {
       // A book's details open over the Archive there, so its Back goes to the Archive.
       setRoute(bookId ? "library" : next);
     } else setSecondaryRoute(bookId ? `book:${bookId}` : next);
-  };
-  const close = async () => {
-    frame.current?.setAttribute("data-tbv-closing", "");
-    await workspaceHost.tbvWorkspace?.flush?.().catch(() => undefined);
-    workspaceHost.tbvWorkspace?.dispose?.();
-    if (isAppBrowser()) void clearWorkspaceBrowser(true).catch(() => undefined);
-    setRoute(null);
-    primary.current?.focus();
   };
 
   return (
@@ -138,10 +151,10 @@ export function Workspace() {
       </div>
       {route && <>
         <SplitDivider value={ratio} onChange={setRatio} label="Resize TBV panes" minimum={isIOS || stacked ? 150 : 260} horizontal={stacked} />
-        <div className="tbv-workspace-secondary">
-          <div className="tbv-workspace-bar">
+        <div className={`tbv-workspace-secondary${closeInRail ? " has-rail-close" : ""}`}>
+          {!closeInRail && <div className="tbv-workspace-bar">
             <button type="button" className="btn btn-quiet" onClick={() => void close()}>Close split</button>
-          </div>
+          </div>}
           <iframe ref={frame} data-tbv-workspace="secondary" title="Secondary TBV pane"
             src={`${location.pathname}?workspace=${encodeURIComponent(route)}${book ? `&book=${encodeURIComponent(book)}` : ""}`} />
         </div>

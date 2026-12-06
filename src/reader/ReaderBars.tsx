@@ -9,18 +9,19 @@ import { useShortcuts } from "../lib/shortcuts";
 /**
  * The reader's own title bar, in place of the app header. Computers: home and
  * Book info (both side panels) on the left; Aa, listening, bookmark and ••• on
- * the right; the book's name under them. Phones: home, then ‹ (which unfolds
- * contents, Aa, listening, bookmark and notes) and •••; the book's name is in
+ * the right; the book's name under them. On mobile the tools sit between
+ * Home and •••; the book's name on phones is in
  * the bottom row. On a phone it hides while reading (focus) and a tap on the
  * page brings it back.
  */
-/** How long the phone tools take to slide open or shut (reader.css .reader-top-tools-slide). */
+/** How long compact desktop tools take to slide open or shut (reader.css .reader-top-tools-slide). */
 const FOLD_MS = 260;
 
 export function ReaderTopBar({
   title,
   focus,
   overlay,
+  mobile,
   onHome,
   contentsOpen,
   onToggleContents,
@@ -41,6 +42,7 @@ export function ReaderTopBar({
   focus: boolean;
   /** Phones: the bar lies over the page and slides away in focus. */
   overlay: boolean;
+  mobile: boolean;
   onHome: () => void;
   contentsOpen: boolean;
   onToggleContents: () => void;
@@ -63,7 +65,7 @@ export function ReaderTopBar({
   const hidden = overlay && focus;
   const keys = useShortcuts();
   const bookmarkLabel = `${bookmarked ? "Remove bookmark" : "Bookmark this page"}${keys ? " (Ctrl+B)" : ""}`;
-  // Phones: the tools fold into a ‹ beside •••. Opening them slides the
+  // Compact desktop: the tools fold into a ‹ beside •••. Opening them slides the
   // chevron left with them until it's the leftmost tool, where it turns into
   // ›; closing slides it back beside •••, where it turns into ‹ again. A tap
   // on anything else in the bar (or the page) folds them too.
@@ -71,15 +73,16 @@ export function ReaderTopBar({
   // Whether the chevron has reached the end of its slide (it turns there).
   const [arrived, setArrived] = useState(false);
   useEffect(() => {
-    if (hidden || !overlay) setUnfolded(false);
-  }, [hidden, overlay]);
+    if (hidden || !overlay || mobile) setUnfolded(false);
+  }, [hidden, overlay, mobile]);
   useEffect(() => {
+    if (!overlay || mobile) return;
     const t = window.setTimeout(() => setArrived(unfolded), FOLD_MS);
     return () => window.clearTimeout(t);
-  }, [unfolded]);
+  }, [unfolded, overlay, mobile]);
   const tools = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!unfolded) return;
+    if (!unfolded || mobile) return;
     const fold = (e: PointerEvent) => {
       const target = e.target as Element | null;
       if (tools.current?.contains(target)) return;
@@ -89,7 +92,7 @@ export function ReaderTopBar({
     };
     document.addEventListener("pointerdown", fold, true);
     return () => document.removeEventListener("pointerdown", fold, true);
-  }, [unfolded]);
+  }, [unfolded, mobile]);
   const contents = (
     <button
       type="button"
@@ -128,45 +131,44 @@ export function ReaderTopBar({
     </button>
   );
   const more = <Menu label="More" trigger={<Icon name="more" size={20} />} items={menu} menuClassName="menu-narrow" />;
-  if (overlay) {
+  const readingTools = <>{contents}{textSettings}{translate}{readAloud}{bookmark}{notes}</>;
+  if (overlay || mobile) {
     return (
       <header
-        className={`reader-top${focus ? " reader-top-focus" : ""} is-overlay${hidden ? " is-hidden" : ""}`}
+        className={`reader-top${focus ? " reader-top-focus" : ""}${overlay ? " is-overlay" : ""}${hidden ? " is-hidden" : ""}`}
         data-tauri-drag-region
         aria-hidden={hidden || undefined}
         inert={hidden || undefined}
       >
-        <div className="reader-top-row" data-tauri-drag-region>
+        <div className={`reader-top-row${mobile ? " reader-top-row-mobile" : ""}`} data-tauri-drag-region>
           <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" onClick={onHome}>
             <Icon name="home" size={22} filled />
           </button>
-          <span className="reader-top-spacer" data-tauri-drag-region />
-          <div className="reader-top-fold" ref={tools}>
-            <button
-              type="button"
-              className="icon-btn reader-fold-chevron"
-              aria-label={unfolded ? "Hide tools" : "Show tools"}
-              title={unfolded ? "Hide tools" : "Show tools"}
-              aria-expanded={unfolded}
-              onClick={() => setUnfolded((u) => !u)}
-            >
-              {/* Turns only once it has arrived: › while open (and on the way back), ‹ while closed (and on the way out). */}
-              <Icon name={arrived ? "chevronRight" : "chevronLeft"} size={20} />
-            </button>
-            <div className={`reader-top-tools-slide${unfolded ? " is-open" : ""}`}>
-              <div className="reader-top-tools" aria-hidden={!unfolded || undefined} inert={!unfolded || undefined}>
-                {contents}
-                {textSettings}
-                {translate}
-                {readAloud}
-                {bookmark}
-                {notes}
+          {mobile ? <div className="reader-top-tools">{readingTools}</div> : <>
+            <span className="reader-top-spacer" data-tauri-drag-region />
+            <div className="reader-top-fold" ref={tools}>
+              <button
+                type="button"
+                className="icon-btn reader-fold-chevron"
+                aria-label={unfolded ? "Hide tools" : "Show tools"}
+                title={unfolded ? "Hide tools" : "Show tools"}
+                aria-expanded={unfolded}
+                onClick={() => setUnfolded((u) => !u)}
+              >
+                {/* Turns only once it has arrived: › while open (and on the way back), ‹ while closed (and on the way out). */}
+                <Icon name={arrived ? "chevronRight" : "chevronLeft"} size={20} />
+              </button>
+              <div className={`reader-top-tools-slide${unfolded ? " is-open" : ""}`}>
+                <div className="reader-top-tools" aria-hidden={!unfolded || undefined} inert={!unfolded || undefined}>
+                  {readingTools}
+                </div>
               </div>
             </div>
-          </div>
+          </>}
           {more}
-          <WindowControls />
+          {!mobile && <WindowControls />}
         </div>
+        {!overlay && <div className="reader-top-name" title={title}>{title}</div>}
       </header>
     );
   }

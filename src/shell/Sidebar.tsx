@@ -18,6 +18,7 @@ export function Sidebar({
   lockedCollapsed = false,
   drawerOpen = false,
   onCloseDrawer,
+  onCloseSplit,
   onNavigate,
   onSplit,
   onToggle,
@@ -32,6 +33,7 @@ export function Sidebar({
   /** On a phone: the menu is open over the page. */
   drawerOpen?: boolean;
   onCloseDrawer?: () => void;
+  onCloseSplit?: () => void;
   onNavigate: (route: Route) => void;
   onSplit?: (route: Route) => void;
   onToggle: () => void;
@@ -80,7 +82,11 @@ export function Sidebar({
         <div className="sidebar-top" data-tauri-drag-region />
 
         <div className="brand" data-tauri-drag-region>
-          {drawerOpen || lockedCollapsed ? (
+          {onCloseSplit ? (
+            <button type="button" className="brand-emblem brand-toggle" aria-label="Close split" title="Close split" onClick={onCloseSplit}>
+              <Icon name="close" size={24} />
+            </button>
+          ) : drawerOpen || lockedCollapsed ? (
             <span className="brand-emblem" aria-hidden dangerouslySetInnerHTML={{ __html: emblem }} />
           ) : (
             // The emblem folds the sidebar away and back: closing turns the inner arch left, opening turns the outer arch right.

@@ -111,9 +111,10 @@ function TimerPick({ timer, onTimer }: { timer: ListenTimer; onTimer: (timer: Li
   );
 }
 
-export function ListeningSheet({ docked = false, mode, onMode, onClose, readAloud: ra, readAlong, ebookId, narration, settings, onSettings, lang, timer, onTimer, canGlide = false }: {
+export function ListeningSheet({ docked = false, mobile = false, mode, onMode, onClose, readAloud: ra, readAlong, ebookId, narration, settings, onSettings, lang, timer, onTimer, canGlide = false }: {
   /** Computers: a drop-down under its button instead of a sheet from the bottom. */
   docked?: boolean;
+  mobile?: boolean;
   mode: ListenMode;
   onMode: (mode: ListenMode) => void;
   onClose: () => void;
@@ -274,27 +275,32 @@ export function ListeningSheet({ docked = false, mode, onMode, onClose, readAlou
     );
   }
 
+  const heading = (
+    <header className="look-head">
+      <h2>{immersion ? "Immersion" : "Narration"}</h2>
+      <button type="button" className="icon-btn" aria-label="Close listening controls" onClick={onClose}>
+        <Icon name="close" size={20} />
+      </button>
+    </header>
+  );
+  const controls = <>{switcher}{body}</>;
+  const contents = mobile ? <div className="listen-scroll">{controls}</div> : controls;
+  const mobileClass = mobile ? " listen-mobile-controls" : "";
   if (docked) {
     return (
-      <div ref={sheet} className="menu menu-end popover listen-popover" role="dialog" aria-label="Listening">
-        {switcher}
-        {body}
+      <div ref={sheet} className={`menu menu-end popover listen-popover${mobileClass}`} role="dialog" aria-label="Listening">
+        {mobile && heading}
+        {contents}
       </div>
     );
   }
 
   return (
     <div className="look-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={sheet} className="look-sheet listen-sheet" role="dialog" aria-label="Listening" tabIndex={-1}>
+      <div ref={sheet} className={`look-sheet listen-sheet${mobileClass}`} role="dialog" aria-label="Listening" tabIndex={-1}>
         <span className="look-handle" aria-hidden />
-        <header className="look-head">
-          <h2>{immersion ? "Immersion" : "Narration"}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <Icon name="close" size={20} />
-          </button>
-        </header>
-        {switcher}
-        {body}
+        {heading}
+        {contents}
       </div>
     </div>
   );

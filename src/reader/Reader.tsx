@@ -206,6 +206,7 @@ export function Reader({
   // Aa: the Reading Appearance sheet.
   const [lookOpen, setLookOpen] = useState(false);
   const [listenOpen, setListenOpen] = useState(false);
+  const closeListening = useCallback(() => setListenOpen(false), []);
   // Until one is picked, Immersion when the book has its audiobook.
   const [listenChoice, setListenChoice] = useState<ListenMode | null>(null);
   const [listenTimer, setListenTimer] = useState<ListenTimer>({ kind: "off" });
@@ -1156,9 +1157,10 @@ export function Reader({
   const listening = (docked: boolean) => (
         <ListeningSheet
           docked={docked}
+          mobile={isMobile}
           mode={listenMode}
           onMode={setListenChoice}
-          onClose={() => setListenOpen(false)}
+          onClose={closeListening}
           readAloud={narrate}
           readAlong={readAlong}
           ebookId={bookId}
@@ -1181,6 +1183,7 @@ export function Reader({
         title={info?.book.title ?? ""}
         focus={focus}
         overlay={overlay}
+        mobile={isMobile}
         onHome={leave}
         contentsOpen={showLeft && leftTab === "contents"}
         onToggleContents={() => (showLeft && leftTab === "contents" ? pagePanels({ left: false }) : openContents())}
