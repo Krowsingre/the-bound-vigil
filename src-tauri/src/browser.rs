@@ -237,6 +237,12 @@ pub(crate) enum Event {
     /// site on the block lists (`listed`): it didn't open.
     #[serde(rename_all = "camelCase")]
     PopupBlocked { tab: String, url: String, listed: bool },
+    /// The web view's own engine stopped or stopped answering: this tab's
+    /// page (or, with `whole`, every tab's) is made again (embre, 5 December:
+    /// pages stopped loading until TBV was restarted).
+    #[serde(rename_all = "camelCase")]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Stuck { tab: String, whole: bool, why: String },
 }
 
 /// A page the tab went through, for the Back and Forward buttons' menus.
@@ -1004,7 +1010,7 @@ mod windows {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
-        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
@@ -1249,6 +1255,10 @@ mod windows {
                 let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                 args.WebErrorStatus(&mut status)?;
                 crate::browser::note(&failing, format!("page didn't open (Windows web error {})", status.0));
+                // Stopped by going on to another page is normal; anything else goes in TBV's log.
+                if status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                    crate::errlog::write("nexus", &format!("tab {failing}: a page didn't open (Windows web error {})", status.0));
+                }
                 let Some(reason) = failure(status) else { return Ok(()) };
                 let url = sender
                     .and_then(|core| {
@@ -1258,6 +1268,32 @@ mod windows {
                     })
                     .unwrap_or_default();
                 tell(&failed_app, Event::Failed { tab: failing.clone(), url, reason: reason.into() });
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        // The engine behind the page stopped, or stopped answering: the page is made
+        // again rather than left blank until TBV restarts (embre, 5 December).
+        let (stuck_app, stuck_tab) = (app.clone(), tab.clone());
+        core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+                args.ProcessFailedKind(&mut kind)?;
+                let (what, rebuild, whole) = match kind {
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => ("the web engine closed", true, true),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => ("the page's process closed", true, false),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => ("the page stopped answering", true, false),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED => ("a frame inside the page closed", false, false),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => ("the web engine's graphics process closed", false, false),
+                    COREWEBVIEW2_PROCESS_FAILED_KIND_UTILITY_PROCESS_EXITED => ("one of the web engine's helper processes (such as the network) closed", false, false),
+                    _ => ("one of the web engine's processes closed", false, false),
+                };
+                crate::browser::note(&stuck_tab, format!("web engine trouble: {what}"));
+                crate::errlog::write("nexus", &format!("tab {stuck_tab}: {what} (kind {}){}", kind.0, if rebuild { "; making the page again" } else { "" }));
+                if rebuild {
+                    tell(&stuck_app, Event::Stuck { tab: stuck_tab.clone(), whole, why: what.into() });
+                }
                 Ok(())
             })),
             &mut token,
@@ -2168,6 +2204,26 @@ pub async fn browser_protect(app: tauri::AppHandle, protection: Protection) -> C
 
 /// Reader mode: runs TBV's article finder (Readability, sent by TBV's page)
 /// on the tab's page and answers the article, or null when there's none.
+/// Reload Nexus, or a stuck page made again: what each tab did lately goes in
+/// TBV's log first, so what happened can still be read after (embre, 5 December).
+#[tauri::command]
+pub async fn browser_log_stuck(reason: String) -> CommandResult<()> {
+    let reports: Vec<(String, Vec<String>)> = REPORT
+        .lock()
+        .ok()
+        .and_then(|all| all.as_ref().map(|all| all.iter().map(|(tab, lines)| (tab.clone(), lines.iter().rev().take(25).rev().cloned().collect())).collect()))
+        .unwrap_or_default();
+    let mut text = format!("{}\n", reason.chars().take(300).collect::<String>());
+    for (tab, lines) in reports {
+        text.push_str(&format!("tab {tab}:\n"));
+        for line in lines {
+            text.push_str(&format!("  {}\n", line.chars().take(300).collect::<String>()));
+        }
+    }
+    crate::errlog::write("nexus", text.trim_end());
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn browser_read(app: tauri::AppHandle, tab: String, script: String) -> CommandResult<serde_json::Value> {
     let tab = tab_name(&tab)?;

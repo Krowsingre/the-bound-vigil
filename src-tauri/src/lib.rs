@@ -2882,6 +2882,7 @@ pub fn run() {
             browser::browser_find,
             browser::browser_protect,
             browser::browser_read,
+            browser::browser_log_stuck,
             browser::browser_pip,
             browser::browser_video,
             browser::browser_keep_playing,

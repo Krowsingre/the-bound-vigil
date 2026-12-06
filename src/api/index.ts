@@ -828,6 +828,8 @@ export interface Api {
   browserProtect(protection: BrowserProtection): Promise<void>;
   /** Runs reader mode's article finder in the tab; null when the page has no article. */
   browserRead(tab: string, script: string): Promise<unknown>;
+  /** Writes why Nexus's pages are being made again, and what each tab did lately, to TBV's log. */
+  browserLogStuck?(reason: string): Promise<void>;
   /** Discover's Picture in picture button: pops out the playing video, even in an embedded player. */
   browserKeepPlaying(on: boolean): Promise<void>;
   /** Keeps Tab out of sites' text boxes, so their suggestions don't take it. */
@@ -1729,6 +1731,7 @@ function appApi(): Api {
     browserFind: async (tab, text, backwards) => (await core).invoke("browser_find", { tab, text, backwards }),
     browserProtect: async (protection) => (await core).invoke("browser_protect", { protection }),
     browserRead: async (tab, script) => (await core).invoke<unknown>("browser_read", { tab, script }),
+    browserLogStuck: async (reason) => (await core).invoke<void>("browser_log_stuck", { reason }),
     browserKeepPlaying: async (on) => (await core).invoke("browser_keep_playing", { on }),
     browserTabKeys: async (on) => (await core).invoke("browser_tab_keys", { on }),
     browserFormMemory: async (on) => (await core).invoke("browser_form_memory", { on }),

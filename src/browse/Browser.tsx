@@ -122,8 +122,11 @@ interface BarState {
   web: boolean;
   /** Split screen: what Discover can be split with (its other tabs, TBV's pages), and whether it is now; null where it can't. */
   split: { on: boolean; choices: { id: string; label: string }[] } | null;
+  /** Whether there's a page behind or ahead to go to; the arrow is dimmed when not (embre, 5 December). */
+  canBack: boolean;
+  canForward: boolean;
 }
-const BAR_START: BarState = { busy: false, marked: false, bookmarks: [], reader: false, web: false, split: null };
+const BAR_START: BarState = { busy: false, marked: false, bookmarks: [], reader: false, web: false, split: null, canBack: true, canForward: true };
 let barNow = BAR_START;
 
 /** TBV's pages Discover can sit beside. */
@@ -131,6 +134,8 @@ const SPLIT_ROUTES = [{ label: "Sanctum", route: "home" }, { label: "Archive", r
   { label: "Scribe", route: "writing" }, { label: "Compendium", route: "collections" }, { label: "Attunement", route: "settings" }] as const;
 
 const ask = (what: string) => window.dispatchEvent(new CustomEvent(BROWSER_DO, { detail: what }));
+/** A Back or Forward arrow with nowhere to go: dimmed, and says so, but still holds its (empty) list. */
+const dim = (can: boolean): React.ButtonHTMLAttributes<HTMLButtonElement> => (can ? {} : { "aria-disabled": true });
 /** Webpage Back/Forward when a control in TBV, rather than the native page, has focus. */
 export const navigateBrowserHistory = (direction: "back" | "forward") => ask(direction);
 
@@ -154,6 +159,30 @@ function useTravel(way: "back" | "forward") {
       }, 500);
     },
     onTouchEnd: () => {
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = null;
+    },
+    // Holding the mouse button down on it, like other browsers (embre, 5 December):
+    // the list opens under the button, and letting go doesn't also go a page.
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === "touch" || e.button !== 0) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      // Letting go anywhere still ends the hold here.
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* not every press can be captured */ }
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        swallowUntil.current = Date.now() + 60_000;
+        ask(`travel:${way}:${r.left}:${r.bottom + 4}`);
+      }, 500);
+    },
+    onPointerUp: () => {
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = null;
+      // The list is open: only the click that ends this press is kept from going a page.
+      if (swallowUntil.current > Date.now() + 1000) swallowUntil.current = Date.now() + 400;
+    },
+    onPointerCancel: () => {
       if (timer.current) window.clearTimeout(timer.current);
       timer.current = null;
     },
@@ -195,8 +224,8 @@ export function BrowserNav() {
   return (
     <div className="browser-nav">
       {home && button("Home page", "home", "home")}
-      {button("Back", "arrowLeft", "back", back)}
-      {button("Forward", "arrowRight", "forward", forward)}
+      {button("Back", "arrowLeft", "back", { ...back, ...dim(state.canBack) })}
+      {button("Forward", "arrowRight", "forward", { ...forward, ...dim(state.canForward) })}
       {button(state.busy ? "Stop" : "Reload", state.busy ? "close" : "sync", state.busy ? "stop" : "reload")}
     </div>
   );
@@ -590,6 +619,29 @@ export function Browser({
     return task;
   }, [fitZoom]);
 
+  /**
+   * Makes these tabs' pages again, at the address each tab shows, when the
+   * web engine behind them stopped or stopped answering, or Reload Nexus was
+   * chosen: no restarting TBV (embre, 5 December). Tabs not on screen are
+   * made again when they're next shown.
+   */
+  const rebuildRef = useRef<(ids: string[], reason: string) => Promise<void>>(async () => undefined);
+  rebuildRef.current = async (ids, reason) => {
+    await api.browserLogStuck?.(reason).catch(() => undefined);
+    const gone = ids.filter((id) => made.current.has(id));
+    await Promise.all(gone.map((id) => {
+      made.current.delete(id);
+      delete zoomed.current[id];
+      return api.browserAct(id, "close").catch(() => undefined);
+    }));
+    const without = <T,>(record: Record<string, T>) => (gone.some((id) => id in record) ? Object.fromEntries(Object.entries(record).filter(([id]) => !gone.includes(id))) : record);
+    setLoading(without);
+    setFailed(without);
+    refit.current();
+  };
+  /** When the engine said so last, so one failure told by every tab makes them again once. */
+  const lastStuck = useRef(0);
+
   const reloadMarks = useCallback(() => api.bookmarks().then(setMarks, () => undefined), []);
   useEffect(() => void reloadMarks(), [reloadMarks]);
 
@@ -711,6 +763,13 @@ export function Browser({
             shortcut.current(ev.key);
           }
           break;
+        case "stuck": {
+          const now = Date.now();
+          if (ev.whole && now - lastStuck.current < 5000) break;
+          if (ev.whole) lastStuck.current = now;
+          void rebuildRef.current(ev.whole ? [...made.current] : [ev.tab], `Nexus: ${ev.why}; making ${ev.whole ? "every tab's page" : "the page"} again`);
+          break;
+        }
         case "closed":
           releaseView(ev.tab);
           setTabs((s) => closeTab(s, ev.tab, homeOf()));
@@ -750,7 +809,8 @@ export function Browser({
         const panes = visible();
         const id = tabsRef.current.active;
         const key = JSON.stringify([id, panes]);
-        if (key === placed) return;
+        // A page made again (Reload Nexus, or a stuck one) has to be prepared even where nothing moved.
+        if (key === placed && panes.every((pane) => made.current.has(pane.tab))) return;
         const needed = panes.filter((pane) => !made.current.has(pane.tab));
         if (needed.length) {
           await placeWorkspaceBrowser(panes.filter((pane) => made.current.has(pane.tab)), id);
@@ -1201,6 +1261,34 @@ export function Browser({
   const isFile = BOOK_FILE.test(url);
   const site = siteOf(url);
   const busy = !!loading[active.id];
+  /**
+   * Whether the tab in front has a page behind or ahead, for dimming the
+   * arrows. The start page counts: it's behind the first website opened from
+   * it, and ahead of it after going back to it. Asked again as each page
+   * starts and finishes; where the web view can't list its history (a Mac),
+   * the arrows stay lit.
+   */
+  const [ways, setWays] = useState({ back: true, forward: true });
+  useEffect(() => {
+    const id = active.id;
+    if (isStartPage(url)) {
+      setWays({ back: false, forward: aheadOfStart.current.has(id) });
+      return;
+    }
+    const startBack = startBehind.current.has(id);
+    if (!made.current.has(id)) {
+      setWays({ back: startBack, forward: false });
+      return;
+    }
+    let live = true;
+    void api.browserTravelled(id).then(
+      (pages) => live && setWays(pages.known === false ? { back: true, forward: true } : { back: startBack || pages.back.length > 0, forward: pages.forward.length > 0 }),
+      () => live && setWays({ back: true, forward: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [active.id, url, busy, made.current.size]); // eslint-disable-line react-hooks/exhaustive-deps
   const coming = fetched.filter(isActiveDownload).length;
   const progress = useDownloadProgress(fetched.filter((d) => d.state === "coming").map((d) => d.id));
   // All downloads under way together, for the ring around the count.
@@ -1221,9 +1309,9 @@ export function Browser({
         ...splitRoutes.map(({ label, route }) => ({ id: `route:${route}`, label: `Beside ${label}` })),
       ],
     } : null;
-    barNow = { busy: busy && !onStart, marked: !!marked, bookmarks: marks, reader: !!article, web, split };
+    barNow = { busy: busy && !onStart, marked: !!marked, bookmarks: marks, reader: !!article, web, split, canBack: ways.back, canForward: ways.forward };
     window.dispatchEvent(new CustomEvent(BROWSER_STATE, { detail: barNow }));
-  }, [busy, onStart, marked, marks, article, web, canSplit, splitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [busy, onStart, marked, marks, article, web, canSplit, splitKey, ways]); // eslint-disable-line react-hooks/exhaustive-deps
   const fromTop = useRef<(what: string) => void>(() => undefined);
   fromTop.current = (what) => {
     const travel = /^travel:(back|forward):(-?[\d.]+):(-?[\d.]+)$/.exec(what);
@@ -1509,6 +1597,8 @@ export function Browser({
       { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(url) },
     ] },
     { label: "Find on page", icon: "search", onSelect: () => setFinding("") },
+    // Pages that stopped loading: every tab's page is made again, without restarting TBV (embre, 5 December).
+    { label: "Reload Nexus", icon: "sync", onSelect: () => void rebuildRef.current([...made.current], "Nexus: Reload Nexus chosen").then(() => toast("Nexus reloaded.")) },
     ...(canSplit ? [other
       ? { label: "Close split screen", icon: "splitScreen" as const, onSelect: () => setPair(null) }
       : { label: "Split screen", icon: "splitScreen" as const, submenu: splitItems.some((item) => item !== "divider") ? splitItems : [{ label: "Open another tab to split with", disabled: true }] }] : []),
@@ -1692,8 +1782,8 @@ export function Browser({
       {phoneBar && busy && !onStart && <span className="browser-loading" role="progressbar" aria-label="Loading" />}
       {phoneBar && (
         <div className="browser-bar">
-          {button("Back", "arrowLeft", () => act("back"), "", backTravel)}
-          {button("Forward", "arrowRight", () => act("forward"), "", forwardTravel)}
+          {button("Back", "arrowLeft", () => act("back"), "", { ...backTravel, ...dim(ways.back) })}
+          {button("Forward", "arrowRight", () => act("forward"), "", { ...forwardTravel, ...dim(ways.forward) })}
           {button(busy ? "Stop" : "Reload", busy ? "close" : "sync", () => act(busy ? "stop" : "reload"))}
           {eidolon}
           <button type="button" className={`toolbar-button browser-count${panel === "tabs" ? " is-on" : ""}`} aria-label={`Tabs: ${tabs.tabs.length} open`} title="Tabs" onClick={() => (panel === "tabs" ? setPanel(null) : openTabs())}>
