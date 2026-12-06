@@ -151,7 +151,7 @@ export function Home({
   const goal = !activityHidden && (
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
   );
-  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name] }))} onViewAll={onOpenSeriesNews} />;
+  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
   const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
   const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const sigils = <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;

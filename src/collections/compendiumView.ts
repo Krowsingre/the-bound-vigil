@@ -2,6 +2,7 @@
 // already, so it's done on the page: nothing changes the compendium itself.
 
 import type { BookPreview, SortOrder } from "../api/types";
+import { placeIn, placeOrder } from "../lib/details";
 import { isAudio, isDocument } from "../lib/queryBooks";
 import { SORTS } from "../library/libraryView";
 
@@ -156,7 +157,16 @@ export function stackSeries(books: BookPreview[], grouping: "individual" | "mixe
 export const seriesBooks = (books: BookPreview[], name: string) =>
   books
     .filter((b) => b.series?.trim().toLowerCase() === name.trim().toLowerCase())
-    .sort((a, b) => (a.seriesIndex ?? Infinity) - (b.seriesIndex ?? Infinity) || compare(a.title, b.title));
+    // Where each is in this series, side stories just after the book they follow (embre, 6 December).
+    .sort((a, b) => {
+      const [x, y] = [spot(a, name), spot(b, name)];
+      return (x === y ? 0 : x == null ? 1 : y == null ? -1 : x - y) || compare(a.title, b.title);
+    });
+
+const spot = (book: BookPreview, name: string): number | null => {
+  const place = placeIn(book, name);
+  return (place ? placeOrder(place) : null) ?? book.seriesIndex ?? null;
+};
 
 const GROUPING_KEY = "tbv.compendium.series";
 

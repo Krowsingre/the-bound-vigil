@@ -141,7 +141,8 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
   };
   const pins = (a: BookPreview, b: BookPreview) => (q.pinnedFirst ? Number(!!b.pinnedAt) - Number(!!a.pinnedAt) : 0);
   // Turned round (embre, 4 December): every sort can go the other way.
-  const turn = q.reverse ? -1 : 1;
+  // One series always reads in its own order (embre, 6 December).
+  const turn = q.reverse && !(q.sort === "series" && q.series?.length === 1) ? -1 : 1;
   list = [...list].sort((a, b) => pins(a, b) || turn * sorters[q.sort](a, b));
   const seriesCounts: Record<string, number> = {};
   // How many of each stack's books match the search and filters.

@@ -1,4 +1,5 @@
 import { useDownloadsChanging } from "../library/cloudDownloads";
+import { Marquee } from "../components/Marquee";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
@@ -54,7 +55,7 @@ export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus =
               return <li key={book.id} className="series-stack">
                 <button type="button" className="shelf-book" aria-label={`Open series ${name}`} onClick={() => onOpenSeries(name)}>
                   <BookCover book={cover} seriesCount={total?.owned} seriesPublished={total?.published} />
-                  <span className="book-title">{name}</span>
+                  <Marquee className="book-title">{name}</Marquee>
                 </button>
               </li>;
             }
@@ -62,7 +63,7 @@ export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus =
             <li key={book.id} className={menus ? "has-menu" : undefined} {...bookContextMenu(book, actions, books)}>
               <button type="button" className="shelf-book" onClick={() => clickBook(book, actions)} title={`${book.title}, ${authorLine(book.authors)}`}>
                 <BookCover book={book} />
-                <span className="book-title">{book.title}</span>
+                <Marquee className="book-title">{book.title}</Marquee>
                 <span className="book-author">{authorLine(book.authors)}</span>
               </button>
               {menus && <BookMore book={book} actions={actions} around={books} className="icon-btn book-more" size={14} />}
