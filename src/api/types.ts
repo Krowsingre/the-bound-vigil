@@ -2034,6 +2034,8 @@ export type BrowserEvent =
   /** Chosen from a link's own menu: open it in a new tab, or bring its book into the library. */
   | { kind: "menu"; tab: string; action: "newTab" | "addBook" | "videoReader"; url: string }
   /** A tab shortcut pressed while a page had the keyboard (Windows). */
+  /** The web engine behind a tab (or, with `whole`, every tab) stopped or stopped answering: its page is made again. */
+  | { kind: "stuck"; tab: string; whole: boolean; why: string }
   | { kind: "focus"; tab: string }
   | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" };
 

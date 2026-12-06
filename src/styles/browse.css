@@ -2795,3 +2795,16 @@
     radial-gradient(circle closest-side, var(--accent) 72%, transparent 74%),
     conic-gradient(var(--accent-text) var(--done), color-mix(in srgb, var(--accent-text) 30%, transparent) 0);
 }
+
+/* Back or Forward with nowhere to go: dimmed (embre, 5 December). It still
+   answers a right-click or a hold, with nothing to list. */
+.browser-nav .header-action[aria-disabled="true"],
+.browser-bar .toolbar-button[aria-disabled="true"] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.browser-nav .header-action[aria-disabled="true"]:hover,
+.browser-bar .toolbar-button[aria-disabled="true"]:hover {
+  background: none;
+}
