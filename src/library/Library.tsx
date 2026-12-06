@@ -1184,7 +1184,8 @@ export function Library({
   const leadHere = leadBook && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
   const firstPage = endless || (page?.page ?? 0) === 0;
   const leadCard: LeadCard | undefined = leadHere && firstPage && page
-    ? { book: leadHere, label: kind === "audiobooks" ? "Last listened" : "Last read" }
+    // A finished one says so instead (embre, 6 December).
+    ? { book: leadHere, label: leadHere.status === "read" ? "Finished" : kind === "audiobooks" ? "Last listened" : "Last read" }
     : undefined;
   const shownBooks = page?.books ?? [];
   // What the page shows now, for stepping through books in the details dialogs.

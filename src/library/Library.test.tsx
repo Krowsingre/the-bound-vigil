@@ -308,6 +308,16 @@ test("Last read still leads whatever the sort, its direction, or the Downloaded 
   expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ sort: "recently_opened", pageSize: 1, location: "on_device", hideRead: true }));
 });
 
+test("a finished last-read book is marked Finished instead of Last read", async () => {
+  getLibrary.mockImplementation(async (query) => ({
+    books: query?.sort === "recently_opened" && query.pageSize === 1 ? [book(3, { lastOpenedAt: "2026-11-19T10:00:00.000Z", status: "read" })] : [book(1), book(3)],
+    total: 2, page: 0, pageSize: query?.pageSize ?? 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [],
+  }));
+  renderLibrary();
+  expect(await screen.findByText("Finished", { selector: ".lead-label" })).toBeInTheDocument();
+  expect(screen.queryByText("Last read")).toBeNull();
+});
+
 test("no Last read card once a filter or search narrows the list", async () => {
   getLibrary.mockImplementation(async (query) => ({
     books: query?.sort === "recently_opened" && query.pageSize === 1 ? [book(3, { lastOpenedAt: "2026-11-19T10:00:00.000Z" })] : [book(1)],
