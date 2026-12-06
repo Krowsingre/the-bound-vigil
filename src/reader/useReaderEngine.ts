@@ -55,6 +55,8 @@ export interface TextSelection {
 
 export interface EngineEvents {
   onRelocate?: (relocation: Relocation) => void;
+  /** An explicit attempt to turn or scroll beyond the final page. */
+  onPastEnd?: () => void;
   onSelect?: (selection: TextSelection | null) => void;
   onAnnotationClick?: (cfi: string, rect: DOMRect) => void;
   /** Key presses inside the book's frames, which the window never sees. */
@@ -345,6 +347,9 @@ export function useReaderEngine({
           });
         };
 
+        v.addEventListener("past-end", () => {
+          if (!cancelled && viewRef.current === v) eventsRef.current.onPastEnd?.();
+        });
         let lastAt = "";
         v.addEventListener("relocate", (e) => {
           const detail = (e as CustomEvent<Relocation>).detail;

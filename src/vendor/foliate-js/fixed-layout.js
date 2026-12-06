@@ -1,3 +1,4 @@
+import { isScrollBottom, listenForPastBottom } from './book-end.js'
 // TBV: changed from upstream foliate-js. Added here:
 // - a `spread` attribute ("auto", "none" or "both") to choose one or two
 //   pages at a time, and a `flow` attribute ("paginated" or "scrolled") for
@@ -115,6 +116,7 @@ export class FixedLayout extends HTMLElement {
 
         this.#observer.observe(this)
         this.#watchSharpness()
+        listenForPastBottom(this, this.#atBookBottom, this.#pastEnd)
         this.addEventListener('scroll', () => this.#onScroll(), { passive: true })
         this.addEventListener('wheel', e => this.#onWheel(e), { passive: false })
     }
@@ -181,7 +183,11 @@ export class FixedLayout extends HTMLElement {
         else this.#render()
     }
     // TBV: listens on a page for zoom gestures, Ctrl+wheel and two fingers.
+    #atBookBottom = () => this.#flow === 'scrolled'
+        && !!this.#pages.at(-1)?.frame && isScrollBottom(this)
+    #pastEnd = () => this.dispatchEvent(new Event('past-end'))
     #listen(doc) {
+        listenForPastBottom(doc, this.#atBookBottom, this.#pastEnd)
         doc.addEventListener('wheel', e => this.#onWheel(e), { passive: false })
         doc.addEventListener('touchstart', e => {
             if (e.touches.length === 1) {
@@ -557,7 +563,17 @@ export class FixedLayout extends HTMLElement {
         await this.goToSpread(index, side)
     }
     async next() {
-        if (this.#flow === 'scrolled') return this.#scrollByScreen(1)
+        if (this.#flow === 'scrolled')
+            return this.#atBookBottom() ? this.#pastEnd() : this.#scrollByScreen(1)
+        // In a portrait spread, the remaining page of the spread still comes first.
+        const last = this.#spreads.length - 1
+        if (this.#index === last && last >= 0) {
+            await this.#showing
+            if (this.#flow !== 'paginated' || this.#index !== last) return
+            const moved = this.rtl ? this.#goLeft() : this.#goRight()
+            if (!moved) this.#pastEnd()
+            return
+        }
         const s = this.rtl ? this.#goLeft() : this.#goRight()
         if (!s) return this.goToSpread(this.#index + 1, this.rtl ? 'right' : 'left', 'page')
     }

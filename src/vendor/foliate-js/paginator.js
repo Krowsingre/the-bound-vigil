@@ -1,3 +1,4 @@
+import { isForwardSwipe } from './book-end.js'
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 // TBV: also used by scroller.js
@@ -645,7 +646,7 @@ export class Paginator extends HTMLElement {
             if (backward && selRange.compareBoundaryPoints(Range.START_TO_START, range) < 0)
                 this.prev()
             else if (!backward && selRange.compareBoundaryPoints(Range.END_TO_END, range) > 0)
-                this.next()
+                void this.#turnPage(1, undefined, false)
         }, 700)
         this.addEventListener('load', ({ detail: { doc } }) => {
             let isPointerSelecting = false
@@ -892,6 +893,8 @@ export class Paginator extends HTMLElement {
         const touch = e.changedTouches[0]
         this.#touchState = {
             x: touch?.screenX, y: touch?.screenY,
+            originX: touch?.screenX, originY: touch?.screenY,
+            atEnd: !!this.#view && !this.#locked && !this.scrolled && this.atEnd && e.touches.length === 1,
             t: e.timeStamp,
             vx: 0, xy: 0,
         }
@@ -957,9 +960,23 @@ export class Paginator extends HTMLElement {
         this.#touchScrolled = true
         this.scrollBy(dx, dy)
     }
-    #onTouchEnd() {
+    #onTouchEnd(e) {
+        const moved = this.#touchScrolled
         this.#touchScrolled = false
         if (this.scrolled) return
+        const state = this.#touchState
+        const point = e.changedTouches[0]
+        if (moved && state?.atEnd && point && !e.touches.length && !state.pinched
+            && globalThis.visualViewport.scale === 1 && this.atEnd
+            && point.target?.ownerDocument?.getSelection?.()?.isCollapsed !== false) {
+            const dx = state.originX - point.screenX
+            const dy = state.originY - point.screenY
+            const forward = (this.#vertical ? dy : dx) * (this.#rtl ? -1 : 1)
+            if (isForwardSwipe(forward, this.#vertical ? dx : dy)) {
+                this.dispatchEvent(new Event('past-end'))
+                return
+            }
+        }
 
         // XXX: Firefox seems to report scale as 1... sometimes...?
         // at this point I'm basically throwing `requestAnimationFrame` at
@@ -1169,8 +1186,13 @@ export class Paginator extends HTMLElement {
         for (let index = this.#index + dir; this.#canGoToIndex(index); index += dir)
             if (this.sections[index]?.linear !== 'no') return index
     }
-    async #turnPage(dir, distance) {
+    async #turnPage(dir, distance, notify = true) {
         if (this.#locked) return
+        if (notify && dir === 1 && this.#view && this.atEnd
+            && (!this.scrolled || this.viewSize - this.end <= 2)) {
+            this.dispatchEvent(new Event('past-end'))
+            return
+        }
         this.#locked = true
         const prev = dir === -1
         const shouldGo = await (prev ? this.#scrollPrev(distance) : this.#scrollNext(distance))

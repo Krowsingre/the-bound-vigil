@@ -1223,6 +1223,7 @@ mod windows {
         let (focus_app, focus_tab) = (app.clone(), tab.clone());
         let _ = platform.controller().add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
+                crate::menu_popup::dismiss_from_browser(&focus_app);
                 tell(&focus_app, Event::Focus { tab: focus_tab.clone() });
                 Ok(())
             })),
@@ -1468,7 +1469,7 @@ mod windows {
     /// Tab shortcuts and Alt navigation work while a native page has the keyboard.
     /// Shift separates the app's screen history from the webpage's history.
     unsafe fn tab_keys(platform: &tauri::webview::PlatformWebview, app: tauri::AppHandle, tab: String) -> windows_core::Result<()> {
-        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_TAB};
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_ESCAPE, VK_LEFT, VK_LWIN, VK_MENU, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_TAB};
         let mut token = 0i64;
         platform.controller().add_AcceleratorKeyPressed(
             &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
@@ -1484,6 +1485,10 @@ mod windows {
                 let meta = GetKeyState(VK_LWIN.0 as i32) < 0 || GetKeyState(VK_RWIN.0 as i32) < 0;
                 let mut key = 0u32;
                 args.VirtualKey(&mut key)?;
+                if key == VK_ESCAPE.0 as u32 && !ctrl && !alt && !meta && crate::menu_popup::dismiss_from_browser(&app) {
+                    args.SetHandled(true)?;
+                    return Ok(());
+                }
                 if meta {
                     return Ok(());
                 }
