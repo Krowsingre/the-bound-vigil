@@ -600,7 +600,7 @@ export function SelectionToolbar({
       style={docked ? undefined : style}
       role="toolbar"
       aria-label="Highlight"
-      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
     >
       {HIGHLIGHT_COLORS.map((c) => (
         <button
