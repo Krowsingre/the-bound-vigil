@@ -345,6 +345,7 @@ export function useReaderEngine({
           });
         };
 
+        let lastAt = "";
         v.addEventListener("relocate", (e) => {
           const detail = (e as CustomEvent<Relocation>).detail;
           // A page can report before it has been laid out, with no position yet.
@@ -356,6 +357,11 @@ export function useReaderEngine({
             detail.location = { current, next: current, total };
             detail.fraction = total ? (current + 1) / total : 0;
           }
+          // The page can say where it is again without having moved (bars
+          // showing or hiding, a layout pass): nothing is redrawn or saved then.
+          const at = `${detail.cfi ?? ""}|${detail.fraction}|${detail.location?.current ?? ""}|${detail.location?.next ?? ""}|${detail.location?.total ?? ""}|${detail.section?.current ?? ""}`;
+          if (at === lastAt) return;
+          lastAt = at;
           setRelocation(detail);
           inspect();
           eventsRef.current.onRelocate?.(detail);
@@ -363,6 +369,8 @@ export function useReaderEngine({
 
         v.addEventListener("load", (e) => {
           const { doc, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail;
+          // A page made anew reports its place afresh, even an unchanged one.
+          lastAt = "";
           if (!v.isFixedLayout) {
             applyReaderOverrides(doc);
             const blocks = translatedRef.current?.(index);

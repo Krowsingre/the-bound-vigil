@@ -299,9 +299,47 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
   private func bringForward(_ tab: String) {
     front = tab
     for (name, view) in views {
-      view.isHidden = name != tab
-      if name == tab { view.frame = frame }
+      if name == tab {
+        wake(view)
+        view.frame = frame
+      } else {
+        rest(view)
+      }
     }
+  }
+
+  /// A hidden tab is taken out of the window. WebKit on iPhone and iPad counts
+  /// a page that's only hidden as still on screen, so its animations, timers
+  /// and videos went on running under the reader and every other page
+  /// (battery, 6 December). Out of the window it sleeps and keeps its page.
+  /// A tab playing sound, or bringing a file down, stays where it is.
+  private func rest(_ view: WKWebView) {
+    view.isHidden = true
+    guard view.superview != nil, let tab = nameOf(view) else { return }
+    if saving.values.contains(where: { $0.tab == tab }) { return }
+    let detach = {
+      guard view.isHidden, view.superview != nil, self.views[tab] === view,
+            !self.saving.values.contains(where: { $0.tab == tab }) else { return }
+      view.removeFromSuperview()
+    }
+    if #available(iOS 15.0, *) {
+      view.requestMediaPlaybackState { state in
+        DispatchQueue.main.async {
+          if state == .playing { return }
+          detach()
+        }
+      }
+    } else {
+      detach()
+    }
+  }
+
+  /// Puts a resting tab back in the window, beside TBV's own view, and shows it.
+  private func wake(_ view: WKWebView) {
+    if view.superview == nil, let tbv = tbv, let host = tbv.superview {
+      host.insertSubview(view, aboveSubview: tbv)
+    }
+    view.isHidden = false
   }
 
   private func close(_ tab: String) {
@@ -387,16 +425,16 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
         for (name, view) in self.views {
           if let pane = args.panes?.first(where: { $0.tab == name }) {
             let frame = pane.frame
+            self.wake(view)
             view.frame = CGRect(x: corner.x + frame.x, y: corner.y + frame.y, width: frame.width, height: frame.height)
-            view.isHidden = false
           } else {
-            view.isHidden = true
+            self.rest(view)
           }
         }
         invoke.resolve(["ok": true])
         return
       case "hide":
-        for view in self.views.values { view.isHidden = true }
+        for view in self.views.values { self.rest(view) }
         invoke.resolve(["ok": true])
         return
       case "place":

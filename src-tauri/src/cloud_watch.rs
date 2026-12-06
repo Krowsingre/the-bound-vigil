@@ -98,19 +98,25 @@ pub fn start(library: Arc<Mutex<Library>>, worker: Arc<SyncWorker>) {
     }
 }
 
-/// Sleeps for `wait`, a second at a time, coming back early if the lane's
-/// service changes meanwhile.
+/// How often a rest looks whether the lane's service changed.
+const LOOK_AGAIN: Duration = Duration::from_secs(10);
+
+/// Sleeps for `wait`, coming back early if the lane's service changes
+/// meanwhile. It wakes only to look at that, every ten seconds, not every
+/// second as before (battery, 6 December).
 fn rest(library: &Mutex<Library>, lane: Lane, wait: Duration, provider: &Option<Provider>) -> bool {
     let until = Instant::now() + wait;
-    let mut seconds = 0u32;
-    while Instant::now() < until {
-        thread::sleep(Duration::from_secs(1));
-        seconds += 1;
-        if seconds.is_multiple_of(10) && watched(library, lane) != *provider {
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return true;
+        }
+        let step = left.min(LOOK_AGAIN);
+        thread::sleep(step);
+        if step == LOOK_AGAIN && watched(library, lane) != *provider {
             return false;
         }
     }
-    true
 }
 
 fn watch_lane(library: &Arc<Mutex<Library>>, lane: Lane, nudger: &Arc<Nudger>) {

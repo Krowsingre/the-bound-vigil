@@ -52,6 +52,7 @@ impl SyncWorker {
             let mut last_run = if startup { None } else { Some(Instant::now()) };
             loop {
                 let options = library.lock().ok().and_then(|l| l.sync_options().ok()).unwrap_or_default();
+                note_frequency(options.frequency);
                 let due = match last_run {
                     None => true,
                     Some(at) => match options.frequency {
@@ -137,7 +138,63 @@ impl SyncWorker {
 
 /// How long reading places and time read wait on their own before
 /// automatic sync sends them. Closing the book or leaving TBV sends at once.
+/// On iPhone and iPad, a quarter of an hour: a sync every five minutes all
+/// the while a book is open costs battery (6 December), and the place goes
+/// the moment the book is closed or the phone is locked anyway.
+#[cfg(not(target_os = "ios"))]
 const READING_HOLD: Duration = Duration::from_secs(5 * 60);
+#[cfg(target_os = "ios")]
+const READING_HOLD: Duration = Duration::from_secs(15 * 60);
+
+/// The sync schedule last read, for iOS's background refresh: 0 automatic,
+/// 1 every 15 minutes, 2 hourly, 3 only when asked.
+static FREQUENCY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn note_frequency(frequency: Frequency) {
+    FREQUENCY.store(
+        match frequency {
+            Frequency::Automatic => 0,
+            Frequency::Every15Minutes => 1,
+            Frequency::Hourly => 2,
+            Frequency::Manual => 3,
+        },
+        Ordering::Relaxed,
+    );
+}
+
+/// How long iOS should wait before waking TBV to sync in the background,
+/// following the chosen schedule; `None` for "Only when I ask".
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn background_refresh_after() -> Option<Duration> {
+    refresh_after(FREQUENCY.load(Ordering::Relaxed))
+}
+
+fn refresh_after(frequency: u8) -> Option<Duration> {
+    match frequency {
+        3 => None,
+        2 => Some(Duration::from_secs(60 * 60)),
+        _ => Some(Duration::from_secs(15 * 60)),
+    }
+}
+
+#[cfg(test)]
+mod refresh_tests {
+    use super::*;
+
+    #[test]
+    fn only_when_asked_books_no_background_refresh() {
+        note_frequency(Frequency::Manual);
+        assert_eq!(background_refresh_after(), None);
+        assert_eq!(refresh_after(3), None);
+    }
+
+    #[test]
+    fn background_refresh_follows_the_schedule() {
+        assert_eq!(refresh_after(0), Some(Duration::from_secs(15 * 60)));
+        assert_eq!(refresh_after(1), Some(Duration::from_secs(15 * 60)));
+        assert_eq!(refresh_after(2), Some(Duration::from_secs(60 * 60)));
+    }
+}
 
 fn has_changes(library: &Mutex<Library>) -> bool {
     library.lock().ok().and_then(|l| l.sync_due_to_send(READING_HOLD).ok()).unwrap_or(false)

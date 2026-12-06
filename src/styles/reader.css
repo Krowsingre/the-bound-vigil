@@ -2317,8 +2317,10 @@
 .reader-bottom-name-text {
   display: inline-block;
 }
-.reader-bottom-name.is-sliding .reader-bottom-name-text {
-  animation: reader-name-slide var(--slide-time, 10s) ease-in-out infinite;
+/* Twice each time the bar comes up, then still: a slide that never ends kept
+   the phone drawing all the time, even under a hidden bar (battery, 6 December). */
+.reader-bottom.is-overlay:not(.is-hidden) .reader-bottom-name.is-sliding .reader-bottom-name-text {
+  animation: reader-name-slide var(--slide-time, 10s) ease-in-out 2;
 }
 @keyframes reader-name-slide {
   0%, 25% { transform: translateX(0); }
@@ -2327,8 +2329,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .reader-bottom-name.is-sliding { text-overflow: ellipsis; }
-  .reader-bottom-name.is-sliding .reader-bottom-name-text { animation: none; }
+  .reader-bottom.is-overlay .reader-bottom-name.is-sliding .reader-bottom-name-text { animation: none; }
 }
+:root[data-reduce-motion] .reader-bottom-name.is-sliding { text-overflow: ellipsis; }
+:root[data-reduce-motion] .reader-bottom.is-overlay .reader-bottom-name.is-sliding .reader-bottom-name-text { animation: none; }
 .reader-bottom-end {
   max-width: 55vw;
   overflow: hidden;
