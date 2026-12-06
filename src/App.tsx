@@ -544,7 +544,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => window.removeEventListener("tbv:workspace-navigate", open);
   }, [navigate]);
   const seriesView = (base: LibraryView): LibraryView => showingSeries
-    ? { ...base, ...(showAllSeries ? { ...NO_FILTERS, tab: "all" as const } : {}), series: [showingSeries.name], sort: "series", seriesGrouping: "individual", page: seriesPage }
+    ? { ...base, ...(showAllSeries ? { ...NO_FILTERS, tab: "all" as const } : {}), series: [showingSeries.name], sort: "series", reverse: false, seriesGrouping: "individual", page: seriesPage }
     : base;
   useNavigationShortcuts({ back, forward, reading: !!reading, discover: route === "catalogs", webpage: navigateBrowserHistory });
 

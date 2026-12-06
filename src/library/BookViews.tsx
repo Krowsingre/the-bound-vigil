@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { Marquee } from "../components/Marquee";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
@@ -91,7 +92,7 @@ function PinnedGridCard({ card }: { card: PinnedCard }) {
       </button>
       <div className="grid-caption">
         <div className="grid-text">
-          <span className="book-title">Pinned</span>
+          <Marquee className="book-title">Pinned</Marquee>
           <span className="book-author">{pinnedWords(card.count)}</span>
         </div>
       </div>
@@ -219,7 +220,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
               </button>
               <div className="grid-caption">
                 <div className="grid-text">
-                  <span className="book-title">{name}</span>
+                  <Marquee className="book-title">{name}</Marquee>
                   {seriesAuthors?.[book.id] && <span className="book-author">{seriesAuthors[book.id]}</span>}
                 </div>
                 {seriesMenu && <Menu label={"More for " + name} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
@@ -249,7 +250,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
             <div className="grid-caption">
               <div className="grid-text">
                 {leadLabel(leading)}
-                <span className="book-title">{book.title}{badge}</span>
+                <Marquee className="book-title">{book.title}{badge}</Marquee>
                 <span className="book-author">
                   {authorLine(book.authors, book.audioType)}
                   <Marks book={book} />

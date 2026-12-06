@@ -1,4 +1,5 @@
 import { InstallUpdateButton } from "./InstallUpdateButton";
+import { Marquee } from "../components/Marquee";
 import { RememberedDetails } from "../components/RememberedDetails";
 import { useEffect, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, openExternal } from "../api";
@@ -775,28 +776,8 @@ function goneIn(days: number): string {
   return days <= 1 ? "Gone in 1 day" : `Gone in ${days} days`;
 }
 
-/** A title cut with an ellipsis; when it's cut, it scrolls slowly to show the rest, unless Reduce motion is on (embre, 28 November). */
 function MarqueeTitle({ text }: { text: string }) {
-  const box = useRef<HTMLSpanElement>(null);
-  const [over, setOver] = useState(0);
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const measure = () => {
-      const inner = el.firstElementChild as HTMLElement | null;
-      setOver(inner ? Math.max(0, Math.ceil(inner.scrollWidth - el.clientWidth)) : 0);
-    };
-    measure();
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [text]);
-  const style = over > 0 ? ({ "--marquee-shift": `-${over}px`, "--marquee-time": `${Math.round(Math.max(6, over / 18 + 4))}s` } as React.CSSProperties) : undefined;
-  return (
-    <span ref={box} className={`settings-row-label marquee${over > 0 ? " is-over" : ""}`} title={text} style={style}>
-      <span className="marquee-text">{text}</span>
-    </span>
-  );
+  return <Marquee className="settings-row-label" title={text}>{text}</Marquee>;
 }
 
 function DuplicatesSection() {
@@ -1639,7 +1620,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.244.0");
+  const [version, setVersion] = useState("0.246.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

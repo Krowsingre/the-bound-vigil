@@ -453,6 +453,9 @@ impl Library {
         // Pins remain individual cards, and the first matching book in the chosen order represents each stack.
         let pins = if query.pinned_first { "b.pinned_at IS NULL, " } else { "" };
         // One series in series order: each book where it is in that series.
+        // A series always reads in its own order, whatever search or turn-round
+        // is on: a search only picks which books show (embre, 6 December).
+        let one_series = matches!((query.sort, query.series.as_slice()), (SortOrder::Series, [_]));
         let by_series = match (query.sort, query.series.as_slice()) {
             (SortOrder::Series, [name]) => {
                 let place = crate::series::order_sql(&crate::series::quoted(name));
@@ -460,8 +463,9 @@ impl Library {
             }
             _ => order_by(query.sort),
         };
-        let by_series = if query.reverse { reversed(&by_series) } else { by_series };
-        let order = format!("{pins}{}{by_series}, b.id", search_rank.as_deref().unwrap_or(""));
+        let by_series = if query.reverse && !one_series { reversed(&by_series) } else { by_series };
+        let rank = if one_series { "" } else { search_rank.as_deref().unwrap_or("") };
+        let order = format!("{pins}{rank}{by_series}, b.id");
         let group = format!(
             "CASE WHEN {}NULLIF(trim({SERIES}), '') IS NOT NULL THEN 'series:' || tbv_fold(trim({SERIES})) ELSE 'book:' || b.id END",
             if query.pinned_first { "b.pinned_at IS NULL AND " } else { "" },
@@ -1465,6 +1469,42 @@ mod tests {
             .library_page(&query(|q| q.sort = SortOrder::Author))
             .unwrap();
         assert_eq!(by_author.books[0].title, "Dune");
+    }
+
+    #[test]
+    fn one_series_keeps_series_order_whatever_the_search_or_turn() {
+        let (dir, mut library) = open_temp_library();
+        let series = |n: u32| {
+            format!(
+                r#"<meta name="calibre:series" content="Stormlight"/><meta name="calibre:series_index" content="{n}"/>"#
+            )
+        };
+        add_with(&mut library, dir.path(), "Oathbringer Zeal", "Sanderson", &series(3));
+        let first = add_with(&mut library, dir.path(), "The Way of Kings", "Sanderson", &series(1));
+        library.conn.execute("UPDATE books SET synopsis = 'Zeal' WHERE id = ?1", [&first]).unwrap();
+        add_with(&mut library, dir.path(), "Words of Radiance", "Sanderson", &series(2));
+        let in_order = ["The Way of Kings", "Words of Radiance", "Oathbringer Zeal"];
+
+        // Turned round: still 1, 2, 3.
+        let turned = library
+            .library_page(&query(|q| {
+                q.sort = SortOrder::Series;
+                q.series = vec!["Stormlight".into()];
+                q.reverse = true;
+            }))
+            .unwrap();
+        assert_eq!(titles(&turned), in_order);
+
+        // A search matching book 3's title but only book 1's description used
+        // to put book 3 first.
+        let searched = library
+            .library_page(&query(|q| {
+                q.sort = SortOrder::Series;
+                q.series = vec!["Stormlight".into()];
+                q.search = Some("zeal".into());
+            }))
+            .unwrap();
+        assert_eq!(titles(&searched), ["The Way of Kings", "Oathbringer Zeal"]);
     }
 
     #[test]

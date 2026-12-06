@@ -848,7 +848,8 @@ export function Library({
   async function seriesShown(name: string): Promise<BookPreview[]> {
     const found: BookPreview[] = [];
     for (let p = 0; ; p++) {
-      const got = await api.getLibrary({ ...query, series: [name], pinned: undefined, groupSeries: false, page: p, pageSize: 200 });
+      // In series order, whatever the Archive is sorted by (embre, 6 December).
+      const got = await api.getLibrary({ ...query, series: [name], sort: "series", reverse: false, pinned: undefined, pinnedFirst: false, groupSeries: false, page: p, pageSize: 200 });
       found.push(...got.books);
       if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
     }
