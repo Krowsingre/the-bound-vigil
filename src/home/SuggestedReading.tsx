@@ -11,6 +11,7 @@
 // into Reading history (synced) and leaves the row; View all lists them.
 
 import { createElement, useCallback, useEffect, useMemo, useState } from "react";
+import { Marquee } from "../components/Marquee";
 import { api, isApp, openExternal } from "../api";
 import type { BookPreview, ReadingHistoryEntry } from "../api/types";
 import { askBrowser } from "../browse/browserAsk";
@@ -369,7 +370,7 @@ function SuggestionCard({ s, onOpen, menu, mark }: { s: Suggestion; onOpen: () =
     <li className="has-menu">
       <button type="button" className="shelf-book" onClick={onOpen} title={`${s.title}, ${authorLine(s.authors)}`}>
         <OnlineCover s={s} />
-        <span className="book-title">{s.title}</span>
+        <Marquee className="book-title">{s.title}</Marquee>
         <span className="book-author">{authorLine(s.authors)}</span>
         {mark && (
           <span className="suggested-mark muted">

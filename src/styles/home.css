@@ -315,6 +315,20 @@
   -webkit-box-orient: vertical;
 }
 
+/* Under a cover: one line, cut with an ellipsis, and a long title scrolls
+   slowly to show the rest (Marquee; embre, 6 December). */
+.book-title.marquee {
+  display: block;
+  -webkit-line-clamp: unset;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* A long one starts at its first letter, even where short titles are centred. */
+.book-title.marquee.is-over {
+  text-align: left;
+}
+
 .book-author {
   font-size: 12px;
   color: var(--text-muted);
@@ -640,6 +654,46 @@
   height: 10px;
 }
 
+/* A finished book: a bookmark ribbon hanging from the cover's top edge, near
+   the right (embre chose it, 6 December). */
+.cover-finished {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  z-index: 1;
+  width: 16px;
+  height: 30px;
+  /* Gilt, so it shows on dark and light covers alike. */
+  background: linear-gradient(90deg, #b8913a, #e0bf6a 50%, #b8913a);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+  filter: drop-shadow(0 1px 2px rgb(18 20 22 / 0.55));
+}
+
+.cover-s .cover-finished {
+  right: 5px;
+  width: 9px;
+  height: 16px;
+}
+
+.cover-l .cover-finished {
+  right: 14px;
+  width: 18px;
+  height: 34px;
+}
+
+/* The has-its-ebook/audiobook circle steps down below the ribbon. */
+.cover:has(.cover-finished) .cover-pair {
+  top: 36px;
+}
+
+.cover-s:has(.cover-finished) .cover-pair {
+  top: 19px;
+}
+
+.cover-l:has(.cover-finished) .cover-pair {
+  top: 40px;
+}
+
 /* Reading activity's choice of period: plain words with a small arrow, at the right of the heading. */
 .activity-period {
   margin-left: auto;
@@ -920,6 +974,13 @@
 
 .shelf > li.has-menu .book-title {
   padding-right: 28px;
+}
+
+/* A scrolling title is cut at its padding's edge, so it keeps clear of the
+   menu button with a margin instead. */
+.shelf > li.has-menu .book-title.marquee {
+  padding-right: 0;
+  margin-right: 28px;
 }
 
 /* Level with the title's first line, just under the cover (2:3, so 150% of the width). */

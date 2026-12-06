@@ -4,6 +4,7 @@
 // yet, the smart compendiums. Each card says how many books it holds.
 
 import { useEffect, useState } from "react";
+import { Marquee } from "../components/Marquee";
 import { api } from "../api";
 import type { CollectionRef, CollectionSummary, CollectionsOverview, SmartKind } from "../api/types";
 import { Badge } from "../collections/badges";
@@ -182,7 +183,7 @@ export function CompendiumRow({
                     <Badge name={c.badge} size={18} />
                   </span>
                 </span>
-                <span className="book-title">{c.name}</span>
+                <Marquee className="book-title">{c.name}</Marquee>
                 <span className="book-author">{items(c.count)}</span>
               </button>
             </li>

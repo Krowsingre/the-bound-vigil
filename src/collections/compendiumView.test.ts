@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BookPreview } from "../api/types";
 import type { CompendiumFilter } from "./compendiumView";
-import { NO_FILTER, savedSort, viewCompendium } from "./compendiumView";
+import { NO_FILTER, savedSort, seriesBooks, viewCompendium } from "./compendiumView";
 
 const book = (id: string, extra: Partial<BookPreview>): BookPreview =>
   ({
@@ -79,5 +79,18 @@ describe("filtering and sorting a compendium", () => {
     localStorage.setItem("tbv.compendium.sort", JSON.stringify({ c1: "added" }));
     expect(savedSort("c1")).toBe("recently_added");
     localStorage.clear();
+  });
+});
+
+describe("a series fanned out in a compendium", () => {
+  it("goes in series order, a side story just after the book it follows, unnumbered last", () => {
+    const list = [
+      book("Three", { series: "Saga", seriesIndex: 3 }),
+      book("Loose", { series: "Saga", seriesIndex: null }),
+      book("Side", { series: "Saga", seriesIndex: null, seriesPlaces: [{ name: "Saga", number: null, after: 1 }] } as Partial<BookPreview>),
+      book("One", { series: "Saga", seriesIndex: 1 }),
+      book("Two", { series: "saga", seriesIndex: 2 }),
+    ];
+    expect(seriesBooks(list, "Saga").map((b) => b.id)).toEqual(["One", "Side", "Two", "Three", "Loose"]);
   });
 });

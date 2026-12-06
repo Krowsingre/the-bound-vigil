@@ -1,4 +1,5 @@
 import { useDownloadsChanging } from "../library/cloudDownloads";
+import { Marquee } from "../components/Marquee";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { ProgressBar } from "../components/ProgressBar";
@@ -40,7 +41,7 @@ export function InProgress({ books, actions, onViewAll, list = false }: { books:
             <li key={book.id} {...bookContextMenu(book, actions, books)}>
               <button type="button" className="shelf-book" onClick={() => clickBook(book, actions)} title={`${book.title}, ${authorLine(book.authors)}`}>
                 <BookCover book={book} />
-                <span className="book-title">{book.title}</span>
+                <Marquee className="book-title">{book.title}</Marquee>
                 <span className="book-author">{authorLine(book.authors)}</span>
                 <span className="progress-line">
                   <ProgressBar value={book.totalProgression} />

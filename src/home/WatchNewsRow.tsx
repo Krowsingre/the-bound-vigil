@@ -4,6 +4,7 @@
 // your series, one sideways-scrolling row (embre, 3 December).
 
 import { useState } from "react";
+import { Marquee } from "../components/Marquee";
 import { CLOTH } from "../components/BookCover";
 import { authorLine, hashOf } from "../lib/format";
 import { clearWatchNews, ignoreWatchResult, useWatch, whenLine, type WatchNews } from "../library/watchList";
@@ -81,7 +82,7 @@ export function WatchNewsRow({ onOpenLink, onViewAll }: { onOpenLink?: (url: str
               onClick={() => book.link && onOpenLink?.(book.link)}
             >
               <WatchCover book={book} />
-              <span className="book-title">{book.title}</span>
+              <Marquee className="book-title">{book.title}</Marquee>
               <span className="book-author">{whenLine(book)}</span>
             </button>
           </li>

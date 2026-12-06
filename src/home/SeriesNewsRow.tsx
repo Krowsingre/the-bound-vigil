@@ -6,6 +6,7 @@
 // one card, and View all opens the New in your series smart compendium.
 
 import { useState } from "react";
+import { Marquee } from "../components/Marquee";
 import { Icon } from "../components/Icon";
 import { CLOTH } from "../components/BookCover";
 import { holdForMenu } from "../components/ContextMenu";
@@ -86,7 +87,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
     <li key={newsId(book)} {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series) }))}>
       <button type="button" className="shelf-book" title={`${book.title}, not in your library`} onClick={() => open(book.series)}>
         <NewsCover book={book} />
-        <span className="book-title">{book.title}</span>
+        <Marquee className="book-title">{book.title}</Marquee>
         <span className="book-author">{caption}</span>
       </button>
     </li>
@@ -113,7 +114,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
                 <li key={series} className="series-stack" {...holdForMenu(series, () => stackMenu(books, () => open(series)))}>
                   <button type="button" className="shelf-book" aria-label={`Open series ${series}, ${books.length} new books`} onClick={() => open(series)}>
                     <NewsCover book={books[0]} count={books.length} />
-                    <span className="book-title">{series}</span>
+                    <Marquee className="book-title">{series}</Marquee>
                     <span className="book-author">{books.length} new books</span>
                   </button>
                 </li>
