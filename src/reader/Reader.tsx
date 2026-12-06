@@ -1,5 +1,5 @@
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
-import { END_OF_BOOK, EndOfBook } from "./EndOfBook";
+import { EndOfBook } from "./EndOfBook";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
@@ -402,6 +402,7 @@ export function Reader({
   const translated = useCallback((index: number) => translatedRef.current(index), []);
   const acrossRef = useRef(false);
   const across = useCallback(() => acrossRef.current, []);
+  const [endRequest, setEndRequest] = useState<string | null>(null);
   const engine = useReaderEngine({
     direction,
     translated,
@@ -413,6 +414,7 @@ export function Reader({
     colors,
     annotations: translationShown ? NO_ANNOTATIONS : drawn,
     events: {
+      onPastEnd: () => setEndRequest(bookId),
       // With a keyboard (a computer, or an iPad with one), Ctrl+Space starts and stops
       // auto-scroll and three taps do nothing (embre, 28 November); phones keep the taps.
       onTripleTap: () => {
@@ -1088,9 +1090,8 @@ export function Reader({
     ]),
   ];
 
-  // About 97% on, the end-of-book panel: rate, mark read, remove the download.
-  const nearEnd = (r?.fraction ?? 0) >= END_OF_BOOK;
-  const showEnd = !!info && engine.ready && nearEnd && !endDismissed && (info.book.status !== "read" || endOpen);
+  // Keep the last page clear until the reader tries to go past it.
+  const showEnd = !!info && engine.ready && endRequest === bookId && !endDismissed && (info.book.status !== "read" || endOpen);
   const markReadAtEnd = async () => {
     if (!info) return;
     await api.setBookStatus(info.book.id, "read").then(

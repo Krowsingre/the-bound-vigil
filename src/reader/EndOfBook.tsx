@@ -1,14 +1,10 @@
-// Near the end of a book (about 97% on), a panel fades up from the bottom of
-// the page: rate the book, mark it read, and then remove the download if you
-// like, which closes the book.
+// After the reader turns past the last page: rate the book, mark it read,
+// and then remove the download if you like, which closes the book.
 import { useState } from "react";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { Icon } from "../components/Icon";
 import { StarRating } from "../components/StarRating";
-
-/** How far through a book the panel appears. */
-export const END_OF_BOOK = 0.97;
 
 export function EndOfBook({
   book,

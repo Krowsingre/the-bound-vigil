@@ -8,6 +8,8 @@
 // still uses the paginator.
 import { View, getVisibleRange, uncollapse, getBackground, debounce, setSelectionTo } from './paginator.js'
 
+import { isScrollBottom, listenForPastBottom } from './book-end.js'
+
 // Laid out ahead of the screen, in screen heights, before the reader gets there.
 const AHEAD = 1.5
 // Chapters further than this from the screen, in screen heights, are let go.
@@ -118,7 +120,14 @@ export class Scroller extends HTMLElement {
                 .replace(/(\d*\.?\d+)vh/gi, (_, d) => parseFloat(d) * h / 100 + 'px'))
         })
     }
+    #atBookBottom = () => {
+        const last = this.#entries.at(-1)
+        return !this.#locked && !!last?.view.document?.body
+            && this.#adjacent(last.index, 1) == null && isScrollBottom(this.#container)
+    }
+    #pastEnd = () => this.dispatchEvent(new Event('past-end'))
     #watchInput(target) {
+        listenForPastBottom(target, this.#atBookBottom, this.#pastEnd)
         const mark = () => this.#lastInput = performance.now()
         // the reader's own scrolling, so things moving the page for them can stop
         const own = () => (mark(), this.dispatchEvent(new Event('userinput')))
@@ -411,6 +420,7 @@ export class Scroller extends HTMLElement {
         this.#scrollBy(-(distance ?? this.#container.clientHeight - this.#margin * 2))
     }
     async next(distance) {
+        if (this.#atBookBottom()) return this.#pastEnd()
         this.#scrollBy(distance ?? this.#container.clientHeight - this.#margin * 2)
     }
     // the arrow keys

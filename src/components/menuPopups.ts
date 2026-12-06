@@ -110,6 +110,11 @@ function listen() {
   return listening;
 }
 
+async function tellPopup(command: string, args: Record<string, unknown>) {
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke(command, args);
+}
+
 /**
  * Opens a menu in the menu window, by the box given (a button's, or the
  * point right-clicked), and runs the item chosen. Resolves once it closes.
@@ -119,14 +124,33 @@ export async function openMenuPopup(label: string, items: MenuEntry[], box: { x:
   const id = next++;
   // A menu still open closes unchosen.
   waiting?.done(null);
-  const path = await new Promise<number[] | null>((done) => {
-    waiting = { id, done };
-    const request: PopupRequest = { id, menu: { label, items: toPopup(items), look: look() }, ...box, align };
-    void import("@tauri-apps/api/core").then(({ invoke }) => invoke("menu_popup_open", { request })).catch(() => {
-      if (waiting?.id === id) waiting = null;
-      done(null);
+  // The main WebView can still get input if the floating window couldn't take
+  // focus. Treat those events as dismissal too, never as a menu selection.
+  const dismiss = () => {
+    if (waiting?.id !== id) return;
+    void tellPopup("menu_popup_choose", { id, path: null }).catch(() => undefined);
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || waiting?.id !== id) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    dismiss();
+  };
+  window.addEventListener("pointerdown", dismiss, true);
+  window.addEventListener("keydown", escape, true);
+  try {
+    const path = await new Promise<number[] | null>((done) => {
+      waiting = { id, done };
+      const request: PopupRequest = { id, menu: { label, items: toPopup(items), look: look() }, ...box, align };
+      void tellPopup("menu_popup_open", { request }).catch(() => {
+        if (waiting?.id === id) waiting = null;
+        done(null);
+      });
     });
-  });
-  closed = { label, at: Date.now() };
-  if (path) itemAt(items, path)?.onSelect?.();
+    closed = { label, at: Date.now() };
+    if (path) itemAt(items, path)?.onSelect?.();
+  } finally {
+    window.removeEventListener("pointerdown", dismiss, true);
+    window.removeEventListener("keydown", escape, true);
+  }
 }

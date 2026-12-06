@@ -80,7 +80,7 @@ pub async fn menu_popup_open(app: AppHandle, request: Request) -> Result<(), Str
     window.on_window_event(move |event| {
         // Clicking anywhere else closes it, as other menus do.
         if let tauri::WindowEvent::Focused(false) = event {
-            close(&closer, None, false);
+            close(&closer, None, None, false);
         }
     });
     Ok(())
@@ -149,16 +149,30 @@ struct Chosen {
 /// The menu window's answer: an item, or closed with nothing chosen.
 #[tauri::command]
 pub fn menu_popup_choose(app: AppHandle, id: u64, path: Option<Vec<usize>>) {
-    let showing = app.state::<Showing>().0.lock().ok().and_then(|s| s.as_ref().map(|r| r.id));
-    if showing == Some(id) {
-        close(&app, path, true);
-    }
+    close(&app, Some(id), path, true);
+}
+
+/// A click or Escape can reach the website's own WebView instead of the
+/// menu or TBV page. Don't pull focus away from a website receiving a click.
+#[cfg(windows)]
+pub(crate) fn dismiss_from_browser(app: &AppHandle) -> bool {
+    let Some(id) = app.state::<Showing>().0.lock().ok().and_then(|showing| showing.as_ref().map(|r| r.id)) else { return false };
+    // Return from WebView2's focus/key callback before changing other windows.
+    let main = app.clone();
+    app.run_on_main_thread(move || {
+        close(&main, Some(id), None, false);
+    }).is_ok()
 }
 
 /// Hides the menu window and tells TBV's page what was chosen. Clicking
 /// another app leaves the focus there; anything else gives it back to TBV.
-fn close(app: &AppHandle, path: Option<Vec<usize>>, refocus: bool) {
-    let Some(request) = app.state::<Showing>().0.lock().ok().and_then(|mut s| s.take()) else { return };
+fn close(app: &AppHandle, id: Option<u64>, path: Option<Vec<usize>>, refocus: bool) -> bool {
+    let Some(request) = app.state::<Showing>().0.lock().ok().and_then(|mut showing| {
+        if id.is_some() && showing.as_ref().map(|r| r.id) != id {
+            return None;
+        }
+        showing.take()
+    }) else { return false };
     if let Some(window) = app.get_webview_window(LABEL) {
         let _ = window.hide();
     }
@@ -169,4 +183,5 @@ fn close(app: &AppHandle, path: Option<Vec<usize>>, refocus: bool) {
             let _ = main.set_focus();
         }
     }
+    true
 }
