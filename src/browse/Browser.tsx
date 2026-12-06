@@ -628,7 +628,9 @@ export function Browser({
   const rebuildRef = useRef<(ids: string[], reason: string) => Promise<void>>(async () => undefined);
   rebuildRef.current = async (ids, reason) => {
     await api.browserLogStuck?.(reason).catch(() => undefined);
-    const gone = ids.filter((id) => made.current.has(id));
+    // A tab still bringing a file down is left as it is: on iPhone its view
+    // only closes once the file is down, and would take the new page with it.
+    const gone = ids.filter((id) => made.current.has(id) && !hasActiveTransfer(id));
     await Promise.all(gone.map((id) => {
       made.current.delete(id);
       delete zoomed.current[id];
