@@ -244,7 +244,7 @@ export function BrowserSiteButton({ url }: { url: string }) {
     <button
       type="button"
       className={`search-action browser-site${secure ? "" : " is-unsafe"}`}
-      onPointerDown={(e) => e.preventDefault()}
+      onMouseDown={(e) => e.preventDefault()}
       aria-label={secure ? "Secure connection: about this site" : "Not secure: about this site"}
       title="About this site"
       onClick={() => window.dispatchEvent(new CustomEvent(BROWSER_DO, { detail: "site" }))}
