@@ -14,6 +14,11 @@ func tbvBackgroundSyncLong(_ done: @convention(c) (Bool) -> Void)
 @_silgen_name("tbv_finish_sync")
 func tbvFinishSync(_ done: @convention(c) (Bool) -> Void)
 
+/// TBV's own Rust: seconds before iOS should wake TBV to sync, by the chosen
+/// schedule; 0 for "Only when I ask".
+@_silgen_name("tbv_background_sync_after")
+func tbvBackgroundSyncAfter() -> Int64
+
 /// Two kinds of background work.
 ///
 /// Syncing while TBV is closed: each time TBV leaves the screen it books a
@@ -122,29 +127,58 @@ final class TbvBackgroundWork: NSObject {
 
   fileprivate func endFinishing(finished: Bool) {
     guard finishing != .invalid else { return }
-    if !finished { scheduleLongSync() }
+    if finished { syncFinished() } else { scheduleLongSync() }
     UIApplication.shared.endBackgroundTask(finishing)
     finishing = .invalid
   }
 
+  /// How many longer syncs in a row have run out of time. After a few, no
+  /// more are booked until a sync finishes (battery, 6 December).
+  static let longSyncTriesKey = "tbv.longSyncTries"
+  static let longSyncMostTries = 3
+
   private func scheduleLongSync() {
-    guard longSyncRegistered else { return }
+    guard longSyncRegistered, tbvBackgroundSyncAfter() > 0 else { return }
+    let tries = UserDefaults.standard.integer(forKey: Self.longSyncTriesKey)
+    guard tries < Self.longSyncMostTries else { return }
     let request = BGProcessingTaskRequest(identifier: Self.longSyncTask)
     request.requiresNetworkConnectivity = true
-    request.requiresExternalPower = false
+    // The first goes whenever iOS likes; one that ran out of time waits for a charger.
+    request.requiresExternalPower = tries > 0
     try? BGTaskScheduler.shared.submit(request)
+  }
+
+  /// A sync finished: longer syncs may be booked afresh.
+  fileprivate func syncFinished() {
+    UserDefaults.standard.removeObject(forKey: Self.longSyncTriesKey)
+  }
+
+  /// A longer sync ran out of time.
+  fileprivate func longSyncRanOut() {
+    let tries = UserDefaults.standard.integer(forKey: Self.longSyncTriesKey)
+    UserDefaults.standard.set(tries + 1, forKey: Self.longSyncTriesKey)
   }
 
   private func syncLonger(_ task: BGProcessingTask) {
     longSync = task
     task.expirationHandler = {
-      // Out of time: what was exchanged is kept; another longer sync is booked.
+      // Out of time: what was exchanged is kept; another longer sync is
+      // booked, up to a few in a row, waiting for a charger.
+      guard TbvBackgroundWork.shared.longSync === task else { return }
+      TbvBackgroundWork.shared.longSyncRanOut()
       TbvBackgroundWork.shared.scheduleLongSync()
       TbvBackgroundWork.shared.endLongSync(success: false)
     }
+    // A C callback can't hold `task`; the one still running is the one in longSync.
     tbvBackgroundSyncLong { finished in
       DispatchQueue.main.async {
-        if !finished { TbvBackgroundWork.shared.scheduleLongSync() }
+        guard TbvBackgroundWork.shared.longSync != nil else { return }
+        if finished {
+          TbvBackgroundWork.shared.syncFinished()
+        } else {
+          TbvBackgroundWork.shared.longSyncRanOut()
+          TbvBackgroundWork.shared.scheduleLongSync()
+        }
         TbvBackgroundWork.shared.endLongSync(success: finished)
       }
     }
@@ -155,10 +189,18 @@ final class TbvBackgroundWork: NSObject {
     longSync = nil
   }
 
+  /// Books the next background refresh by the schedule chosen in Attune ›
+  /// Sync, or takes away one already booked when sync is "Only when I ask".
   private func scheduleSync() {
     guard syncRegistered else { return }
+    let after = TimeInterval(tbvBackgroundSyncAfter())
+    guard after > 0 else {
+      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.syncTask)
+      BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.longSyncTask)
+      return
+    }
     let request = BGAppRefreshTaskRequest(identifier: Self.syncTask)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: Self.syncAfter)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: max(Self.syncAfter, after))
     try? BGTaskScheduler.shared.submit(request)
   }
 
@@ -171,7 +213,10 @@ final class TbvBackgroundWork: NSObject {
       TbvBackgroundWork.shared.endRefresh(success: false)
     }
     tbvBackgroundSync { finished in
-      DispatchQueue.main.async { TbvBackgroundWork.shared.endRefresh(success: finished) }
+      DispatchQueue.main.async {
+        if finished { TbvBackgroundWork.shared.syncFinished() }
+        TbvBackgroundWork.shared.endRefresh(success: finished)
+      }
     }
   }
 

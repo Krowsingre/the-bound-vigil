@@ -124,7 +124,7 @@ export function AddressSuggestions({ typed, current, onGo, onOpen, onTab, showPa
 
   if (!showPaste && !list.length) return null;
   return (
-    <div className="address-suggestions" role="listbox" aria-label="Suggestions" onPointerDown={(e) => e.preventDefault()}>
+    <div className="address-suggestions" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
       {showPaste && <button type="button" role="option" aria-selected={false} className="address-suggestion" onClick={() => void paste()}>
         <span className="address-suggestion-icon">
           <Icon name="paste" size={18} />

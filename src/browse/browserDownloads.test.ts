@@ -177,3 +177,37 @@ describe("saved paths", () => {
     expect(shownPath("/home/a/b.epub")).toBe("/home/a/b.epub");
   });
 });
+
+describe("idle download checks (battery)", () => {
+  it("sets no timer while nothing is coming, and starts one when a download begins", async () => {
+    vi.useFakeTimers();
+    vi.resetModules();
+    native.browserDownloadStatus.mockResolvedValue({ active: ["new"], finished: [] });
+    const { listenForDownloads, setDownloads } = await import("./browserDownloads");
+    const stop = listenForDownloads(vi.fn());
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(native.browserDownloadStatus).not.toHaveBeenCalled();
+      setDownloads((rows) => [{ id: "new", name: "Fixture.epub", state: "coming", at: 1 }, ...rows]);
+      await vi.advanceTimersByTimeAsync(4_000);
+      const asked = native.browserDownloadStatus.mock.calls.length;
+      expect(asked).toBeGreaterThanOrEqual(2);
+      // Once it's gone from the list, the checks stop too.
+      setDownloads(() => []);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(native.browserDownloadStatus.mock.calls.length).toBe(asked);
+    } finally {
+      stop();
+    }
+  });
+
+  it("needsReconciling only for Nexus's own downloads under way", async () => {
+    const { needsReconciling } = await import("./browserDownloads");
+    expect(needsReconciling([])).toBe(false);
+    expect(needsReconciling([{ id: "a", name: "a", state: "done", at: 1 }])).toBe(false);
+    expect(needsReconciling([{ id: "a", name: "a", state: "coming", at: 1 }])).toBe(true);
+    expect(needsReconciling([{ id: "a", name: "a", state: "importing", direct: true, at: 1 }])).toBe(true);
+  });
+});
