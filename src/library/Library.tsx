@@ -799,6 +799,9 @@ export function Library({
   const counts = facets?.counts ?? null;
   const filtered =
     view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || onlyDownloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || view.onlyRead || view.ratings.length > 0 || excludeCount(exclude) > 0;
+  /** Filters other than the Downloaded and Finished buttons. */
+  const namesPicked =
+    view.formats.length > 0 || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.ratings.length > 0 || excludeCount(exclude) > 0;
   const selection: Selection | null = selected && {
     has: (id) => selected.has(id),
     toggle: (book, range) => {
@@ -1168,16 +1171,21 @@ export function Library({
   useEffect(() => {
     if (lead !== undefined) return;
     let current = true;
-    void api.getLibrary({ kind, shelf: "all", sort: "recently_opened", search: null, formats: [], location: null, page: 0, pageSize: 1, omitFacets: true })
+    // The Downloaded and Finished buttons keep it: the last read of the books they leave showing.
+    void api.getLibrary({ kind, shelf: "all", sort: "recently_opened", search: null, formats: [], location: view.location, downloadable: onlyDownloadable, hideRead: view.hideRead, onlyRead: view.onlyRead, page: 0, pageSize: 1, omitFacets: true })
       .then((got) => { if (current) setOwnLead(got.books.find((b) => b.lastOpenedAt) ?? null); }, () => { if (current) setOwnLead(null); });
     return () => { current = false; };
-  }, [kind, lead === undefined, refreshKey, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kind, lead === undefined, refreshKey, reload, view.location, onlyDownloadable, view.hideRead, view.onlyRead]); // eslint-disable-line react-hooks/exhaustive-deps
   const leadBook = lead === undefined ? ownLead : lead;
   // Privacy mode › Hide reading activity leaves out the Last read / Last listened card.
-  const leadHere = leadBook && !privacy.hideActivity && !inSeries && view.tab === "all" && !filtered && !search.trim() ? leadBook : null;
+  // Whatever the sort, its direction, or the Downloaded and Finished buttons, the last
+  // book read leads (embre, 5 December); only a search or names picked in the filter
+  // (a list asked for by name) leave it out.
+  const leadHere = leadBook && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
   const firstPage = endless || (page?.page ?? 0) === 0;
   const leadCard: LeadCard | undefined = leadHere && firstPage && page
-    ? { book: leadHere, label: kind === "audiobooks" ? "Last listened" : "Last read" }
+    // A finished one says so instead (embre, 6 December).
+    ? { book: leadHere, label: leadHere.status === "read" ? "Finished" : kind === "audiobooks" ? "Last listened" : "Last read" }
     : undefined;
   const shownBooks = page?.books ?? [];
   // What the page shows now, for stepping through books in the details dialogs.
