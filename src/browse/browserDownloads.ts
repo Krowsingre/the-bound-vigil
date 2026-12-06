@@ -432,6 +432,16 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
   }
 }
 
+/** Nexus's own downloads still under way (the cloud's and catalogues' say when they end themselves). */
+function awaitingNexus(row: Fetched): boolean {
+  return !row.from && (row.state === "coming" || (!!row.direct && row.state === "importing"));
+}
+
+/** Whether any download needs its status asked for now and then. */
+export function needsReconciling(rows: Fetched[]): boolean {
+  return rows.some(awaitingNexus);
+}
+
 export function listenForDownloads(toast: (message: string) => void) {
   const stop = api.onBrowserEvent((event) => receiveDownload(event, toast));
   const stopChanges = inDatabase() ? api.onDownloadsChanged?.(() => void reload(toast)) : undefined;
@@ -485,7 +495,7 @@ export function listenForDownloads(toast: (message: string) => void) {
     if (checking || !api.browserDownloadStatus) return;
     void watchStalls().catch(() => undefined);
     // Nexus's own: the cloud's and catalogues' say when they end themselves.
-    const pending = snapshot().filter((row) => !row.from && (row.state === "coming" || (row.direct && row.state === "importing")));
+    const pending = snapshot().filter(awaitingNexus);
     if (!pending.length) return;
     checking = true;
     try {
@@ -516,11 +526,33 @@ export function listenForDownloads(toast: (message: string) => void) {
       checking = false;
     }
   };
+  // Looked at every two seconds only while a page's download is under way;
+  // an empty list wakes nothing (battery, 6 December). Coming back to TBV
+  // looks at once, since timers sleep while it's out of sight.
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const arm = () => {
+    if (disposed || !api.browserDownloadStatus) return;
+    if (needsReconciling(snapshot())) timer ??= setInterval(() => void reconcile(), 2_000);
+    else if (timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  const stopArming = subscribe(arm);
+  const resumed = () => {
+    if (document.visibilityState !== "visible") return;
+    void reconcile();
+    arm();
+  };
+  document.addEventListener("visibilitychange", resumed);
   void reconcile();
-  const timer = api.browserDownloadStatus ? setInterval(() => void reconcile(), 2_000) : undefined;
+  arm();
   return () => {
     disposed = true;
     clearInterval(timer);
+    timer = undefined;
+    stopArming();
+    document.removeEventListener("visibilitychange", resumed);
     stop();
     stopChanges?.();
   };

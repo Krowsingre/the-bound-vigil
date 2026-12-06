@@ -141,12 +141,15 @@ export function useReadAlong({
       return;
     }
     let current = true;
+    let every: ReturnType<typeof setInterval> | undefined;
     const load = () =>
       loadLineUp(bookId, audiobookId).then(
         (l) => {
           if (!current) return;
           setLineUp(l.state);
           setTiming(l.timing);
+          // Once lined up there's nothing more to look for (battery, 6 December).
+          if (l.state.done && l.timing) clearInterval(every);
         },
         () => undefined,
       );
@@ -156,7 +159,7 @@ export function useReadAlong({
       if (l && ours(l.ebookId, l.audiobookId) && l.stage === "listening") setLineUp((was) => ({ done: false, failed: null, ...was, fraction: Math.min(0.99, l.fraction) }));
     });
     const stopDone = onLinedUp((e, a) => ours(e, a) && void load());
-    const every = setInterval(() => void load(), 60_000);
+    every = setInterval(() => void load(), 60_000);
     return () => {
       current = false;
       stopHere();

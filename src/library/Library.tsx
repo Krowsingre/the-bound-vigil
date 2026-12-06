@@ -789,7 +789,11 @@ export function Library({
     if (!hasMore || !target || typeof IntersectionObserver !== "function") return;
     const watch = new IntersectionObserver(
       (seen) => {
-        if (seen.some((s) => s.isIntersecting) && !loadingMore.current) setPages((n) => Math.max(n, later.length + 2));
+        const near = seen.some((s) => s.isIntersecting);
+        // The loading circle turns only while it's near enough to be seen
+        // (battery, 6 December: it turned all the while below the list).
+        target.classList.toggle("is-near", near);
+        if (near && !loadingMore.current) setPages((n) => Math.max(n, later.length + 2));
       },
       { root: pageScroller(libraryRoot.current), rootMargin: "800px 0px" },
     );

@@ -30,6 +30,7 @@ import { useKeyboardScroll } from "./useKeyboardScroll";
 import { ListeningDock, ListeningSheet, MS_PER_PAGE, type ListenMode, type ListenTimer, type NarrationPlace } from "./ListeningSheet";
 import { useReadAloud } from "./useReadAloud";
 import { useReadAlong } from "./useReadAlong";
+import { createPositionSaver } from "./positionSaver";
 import { StructuredViewer } from "./StructuredViewer";
 import { PictureViewer } from "./PictureViewer";
 import type { StructuredContent } from "./structuredContent";
@@ -80,6 +81,12 @@ export function googleTranslate(words: string): string {
   return `https://translate.google.com/?sl=auto&tl=${encodeURIComponent(to)}&text=${encodeURIComponent(words)}&op=translate`;
 }
 const SAVE_DELAY_MS = 800;
+/** iPhone and iPad: a place left still this long is sent to other devices. */
+const IDLE_SEND_MS = 2 * 60_000;
+/** iPhone and iPad: while auto-scrolling, the place is sent this often. */
+const AUTO_SCROLL_SEND_MS = 5 * 60_000;
+/** iPhone and iPad: a page that keeps moving is still saved at least this often. */
+const SAVE_AT_MOST_MS = 30_000;
 
 function readPanels(): { left: boolean; right: boolean } {
   // On a phone the panels cover the page, so it opens on the text alone.
@@ -309,37 +316,74 @@ export function Reader({
   const drawn = useMemo(() => annotations.filter((a) => usable(a.locator)), [annotations, usable]);
 
   // Positions are saved shortly after the reader stops moving, and on leaving.
-  const pending = useRef<ReaderLocator | null>(null);
+  // A place the page reports again without having moved is not written again,
+  // and the cloud is asked to sync on leaving only when a new place was written
+  // since it last was (battery, 6 December).
+  const saver = useMemo(() => createPositionSaver((at) => api.savePosition(bookId, at)), [bookId]);
+  const seeded = useRef(false);
+  if (!seeded.current && info && usable(info.book.resumeLocator)) {
+    seeded.current = true;
+    saver.seed(info.book.resumeLocator);
+  }
   const reportPosition = useRef<() => void>(() => undefined);
   /** Starts or stops auto-scroll (Ctrl+Space, or three taps on the page). */
   const toggleAutoScroll = useRef<() => void>(() => undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const flush = useCallback(() => {
+  // iPhone and iPad hold a new place up to 15 minutes before sync sends it;
+  // it goes sooner at a new chapter, and once the page has stayed still for
+  // two minutes (the phone put down without locking), embre, 6 December.
+  const idleSend = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastSent = useRef(Date.now());
+  const autoScrollingRef = useRef(false);
+  /** When the place waiting to be saved first moved; a page that keeps moving is still saved now and then. */
+  const pendingSince = useRef(0);
+  const sentChapter = useRef<string | undefined>(undefined);
+  if (sentChapter.current === undefined && info) sentChapter.current = info.book.resumeLocator?.chapter;
+  const flush = useCallback(async () => {
     clearTimeout(timer.current);
-    const locator = pending.current;
-    pending.current = null;
-    if (locator) return api.savePosition(bookId, locator).catch(() => undefined);
-    return Promise.resolve();
-  }, [bookId]);
+    const chapter = saver.pendingChapter();
+    const saved = await saver.flush();
+    if (saved && isIOS) {
+      clearTimeout(idleSend.current);
+      const send = () => {
+        if (!saver.takeUnsent()) return;
+        lastSent.current = Date.now();
+        void api.syncSoon().catch(() => undefined);
+      };
+      if (chapter !== undefined && chapter !== sentChapter.current) {
+        sentChapter.current = chapter;
+        send();
+      } else if (autoScrollingRef.current && Date.now() - lastSent.current >= AUTO_SCROLL_SEND_MS) {
+        // Auto-scroll never leaves the page still, so it sends every five minutes instead.
+        send();
+      } else {
+        idleSend.current = setTimeout(send, IDLE_SEND_MS);
+      }
+    }
+    return saved;
+  }, [saver]);
+  useEffect(() => () => clearTimeout(idleSend.current), [saver]);
   useEffect(() => {
     const unregister = onBeforeQuit(() => {
       reportPosition.current();
       return flush();
     });
+    // Saved here at once; sent on only when there's a new place to send.
+    const flushAndSend = () => void flush().then(() => (saver.takeUnsent() ? api.syncSoon() : undefined)).catch(() => undefined);
     // Leaving TBV (another app, the Home Screen, a locked phone) saves the
     // place at once and sends it, rather than waiting for the next sync.
     const hidden = () => {
       if (document.visibilityState !== "hidden") return;
       reportPosition.current();
-      void flush().then(() => api.syncSoon()).catch(() => undefined);
+      flushAndSend();
     };
     document.addEventListener("visibilitychange", hidden);
     return () => {
       unregister();
       document.removeEventListener("visibilitychange", hidden);
-      void flush().then(() => api.syncSoon()).catch(() => undefined);
+      flushAndSend();
     };
-  }, [flush]);
+  }, [flush, saver]);
 
   const theme = resolveTheme(settings.theme, prefersDark);
   const colors = PAGE_COLORS[theme];
@@ -396,15 +440,28 @@ export function Reader({
         const n = now.current;
         if (n.toFocus && !n.focus && !n.panels && !n.busy && performance.now() > quietUntil.current) setFocus(true);
         const page = pageOf(r.location);
-        pending.current = {
+        const moved = saver.note({
           cfi: r.cfi,
           totalProgression: r.fraction,
           pageIndex: page ? page.page - 1 : undefined,
           chapter: r.tocItem?.label?.trim() || undefined,
           format: fileFormat ?? undefined,
-        };
+        });
+        if (!moved) return;
         clearTimeout(timer.current);
-        timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
+        // Saved once it stops moving; while it keeps moving (auto-scroll,
+        // a voice reading on), at least every half a minute.
+        const stamp = Date.now();
+        if (!pendingSince.current) pendingSince.current = stamp;
+        if (isIOS && stamp - pendingSince.current >= SAVE_AT_MOST_MS) {
+          pendingSince.current = 0;
+          void flush();
+        } else {
+          timer.current = setTimeout(() => {
+            pendingSince.current = 0;
+            void flush();
+          }, SAVE_DELAY_MS);
+        }
       },
       onSelect: (s) => {
         setSelection(s);
@@ -825,6 +882,7 @@ export function Reader({
   }, [flush, onClose, fullscreen]);
 
   const [autoScrolling, setAutoScrolling] = useState(false);
+  autoScrollingRef.current = autoScrolling;
   const scrolling = engine.fixed ? viewSettings.pageFlow !== "paginated" : viewSettings.flow === "scrolled";
   // The edge fade: on computers in focus mode; on phones while the bars are away and the book scrolls
   // (turned pages would lose their first and last lines to it).

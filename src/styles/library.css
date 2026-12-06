@@ -1702,6 +1702,8 @@ button.missing-cover:disabled {
   border: 2px solid var(--border);
   border-top-color: var(--accent);
   border-radius: 50%;
+}
+.library-end.is-near .library-more {
   animation: library-spin 0.8s linear infinite;
 }
 

@@ -96,3 +96,11 @@ pub extern "C" fn tbv_finish_sync(done: extern "C" fn(bool)) {
 
 const FINISH_AT_MOST: Duration = Duration::from_secs(25);
 const STARTING: Duration = Duration::from_millis(1500);
+
+/// Seconds iOS should wait before waking TBV to sync in the background, by
+/// the schedule chosen in Attune › Sync; 0 means don't book one at all
+/// ("Only when I ask").
+#[no_mangle]
+pub extern "C" fn tbv_background_sync_after() -> i64 {
+    crate::sync::background_refresh_after().map_or(0, |after| after.as_secs() as i64)
+}
