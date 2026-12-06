@@ -86,13 +86,14 @@ function readCollapsed(): boolean {
   }
 }
 
-export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onSplit, workspaceSplit = false, compactReader = false }: {
+export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onSplit, workspaceSplit = false, compactReader = false, onCloseSplit }: {
   initialRoute?: Route;
   requestedRoute?: Route;
   onRouteHandled?: () => void;
   onSplit?: (route: Route, bookId?: string) => void;
   workspaceSplit?: boolean;
   compactReader?: boolean;
+  onCloseSplit?: () => void;
 } = {}) {
   const [route, setRoute] = useState<Route>(initialRoute);
   useArrowScroll(route === "library" || route === "documents" || route === "audiobooks");
@@ -792,6 +793,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       route={route === "book" && details ? details.from : route}
       collapsed={collapsed}
       lockedCollapsed={workspaceSplit}
+      onCloseSplit={onCloseSplit}
       drawerOpen={!workspaceSplit && narrow && menuOpen}
       onCloseDrawer={() => setMenuOpen(false)}
       onNavigate={selectSidebar}
@@ -816,17 +818,18 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       }
     />
   );
+  const rail = workspaceSplit ? ` workspace-rail${onCloseSplit ? " workspace-right" : ""}` : "";
   if (reading) {
     const reader = <Reader key={`${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
       fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook} />;
     return <>
-      {workspaceSplit ? <div className="app sidebar-collapsed workspace-rail">{sidebar}<div className="main">{reader}</div></div> : reader}
+      {workspaceSplit ? <div className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div></div> : reader}
       {workspaceSplit && <ContextMenuHost />}
     </>;
   }
 
   return (
-    <div ref={appRoot} className={`app${collapsed ? " sidebar-collapsed" : ""}${workspaceSplit ? " workspace-rail" : ""}${player.book ? " has-player" : ""}`}>
+    <div ref={appRoot} className={`app${collapsed ? " sidebar-collapsed" : ""}${rail}${player.book ? " has-player" : ""}`}>
       {narrow && !workspaceSplit && route !== "home" && (
         <div ref={pullHome} className="pull-home" aria-hidden>
           <Icon name="home" size={16} /> <span className="pull-home-far">Keep pulling for Sanctum</span>

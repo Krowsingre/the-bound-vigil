@@ -995,6 +995,7 @@
   grid-column: 3;
   grid-row: 1;
 }
+.tbv-workspace-secondary.has-rail-close { grid-template-rows: minmax(0, 1fr); }
 .tbv-workspace-bar {
   display: flex;
   justify-content: flex-end;

@@ -1976,6 +1976,27 @@
   padding-top: 10px;
 }
 
+/* On mobile, the Listening header stays put while its controls scroll. */
+.listen-sheet.listen-mobile-controls,
+.reader-top .listen-popover.listen-mobile-controls {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.listen-sheet.listen-mobile-controls {
+  max-height: min(86dvh, 900px);
+}
+
+.reader-top .listen-popover.listen-mobile-controls {
+  max-height: calc(100dvh - var(--header-h) - 24px);
+  max-width: calc(100vw - 12px);
+}
+
+.listen-mobile-controls > :is(.look-handle, .look-head) { flex: none; }
+.listen-mobile-controls .look-head .icon-btn { flex: none; min-width: 40px; min-height: 40px; }
+.listen-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+
 /* Listening: Narration and Immersion share one sheet. */
 .listen-modes {
   display: grid;
@@ -2347,14 +2368,26 @@
   text-align: right;
 }
 
-/* Phones: home, then ‹ (or the tools it unfolds) and •••. */
+/* Mobile keeps its reader tools centered between Home and More. */
 .reader-top-tools {
   display: flex;
   align-items: center;
   gap: 2px;
 }
 
-/* Phones (0.188): the chevron sits left of the folded tools, so as they
+.reader-top-row.reader-top-row-mobile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 2px;
+  padding-inline: 6px;
+}
+
+.reader-top-row-mobile .reader-top-tools {
+  justify-content: center;
+  gap: min(2px, 0.5vw);
+}
+
+/* Compact desktop: the chevron sits left of the folded tools, so as they
    grow open it slides left with them; shut, they take no room at all. */
 .reader-top-fold {
   display: flex;

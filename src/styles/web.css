@@ -465,6 +465,11 @@
 .app.workspace-rail.sidebar-collapsed {
   grid-template-columns: var(--sidebar-rail) minmax(0, 1fr);
 }
+.app.workspace-rail.sidebar-collapsed.workspace-right {
+  grid-template-columns: minmax(0, 1fr) var(--sidebar-rail);
+}
+.workspace-right > .sidebar { grid-area: 1 / 2; }
+.workspace-right > .main { grid-area: 1 / 1; }
 .app.workspace-rail > .sidebar.is-collapsed {
   position: relative;
   inset: auto;
