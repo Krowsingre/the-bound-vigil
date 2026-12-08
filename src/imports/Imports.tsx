@@ -109,14 +109,26 @@ export function Imports({
     }, () => undefined);
     return () => { current = false; };
   }, [finishedIds, refreshKey]);
-  const deleteImported = (book: BookPreview) => askDeleteBook(book, () => {
-    setAvailable((before) => {
-      if (!before) return before;
-      const books = new Map(before.books);
-      books.delete(book.id);
-      return { ...before, books };
-    });
-  });
+  const deleteImported = async (book: BookPreview) => {
+    try {
+      // The regular bin action includes attached formats. This row represents
+      // only one import, so don't risk deleting another linked file from here.
+      if ((await api.bookFiles(book.id)).length !== 1) {
+        toast("Can't delete this file from Imports. Review the book's linked files in Book details.");
+        return;
+      }
+      askDeleteBook(book, () => {
+        setAvailable((before) => {
+          if (!before) return before;
+          const books = new Map(before.books);
+          books.delete(book.id);
+          return { ...before, books };
+        });
+      });
+    } catch {
+      toast("Couldn't check the book's files. Nothing was deleted.");
+    }
+  };
   // Whole-import progress counts the books under way by how much of them is read.
   const partly = view.currentBytes ? (view.currentRead / view.currentBytes) * current.length : 0;
   const overall = total ? (done + partly * 0.9) / total : 0;
@@ -245,7 +257,7 @@ export function Imports({
                       ) : bookId && !unavailable && (
                         <div className="import-book-actions">
                           {i.result?.outcome === "imported" && availableBook && (
-                            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => deleteImported(availableBook)}>
+                            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => void deleteImported(availableBook)}>
                               Delete
                             </button>
                           )}

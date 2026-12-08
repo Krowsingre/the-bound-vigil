@@ -408,24 +408,33 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         drawingCovers.current = false;
       }
     };
+    const settled = new Map<string, Promise<boolean>>();
+    const settleBook = (bookId: string) => {
+      if (!settled.has(bookId)) settled.set(bookId, settleImportedSeriesNews(bookId));
+    };
     const seen = (view: ImportsView) => {
       setImports(view);
-      // PDF covers are drawn here, after the books show up.
+      // Replay the small finished window if a commit raced event subscription.
+      if (!view.total) settled.clear();
+      for (const { result } of view.finished) {
+        if (result?.outcome === "imported") settleBook(result.bookId);
+      }
       if (view.pdfCovers > 0) void drawCovers();
       const { running } = importCounts(view);
       if (wasRunning.current && !running) {
         toast(importSummary(view));
         refresh();
-        // Books just added come off New in your series (embre, 2 December).
-        if (view.added > 0 && !api.onBookImported) void settleSeriesNews();
+        // A huge batch may outrun even the snapshot window. Reconcile only
+        // after the per-book matches had a chance to preserve discovered art.
+        if (!api.onBookImported || view.added > settled.size) {
+          void Promise.all(settled.values()).then(() => settleSeriesNews());
+        }
       }
       wasRunning.current = running;
     };
-    void api.importQueue().then(seen, () => undefined);
     const offProgress = api.onImports(seen);
-    const offImported = api.onBookImported?.((bookId) => {
-      void settleImportedSeriesNews(bookId);
-    });
+    const offImported = api.onBookImported?.(settleBook);
+    void api.importQueue().then(seen, () => undefined);
     return () => {
       offProgress();
       offImported?.();

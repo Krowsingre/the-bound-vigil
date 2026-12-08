@@ -4,13 +4,18 @@ import { ToastProvider } from "../components/Toast";
 import { BookDialogsHost } from "../library/BookDialogs";
 import { Imports } from "./Imports";
 
-const { getLibrary, deleteBook } = vi.hoisted(() => ({ getLibrary: vi.fn(), deleteBook: vi.fn() }));
-vi.mock("../api", () => ({ isWeb: false, api: { getLibrary, deleteBook } }));
+const { getLibrary, deleteBook, bookFiles } = vi.hoisted(() => ({ getLibrary: vi.fn(), deleteBook: vi.fn(), bookFiles: vi.fn() }));
+vi.mock("../api", () => ({ isWeb: false, api: { getLibrary, deleteBook, bookFiles } }));
 vi.mock("./LocalSendRows", () => ({ LocalSendRows: () => null }));
 vi.mock("./ServerRows", () => ({ ServerRows: () => null }));
 
-const fresh = { id: "sha256:a", title: "New title", series: null } as BookPreview;
-const existing = { id: "sha256:b", title: "Existing title", series: null } as BookPreview;
+const fresh: BookPreview = {
+  id: "sha256:a", title: "New title", authors: [], coverPath: null, format: "epub", synopsis: null,
+  series: null, seriesIndex: null, addedAt: "2026-12-08T00:00:00Z", lastOpenedAt: null, status: "unread",
+  totalProgression: null, resumeLocator: null, availability: "local", remotePositions: [], favorite: false,
+  wantToRead: false, rating: null, finishedAt: null, tags: [], genres: [], inCloud: false,
+};
+const existing: BookPreview = { ...fresh, id: "sha256:b", title: "Existing title" };
 const item = (id: number, result: ImportResult) => ({ id, result, path: result.path, name: "original.epub", bytes: 15, bytesRead: 15, stage: "done" as const });
 const view: ImportsView = {
   total: 3, done: 3, added: 1, already: 1, skippedDeleted: 0, skippedBlocked: 0, returned: 0,
@@ -25,13 +30,14 @@ const view: ImportsView = {
 test("only a successful new import offers Delete before Read; confirmation bins only its library ID", async () => {
   getLibrary.mockResolvedValue({ books: [fresh, existing] });
   deleteBook.mockResolvedValue(undefined);
+  bookFiles.mockResolvedValue([{ id: fresh.id }]);
   const onOpenBook = vi.fn();
   const onChanged = vi.fn();
   const noop = () => {};
   render(<ToastProvider><BookDialogsHost onChanged={onChanged} /><Imports embedded view={view}
     onCancel={noop} onClear={noop} onImportBooks={noop} onImportFolder={noop} onOpenBook={onOpenBook} /></ToastProvider>);
 
-  const deleteButton = await screen.findByRole("button", { name: "Delete", exact: true });
+  const deleteButton = await screen.findByRole("button", { name: /^Delete$/ });
   expect(deleteButton.nextElementSibling).toHaveTextContent("Read");
   const freshRow = within(deleteButton.closest("li")!);
   fireEvent.click(freshRow.getByRole("button", { name: "Read" }));
@@ -40,16 +46,29 @@ test("only a successful new import offers Delete before Read; confirmation bins 
 
   fireEvent.click(deleteButton);
   expect(deleteBook).not.toHaveBeenCalled();
-  let dialog = within(await screen.findByRole("dialog"));
+  let dialog = within(await screen.findByRole("alertdialog"));
   expect(dialog.getByText(/Book files you imported from a folder of your own stay where they are/)).toBeTruthy();
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   expect(deleteBook).not.toHaveBeenCalled();
 
   fireEvent.click(deleteButton);
-  dialog = within(await screen.findByRole("dialog"));
-  fireEvent.click(dialog.getByRole("button", { name: "Delete", exact: true }));
+  dialog = within(await screen.findByRole("alertdialog"));
+  fireEvent.click(dialog.getByRole("button", { name: /^Delete$/ }));
   await waitFor(() => expect(freshRow.queryByRole("button", { name: "Read" })).toBeNull());
   expect(deleteBook).toHaveBeenCalledExactlyOnceWith(fresh.id);
   expect(onChanged).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: "Read" })).toBeTruthy();
+});
+
+test("does not offer to bin linked files from a single import row", async () => {
+  getLibrary.mockResolvedValue({ books: [fresh, existing] });
+  deleteBook.mockClear();
+  bookFiles.mockResolvedValue([{ id: fresh.id }, { id: "sha256:c" }]);
+  const noop = () => {};
+  render(<ToastProvider><BookDialogsHost onChanged={noop} /><Imports view={view}
+    onCancel={noop} onClear={noop} onImportBooks={noop} onImportFolder={noop} onOpenBook={noop} /></ToastProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  expect(await screen.findByText(/Review the book's linked files/)).toBeTruthy();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(deleteBook).not.toHaveBeenCalled();
 });
