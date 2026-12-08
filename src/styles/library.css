@@ -2916,3 +2916,11 @@ button.missing-cover:disabled {
 .side-filter-name.is-gone .side-filter-label {
   font-style: italic;
 }
+
+.online-covers { margin-block-start: 0.75rem; }
+.online-covers > label { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.online-cover-list { display: grid; gap: 0.65rem; list-style: none; padding: 0; }
+.online-cover-list li { display: flex; align-items: center; gap: 0.75rem; }
+.online-cover-list li > div { display: grid; justify-items: start; gap: 0.2rem; min-width: 0; }
+.online-cover-preview { width: 3.25rem; min-height: 3.25rem; flex: none; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
+.online-cover-preview img { display: block; width: 100%; max-height: 5rem; object-fit: contain; }

@@ -108,8 +108,33 @@
   color: var(--page-muted);
 }
 
-.reader-top-focus .reader-home {
+.reader-top-focus .reader-home,
+.reader-top-focus .reader-focus-toggle,
+.reader-top-focus .window-controls button {
   color: var(--page-text);
+}
+
+.reader-top-focus :is(.reader-home, .reader-focus-toggle, .window-controls button:not(.window-close)):hover {
+  background: color-mix(in srgb, var(--page-text) 12%, var(--page-bg));
+  color: var(--page-text);
+}
+
+.reader-top-focus .window-controls .window-close:hover {
+  color: #fff;
+}
+
+/* The physical reading scrollbar is in a renderer shadow root; the native
+   scrollbar colors inherit from its host. Panel and app scrollbars don't. */
+.reader-host {
+  scrollbar-color: var(--text-muted) var(--bg);
+}
+
+.reader.is-focus .reader-host {
+  scrollbar-color: var(--page-muted) var(--page-bg);
+}
+
+@media (forced-colors: active) {
+  .reader-host, .reader.is-focus .reader-host { scrollbar-color: auto; }
 }
 
 /* Phones: the bars lie over the page and slide away while reading. */
@@ -644,8 +669,9 @@
 }
 
 .reader-right-head .tabs {
-  gap: 28px;
-  flex-wrap: nowrap;
+  width: 100%;
+  gap: clamp(8px, 1.5vw, 24px);
+  flex-wrap: wrap;
 }
 
 .segmented {
@@ -1309,14 +1335,13 @@
   color: var(--text-muted);
 }
 
-/* Nothing else on screen but the book's name at the top and "Page X of Y"
-   at the bottom (embre's picture). The tools keep their places, unseen, so
-   shortcuts still open them where they belong; a click brings them back. */
+/* Focus leaves the home and focus controls, the title, and the window buttons.
+   Other tools keep their places so shortcuts still open them as before. */
 .reader.is-flowing .reader-top {
   position: relative;
 }
 
-.reader.is-flowing .reader-top-row > :not(.window-controls, .reader-top-spacer),
+.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle),
 .reader.is-flowing .reader-slider,
 .reader.is-flowing .reader-bottom .icon-btn {
   visibility: hidden;

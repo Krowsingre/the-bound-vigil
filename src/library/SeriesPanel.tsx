@@ -12,7 +12,7 @@ import { missingMenu } from "./missingMenu";
 import { bookMenu, type BookActions } from "../home/bookActions";
 import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
-import { settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
+import { settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 import { SearchBox } from "../components/SearchBox";
 
@@ -125,7 +125,7 @@ export function SeriesPanel({
     }, true).then(() => {
       setAdding(null);
       // It's in the library now: off New in your series.
-      void settleSeriesNews();
+      void settleImportedSeriesNews(book.id).then(() => settleSeriesNews());
     });
   // Books the series check found (New in your series), marked New here until
   // they're in the library or ignored (embre, 2 December).
@@ -144,11 +144,14 @@ export function SeriesPanel({
   const stillMissing = review.missing.filter((m) => !m.removed).length;
   const approve = (matches: SeriesMatch[]) =>
     void run(
-      () =>
-        api.approveSeriesMatches(
+      async () => {
+        const updated = await api.approveSeriesMatches(
           name,
           matches.map((m) => ({ bookId: m.book.id, position: m.position })),
-        ),
+        );
+        await Promise.all(matches.map((m) => settleImportedSeriesNews(m.book.id)));
+        return updated;
+      },
       true,
     );
   const deny = (matches: SeriesMatch[]) =>

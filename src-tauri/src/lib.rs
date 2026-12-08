@@ -40,6 +40,7 @@ mod print;
 mod protection;
 mod push;
 mod remember;
+mod read_pool;
 mod servers;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 mod shared;
@@ -72,10 +73,8 @@ use tbv_core::ereaders::{self, email};
 use tbv_core::sync::{SupabaseProject, SyncOverview};
 use tbv_core::{Library, LibraryPaths, SUPPORTED_FORMATS};
 
-/// The library: `.0` is the main connection, for everything that writes; `.1`
-/// reads only (embre, 3 December), so pages never wait while sync or an import
-/// holds the main one. See [`with_reader`].
-pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>, pub(crate) Arc<Mutex<Library>>);
+/// One writer and independent readers of the same SQLite library.
+pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>, Arc<read_pool::ReadPool<Library>>);
 
 type CommandResult<T> = Result<T, String>;
 
@@ -95,28 +94,44 @@ where
     .map_err(|e| e.to_string())?
 }
 
-/// Runs `work` on the reading connection. Work that turns out to write
-/// (its first write fails there, so nothing has changed) runs again on the main
-/// one, so nothing is lost if a reading command ever starts writing.
+/// Read-only commands use the pooled connections. A command that actually
+/// needs to write retries on the existing writer after releasing its reader.
 async fn with_reader<T, F>(state: State<'_, AppLibrary>, work: F) -> CommandResult<T>
 where
     T: Send + 'static,
-    F: Fn(&mut Library) -> tbv_core::Result<T> + Send + Sync + 'static,
+    F: Fn(&Library) -> tbv_core::Result<T> + Send + Sync + 'static,
 {
-    let reader = state.1.clone();
+    with_page_reader(state, false, work).await
+}
+
+async fn with_page_reader<T, F>(state: State<'_, AppLibrary>, foreground: bool, work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: Fn(&Library) -> tbv_core::Result<T> + Send + Sync + 'static,
+{
+    let readers = state.1.clone();
     let writer = state.0.clone();
+    let requested = std::time::Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
-        let first = {
-            let mut guard = reader.lock().map_err(|_| "library is unavailable".to_string())?;
-            work(&mut guard)
-        };
-        match first {
-            Err(e) if tbv_core::library::is_read_only(&e) => {
-                let mut guard = writer.lock().map_err(|_| "library is unavailable".to_string())?;
-                work(&mut guard).map_err(|e| e.to_string())
+        let started = std::time::Instant::now();
+        if let Some(lease) = readers.take(foreground)? {
+            let acquired = std::time::Instant::now();
+            let result = lease.get().read_snapshot(&work);
+            let finished = std::time::Instant::now();
+            drop(lease);
+            if foreground && finished.duration_since(requested) >= Duration::from_millis(100) {
+                eprintln!(
+                    "TBV foreground read: dispatch={:?}, wait={:?}, query={:?}",
+                    started.duration_since(requested), acquired.duration_since(started), finished.duration_since(acquired)
+                );
             }
-            other => other.map_err(|e| e.to_string()),
+            match result {
+                Err(ref e) if tbv_core::library::is_read_only(e) => {}
+                other => return other.map_err(|e| e.to_string()),
+            }
         }
+        let guard = writer.lock().map_err(|_| "library is unavailable".to_string())?;
+        work(&guard).map_err(|e| e.to_string())
     })
     .await
     .map_err(|e| e.to_string())?
@@ -124,7 +139,7 @@ where
 
 #[tauri::command]
 async fn get_home(state: State<'_, AppLibrary>) -> CommandResult<HomeViewModel> {
-    with_reader(state, |library| {
+    with_page_reader(state, true, |library| {
         let mut home = library.home()?;
         // With a sync going, so the circle doesn't turn green mid-sync.
         home.sync = sync::status(library, false);
@@ -258,19 +273,23 @@ fn clear_finished_imports(app: tauri::AppHandle, imports: State<'_, Arc<imports:
 
 #[tauri::command]
 async fn set_book_status(
+    app: tauri::AppHandle,
     state: State<'_, AppLibrary>,
     book_id: String,
     status: ReadStatus,
 ) -> CommandResult<()> {
-    with_library(state, move |library| library.set_status(&book_id, status)).await
+    with_library(state, move |library| library.set_status(&book_id, status)).await?;
+    let _ = app.emit("library-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
 async fn get_library(
     state: State<'_, AppLibrary>,
     query: LibraryQuery,
+    foreground: Option<bool>,
 ) -> CommandResult<LibraryPage> {
-    with_reader(state, move |library| library.library_page(&query)).await
+    with_page_reader(state, foreground.unwrap_or(false), move |library| library.library_page(&query)).await
 }
 
 #[tauri::command]
@@ -321,6 +340,7 @@ async fn set_rating(
     let library = state.0.clone();
     let id = book_id.clone();
     with_library(state, move |library| library.set_rating(&id, rating)).await?;
+    let _ = app.emit("library-changed", ());
     hardcover::send_in_background(library, app, sends.inner().clone(), book_id);
     Ok(())
 }
@@ -609,6 +629,16 @@ async fn book_covers(state: State<'_, AppLibrary>, book_id: String) -> CommandRe
     with_reader(state, move |library| library.book_covers(&book_id)).await
 }
 
+/// Offers cover artwork without changing the current cover or other details.
+#[tauri::command]
+async fn add_online_book_cover(state: State<'_, AppLibrary>, book_id: String, part: String, label: String, url: String) -> CommandResult<String> {
+    let picture = tauri::async_runtime::spawn_blocking(move || tbv_core::details::download_cover(&url))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    with_library(state, move |library| library.add_book_cover(&book_id, &part, &label, &picture, false)).await
+}
+
 /// A picture from this device as one more cover (shown straight away).
 #[tauri::command]
 async fn add_book_cover_file(state: State<'_, AppLibrary>, book_id: String, part: String, path: String) -> CommandResult<String> {
@@ -668,6 +698,11 @@ async fn remove_book_cover(state: State<'_, AppLibrary>, book_id: String, cover_
 #[tauri::command]
 async fn set_omnibus_part_done(state: State<'_, AppLibrary>, book_id: String, part: String, done: bool) -> CommandResult<()> {
     with_library(state, move |library| library.set_omnibus_part_done(&book_id, &part, done)).await
+}
+
+#[tauri::command]
+async fn set_omnibus_part_rating(state: State<'_, AppLibrary>, book_id: String, part: String, rating: Option<f64>) -> CommandResult<()> {
+    with_library(state, move |library| library.set_omnibus_part_rating(&book_id, &part, rating)).await
 }
 
 #[tauri::command]
@@ -1025,7 +1060,7 @@ async fn note_downloads(state: State<'_, AppLibrary>) -> CommandResult<bool> {
 async fn get_collections_overview(
     state: State<'_, AppLibrary>,
 ) -> CommandResult<CollectionsOverview> {
-    with_reader(state, |library| library.collections_overview()).await
+    with_page_reader(state, true, |library| library.collections_overview()).await
 }
 
 #[tauri::command]
@@ -1835,9 +1870,17 @@ async fn save_fetched(
 }
 
 #[tauri::command]
-async fn delete_book(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
-    // Into the bin for 15 days first (embre, 28 November).
-    with_library(state, move |library| library.bin_book(&book_id)).await
+async fn delete_book(app: tauri::AppHandle, state: State<'_, AppLibrary>, book_id: String, only_if_single_file: Option<bool>) -> CommandResult<()> {
+    // Check the current links on the writer immediately before binning;
+    // another device may have added a format while confirmation was open.
+    with_library(state, move |library| {
+        if only_if_single_file.unwrap_or(false) && library.book_files(&book_id)?.len() != 1 {
+            return Err(tbv_core::Error::Unsuitable("this book’s files have changed; review them in Book details".into()));
+        }
+        library.bin_book(&book_id)
+    }).await?;
+    let _ = app.emit("library-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -2335,6 +2378,11 @@ async fn series_news_review(state: State<'_, AppLibrary>, names: Vec<String>) ->
 }
 
 #[tauri::command]
+async fn match_imported_series_listings(state: State<'_, AppLibrary>, book_id: String, candidates: Vec<tbv_core::series::ImportListing>) -> CommandResult<Vec<usize>> {
+    with_reader(state, move |library| library.match_imported_series_listings(&book_id, &candidates)).await
+}
+
+#[tauri::command]
 async fn remove_listed_series_book(state: State<'_, AppLibrary>, name: String, key: String, removed: bool) -> CommandResult<tbv_core::series::SeriesReview> {
     with_library(state, move |library| library.remove_listed_series_book(&name, &key, removed)).await
 }
@@ -2793,14 +2841,11 @@ pub fn run() {
             app.manage(menu_popup::Showing::default());
             // Paired books and audiobooks lined up word by word, in the background.
             lining::start(app.handle(), library.clone(), data_dir.clone());
-            // Reading gets its own connection; if it can't open, reads share the main one.
-            let reader = library
-                .lock()
-                .ok()
-                .and_then(|l| l.open_reader().ok())
-                .map(|r| Arc::new(Mutex::new(r)))
-                .unwrap_or_else(|| library.clone());
-            app.manage(AppLibrary(library, reader));
+            // Reuse a bounded set of read-only connections to the same WAL database.
+            let readers = library.lock().ok().map(|main| {
+                (0..3).filter_map(|_| main.open_reader().ok()).collect()
+            }).unwrap_or_default();
+            app.manage(AppLibrary(library, Arc::new(read_pool::ReadPool::new(readers))));
             // Nexus's Downloads list, one record per download, kept in the library.
             downloads::start(app.handle());
             app.manage(Arc::new(hardcover::Sends::default()));
@@ -3085,6 +3130,7 @@ pub fn run() {
             forget_home_phones,
             series_review,
             series_news_review,
+            match_imported_series_listings,
             hide_series_book,
             remove_listed_series_book,
             favourite_series,
@@ -3147,11 +3193,13 @@ pub fn run() {
             fetch_cover,
             book_covers,
             add_book_cover_file,
+            add_online_book_cover,
             add_book_cover_picture,
             choose_book_cover,
             rename_book_cover,
             remove_book_cover,
             set_omnibus_part_done,
+            set_omnibus_part_rating,
             set_omnibus_part_start,
             omnibus_contents,
             omnibus_reached,

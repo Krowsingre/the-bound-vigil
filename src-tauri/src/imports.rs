@@ -555,6 +555,8 @@ impl Imports {
                 crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id, error });
             }
             if let ImportResult::Imported { book_id, path, .. } = &result {
+                // The book and its series/collection metadata are committed now.
+                let _ = app.emit("library-book-imported", book_id.to_string());
                 if path.to_ascii_lowercase().ends_with(".pdf") {
                     if let Ok(mut queue) = self.queue.lock() {
                         queue.pdf_covers.push(book_id.to_string());

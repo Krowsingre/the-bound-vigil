@@ -18,7 +18,7 @@ import { contentsEntries, currentEntry, pageOf, pushJump, type Jump } from "./pa
 import { parseBibleTarget } from "../browse/bibleBooks";
 import { openChapter } from "../browse/openChapter";
 import { ReaderBottomBar, ReaderTopBar, ReturnPill, Popover } from "./ReaderBars";
-import { LeftPanel, RightPanel, type AnnotationHandlers, type LeftTab, type RightTab } from "./ReaderPanels";
+import { LeftPanel, RightPanel, type AnnotationHandlers, type RightTab } from "./ReaderPanels";
 import { navigationDirection } from "../shell/navigationKeys";
 import { TextSettings, DefineCard, NoteDialog, PageSettings, ReadingAppearance, SelectionToolbar, ZoomControls } from "./ReaderPopovers";
 import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
@@ -55,19 +55,16 @@ export interface ReaderShellProps {
 }
 
 const PANELS_KEY = "tbv.reader.panels";
-/** Each book's last tab in each panel; a book opened the first time starts on Contents and Book Info. */
+/** Each book's last right panel tab; a book opened the first time starts on Book Info. */
 const TABS_KEY = "tbv.reader.tabs.";
 
-function readTabs(bookId: string): { left: LeftTab; right: RightTab } {
+function readRightTab(bookId: string): RightTab {
   try {
     const saved = JSON.parse(localStorage.getItem(TABS_KEY + bookId) ?? "null");
-    return {
-      left: saved?.left === "bookmarks" ? "bookmarks" : "contents",
-      right: saved?.right === "notes" ? "notes" : "info",
-    };
-  } catch {
-    return { left: "contents", right: "info" };
-  }
+    if (saved?.right === "bookmarks" || saved?.left === "bookmarks") return "bookmarks";
+    if (saved?.right === "notes") return "notes";
+  } catch { /* start with Book Info */ }
+  return "info";
 }
 
 /** iPhone, iPad and Mac, which have Apple's own dictionary and translation. */
@@ -184,22 +181,14 @@ export function Reader({
   const [compactPanels, setCompactPanels] = useState({ left: false, right: false });
   const panels = compact ? compactPanels : widePanels;
   const setPanels = compact ? setCompactPanels : setWidePanels;
-  const [tabs, setTabs] = useState(() => readTabs(bookId));
-  useEffect(() => setTabs(readTabs(bookId)), [bookId]);
-  const rightTab = tabs.right;
-  const leftTab = tabs.left;
-  const changeTabs = (change: Partial<typeof tabs>) =>
-    setTabs((t) => {
-      const next = { ...t, ...change };
-      try {
-        localStorage.setItem(TABS_KEY + bookId, JSON.stringify(next));
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  const setRightTab = (right: RightTab) => changeTabs({ right });
-  const setLeftTab = (left: LeftTab) => changeTabs({ left });
+  const [rightTab, setSavedRightTab] = useState(() => readRightTab(bookId));
+  useEffect(() => setSavedRightTab(readRightTab(bookId)), [bookId]);
+  const setRightTab = (right: RightTab) => {
+    setSavedRightTab(right);
+    try {
+      localStorage.setItem(TABS_KEY + bookId, JSON.stringify({ right }));
+    } catch { /* not remembered */ }
+  };
   const [contentsRequest, setContentsRequest] = useState(0);
   // Search in the book: a row under the top bar, opened from ••• (or Ctrl+F).
   const [phoneSearch, setPhoneSearch] = useState(false);
@@ -233,9 +222,8 @@ export function Reader({
   keysRef.current = keys;
   // Phones (and a narrow pane): the bars lie over the page and slide away while reading.
   const overlay = narrow;
-  // On a phone books open in focus, just the page, and a tap brings the bars
-  // back. On a computer they open in the normal view; a click goes into focus.
-  const [focus, setFocus] = useState(overlay);
+  // Focus is the default on a computer as well as on a phone.
+  const [focus, setFocus] = useState(overlay || !isMobile);
   /** Moves made by the reader's own controls (seeking, jumping) don't hide the bars. */
   const quietUntil = useRef(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1148,7 +1136,6 @@ export function Reader({
   };
   const openContents = () => {
     setFocus(false);
-    setLeftTab("contents");
     setContentsRequest((n) => n + 1);
     pagePanels({ left: true, ...(narrow ? { right: false } : {}) });
   };
@@ -1185,16 +1172,9 @@ export function Reader({
         overlay={overlay}
         mobile={isMobile}
         onHome={leave}
-        contentsOpen={showLeft && leftTab === "contents"}
-        onToggleContents={() => (showLeft && leftTab === "contents" ? pagePanels({ left: false }) : openContents())}
-        bookInfoOpen={showLeft && showRight}
-        onToggleBookInfo={() => {
-          if (showLeft && showRight) pagePanels({ left: false });
-          else {
-            setFocus(false);
-            pagePanels({ left: true });
-          }
-        }}
+        contentsOpen={showLeft}
+        onToggleContents={() => (showLeft ? pagePanels({ left: false }) : openContents())}
+        onToggleFocus={() => setFocus((f) => !f)}
         textSettings={
           engine.fixed ? (
             <Popover label="Page settings" trigger={<Icon name="sliders" size={20} />} className="text-settings-popover">
@@ -1262,15 +1242,11 @@ export function Reader({
             previouslyOpenedAt={info.previouslyOpenedAt}
             entries={entries}
             currentId={current?.id ?? null}
-            tab={leftTab}
-            onTab={setLeftTab}
             revealRequest={contentsRequest}
-            annotations={annotations}
             onGoHref={(href) => {
               void jumpTo(href);
               if (narrow) pagePanels({ left: false });
             }}
-            handlers={handlers}
           />
         )}
         <main className="reader-main">
@@ -1353,7 +1329,6 @@ export function Reader({
           <RightPanel
             tab={rightTab}
             onTab={setRightTab}
-            onClose={() => pagePanels({ right: false })}
             annotations={annotations}
             totalPages={totalPages}
             handlers={handlers}

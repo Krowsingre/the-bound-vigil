@@ -10,6 +10,7 @@ import { bookSearchAddress, bookSearchSite } from "../browse/browserPrefs";
 import { authorLine } from "../lib/format";
 import { ignoreSeriesNews, newsId, type SeriesNews } from "./seriesCheck";
 import { watchMenu } from "./watchList";
+import { listingCover, type ExistingBookAction } from "./ExistingSeriesBook";
 
 interface Missing {
   title: string;
@@ -54,6 +55,7 @@ export function missingMenu(
     series?: string;
     onOpenSeries?: () => void;
     onAddFromArchive?: () => void;
+    onExisting?: (action: ExistingBookAction) => void;
     /** Its place on the series' list, where the list is shown: Mark as finished, Hide and Not in this series act on it there. */
     listed?: { key: string; read?: boolean; hidden?: boolean; source?: string; run: (work: () => Promise<SeriesReview>) => void };
   } = {},
@@ -77,6 +79,11 @@ export function missingMenu(
   if (search) items.splice(1, 0, search);
   const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series, seriesIndex: book.position });
   if (watch) items.push(watch);
+  if (news && extra.onExisting) {
+    const open = extra.onExisting;
+    items.push("divider", { label: "Already in my Archive…", icon: "bookClosed", onSelect: () => open("match") });
+    if (api.addOnlineBookCover && listingCover(news)) items.push({ label: "Save cover to existing book…", icon: "copy", onSelect: () => open("cover") });
+  }
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries });
   // The same three everywhere a missing book shows (embre, 3 December). Away

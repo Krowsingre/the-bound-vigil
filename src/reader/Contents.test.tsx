@@ -1,7 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useState } from "react";
-import type { BookPreview } from "../api/types";
-import { LeftPanel, type AnnotationHandlers, type LeftTab } from "./ReaderPanels";
+import type { Annotation, BookPreview } from "../api/types";
+import { LeftPanel, RightPanel, type RightTab } from "./ReaderPanels";
 import { ReaderBottomBar } from "./ReaderBars";
 import type { ContentsEntry } from "./pages";
 
@@ -16,14 +15,12 @@ const book: BookPreview = {
   remotePositions: [], favorite: false, wantToRead: false, rating: null, finishedAt: null,
   tags: [], inCloud: false, genres: [],
 };
-const handlers: AnnotationHandlers = { onGo: vi.fn(), onEditNote: vi.fn(), onRecolor: vi.fn(), onDelete: vi.fn(), onCopy: vi.fn() };
 const entry = (id: string, parents: string[] = [], hasChildren = false): ContentsEntry => ({ id, label: id, href: `${id}.xhtml`, page: 1, depth: parents.length, parents, hasChildren });
 
 function Harness({ entries, currentId, request = 0, fraction = 0.5 }: { entries: ContentsEntry[]; currentId: string; request?: number; fraction?: number }) {
-  const [tab, onTab] = useState<LeftTab>("contents");
   return <LeftPanel book={book} fraction={fraction} position={null} previouslyOpenedAt={null}
-    entries={entries} currentId={currentId} tab={tab} onTab={onTab} revealRequest={request}
-    annotations={[]} handlers={handlers} onGoHref={vi.fn()} />;
+    entries={entries} currentId={currentId} revealRequest={request}
+    onGoHref={vi.fn()} />;
 }
 
 // Give the list and rows realistic geometry. A scrollIntoView stub would not
@@ -60,8 +57,7 @@ test("same-chapter reading and manual list browsing do not recenter; chapter cha
   expect(body.scrollTop).toBe(777);
   rerender(<Harness entries={entries} currentId="first" />);
   expect(body.scrollTop).toBe(717);
-  fireEvent.click(screen.getByRole("tab", { name: "Bookmarks" }));
-  fireEvent.click(screen.getByRole("tab", { name: "Contents" }));
+  rerender(<Harness entries={entries} currentId="first" request={1} />);
   expect(body.scrollTop).toBe(657);
 });
 
@@ -136,4 +132,28 @@ test("scrolling books have no page-turn arrows, and on a phone the bar hides whi
   expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
   rerender(<ReaderBottomBar {...props} arrows={false} focus />);
   expect(container.querySelector("footer")?.classList.contains("is-hidden")).toBe(true);
+});
+
+
+test("the right panel lists book info, bookmarks, and highlights and notes in order", () => {
+  const handlers = { onGo: vi.fn(), onEditNote: vi.fn(), onRecolor: vi.fn(), onDelete: vi.fn(), onCopy: vi.fn() };
+  const mark: Annotation = { id: "mark", bookId: book.id, kind: "bookmark", excerpt: "Saved page", note: null, color: null,
+    locator: { pageIndex: 3 }, createdAt: "2026-12-01", updatedAt: "2026-12-01" };
+  const highlight: Annotation = { ...mark, id: "highlight", kind: "highlight", excerpt: "A highlighted line", color: "rose", note: "A note" };
+  const props = { annotations: [mark, highlight], totalPages: 10, handlers, onTab: vi.fn(),
+    info: { book, publisher: null, language: null, fileSize: 0, previouslyOpenedAt: null } };
+  const panel = (tab: RightTab) => <RightPanel {...props} tab={tab} />;
+  const { rerender } = render(panel("bookmarks"));
+  expect(screen.getAllByRole("tab").map((node) => node.textContent)).toEqual(["Book Info", "Bookmarks", "Highlights & Notes"]);
+  expect(screen.getByText("Saved page")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Close panel" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Highlights & Notes" }));
+  expect(props.onTab).toHaveBeenCalledWith("notes");
+  rerender(panel("notes"));
+  expect(screen.queryByRole("radio", { name: /All/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: "Highlights (1)" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByText("A highlighted line")).toBeInTheDocument();
+  expect(screen.queryByText("Saved page")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Notes (1)" }));
+  expect(screen.getByText("A note")).toBeInTheDocument();
 });

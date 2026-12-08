@@ -844,6 +844,8 @@ export interface OmnibusPart {
   done: boolean;
   /** Why it counts as read. */
   doneBy: "ticked" | "own copy" | "whole book" | null;
+  /** Your rating for this part only, in quarter stars. */
+  rating: number | null;
   /** The person's own copy of it, if the library has one. */
   ownBookId: string | null;
 }

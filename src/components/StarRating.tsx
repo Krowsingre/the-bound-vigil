@@ -47,10 +47,12 @@ export function StarRating({
   value,
   onChange,
   size = 20,
+  label = "Your rating",
 }: {
   value: number | null;
   onChange: (rating: number | null) => void;
   size?: number;
+  label?: string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   // The choice shows at once, even where the menu holding the stars was
@@ -75,7 +77,7 @@ export function StarRating({
         className="star-rating"
         role="slider"
         tabIndex={0}
-        aria-label="Your rating"
+        aria-label={label}
         aria-valuemin={0}
         aria-valuemax={5}
         aria-valuenow={picked ?? 0}

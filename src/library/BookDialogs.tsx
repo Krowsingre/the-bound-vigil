@@ -13,7 +13,7 @@ import { Dialog } from "../components/Dialog";
 
 type Ask =
   | { kind: "tags"; book: BookPreview }
-  | { kind: "delete"; book: BookPreview }
+  | { kind: "delete"; book: BookPreview; onDeleted?: () => void }
   | { kind: "remove"; book: BookPreview }
   | { kind: "ignored"; book: BookPreview; author: string };
 
@@ -23,8 +23,8 @@ export function askEditTags(book: BookPreview) {
   listener?.({ kind: "tags", book });
 }
 
-export function askDeleteBook(book: BookPreview) {
-  listener?.({ kind: "delete", book });
+export function askDeleteBook(book: BookPreview, onDeleted?: () => void) {
+  listener?.({ kind: "delete", book, onDeleted });
 }
 
 /** After Ignore author (embre, 3 December): delete this book too? */
@@ -58,10 +58,13 @@ export function BookDialogsHost({ onChanged }: { onChanged: () => void }) {
   if (!ask) return null;
   const close = (changed: boolean) => {
     setAsk(null);
-    if (changed) onChanged();
+    if (changed) {
+      if (ask.kind === "delete") ask.onDeleted?.();
+      onChanged();
+    }
   };
   if (ask.kind === "tags") return <TagsDialog key={ask.book.id} books={[ask.book]} onClose={close} />;
-  return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} ignored={ask.kind === "ignored" ? ask.author : undefined} close={close} />;
+  return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} ignored={ask.kind === "ignored" ? ask.author : undefined} onlyIfSingleFile={ask.kind === "delete" && !!ask.onDeleted} close={close} />;
 }
 
 /** An omnibus in the library that also holds this book, if there is one (embre, 2 December). */
@@ -88,7 +91,7 @@ function useHeldBy(book: BookPreview) {
   return omnibus;
 }
 
-function DeleteDialog({ book, removing, ignored, close }: { book: BookPreview; removing: boolean; ignored?: string; close: (changed: boolean) => void }) {
+function DeleteDialog({ book, removing, ignored, onlyIfSingleFile, close }: { book: BookPreview; removing: boolean; ignored?: string; onlyIfSingleFile: boolean; close: (changed: boolean) => void }) {
   const toast = useToast();
   const heldBy = useHeldBy(book);
   const warning = removing ? removeWarning() : ignored ? `${ignored} is ignored. Imports skip their new books.` : deleteWarning();
@@ -113,7 +116,7 @@ function DeleteDialog({ book, removing, ignored, close }: { book: BookPreview; r
       danger
       onCancel={() => close(false)}
       onConfirm={() =>
-        void (removing ? api.removeFromLibrary(book.id) : api.deleteBook(book.id)).then(
+        void (removing ? api.removeFromLibrary(book.id) : onlyIfSingleFile ? api.deleteBook(book.id, true) : api.deleteBook(book.id)).then(
           () => {
             toast(removing ? `Removed “${book.title}” from your library.` : `Deleted “${book.title}”.`);
             close(true);

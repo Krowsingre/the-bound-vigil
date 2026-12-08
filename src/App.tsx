@@ -1,7 +1,8 @@
+import { advanceLibraryRevision } from "./lib/libraryRevision";
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
+import { settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
@@ -103,6 +104,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const collapsed = workspaceSplit || (collapsedWide && !narrow);
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = useCallback(() => {
+    advanceLibraryRevision();
+    setRefreshKey((k) => k + 1);
+  }, []);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [dropping, setDropping] = useState(false);
   const [imports, setImports] = useState<ImportsView>(NOTHING_IMPORTED);
@@ -397,28 +402,44 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       drawingCovers.current = true;
       try {
         for (let ids = await api.takePdfCovers(); ids.length; ids = await api.takePdfCovers()) {
-          if (await drawImportedCovers(ids)) setRefreshKey((k) => k + 1);
+          if (await drawImportedCovers(ids)) refresh();
         }
       } finally {
         drawingCovers.current = false;
       }
     };
+    const settled = new Map<string, Promise<boolean>>();
+    const settleBook = (bookId: string) => {
+      if (!settled.has(bookId)) settled.set(bookId, settleImportedSeriesNews(bookId));
+    };
     const seen = (view: ImportsView) => {
       setImports(view);
-      // PDF covers are drawn here, after the books show up.
+      // Replay the small finished window if a commit raced event subscription.
+      if (!view.total) settled.clear();
+      for (const { result } of view.finished) {
+        if (result?.outcome === "imported") settleBook(result.bookId);
+      }
       if (view.pdfCovers > 0) void drawCovers();
       const { running } = importCounts(view);
       if (wasRunning.current && !running) {
         toast(importSummary(view));
-        setRefreshKey((k) => k + 1);
-        // Books just added come off New in your series (embre, 2 December).
-        if (view.added > 0) void settleSeriesNews();
+        refresh();
+        // A huge batch may outrun even the snapshot window. Reconcile only
+        // after the per-book matches had a chance to preserve discovered art.
+        if (!api.onBookImported || view.added > settled.size) {
+          void Promise.all(settled.values()).then(() => settleSeriesNews());
+        }
       }
       wasRunning.current = running;
     };
+    const offProgress = api.onImports(seen);
+    const offImported = api.onBookImported?.(settleBook);
     void api.importQueue().then(seen, () => undefined);
-    return api.onImports(seen);
-  }, [toast]);
+    return () => {
+      offProgress();
+      offImported?.();
+    };
+  }, [toast, refresh]);
 
   const [kindleReview, setKindleReview] = useState<KindleImport | null>(null);
   // Several books chosen by hand wait here while the series is asked for.
@@ -590,7 +611,6 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection({ kind: "watch_news" });
     setRoute("collections");
   }, []);
-  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   // What's in the book folder is read once on opening TBV and on coming back to
   // it (at most once a minute), so Downloaded and the devices' smart compendiums
@@ -670,10 +690,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
 
   const closeBook = useCallback(() => {
     setReading(null);
-    setRefreshKey((k) => k + 1);
+    refresh();
     // Adaptive takes its colour from the book just read.
     refreshAdaptive();
-  }, [refreshAdaptive]);
+  }, [refresh, refreshAdaptive]);
 
   // A video popped out of a Nexus tab, brought back to full size: Nexus, at
   // that tab (Attune › Discover can turn this off; see pipReturn.ts).
@@ -1070,6 +1090,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
                   <Imports
                     embedded
                     view={imports}
+                    refreshKey={refreshKey}
                     servers={isWeb ? undefined : servers}
                     sent={sent}
                     onCancel={() => void api.cancelImports().then(reloadImports)}

@@ -1479,6 +1479,9 @@ export async function webApi(): Promise<Api> {
     setOmnibusPartDone: async () => {
       throw new Error(DESKTOP_ONLY);
     },
+    setOmnibusPartRating: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
     setOmnibusPartStart: async () => {},
     omnibusContents: async () => [],
     omnibusReached: async () => false,

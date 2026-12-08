@@ -6,6 +6,8 @@
 // one card, and View all opens the New in your series smart compendium.
 
 import { useState } from "react";
+import { api } from "../api";
+import { ExistingSeriesBook, listingCover, type ExistingBookAction } from "../library/ExistingSeriesBook";
 import { Marquee } from "../components/Marquee";
 import { Icon } from "../components/Icon";
 import { CLOTH } from "../components/BookCover";
@@ -62,9 +64,19 @@ export function groupNews(news: SeriesNews[]): { series: string; books: SeriesNe
 }
 
 /** A series' stacked card's menu. */
-export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void): MenuEntry[] {
+export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void, onExisting?: (book: SeriesNews, action: ExistingBookAction) => void): MenuEntry[] {
   const items: MenuEntry[] = [];
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries }, "divider");
+  if (onExisting) {
+    items.push({ label: "Already in my Archive…", icon: "bookClosed", submenu: books.map((book) => ({
+      label: book.title, onSelect: () => onExisting(book, "match"),
+    })) });
+    const withCovers = api.addOnlineBookCover ? books.filter(listingCover) : [];
+    if (withCovers.length) items.push({ label: "Save cover to existing book…", icon: "copy", submenu: withCovers.map((book) => ({
+      label: book.title, onSelect: () => onExisting(book, "cover"),
+    })) });
+    items.push("divider");
+  }
   items.push({
     label: books.length === 1 ? "Ignore" : `Ignore all ${books.length}`,
     icon: "eyeOff",
@@ -78,13 +90,15 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   const narrow = useNarrow();
   const toast = useToast();
   const { shown } = useLiveSeriesNews();
+  const [existing, setExisting] = useState<{ book: SeriesNews; action: ExistingBookAction } | null>(null);
+  const seeExisting = (book: SeriesNews, action: ExistingBookAction) => setExisting({ book, action });
   // The computer's row scrolls sideways; the arrows move it a screen at a time (embre, 3 December).
   const { row, ends, measure, page } = useSideScroll([shown.length, narrow]);
-  if (!shown.length) return null;
+  if (!shown.length && !existing) return null;
   const open = (series: string) => onOpenSeries?.(series);
   const bookCard = (book: SeriesNews, caption: string) => (
     // Right-click, or a held finger on a phone (embre, 3 December), opens its menu.
-    <li key={newsId(book)} {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series) }))}>
+    <li key={newsId(book)} {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => open(book.series), onExisting: (action) => seeExisting(book, action) }))}>
       <button type="button" className="shelf-book" title={`${book.title}, not in your library`} onClick={() => open(book.series)}>
         <NewsCover book={book} />
         <Marquee className="book-title">{book.title}</Marquee>
@@ -111,7 +125,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
               books.length === 1 ? (
                 bookCard(books[0], [series, bookNumber(books[0])].filter(Boolean).join(", "))
               ) : (
-                <li key={series} className="series-stack" {...holdForMenu(series, () => stackMenu(books, () => open(series)))}>
+                <li key={series} className="series-stack" {...holdForMenu(series, () => stackMenu(books, () => open(series), seeExisting))}>
                   <button type="button" className="shelf-book" aria-label={`Open series ${series}, ${books.length} new books`} onClick={() => open(series)}>
                     <NewsCover book={books[0]} count={books.length} />
                     <Marquee className="book-title">{series}</Marquee>
@@ -122,6 +136,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
             )}
         </ul>
       )}
+      {existing && <ExistingSeriesBook listing={existing.book} action={existing.action} onClose={() => setExisting(null)} />}
     </Section>
   );
 }

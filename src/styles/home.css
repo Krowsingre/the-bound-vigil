@@ -756,20 +756,27 @@
   margin-top: 16px;
 }
 
-/* Missing from your library and Coming soon share the bottom stripe, half each; one alone
-   takes all of it, and when both are empty the stripe isn't there. */
+/* Both desktop bands share the same columns, so Coming soon lines up with Compendium. */
+.home-fold-suggested,
 .home-news-split {
-  display: flex;
+  grid-template-columns: minmax(0, 5fr) 162px minmax(0, 7fr);
+}
+
+.home-news-split {
+  display: grid;
   gap: 16px;
   min-width: 0;
 }
+
+.home-news-split > .series-news:not(.watch-news) { grid-column: 1 / 3; }
+.home-news-split > .series-news:not(.watch-news):only-child { grid-column: 1 / -1; }
+.home-news-split > .watch-news { grid-column: 3; }
 
 .home-news-split:empty {
   display: none;
 }
 
 .home-news-split > .section {
-  flex: 1 1 0;
   min-width: 0;
   /* Framed like Sanctum's other cards (embre, 3 December). */
   position: relative;
@@ -793,13 +800,28 @@
   grid-column: span 3;
 }
 
-.home-fold-body > .suggested {
-  grid-column: span 5;
+.random-reading { text-align: center; }
+.random-reading .section-head { justify-content: center; }
+.random-reading .section-fold {
+  position: relative;
+  justify-content: center;
 }
-
-.home-fold-body > .compendium-row {
-  grid-column: span 7;
+.random-reading .section-fold > svg {
+  position: absolute;
+  right: calc(100% + 3px);
 }
+.random-reading .section-title { font-size: 22px; }
+.random-book {
+  display: grid;
+  width: min(100%, 116px);
+  margin-inline: auto;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+}
+.random-book :is(.book-title, .book-author) { white-space: normal; overflow-wrap: anywhere; }
+.random-book .cover { margin-bottom: 4px; }
+.random-pick { margin: 8px auto 0; }
 
 .home-desk .section-head {
   align-items: center;
@@ -1249,12 +1271,14 @@
     order: 4;
   }
 
-  .home-fold-body > .suggested {
-    grid-column: span 12;
+  .home-fold-body.home-fold-suggested,
+  .home-news-split {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .home-fold-body > .compendium-row {
-    grid-column: span 12;
+  .home-news-split > .series-news:not(.watch-news),
+  .home-news-split > .watch-news {
+    grid-column: 1;
   }
 
   .home-desk .hero-cover .cover-l {

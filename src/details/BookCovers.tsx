@@ -10,10 +10,12 @@ import type { BookCoverChoice, BookCoverGroup, BookCovers, BookPreview } from ".
 import { BookCover } from "../components/BookCover";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
+import { StarRating } from "../components/StarRating";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { holdForMenu } from "../components/ContextMenu";
 import { previewCover } from "../components/CoverPreview";
 import { useToast } from "../components/Toast";
+import { OnlineCovers } from "./OnlineCovers";
 
 /** The group whose covers show now: the book inside being read, else the book itself. */
 export function shownGroup(covers: BookCovers): BookCoverGroup | undefined {
@@ -196,6 +198,7 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
           </div>
         );
       })}
+      <OnlineCovers key={book.id} book={book} covers={covers} onChanged={onChanged} />
       {renaming && (
         <ConfirmDialog
           title="Rename cover"
@@ -230,7 +233,28 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
   );
 }
 
-/** For an omnibus: the books inside, ticked off as they're read, with where each starts. */
+function PartRating({ bookId, part, rating, onChanged }: { bookId: string; part: string; rating: number | null; onChanged: () => void }) {
+  const toast = useToast();
+  const saves = useRef(Promise.resolve());
+  const latest = useRef(0);
+  const [reset, setReset] = useState(0);
+  const change = (stars: number | null) => {
+    const request = ++latest.current;
+    // Keep rapid changes to this part in order without delaying another part.
+    saves.current = saves.current.then(() => api.setOmnibusPartRating(bookId, part, stars)).then(
+      () => { if (latest.current === request) onChanged(); },
+      (err: unknown) => {
+        if (latest.current !== request) return;
+        setReset((n) => n + 1);
+        onChanged();
+        toast(`Couldn't rate book ${part}: ${String(err)}`);
+      },
+    );
+  };
+  return <StarRating key={reset} value={rating} label={`Your rating for Book ${part}`} size={16} onChange={change} />;
+}
+
+/** For an omnibus: the books inside, ticked and rated on their own, with where each starts. */
 export function BooksInside({ book, covers, onChanged, hidePictures }: { book: BookPreview; covers: BookCovers; onChanged: () => void; /** Hide covers is on. */ hidePictures: boolean }) {
   const toast = useToast();
   const omnibus = covers.omnibus;
@@ -270,6 +294,7 @@ export function BooksInside({ book, covers, onChanged, hidePictures }: { book: B
                 <span className="omnibus-note muted">
                   {covers.current === p.part ? "Reading now" : p.doneBy === "own copy" ? "Finished as its own book" : p.doneBy === "whole book" ? "Finished" : p.done ? "Finished" : "Not finished yet"}
                 </span>
+                <PartRating key={book.id} bookId={book.id} part={p.part} rating={p.rating} onChanged={onChanged} />
               </span>
               <span className="omnibus-start">
                 {omnibus.contents.length ? (
