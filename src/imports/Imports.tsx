@@ -1,14 +1,15 @@
 // Imports: books being added, like a downloads page. The newest import's
 // books stay listed until cleared, with what happened to each.
 
-import { useState } from "react";
-import { api } from "../api";
-import type { ImportResult, ImportsView } from "../api/types";
+import { useEffect, useState } from "react";
+import { api, isWeb } from "../api";
+import type { BookPreview, ImportResult, ImportsView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { useToast } from "../components/Toast";
 import type { ServerQueue } from "./serverQueue";
 import { ServerRows } from "./ServerRows";
+import { askDeleteBook } from "../library/BookDialogs";
 import { LocalSendRows } from "./LocalSendRows";
 import type { SentFile } from "../api/types";
 
@@ -50,6 +51,7 @@ export function Imports({
   servers,
   sent = [],
   embedded = false,
+  refreshKey = 0,
 }: {
   view: ImportsView;
   /** Files coming down from servers, desktop only. */
@@ -63,6 +65,7 @@ export function Imports({
   onOpenBook: (bookId: string) => void;
   /** Shown inside Attune › Activity, which gives the page its name. */
   embedded?: boolean;
+  refreshKey?: number;
 }) {
   const { done, total, running } = importCounts(view);
   const toast = useToast();
@@ -87,6 +90,33 @@ export function Imports({
     }
   };
   const { current, waiting, finished } = view;
+  const [available, setAvailable] = useState<{ ids: string; books: Map<string, BookPreview> } | null>(null);
+  const finishedIds = JSON.stringify([...new Set(
+    finished.flatMap(({ result }) => result?.outcome === "imported" || result?.outcome === "alreadyInLibrary" ? [result.bookId] : []),
+  )]);
+  useEffect(() => {
+    // Only native builds have the reversible bin. Refresh the visible history
+    // against the live library so a binned book is never offered for reading.
+    if (isWeb) return;
+    const ids = JSON.parse(finishedIds) as string[];
+    if (!ids.length) { setAvailable(null); return; }
+    let current = true;
+    void api.getLibrary({
+      ids, shelf: "all", sort: "title", search: null, formats: [], location: null,
+      page: 0, pageSize: ids.length, omitFacets: true,
+    }).then(({ books }) => {
+      if (current) setAvailable({ ids: finishedIds, books: new Map(books.map((book) => [book.id, book])) });
+    }, () => undefined);
+    return () => { current = false; };
+  }, [finishedIds, refreshKey]);
+  const deleteImported = (book: BookPreview) => askDeleteBook(book, () => {
+    setAvailable((before) => {
+      if (!before) return before;
+      const books = new Map(before.books);
+      books.delete(book.id);
+      return { ...before, books };
+    });
+  });
   // Whole-import progress counts the books under way by how much of them is read.
   const partly = view.currentBytes ? (view.currentRead / view.currentBytes) * current.length : 0;
   const overall = total ? (done + partly * 0.9) / total : 0;
@@ -197,23 +227,32 @@ export function Imports({
               <ul className="imports-list">
                 {finished.map((i) => {
                   const o = outcome(i.result);
-                  const bookId = i.result && "bookId" in i.result ? i.result.bookId : null;
+                  const bookId = i.result?.outcome === "imported" || i.result?.outcome === "alreadyInLibrary" ? i.result.bookId : null;
+                  const availableBook = bookId ? available?.books.get(bookId) : undefined;
+                  const unavailable = bookId !== null && available?.ids === finishedIds && !availableBook;
                   return (
                     <li key={i.id} className={`import-row is-${o.tone}`}>
                       <Icon name={o.tone === "bad" ? "warning" : "check"} size={18} />
                       <div className="import-text">
                         <span className="import-name">{i.result && "title" in i.result ? i.result.title : i.name}</span>
-                        <span className="import-detail">{o.text}</span>
+                        <span className="import-detail">{unavailable ? `${o.text} · No longer available` : o.text}</span>
                       </div>
                       {i.result?.outcome === "skippedDeleted" || i.result?.outcome === "skippedBlocked" ? (
                         <button type="button" className="btn btn-quiet" disabled={overridden.has(i.id)}
                           onClick={() => (i.result?.outcome === "skippedDeleted" || i.result?.outcome === "skippedBlocked") && void addAnyway(i.id, i.result.bookId, i.result.path, i.result.outcome === "skippedBlocked")}>
                           {overridden.has(i.id) ? "Adding…" : "Add anyway"}
                         </button>
-                      ) : bookId && (
-                        <button type="button" className="btn btn-quiet" onClick={() => onOpenBook(bookId)}>
-                          Read
-                        </button>
+                      ) : bookId && !unavailable && (
+                        <div className="import-book-actions">
+                          {i.result?.outcome === "imported" && availableBook && (
+                            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => deleteImported(availableBook)}>
+                              Delete
+                            </button>
+                          )}
+                          <button type="button" className="btn btn-quiet" onClick={() => onOpenBook(bookId)}>
+                            Read
+                          </button>
+                        </div>
                       )}
                     </li>
                   );

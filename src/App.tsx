@@ -1081,6 +1081,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
                   <Imports
                     embedded
                     view={imports}
+                    refreshKey={refreshKey}
                     servers={isWeb ? undefined : servers}
                     sent={sent}
                     onCancel={() => void api.cancelImports().then(reloadImports)}

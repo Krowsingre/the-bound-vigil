@@ -79,6 +79,12 @@
   color: var(--text-muted);
 }
 
+.import-book-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .import-row.is-current {
   color: var(--accent);
 }

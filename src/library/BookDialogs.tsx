@@ -13,7 +13,7 @@ import { Dialog } from "../components/Dialog";
 
 type Ask =
   | { kind: "tags"; book: BookPreview }
-  | { kind: "delete"; book: BookPreview }
+  | { kind: "delete"; book: BookPreview; onDeleted?: () => void }
   | { kind: "remove"; book: BookPreview }
   | { kind: "ignored"; book: BookPreview; author: string };
 
@@ -23,8 +23,8 @@ export function askEditTags(book: BookPreview) {
   listener?.({ kind: "tags", book });
 }
 
-export function askDeleteBook(book: BookPreview) {
-  listener?.({ kind: "delete", book });
+export function askDeleteBook(book: BookPreview, onDeleted?: () => void) {
+  listener?.({ kind: "delete", book, onDeleted });
 }
 
 /** After Ignore author (embre, 3 December): delete this book too? */
@@ -58,7 +58,10 @@ export function BookDialogsHost({ onChanged }: { onChanged: () => void }) {
   if (!ask) return null;
   const close = (changed: boolean) => {
     setAsk(null);
-    if (changed) onChanged();
+    if (changed) {
+      if (ask.kind === "delete") ask.onDeleted?.();
+      onChanged();
+    }
   };
   if (ask.kind === "tags") return <TagsDialog key={ask.book.id} books={[ask.book]} onClose={close} />;
   return <DeleteDialog key={ask.book.id} book={ask.book} removing={ask.kind === "remove"} ignored={ask.kind === "ignored" ? ask.author : undefined} close={close} />;
