@@ -571,7 +571,7 @@ export interface Api {
   setBookTags(bookId: string, tags: string[]): Promise<void>;
   /** Takes a book out of the library on every device, with its notes. */
   /** Deletes a book for good: its notes, and its file and cover in the cloud, go too. */
-  deleteBook(bookId: string): Promise<void>;
+  deleteBook(bookId: string, onlyIfSingleFile?: boolean): Promise<void>;
   /** Moves your notes, highlights, place, rating, tags and collections from one copy of a book to another. */
   mergeReading(keepId: string, fromId: string): Promise<void>;
   /** Makes other copies more files of one book: their notes and places move to it and they're no longer listed apart. */
@@ -1559,7 +1559,7 @@ function appApi(): Api {
     addTag: async (bookIds, tag) => (await core).invoke<string>("add_tag", { bookIds, tag }),
     removeTag: async (bookIds, tag) => (await core).invoke("remove_tag", { bookIds, tag }),
     setBookTags: async (bookId, tags) => (await core).invoke("set_book_tags", { bookId, tags }),
-    deleteBook: async (bookId) => (await core).invoke("delete_book", { bookId }),
+    deleteBook: async (bookId, onlyIfSingleFile) => (await core).invoke("delete_book", { bookId, onlyIfSingleFile }),
     mergeReading: async (keepId, fromId) => (await core).invoke("merge_reading", { keepId, fromId }),
     keepTogether: async (mainId, otherIds) => (await core).invoke("keep_together", { mainId, otherIds }),
     keepApart: async (bookId) => (await core).invoke("keep_apart", { bookId }),

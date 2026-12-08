@@ -55,7 +55,7 @@ test("only a successful new import offers Delete before Read; confirmation bins 
   dialog = within(await screen.findByRole("alertdialog"));
   fireEvent.click(dialog.getByRole("button", { name: /^Delete$/ }));
   await waitFor(() => expect(freshRow.queryByRole("button", { name: "Read" })).toBeNull());
-  expect(deleteBook).toHaveBeenCalledExactlyOnceWith(fresh.id);
+  expect(deleteBook).toHaveBeenCalledExactlyOnceWith(fresh.id, true);
   expect(onChanged).toHaveBeenCalledOnce();
   expect(screen.getByRole("button", { name: "Read" })).toBeTruthy();
 });

@@ -1870,9 +1870,17 @@ async fn save_fetched(
 }
 
 #[tauri::command]
-async fn delete_book(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
-    // Into the bin for 15 days first (embre, 28 November).
-    with_library(state, move |library| library.bin_book(&book_id)).await
+async fn delete_book(app: tauri::AppHandle, state: State<'_, AppLibrary>, book_id: String, only_if_single_file: Option<bool>) -> CommandResult<()> {
+    // Check the current links on the writer immediately before binning;
+    // another device may have added a format while confirmation was open.
+    with_library(state, move |library| {
+        if only_if_single_file.unwrap_or(false) && library.book_files(&book_id)?.len() != 1 {
+            return Err(tbv_core::Error::Unsuitable("this book’s files have changed; review them in Book details".into()));
+        }
+        library.bin_book(&book_id)
+    }).await?;
+    let _ = app.emit("library-changed", ());
+    Ok(())
 }
 
 #[tauri::command]
