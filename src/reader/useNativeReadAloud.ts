@@ -21,6 +21,7 @@ interface Request {
 
 interface NativeState {
   session?: string;
+  foreground?: boolean;
   status?: ReadAloudStatus;
   cfi?: string;
   error?: string;
@@ -104,7 +105,7 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
 
   const apply = async (result: NativeState, session: string, revision: number, force = false) => {
     const valid = () => state.session === session && result.session === session && state.revision === revision && !state.closing;
-    if (!valid()) return;
+    if (!valid() || result.foreground === false) return;
     if (result.status) set(result.status);
     if (result.error) setError(result.error);
     if (result.cfi && (force || state.shown !== result.cfi) && !document.hidden) {

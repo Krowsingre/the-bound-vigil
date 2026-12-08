@@ -3,6 +3,7 @@
 import AVFoundation
 import Foundation
 import Tauri
+import UIKit
 
 struct ReadAloudRequest: Decodable {
   struct Sentence: Decodable {
@@ -55,8 +56,11 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private var snapshot: [String: Any] {
-    var state: [String: Any] = ["session": session, "status": status]
-    if let spoken = spoken { state["cfi"] = spoken }
+    let foreground = UIApplication.shared.applicationState == .active
+    var state: [String: Any] = ["session": session, "status": status, "foreground": foreground]
+    // Even if WKWebView has not changed document.visibilityState yet, do
+    // not send a location that could trigger a background reader/sync write.
+    if foreground, let spoken = spoken { state["cfi"] = spoken }
     if let error = error { state["error"] = error }
     return state
   }
@@ -74,7 +78,7 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     if request.action == "recovery" {
       // A process exit can leave a last spoken location no WebView saw. Read
       // once, and only for this exact book file. Explicit Stop clears it.
-      if status == "stopped",
+      if UIApplication.shared.applicationState == .active, status == "stopped",
          let record = recovery,
          record["bookKey"] as? String == request.bookKey,
          let cfi = record["cfi"] as? String {
