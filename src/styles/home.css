@@ -1875,6 +1875,95 @@
   gap: 12px;
   padding: 12px 12px 24px;
 }
+/* Desktop's Random card occupies width, not height. The neighboring shelves
+   still size the band, including when the shared fold is closed. */
+.home-desk > .home-fold-suggested {
+  container-type: inline-size;
+}
+.home-desk .home-fold-suggested > .random-reading {
+  container: sanctum-random / size;
+  gap: 6px;
+}
+.home-desk .home-fold-suggested .random-reading .section-head {
+  justify-content: flex-start;
+  min-height: 1.45em;
+  font-size: 13px;
+}
+.home-desk .home-fold-suggested .random-reading .section-fold {
+  justify-content: flex-start;
+}
+.home-desk .home-fold-suggested .random-reading .section-fold > svg {
+  position: static;
+}
+.home-desk .home-fold-suggested .random-reading .section-title {
+  font-size: 13px;
+}
+.home-desk .home-fold-suggested .random-book {
+  width: 100%;
+  grid-template-columns: 30px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  gap: 2px 7px;
+  align-items: center;
+  justify-items: start;
+  text-align: start;
+}
+.home-desk .home-fold-suggested .random-book .cover {
+  grid-row: span 2;
+  width: 100%;
+  margin: 0;
+}
+.home-desk .home-fold-suggested .random-book :is(.book-title, .book-author) {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home-desk .home-fold-suggested .random-book .book-title { align-self: end; }
+.home-desk .home-fold-suggested .random-book .book-author { align-self: start; }
+.home-desk .home-fold-suggested .random-pick {
+  margin: 0 auto;
+  font-size: 12px;
+}
+/* With empty neighboring shelves there is less height, but the draw
+   must stay usable without growing the card or clipping the button. */
+@container sanctum-random (max-height: 70px) {
+  .home-desk .home-fold-suggested .random-book {
+    grid-template-columns: 18px minmax(0, 1fr);
+    margin-top: -4px;
+  }
+  .home-desk .home-fold-suggested .random-pick {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 5px;
+    width: fit-content;
+  }
+}
+.home-desk .home-fold-suggested > .suggested .shelf {
+  /* Preserve the pre-Random tile width and height; the shelf can pan instead
+     of shrinking covers or making another row. The previous left card was 5/12. */
+  grid-template-columns: repeat(4, max(0px, calc((100cqw - 16px) * 5 / 48 - 23.5px)));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.home-desk .home-fold-suggested > .compendium-row .compendium-shelf {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+/* The old narrower-desktop band had two rows. Keep those two rows; fit
+   Random beside Suggested Reading and leave Compendium full-width below. */
+@media (max-width: 1380px) {
+  .home-desk > .home-fold-suggested {
+    grid-template-columns: minmax(0, 1fr) 162px;
+  }
+  .home-desk > .home-fold-suggested > .suggested { grid-column: 1 !important; }
+  .home-desk > .home-fold-suggested > .random-reading { grid-column: 2 !important; }
+  .home-desk > .home-fold-suggested > .compendium-row { grid-column: 1 / -1 !important; }
+  .home-desk .home-fold-suggested > .suggested .shelf {
+    grid-template-columns: repeat(4, max(0px, calc((100cqw - 94px) / 4)));
+  }
+}
 /* The phone grid already provides the vertical gutter. A fold wrapper
    must not inherit the desktop band's additional top margin. */
 .home-phone > .home-fold-body {
