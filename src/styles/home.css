@@ -2064,8 +2064,12 @@
 .home-discovery .link-tile-edit {
   display: none;
 }
+.home-discovery .random-reading {
+  gap: 6px;
+}
 .home-discovery .random-reading .section-head {
   justify-content: flex-start;
+  min-block-size: 19px;
 }
 .home-discovery .random-book {
   width: 100%;
