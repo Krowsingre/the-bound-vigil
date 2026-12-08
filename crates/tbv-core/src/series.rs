@@ -1153,7 +1153,7 @@ mod tests {
         let book = add(&mut library, dir.path(), local, Some(("Barbarian Chef", 1)));
         let range = SeriesPlace { name: "Barbarian Chef".into(), number: Some(1.0), end: Some(3.0), ..Default::default() };
         library.edit_details(std::slice::from_ref(&book), &[DetailChange {
-            field: "series_list".into(), value: Some(serde_json::to_string(&[range.clone()]).unwrap()),
+            field: "series_list".into(), value: Some(serde_json::to_string(std::slice::from_ref(&range)).unwrap()),
         }]).unwrap();
         let found = ImportListing {
             series: "Barbarian Chef".into(), key: "0".into(), title: "Barbarian Chef Boxset Omnibus: Books 1-3".into(),
