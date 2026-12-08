@@ -1875,6 +1875,13 @@
   gap: 12px;
   padding: 12px 12px 24px;
 }
+/* The phone grid already provides the vertical gutter. A fold wrapper
+   must not inherit the desktop band's additional top margin. */
+.home-phone > .home-fold-body {
+  display: block;
+  min-width: 0;
+  margin-top: 0;
+}
 .home-phone > .hero,
 .home-phone > .section,
 .home-phone > .home-fold-body > .section,
@@ -2057,19 +2064,53 @@
 .home-discovery .link-tile-edit {
   display: none;
 }
+.home-discovery .random-reading .section-head {
+  justify-content: flex-start;
+}
 .home-discovery .random-book {
   width: 100%;
+  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-rows: 1fr 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  justify-items: start;
+  text-align: start;
 }
 .home-discovery .random-book .cover {
-  width: min(100%, 72px);
-}
-.home-discovery .random-pick {
-  margin: 0 auto;
-  font-size: 11px;
+  grid-area: 1 / 1 / span 2;
+  align-self: center;
+  width: 100%;
+  margin: 0;
 }
 .home-discovery .random-book :is(.book-title, .book-author) {
+  grid-column: 2;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
+  line-height: 1.2;
+}
+.home-discovery .random-book .book-title {
+  align-self: end;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
+  font-weight: 600;
+}
+.home-discovery .random-book .book-author {
+  align-self: start;
   font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.home-discovery .random-pick {
+  align-self: stretch;
+  min-height: 36px;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  font-size: 11px;
+  text-align: center;
 }
 .home-phone > .home-fold-body > .section .section-fold {
   text-align: start;
@@ -2106,9 +2147,6 @@
 /* Personal Activity folded: only its heading. */
 .personal-activity.is-folded .section-head {
   margin-bottom: 0;
-}
-.activity-fold {
-  margin-left: 4px;
 }
 .reading-goal-sheet .reading-goal-periods button {
   text-align: center;

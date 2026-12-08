@@ -191,27 +191,27 @@ export function Home({
       </div>
     );
 
-  // The phone keeps the actual Continue Reading card, then the three
-  // disclosures, before the two matching rows of small cards.
+  // Keep the history and discovery rows together. The news remains in
+  // its original bottom region; only its default disclosure state changes.
   return (
     <div className="home home-phone">
       {goal && headerSlot && createPortal(goal, headerSlot)}
       {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
+      <div className="home-trio">
+        {recent}
+        {inProgress}
+      </div>
+      <div className="home-trio home-discovery">
+        {random}
+        {sigils}
+      </div>
+      {activity}
       {missingCount > 0 && <SanctumFold id="phone-missing">{seriesNews}</SanctumFold>}
       {comingCount > 0 && (
         <SanctumFold id="phone-coming">
           <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
         </SanctumFold>
       )}
-      {activity}
-      <div className="home-trio">
-        {recent}
-        {inProgress}
-      </div>
-      <div className="home-trio home-discovery">
-        {sigils}
-        {random}
-      </div>
     </div>
   );
 }

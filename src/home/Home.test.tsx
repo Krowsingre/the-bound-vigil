@@ -146,7 +146,7 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   vi.useRealTimers();
 });
 
-test("mobile Sanctum keeps Continue Reading and puts three independent collapsed disclosures before both module rows", async () => {
+test("mobile Sanctum keeps both history rows above Personal Activity and the original bottom news", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width: 760px"), addEventListener: () => {}, removeEventListener: () => {},
   }));
@@ -165,12 +165,18 @@ test("mobile Sanctum keeps Continue Reading and puts three independent collapsed
     const { container, unmount } = renderHome();
     expect(await screen.findByRole("button", { name: /Continue reading/ })).toBeInTheDocument();
     const titles = [...container.querySelectorAll(".home-phone h2")].map(node => node.textContent);
-    expect(titles.slice(-7)).toEqual(["Missing from your library", "Coming soon", "Personal activity", "Recently added", "In progress", "Sigils", "Random"]);
+    expect(titles.slice(-7)).toEqual(["Recently added", "In progress", "Random", "Sigils", "Personal activity", "Missing from your library", "Coming soon"]);
     const missingToggle = screen.getByRole("button", { name: "Missing from your library" });
     const comingToggle = screen.getByRole("button", { name: "Coming soon" });
     expect(missingToggle).toHaveAttribute("aria-expanded", "false");
     expect(comingToggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByRole("button", { name: /Open Personal activity/ })).toHaveAttribute("aria-expanded", "false");
+    const activityToggle = screen.getByRole("button", { name: "Personal activity" });
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false");
+    expect(activityToggle.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    fireEvent.click(activityToggle);
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true");
+    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(activityToggle);
     fireEvent.click(missingToggle);
     expect(missingToggle).toHaveAttribute("aria-expanded", "true");
     expect(comingToggle).toHaveAttribute("aria-expanded", "false");
@@ -179,7 +185,7 @@ test("mobile Sanctum keeps Continue Reading and puts three independent collapsed
 
     const [history, discovery] = container.querySelectorAll(".home-phone > .home-trio");
     expect([...history.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Recently added", "In progress"]);
-    expect([...discovery.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Sigils", "Random"]);
+    expect([...discovery.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Random", "Sigils"]);
     const sigils = screen.getByRole("region", { name: "Sigils" });
     await within(sigils).findByRole("button", { name: "Two" });
     expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(2);

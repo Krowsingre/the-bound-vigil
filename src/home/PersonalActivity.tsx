@@ -8,7 +8,7 @@ import {
   type Period,
 } from "../lib/timeSpent";
 import { Spent, Stat } from "./Stat";
-import { Section } from "./Section";
+import { Section, SectionFold } from "./Section";
 import { useTimeSpent } from "./useTimeSpent";
 
 const PERIOD_KEY = "tbv.home.activityPeriod";
@@ -68,10 +68,10 @@ export function PersonalActivity({
       // Remembered until TBV closes.
     }
   };
-  return (
+  const section = (
     <Section
       title="Personal activity"
-      className={`activity personal-activity${open ? "" : " is-folded"}`}
+      className="activity personal-activity"
       action={
         <>
           {open && (
@@ -87,19 +87,6 @@ export function PersonalActivity({
                 </option>
               ))}
             </select>
-          )}
-          {foldable && (
-            <button
-              type="button"
-              className="icon-btn activity-fold"
-              aria-expanded={open}
-              aria-label={
-                open ? "Fold Personal activity" : "Open Personal activity"
-              }
-              onClick={toggle}
-            >
-              <Icon name={open ? "chevronUp" : "chevronDown"} size={18} />
-            </button>
           )}
         </>
       }
@@ -124,6 +111,9 @@ export function PersonalActivity({
       )}
     </Section>
   );
+  return foldable
+    ? <SectionFold.Provider value={{ open, toggle }}>{section}</SectionFold.Provider>
+    : section;
 }
 
 function Part({
