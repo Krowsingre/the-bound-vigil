@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { api } from "../api";
 import type { MissingBook, SeriesReview } from "../api/types";
-import { checkDue, checkEveryDays, ignoreSeriesNews, newlyListed, newsAgainst, newsId, seriesNews, type SeriesNews } from "./seriesCheck";
+import { checkDue, checkEveryDays, ignoreSeriesNews, newlyListed, newsAgainst, newsId, recoveredSeriesArt, seriesNews, settleImportedSeriesNews, type SeriesNews } from "./seriesCheck";
 
 const DAY = 24 * 60 * 60_000;
 const book = (key: string, hidden = false): MissingBook => ({ key, title: key, position: Number(key), authors: [], coverUrl: null, source: "audible", hidden, read: false });
@@ -44,5 +45,30 @@ describe("the series check", () => {
     expect(seriesNews()[0].ignored).toBe(true);
     ignoreSeriesNews([newsId(n)], false);
     expect(seriesNews()[0]).toEqual(n);
+  });
+});
+
+describe("rechecking cached missing books as imports commit", () => {
+  it("removes just the matched listing and preserves its art for the imported book", async () => {
+    const a: SeriesNews = { series: "S", key: "2", title: "Two", position: 2, authors: ["A Writer"],
+      coverUrl: "https://covers.openlibrary.org/b/id/42-M.jpg", foundAt: "2026-12-01T00:00:00Z" };
+    const b: SeriesNews = { ...a, title: "Three", position: 3, key: "3", coverUrl: null };
+    const prior = api.matchImportedSeriesListings;
+    const match = vi.fn().mockResolvedValue([0]);
+    api.matchImportedSeriesListings = match;
+    localStorage.setItem("tbv.series.news", JSON.stringify([a, b]));
+    try {
+      expect(await settleImportedSeriesNews("imported-audio-id")).toBe(true);
+      expect(match).toHaveBeenCalledWith("imported-audio-id", [
+        { series: "S", key: "2", title: "Two", position: 2, authors: ["A Writer"] },
+        { series: "S", key: "3", title: "Three", position: 3, authors: ["A Writer"] },
+      ]);
+      expect(seriesNews()).toEqual([b]);
+      expect(recoveredSeriesArt("imported-audio-id")).toEqual([a]);
+    } finally {
+      api.matchImportedSeriesListings = prior;
+      localStorage.removeItem("tbv.series.news");
+      localStorage.removeItem("tbv.series.recoveredArt");
+    }
   });
 });

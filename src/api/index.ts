@@ -208,8 +208,9 @@ export interface Api {
   cancelImports(): Promise<void>;
   clearFinishedImports(): Promise<void>;
   onImports(listener: (view: ImportsView) => void): () => void;
+  onBookImported?(listener: (bookId: string) => void): () => void;
   setBookStatus(bookId: string, status: ReadStatus): Promise<void>;
-  getLibrary(query: LibraryQuery): Promise<LibraryPage>;
+  getLibrary(query: LibraryQuery, foreground?: boolean): Promise<LibraryPage>;
   getCollections(): Promise<CollectionPreview[]>;
   setFavorite(bookId: string, favorite: boolean): Promise<void>;
   /** Pins a book to the top of the Archive, or unpins it. */
@@ -623,11 +624,15 @@ export interface Api {
   addBookCoverFromDevice(bookId: string, part: string): Promise<boolean>;
   /** Adds a picture (a page of the book, say) as a cover, shown straight away. */
   addBookCoverPicture(bookId: string, part: string, label: string, picture: Uint8Array): Promise<string>;
+  addOnlineBookCover?(bookId: string, part: string, label: string, url: string): Promise<string>;
+  matchImportedSeriesListings?(bookId: string, candidates: Pick<import("../library/seriesCheck").SeriesNews, "series" | "key" | "title" | "authors" | "position">[]): Promise<number[]>;
   chooseBookCover(bookId: string, coverId: string): Promise<void>;
   renameBookCover(coverId: string, label: string): Promise<void>;
   removeBookCover(bookId: string, coverId: string): Promise<void>;
   /** Ticks a book inside an omnibus as read, or takes the tick off. */
   setOmnibusPartDone(bookId: string, part: string, done: boolean): Promise<void>;
+  /** Rates a book inside an omnibus independently of the parent book. */
+  setOmnibusPartRating(bookId: string, part: string, rating: number | null): Promise<void>;
   /** Where a book inside an omnibus starts; null lets TBV find it again. */
   setOmnibusPartStart(bookId: string, part: string, start: number | null, label: string): Promise<void>;
   /** The reader opened an omnibus: its chapters, for finding where each book inside starts. */
@@ -1175,6 +1180,16 @@ function appApi(): Api {
         stop?.();
       };
     },
+    onBookImported: (listener) => {
+      let stop: (() => void) | undefined;
+      let stopped = false;
+      void tauriEvents().then(async ({ listen }) => {
+        const unlisten = await listen<string>("library-book-imported", (e) => listener(e.payload));
+        if (stopped) unlisten();
+        else stop = unlisten;
+      }).catch(() => undefined);
+      return () => { stopped = true; stop?.(); };
+    },
     onImports: (listener) => {
       let stop: (() => void) | null = null;
       let stopped = false;
@@ -1191,7 +1206,7 @@ function appApi(): Api {
     setBookStatus: async (bookId, status) => {
       if (!isServerBook(bookId)) await (await core).invoke("set_book_status", { bookId, status });
     },
-    getLibrary: async (query) => (await core).invoke<LibraryPage>("get_library", { query }),
+    getLibrary: async (query, foreground = false) => (await core).invoke<LibraryPage>("get_library", { query, foreground }),
     getCollections: async () => (await core).invoke<CollectionPreview[]>("get_collections"),
     setFavorite: async (bookId, favorite) => (await core).invoke("set_favorite", { bookId, favorite }),
     archiveSeriesPins: async () => (await core).invoke<string[]>("archive_series_pins"),
@@ -1608,6 +1623,7 @@ function appApi(): Api {
     renameBookCover: async (coverId, label) => (await core).invoke("rename_book_cover", { coverId, label }),
     removeBookCover: async (bookId, coverId) => (await core).invoke("remove_book_cover", { bookId, coverId }),
     setOmnibusPartDone: async (bookId, part, done) => (await core).invoke("set_omnibus_part_done", { bookId, part, done }),
+    setOmnibusPartRating: async (bookId, part, rating) => (await core).invoke("set_omnibus_part_rating", { bookId, part, rating }),
     setOmnibusPartStart: async (bookId, part, start, label) => (await core).invoke("set_omnibus_part_start", { bookId, part, start, label }),
     omnibusContents: async (bookId, contents) => (await core).invoke<OmnibusPart[]>("omnibus_contents", { bookId, contents }),
     omnibusReached: async (bookId, fraction) => (await core).invoke<boolean>("omnibus_reached", { bookId, fraction }),
@@ -1643,6 +1659,10 @@ function appApi(): Api {
     searchDetailsMore: async (source, title, author) => (await core).invoke<Found[]>("search_details_more", { source, title, author }),
     findSeriesBooks: async (name, author) => (await core).invoke<SeriesReview>("find_series_books", { name, author }),
     seriesReview: async (name) => (await core).invoke<SeriesReview>("series_review", { name }),
+    addOnlineBookCover: async (bookId, part, label, url) =>
+      (await core).invoke<string>("add_online_book_cover", { bookId, part, label, url }),
+    matchImportedSeriesListings: async (bookId, candidates) =>
+      (await core).invoke<number[]>("match_imported_series_listings", { bookId, candidates }),
     seriesNewsReview: async (names) => (await core).invoke<(SeriesReview | null)[]>("series_news_review", { names }),
     hideSeriesBook: async (name, key, hidden) => (await core).invoke<SeriesReview>("hide_series_book", { name, key, hidden }),
     removeListedSeriesBook: async (name, key, removed) => (await core).invoke<SeriesReview>("remove_listed_series_book", { name, key, removed }),

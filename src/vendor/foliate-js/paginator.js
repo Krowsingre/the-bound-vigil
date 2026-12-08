@@ -1,4 +1,5 @@
 import { isForwardSwipe } from './book-end.js'
+import { repairImagePage } from './image-page.js'
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 // TBV: also used by scroller.js
@@ -288,6 +289,7 @@ export class View {
                 this.#contentRange.selectNodeContents(doc.body)
                 const layout = beforeRender?.({ vertical, rtl, background })
                 this.#iframe.style.display = 'block'
+                repairImagePage(doc)
                 this.render(layout)
                 this.#observer.observe(doc.body)
 

@@ -384,7 +384,7 @@ let books: BookPreview[] = [
 
 /** Preview: each book's covers and the books inside an omnibus, kept while the page is open. */
 type PreviewCoverRow = { id: string; part: string; label: string; path: string; chosenAt: number };
-const coverStore = new Map<string, { rows: PreviewCoverRow[]; parts: Map<string, { done?: boolean; start?: number | null; startLabel?: string }> }>();
+const coverStore = new Map<string, { rows: PreviewCoverRow[]; parts: Map<string, { done?: boolean; start?: number | null; startLabel?: string; rating?: number | null }> }>();
 function previewCovers(bookId: string) {
   let kept = coverStore.get(bookId);
   if (!kept) coverStore.set(bookId, (kept = { rows: [], parts: new Map() }));
@@ -1550,7 +1550,7 @@ export function previewApi(): Api {
         const doneBy = mine?.done ? ("ticked" as const) : own?.status === "read" ? ("own copy" as const) : null;
         const label = `Book ${["One", "Two", "Three", "Four"][i]}: ${titles[i]}`;
         const start = mine && "start" in mine ? (mine.start ?? null) : i / 4 + 0.01;
-        return { part, number: n, title: titles[i] ?? "", start, startLabel: mine && "start" in mine ? (mine.startLabel ?? "") : label, done: !!doneBy, doneBy, ownBookId: own?.id ?? null };
+        return { part, number: n, title: titles[i] ?? "", start, startLabel: mine && "start" in mine ? (mine.startLabel ?? "") : label, done: !!doneBy, doneBy, rating: mine?.rating ?? null, ownBookId: own?.id ?? null };
       });
       const started = b.status === "in_progress" || parts.some((p) => p.done);
       const current = started && b.status !== "read" ? (parts.find((p) => !p.done)?.part ?? "") : "";
@@ -1599,6 +1599,10 @@ export function previewApi(): Api {
     setOmnibusPartDone: async (bookId, part, done) => {
       const kept = previewCovers(bookId);
       kept.parts.set(part, { ...kept.parts.get(part), done });
+    },
+    setOmnibusPartRating: async (bookId, part, rating) => {
+      const kept = previewCovers(bookId);
+      kept.parts.set(part, { ...kept.parts.get(part), rating });
     },
     setOmnibusPartStart: async (bookId, part, start, startLabel) => {
       const kept = previewCovers(bookId);

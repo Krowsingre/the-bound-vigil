@@ -8,7 +8,7 @@ import { useShortcuts } from "../lib/shortcuts";
 
 /**
  * The reader's own title bar, in place of the app header. Computers: home and
- * Book info (both side panels) on the left; Aa, listening, bookmark and ••• on
+ * the Focus Mode control on the left; Aa, listening, bookmark and ••• on
  * the right; the book's name under them. On mobile the tools sit between
  * Home and •••; the book's name on phones is in
  * the bottom row. On a phone it hides while reading (focus) and a tap on the
@@ -25,8 +25,7 @@ export function ReaderTopBar({
   onHome,
   contentsOpen,
   onToggleContents,
-  bookInfoOpen,
-  onToggleBookInfo,
+  onToggleFocus,
   textSettings,
   translate,
   readAloud,
@@ -46,9 +45,8 @@ export function ReaderTopBar({
   onHome: () => void;
   contentsOpen: boolean;
   onToggleContents: () => void;
-  /** Computers: Book info opens both side panels together. */
-  bookInfoOpen: boolean;
-  onToggleBookInfo: () => void;
+  /** The desktop (i) control enters and leaves Focus Mode. */
+  onToggleFocus: () => void;
   textSettings: ReactNode;
   /** Whole-book Translate, right after Aa; none when it's turned off. */
   translate?: ReactNode;
@@ -62,7 +60,7 @@ export function ReaderTopBar({
   /** Computers: the sync circle. */
   avatar?: ReactNode;
 }) {
-  const hidden = overlay && focus;
+  const hidden = overlay && mobile && focus;
   const keys = useShortcuts();
   const bookmarkLabel = `${bookmarked ? "Remove bookmark" : "Bookmark this page"}${keys ? " (Ctrl+B)" : ""}`;
   // Compact desktop: the tools fold into a ‹ beside •••. Opening them slides the
@@ -130,6 +128,18 @@ export function ReaderTopBar({
       {noteCount > 0 && <span className="dot" aria-hidden />}
     </button>
   );
+  const focusToggle = (
+    <button
+      type="button"
+      className="icon-btn reader-focus-toggle"
+      aria-label="Focus Mode"
+      title={focus ? "Leave Focus Mode" : "Enter Focus Mode"}
+      aria-pressed={focus}
+      onClick={onToggleFocus}
+    >
+      <Icon name="info" size={20} />
+    </button>
+  );
   const more = <Menu label="More" trigger={<Icon name="more" size={20} />} items={menu} menuClassName="menu-narrow" />;
   const readingTools = <>{contents}{textSettings}{translate}{readAloud}{bookmark}{notes}</>;
   if (overlay || mobile) {
@@ -145,6 +155,7 @@ export function ReaderTopBar({
             <Icon name="home" size={22} filled />
           </button>
           {mobile ? <div className="reader-top-tools">{readingTools}</div> : <>
+            {focusToggle}
             <span className="reader-top-spacer" data-tauri-drag-region />
             <div className="reader-top-fold" ref={tools}>
               <button
@@ -178,17 +189,7 @@ export function ReaderTopBar({
         <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" onClick={onHome}>
           <Icon name="home" size={22} filled />
         </button>
-        <button
-          type="button"
-          className={`icon-btn reader-notes-btn${bookInfoOpen ? " is-on" : ""}`}
-          aria-label="Book info"
-          title="Book info"
-          aria-pressed={bookInfoOpen}
-          onClick={onToggleBookInfo}
-        >
-          <Icon name="info" size={20} />
-          {noteCount > 0 && <span className="dot" aria-hidden />}
-        </button>
+        {focusToggle}
         <span className="reader-top-spacer" data-tauri-drag-region />
         {textSettings}
         {translate}

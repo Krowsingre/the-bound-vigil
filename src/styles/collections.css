@@ -560,96 +560,37 @@
   padding: 0 32px 32px;
 }
 
-.collection-hero {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  min-height: 240px;
-  margin: 20px 0 16px;
-  padding: 24px 28px;
-  border-radius: var(--radius-l);
-  overflow: hidden;
-  color: var(--ash-pale-soft);
-}
-
-/* A phone's smart compendium: the page's own colours, no picture. */
-.collection-hero.is-plain {
-  min-height: 0;
-  margin: 8px 0 12px;
-  padding: 8px 0;
-  border-radius: 0;
-  color: var(--text);
-}
-
-.hero-picture {
-  position: absolute;
-  inset: 0;
-}
-
-.hero-picture::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, rgb(18 20 22 / 0.1), rgb(18 20 22 / 0.78));
-}
-
-.hero-picture .collection-picture-covers {
-  justify-content: flex-end;
-  padding-right: 6%;
-}
-
-.hero-picture .collection-picture-covers .cover {
-  width: 12%;
-}
-
-.collection-hero-text,
-.collection-hero-actions {
-  position: relative;
-}
-
-.collection-hero-text {
-  max-width: 640px;
-}
-
-.collection-hero h1 {
-  display: flex;
+.collection-head {
   align-items: center;
-  gap: 12px;
-  margin: 10px 0 4px;
-  font-size: clamp(32px, 3.4vw, 46px);
-  font-weight: 400;
+  flex-wrap: wrap;
+  gap: 12px 24px;
 }
 
-.collection-hero .badge {
-  color: currentColor;
-}
-
-.collection-hero-meta {
-  font-size: 13px;
-  opacity: 0.8;
-}
-
-.collection-hero-description {
-  margin-top: 10px;
-  font: italic 400 16px/1.5 var(--font-serif);
-  opacity: 0.9;
-}
-
-.collection-hero-actions {
+.collection-title {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
-.collection-hero-actions .btn-primary {
-  background: var(--ash-pale-soft);
-  color: var(--crow-ink);
+.collection-back { flex: none; }
+
+.collection-title .library-title {
+  margin-bottom: 0;
+  overflow-wrap: anywhere;
 }
 
-.hero-more {
-  color: var(--ash-pale-soft);
+.collection-head-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.collection-count { font-size: 13px; }
+
+@media (max-width: 760px) {
+  .collection-head { padding: 20px 0 16px; }
 }
 
 .back-link {
@@ -672,7 +613,7 @@
   align-items: center;
   justify-content: space-between;
   min-height: 40px;
-  margin-bottom: 16px;
+  margin: 12px 0 16px;
   font-size: 13px;
 }
 

@@ -105,6 +105,9 @@ function keptCover(key: string): string | null | undefined {
   return k.url;
 }
 
+/** Previously discovered artwork, without starting a provider lookup. */
+export const savedOnlineCover = (title: string, authors: string[]): string | null => keptCover(coverKey(title, authors)) ?? null;
+
 /**
  * The book's own cover when it has one, else one found online (null while
  * looking, or when there's none). `skip` leaves it alone, as for a book in

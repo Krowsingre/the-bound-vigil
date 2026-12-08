@@ -1,3 +1,4 @@
+import { libraryReadTicket } from "../lib/libraryRevision";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { SortIcon, sortEntries } from "../components/SortIcon";
@@ -217,13 +218,14 @@ export function Collections({
 
   useEffect(() => {
     let current = true;
+    const fresh = libraryReadTicket();
     api.getCollectionsOverview().then(
       (o) => {
-        if (!current) return;
+        if (!current || !fresh()) return;
         setOverview(o);
         setError(null);
       },
-      (e: unknown) => current && setError(String(e)),
+      (e: unknown) => current && fresh() && setError(String(e)),
     );
     return () => {
       current = false;

@@ -1,3 +1,4 @@
+import { libraryReadTicket } from "../lib/libraryRevision";
 import { downloadable, useBatchDownloads } from "./BatchDownloads";
 import { askOathkin } from "./SendToOathkin";
 import { counted, failedNote } from "../lib/counted";
@@ -567,16 +568,17 @@ export function Library({
       if (!current) return;
       inFlight.current = true;
       if (query.search) indicator = window.setTimeout(() => { if (current) setSearching(true); }, 180);
-      const results = api.getLibrary({ ...query, page: endless ? 0 : view.page, pageSize, leadSlots: slots }).then(
+      const fresh = libraryReadTicket();
+      const results = api.getLibrary({ ...query, page: endless ? 0 : view.page, pageSize, leadSlots: slots }, true).then(
         (data) => {
-          if (!current) return;
+          if (!current || !fresh()) return;
           window.clearTimeout(indicator);
           loadedView.current = requestKey;
           setLoad({ state: "ready", data, key: filterKey });
           setSearching(false);
         },
         (error: unknown) => {
-          if (!current) return;
+          if (!current || !fresh()) return;
           setSearching(false);
           window.clearTimeout(indicator);
           setLoad({ state: "error", message: String(error) });

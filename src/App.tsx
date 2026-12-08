@@ -1,7 +1,8 @@
+import { advanceLibraryRevision } from "./lib/libraryRevision";
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
+import { settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
@@ -103,6 +104,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const collapsed = workspaceSplit || (collapsedWide && !narrow);
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = useCallback(() => {
+    advanceLibraryRevision();
+    setRefreshKey((k) => k + 1);
+  }, []);
   const [sync, setSync] = useState<SyncStatus | null>(null);
   const [dropping, setDropping] = useState(false);
   const [imports, setImports] = useState<ImportsView>(NOTHING_IMPORTED);
@@ -397,7 +402,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       drawingCovers.current = true;
       try {
         for (let ids = await api.takePdfCovers(); ids.length; ids = await api.takePdfCovers()) {
-          if (await drawImportedCovers(ids)) setRefreshKey((k) => k + 1);
+          if (await drawImportedCovers(ids)) refresh();
         }
       } finally {
         drawingCovers.current = false;
@@ -410,15 +415,22 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       const { running } = importCounts(view);
       if (wasRunning.current && !running) {
         toast(importSummary(view));
-        setRefreshKey((k) => k + 1);
+        refresh();
         // Books just added come off New in your series (embre, 2 December).
-        if (view.added > 0) void settleSeriesNews();
+        if (view.added > 0 && !api.onBookImported) void settleSeriesNews();
       }
       wasRunning.current = running;
     };
     void api.importQueue().then(seen, () => undefined);
-    return api.onImports(seen);
-  }, [toast]);
+    const offProgress = api.onImports(seen);
+    const offImported = api.onBookImported?.((bookId) => {
+      void settleImportedSeriesNews(bookId);
+    });
+    return () => {
+      offProgress();
+      offImported?.();
+    };
+  }, [toast, refresh]);
 
   const [kindleReview, setKindleReview] = useState<KindleImport | null>(null);
   // Several books chosen by hand wait here while the series is asked for.
@@ -590,7 +602,6 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection({ kind: "watch_news" });
     setRoute("collections");
   }, []);
-  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   // What's in the book folder is read once on opening TBV and on coming back to
   // it (at most once a minute), so Downloaded and the devices' smart compendiums
@@ -670,10 +681,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
 
   const closeBook = useCallback(() => {
     setReading(null);
-    setRefreshKey((k) => k + 1);
+    refresh();
     // Adaptive takes its colour from the book just read.
     refreshAdaptive();
-  }, [refreshAdaptive]);
+  }, [refresh, refreshAdaptive]);
 
   // A video popped out of a Nexus tab, brought back to full size: Nexus, at
   // that tab (Attune › Discover can turn this off; see pipReturn.ts).

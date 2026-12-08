@@ -8,6 +8,7 @@ import { holdForMenu } from "../components/ContextMenu";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { NewsCover, bookNumber, groupNews, stackMenu } from "../home/SeriesNewsRow";
+import { ExistingSeriesBook, type ExistingBookAction } from "../library/ExistingSeriesBook";
 import { missingMenu } from "../library/missingMenu";
 import { ignoreSeriesNews, newsId, useLiveSeriesNews, type SeriesNews } from "../library/seriesCheck";
 import { Badge } from "./badges";
@@ -23,6 +24,8 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
   const toast = useToast();
   const { shown, ignored } = useLiveSeriesNews();
   const [showIgnored, setShowIgnored] = useState(false);
+  const [existing, setExisting] = useState<{ book: SeriesNews; action: ExistingBookAction } | null>(null);
+  const seeExisting = (book: SeriesNews, action: ExistingBookAction) => setExisting({ book, action });
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const list = showIgnored ? ignored : shown;
   const groups = groupNews(list);
@@ -50,7 +53,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
         key={id}
         className={on ? "is-selected" : undefined}
         // Right-click, or a held finger on a phone or iPad (embre, 3 December).
-        {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series) }))}
+        {...holdForMenu(book.title, () => missingMenu(book, toast, { news: book, onOpenSeries: () => onOpenSeries(book.series), onExisting: (action) => seeExisting(book, action) }))}
       >
         <button
           type="button"
@@ -147,7 +150,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
                 type="button"
                 className="series-news-name"
                 onClick={() => (chosen ? toggle(books.map(newsId)) : onOpenSeries(series))}
-                {...(showIgnored ? {} : holdForMenu(series, () => stackMenu(books, () => onOpenSeries(series))))}
+                {...(showIgnored ? {} : holdForMenu(series, () => stackMenu(books, () => onOpenSeries(series), seeExisting)))}
               >
                 <h2>{series}</h2>
                 <span className="muted">{bookCount(books.length)}</span>
@@ -158,6 +161,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
           </section>
         ))
       )}
+      {existing && <ExistingSeriesBook listing={existing.book} action={existing.action} onClose={() => setExisting(null)} />}
     </div>
   );
 }

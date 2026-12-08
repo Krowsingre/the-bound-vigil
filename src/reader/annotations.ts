@@ -8,7 +8,7 @@ export type AnnotationSort = "position" | "recent";
 
 /** A highlight with words of your own attached counts as a note. */
 export const isNote = (a: Annotation) => a.kind === "note" || (a.kind === "highlight" && !!a.note);
-export const isHighlight = (a: Annotation) => a.kind === "highlight" && !a.note;
+export const isHighlight = (a: Annotation) => a.kind === "highlight";
 export const isBookmark = (a: Annotation) => a.kind === "bookmark";
 
 export function filterAnnotations(

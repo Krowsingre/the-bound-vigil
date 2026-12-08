@@ -87,7 +87,7 @@ export function AnnotationItem({
           )}
         </button>
         {!compact && (
-          <Menu label="Highlight options" trigger={<Icon name="more" size={16} />} items={annotationMenu(a, handlers)} className="icon-btn icon-btn-s" />
+          <Menu label={bookmark ? "Bookmark options" : "Highlight options"} trigger={<Icon name="more" size={16} />} items={annotationMenu(a, handlers)} className="icon-btn icon-btn-s" />
         )}
       </div>
       <Where a={a} totalPages={totalPages} />
@@ -112,8 +112,6 @@ function EmptyList({ children }: { children: React.ReactNode }) {
   return <p className="panel-empty">{children}</p>;
 }
 
-export type LeftTab = "contents" | "bookmarks";
-
 /** Book, progress and contents, on the left. */
 export function LeftPanel({
   book,
@@ -122,12 +120,8 @@ export function LeftPanel({
   previouslyOpenedAt,
   entries,
   currentId,
-  tab,
-  onTab,
   revealRequest,
-  annotations,
   onGoHref,
-  handlers,
 }: {
   book: BookPreview;
   fraction: number | null;
@@ -135,13 +129,9 @@ export function LeftPanel({
   previouslyOpenedAt: string | null;
   entries: ContentsEntry[];
   currentId: string | null;
-  tab: LeftTab;
-  onTab: (tab: LeftTab) => void;
   /** Repeated requests to show Contents reveal its current entry again. */
   revealRequest: number;
-  annotations: Annotation[];
   onGoHref: (href: string) => void;
-  handlers: AnnotationHandlers;
 }) {
   const current = entries.find((e) => e.id === currentId);
   const disclosureKey = `tbv.contents.expanded.${book.id}`;
@@ -172,14 +162,13 @@ export function LeftPanel({
   // Opening Contents or entering another chapter follows the reader. Ordinary
   // progress updates and manually browsing the list don't pull it back.
   useLayoutEffect(() => {
-    if (tab !== "contents") return;
     pendingReveal.current = true;
     const parents = current?.parents ?? [];
     setOpen((o) => parents.every((p) => o.has(p)) ? o : new Set([...o, ...parents]));
-  }, [currentId, parentsKey, tab, revealRequest]);
+  }, [currentId, parentsKey, revealRequest]);
   useLayoutEffect(() => {
-    if (tab === "contents" && pendingReveal.current && reveal()) pendingReveal.current = false;
-  }, [currentId, parentsKey, tab, revealRequest, open, reveal]);
+    if (pendingReveal.current && reveal()) pendingReveal.current = false;
+  }, [currentId, parentsKey, revealRequest, open, reveal]);
   useEffect(() => {
     if (!body.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => reveal());
@@ -197,8 +186,6 @@ export function LeftPanel({
     setRemembered(saved);
     try { localStorage.setItem(disclosureKey, JSON.stringify([...saved])); } catch { /* Keep the current view. */ }
   };
-  const bookmarks = filterAnnotations(annotations, "bookmarks", "position");
-  const total = position?.total ?? 0;
 
   return (
     <aside className="reader-left" aria-label="Book and contents">
@@ -221,82 +208,52 @@ export function LeftPanel({
           )}
         </div>
       </div>
-      <div className="tabs reader-tabs" role="tablist">
-        {(
-          [
-            ["contents", "Contents"],
-            ["bookmarks", "Bookmarks"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            className={`tab${tab === value ? " is-active" : ""}`}
-            onClick={() => onTab(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <div className="tabs reader-tabs"><span className="tab is-active">Contents</span></div>
       <div className="reader-left-body" ref={body}>
-        {tab === "contents" &&
-          (visible.length ? (
-            <ul className="toc">
-              {visible.map((e) => (
-                <li key={e.id} ref={e.id === currentId ? activeRow : undefined} className={e.id === currentId ? "toc-current" : undefined} style={{ ["--depth" as string]: e.depth }}>
-                  {e.hasChildren ? (
-                    <button
-                      type="button"
-                      className="toc-toggle"
-                      aria-label={open.has(e.id) ? `Fold ${e.label}` : `Unfold ${e.label}`}
-                      aria-expanded={open.has(e.id)}
-                      onClick={() => toggle(e.id)}
-                    >
-                      <Icon name={open.has(e.id) ? "chevronDown" : "chevronRight"} size={16} />
-                    </button>
-                  ) : (
-                    <span className="toc-toggle" />
-                  )}
-                  <button type="button" className="toc-link" aria-current={e.id === currentId ? "location" : undefined} onClick={() => onGoHref(e.href)}>
-                    <span className="toc-label">{e.label}</span>
-                    {e.page !== null && <span className="toc-page">{formatNumber(e.page)}</span>}
+        {visible.length ? (
+          <ul className="toc">
+            {visible.map((e) => (
+              <li key={e.id} ref={e.id === currentId ? activeRow : undefined} className={e.id === currentId ? "toc-current" : undefined} style={{ ["--depth" as string]: e.depth }}>
+                {e.hasChildren ? (
+                  <button
+                    type="button"
+                    className="toc-toggle"
+                    aria-label={open.has(e.id) ? `Fold ${e.label}` : `Unfold ${e.label}`}
+                    aria-expanded={open.has(e.id)}
+                    onClick={() => toggle(e.id)}
+                  >
+                    <Icon name={open.has(e.id) ? "chevronDown" : "chevronRight"} size={16} />
                   </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyList>This book has no table of contents.</EmptyList>
-          ))}
-        {tab === "bookmarks" &&
-          (bookmarks.length ? (
-            <ul className="ann-list">
-              {bookmarks.map((a) => (
-                <AnnotationItem key={a.id} a={a} totalPages={total} handlers={handlers} compact />
-              ))}
-            </ul>
-          ) : (
-            <EmptyList>The bookmark button at the top marks the page you're on.</EmptyList>
-          ))}
+                ) : (
+                  <span className="toc-toggle" />
+                )}
+                <button type="button" className="toc-link" aria-current={e.id === currentId ? "location" : undefined} onClick={() => onGoHref(e.href)}>
+                  <span className="toc-label">{e.label}</span>
+                  {e.page !== null && <span className="toc-page">{formatNumber(e.page)}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyList>This book has no table of contents.</EmptyList>
+        )}
       </div>
     </aside>
   );
 }
 
 const FILTERS: { value: AnnotationFilter; label: string }[] = [
-  { value: "all", label: "All" },
   { value: "highlights", label: "Highlights" },
   { value: "notes", label: "Notes" },
 ];
 
-export type RightTab = "notes" | "info";
+export type RightTab = "info" | "bookmarks" | "notes";
+const RIGHT_TABS = [["info", "Book Info"], ["bookmarks", "Bookmarks"], ["notes", "Highlights & Notes"]] as const;
 
-/** Highlights & Notes, and Book info, on the right. */
+/** Book info, bookmarks, and highlights and notes, on the right. */
 export function RightPanel({
   tab,
   onTab,
-  onClose,
   annotations,
   totalPages,
   handlers,
@@ -304,19 +261,18 @@ export function RightPanel({
 }: {
   tab: RightTab;
   onTab: (tab: RightTab) => void;
-  onClose: () => void;
   annotations: Annotation[];
   totalPages: number;
   handlers: AnnotationHandlers;
   info: ReaderBook;
 }) {
-  const [filter, setFilter] = useState<AnnotationFilter>("all");
+  const [filter, setFilter] = useState<AnnotationFilter>("highlights");
   const [sort, setSort] = useState<AnnotationSort>("position");
   // Chosen a second time, the sort turns round (embre, 4 December).
   const [reverse, setReverse] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  // Bookmarks are listed on the left, under Contents.
+  const bookmarks = useMemo(() => filterAnnotations(annotations, "bookmarks", "position"), [annotations]);
   const marks = useMemo(() => annotations.filter((a) => !isBookmark(a)), [annotations]);
   const n = counts(marks);
   const list = useMemo(() => {
@@ -325,19 +281,15 @@ export function RightPanel({
   }, [marks, filter, sort, query, reverse]);
 
   return (
-    <aside className="reader-right" aria-label="Highlights, notes and book info">
+    <aside className="reader-right" aria-label="Book info, bookmarks, highlights and notes">
       <div className="reader-right-head">
         <div className="tabs" role="tablist">
-          <button type="button" role="tab" className={`tab${tab === "notes" ? " is-active" : ""}`} aria-selected={tab === "notes"} onClick={() => onTab("notes")}>
-            Highlights &amp; Notes
-          </button>
-          <button type="button" role="tab" className={`tab${tab === "info" ? " is-active" : ""}`} aria-selected={tab === "info"} onClick={() => onTab("info")}>
-            Book Info
-          </button>
+          {RIGHT_TABS.map(([value, label]) => (
+            <button key={value} type="button" role="tab" className={`tab${tab === value ? " is-active" : ""}`} aria-selected={tab === value} onClick={() => onTab(value)}>
+              {label}
+            </button>
+          ))}
         </div>
-        <button type="button" className="icon-btn icon-btn-s" aria-label="Close panel" title="Close panel" onClick={onClose}>
-          <Icon name="close" size={16} />
-        </button>
       </div>
       {tab === "notes" ? (
         <>
@@ -409,6 +361,12 @@ export function RightPanel({
             </EmptyList>
           )}
         </>
+      ) : tab === "bookmarks" ? (
+        bookmarks.length ? (
+          <ul className="ann-list reader-right-list">
+            {bookmarks.map((a) => <AnnotationItem key={a.id} a={a} totalPages={totalPages} handlers={handlers} />)}
+          </ul>
+        ) : <EmptyList>The bookmark button at the top marks the page you're on.</EmptyList>
       ) : (
         <BookInfo info={info} totalPages={totalPages} />
       )}

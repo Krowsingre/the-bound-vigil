@@ -113,8 +113,8 @@ describe("highlights and notes", () => {
 
   it("counts a highlight with a note as a note", () => {
     expect(isNote(list[1])).toBe(true);
-    expect(isHighlight(list[1])).toBe(false);
-    expect(counts(list)).toEqual({ all: 3, highlights: 1, notes: 1, bookmarks: 1 });
+    expect(isHighlight(list[1])).toBe(true);
+    expect(counts(list)).toEqual({ all: 3, highlights: 2, notes: 1, bookmarks: 1 });
   });
 
   it("sorts by place in the book or by most recent", () => {

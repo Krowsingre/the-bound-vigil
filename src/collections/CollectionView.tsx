@@ -14,13 +14,10 @@ import { BookGrid, BookList } from "../library/BookViews";
 import { downloadable, useBatchDownloads } from "../library/BatchDownloads";
 import { PageSwitch } from "../library/Library";
 import { authorLine, percent } from "../lib/format";
-import { useNarrow } from "../lib/useNarrow";
-import { Badge } from "./badges";
 import { CollectionSeries } from "./CollectionSeries";
 import { FavouriteRows } from "./FavouriteRows";
 import { isFavouriteSeries, SeriesHeart, setSeriesFavourite, useFavourites } from "../library/favourites";
-import { CollectionPicture } from "./CollectionCards";
-import { bookCount, KIND_LABEL, smartInfo } from "./collectionInfo";
+import { bookCount, smartInfo } from "./collectionInfo";
 import {
   DEVICE_SORT_OPTIONS,
   KIND_OPTIONS,
@@ -43,14 +40,11 @@ import { SeriesSwitch } from "../library/LibraryToolbar";
 import type { SeriesGrouping } from "../library/libraryView";
 
 const flip = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
-import { describeRules } from "./rules";
 import { Dialog } from "../components/Dialog";
 import { SearchBox } from "../components/SearchBox";
 import { BookMore } from "../home/BookMore";
 
-const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
-
-/** One collection, full page: its picture, its books, and adding or ordering them. */
+/** One collection, full page: its books and tools for adding or ordering them. */
 export function CollectionView({
   collection,
   series,
@@ -125,7 +119,6 @@ export function CollectionView({
   }, [key, refreshKey, reload]);
 
   const c = detail?.collection ?? null;
-  const narrow = useNarrow();
   // Books are added to `own` by hand; a collection with rules fills itself.
   const own = c && c.kind !== "shelf" && !c.rules ? c : null;
   const changed = () => {
@@ -157,7 +150,9 @@ export function CollectionView({
   if (error)
     return (
       <div className="collection-view">
-        <BackLink onBack={onBack} />
+        <header className="library-head collection-head">
+          <div className="collection-title"><BackLink onBack={onBack} /><h1 className="library-title">Collection</h1></div>
+        </header>
         <div className="library-empty" role="alert">
           <h2>This collection couldn't be opened</h2>
           <p className="muted">{error}</p>
@@ -168,23 +163,7 @@ export function CollectionView({
 
   const smartOne = smartInfo(collection);
   const name = smartOne ? smartOne.name : collection.kind === "series" ? collection.name : (c?.name ?? "");
-  const badge = smartOne ? smartOne.badge : collection.kind === "series" ? "scroll" : c?.badge;
-  const description =
-    smartOne
-      ? smartOne.description
-      : collection.kind === "series"
-        ? `By ${authorLine(series.find((s) => s.name === collection.name)?.authors ?? []) || "unknown authors"}, in reading order.`
-        : c?.description;
-  const kindLabel =
-    smartOne
-      ? "Smart collection"
-      : collection.kind === "series"
-        ? "Series"
-        : c?.rules
-          ? "Filled by rules"
-          : c && KIND_LABEL[c.kind];
   const readSwitch = collection.kind === "smart" && collection.smart === "read";
-  const plainHero = narrow && !!smartOne && !c?.picture && !c?.picturePath;
   const viewed = viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, search, readSwitch ? NO_FILTER : filter, sort, reverse);
   const stacks = stackSeries(viewed, device ? grouping : "individual");
   const books = stacks.books;
@@ -206,7 +185,6 @@ export function CollectionView({
       </>
     ) : null;
   const tools = own?.kind !== "reading_list" && detail.books.length > 1;
-  const covers = detail.books.slice(0, 3).map(({ id, title, authors, coverPath }) => ({ id, title, authors, coverPath }));
   const menu: MenuEntry[] = [
     { label: "Download", icon: "download", disabled: !!downloads.progress || !detail.books.some(downloadable), onSelect: () => void downloads.download(async () => detail.books) },
     ...menuFor(detail),
@@ -218,31 +196,15 @@ export function CollectionView({
 
   return (
     <div className="collection-view">
-      {/* On phones a smart compendium's header is plain: covers made into a
-          picture don't fit there. */}
-      <header className={`collection-hero${plainHero ? " is-plain" : ""}`}>
-        {!plainHero && (
-          // The picture's right-click is the collection's menu (embre, 3 December).
-          <span className="hero-picture-hold" {...holdForMenu(name, () => menu)}>
-            <CollectionPicture
-              collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
-              className="hero-picture"
-            />
-          </span>
-        )}
-        <div className="collection-hero-text">
-          <BackLink onBack={onBack} />
-          <h1>
-            <Badge name={badge} size={28} />
-            {name}
-          </h1>
-          <p className="collection-hero-meta">
-            {bookCount(detail.books.length)}
-            {kindLabel && <> · {kindLabel}</>}
-          </p>
-          {description && <p className="collection-hero-description">{description}</p>}
+      <header className="library-head collection-head">
+        <div className="library-title-row">
+          <div className="collection-title">
+            <BackLink onBack={onBack} />
+            <h1 className="library-title" {...holdForMenu(name, () => menu)}>{name}</h1>
+          </div>
         </div>
-        <div className="collection-hero-actions" data-item-menu>
+        <div className="collection-head-actions" data-item-menu>
+          <span className="collection-count muted">{bookCount(detail.books.length)}</span>
           {collection.kind === "series" && (
             <SeriesHeart
               name={collection.name}
@@ -255,23 +217,14 @@ export function CollectionView({
               <span aria-hidden>+</span> Add books
             </button>
           )}
-          {menu.length > 0 && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} className="icon-btn hero-more" />}
+          {menu.length > 0 && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} className="icon-btn" />}
         </div>
       </header>
 
       {downloads.feedback}
+      {(own?.kind === "reading_list" || readSwitch || tools || detail.books.length > 0) && (
       <div className="collection-view-tools">
-        <p className="muted">
-          {own?.kind === "reading_list"
-            ? "A reading list, top to bottom. Use the arrows to change the order."
-            : collection.kind === "series"
-              ? "In series order."
-              : c?.kind === "shelf"
-                ? "Books join this shelf from their own … menu."
-                : c?.rules
-                  ? `Books where ${lowerFirst(describeRules(c.rules))}. It keeps up as your books change.`
-                  : null}
-        </p>
+        {own?.kind === "reading_list" && <p className="muted">Use the arrows to change the order.</p>}
         {readSwitch && (
           <PageSwitch
             label="Which books"
@@ -359,6 +312,7 @@ export function CollectionView({
           </div>
         )}
       </div>
+      )}
 
       <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} />
       {collection.kind === "smart" && collection.smart === "favorites" && !narrowed && (
@@ -483,8 +437,8 @@ export function CollectionView({
 
 function BackLink({ onBack }: { onBack: () => void }) {
   return (
-    <button type="button" className="back-link" onClick={onBack}>
-      <Icon name="chevronLeft" size={14} /> Collections
+    <button type="button" className="icon-btn collection-back" aria-label="Back to Compendium" title="Back to Compendium" onClick={onBack}>
+      <Icon name="chevronLeft" size={20} />
     </button>
   );
 }

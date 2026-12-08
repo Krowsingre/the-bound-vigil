@@ -567,6 +567,140 @@ pub fn sibling_cover(path: &Path, format: &str) -> Option<Cover> {
     crate::formats::cover_from_bytes(fs::read(picture).ok()?)
 }
 
+/// A same-stem sidecar, preferring an exact spelling on case-sensitive disks.
+fn matching_sidecar(path: &Path, extensions: &[&str]) -> Option<PathBuf> {
+    let stem = path.file_stem()?.to_str()?;
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut matches: Vec<_> = fs::read_dir(parent)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.path())
+        .filter_map(|p| {
+            let ext = extension(&p)?;
+            let priority = extensions.iter().position(|&candidate| candidate == ext)?;
+            let other = p.file_stem()?.to_str()?;
+            other.eq_ignore_ascii_case(stem).then_some((other != stem, priority, p.clone()))
+        })
+        .collect();
+    matches.sort();
+    matches.into_iter().next().map(|(_, _, p)| p)
+}
+
+fn limited_sidecar(path: &Path, max_bytes: u64) -> Option<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path).ok()?.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= max_bytes).then_some(bytes)
+}
+
+/// Parse a single-file CUE. Its FILE must name the M4B, not a different
+/// audio file. The sheet never controls which files we open.
+fn cue_chapters(cue: &str, filename: &str, duration_ms: u64) -> Option<Vec<Chapter>> {
+    struct Track {
+        number: u8,
+        title: Option<String>,
+        start: Option<u64>,
+    }
+
+    fn value_and_rest(input: &str) -> Option<(&str, &str)> {
+        if let Some(input) = input.strip_prefix('"') {
+            let (value, rest) = input.split_once('"')?;
+            if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+                return None;
+            }
+            Some((value, rest.trim()))
+        } else {
+            let mut fields = input.splitn(2, char::is_whitespace);
+            Some((fields.next()?, fields.next().unwrap_or("").trim()))
+        }
+    }
+
+    let mut found_file = false;
+    let mut tracks: Vec<Track> = Vec::new();
+    for line in cue.trim_start_matches('\u{feff}').lines() {
+        let mut fields = line.trim().splitn(2, char::is_whitespace);
+        let command = fields.next().unwrap_or("");
+        let arguments = fields.next().unwrap_or("").trim();
+        match command.to_ascii_uppercase().as_str() {
+            "FILE" => {
+                let (file, kind) = value_and_rest(arguments)?;
+                let basename = file.rsplit(['/', '\\']).next()?;
+                if found_file || !basename.eq_ignore_ascii_case(filename) || kind.split_whitespace().count() != 1 {
+                    return None;
+                }
+                found_file = true;
+            }
+            "TRACK" => {
+                let mut values = arguments.split_whitespace();
+                let number: u8 = values.next()?.parse().ok()?;
+                if !found_file || !(1..=99).contains(&number)
+                    || values.next().is_none_or(|kind| !kind.eq_ignore_ascii_case("AUDIO"))
+                    || values.next().is_some()
+                    || tracks.last().is_some_and(|previous| previous.number >= number)
+                {
+                    return None;
+                }
+                tracks.push(Track { number, title: None, start: None });
+            }
+            "TITLE" if !tracks.is_empty() => {
+                let title = if arguments.starts_with('"') {
+                    let (title, tail) = value_and_rest(arguments)?;
+                    if !tail.is_empty() { return None; }
+                    title
+                } else {
+                    arguments
+                }.trim();
+                let track = tracks.last_mut()?;
+                if title.is_empty() || track.title.is_some() { return None; }
+                track.title = Some(title.to_owned());
+            }
+            "INDEX" => {
+                let track = tracks.last_mut()?;
+                let mut values = arguments.split_whitespace();
+                let index = values.next()?.parse::<u8>().ok()?;
+                let time = values.next()?;
+                if index > 99 || values.next().is_some() { return None; }
+                let mut ticks = time.split(':');
+                let minutes = ticks.next()?.parse::<u64>().ok()?;
+                let seconds = ticks.next()?.parse::<u64>().ok()?;
+                let frames = ticks.next()?.parse::<u64>().ok()?;
+                if seconds >= 60 || frames >= 75 || ticks.next().is_some() { return None; }
+                let millis = minutes.checked_mul(60_000)?.checked_add(seconds * 1000 + frames * 1000 / 75)?;
+                if index == 1 && track.start.replace(millis).is_some() { return None; }
+            }
+            // Album-level metadata, pregap information, and comments
+            // don't affect the chapters' INDEX 01 playback position.
+            _ => {}
+        }
+    }
+    let mut chapters: Vec<Chapter> = Vec::with_capacity(tracks.len());
+    for Track { number, title, start } in tracks {
+        let start_ms = start?;
+        if (duration_ms > 0 && start_ms >= duration_ms) || chapters.last().is_some_and(|c| c.start_ms >= start_ms) {
+            return None;
+        }
+        chapters.push(Chapter { title: title.unwrap_or_else(|| format!("Chapter {number}")), start_ms });
+    }
+    (!chapters.is_empty()).then_some(chapters)
+}
+
+fn read_m4b_sidecars(path: &Path, info: &mut PartInfo) -> Option<Cover> {
+    let cue = matching_sidecar(path, &["cue"])?;
+    if info.chapters.is_empty() {
+        if let Some(chapters) = (|| {
+            let bytes = limited_sidecar(&cue, 1024 * 1024)?;
+            cue_chapters(std::str::from_utf8(&bytes).ok()?, path.file_name()?.to_str()?, info.duration_ms)
+        })() {
+            info.chapters = chapters;
+        }
+    }
+    let picture = matching_sidecar(path, &["jpg", "jpeg"])?;
+    let bytes = limited_sidecar(&picture, 32 * 1024 * 1024)?;
+    // The extension alone isn't proof of a usable cover.
+    image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).ok()?;
+    crate::formats::cover_from_bytes(bytes)
+}
+
 /// A cover picture kept beside the audio files.
 fn folder_cover(dir: &Path) -> Option<PathBuf> {
     let mut pictures: Vec<PathBuf> = fs::read_dir(dir)
@@ -604,7 +738,13 @@ pub fn read(path: &Path, format: &str) -> Result<(BookMetadata, AudioDetails)> {
         }
     } else {
         let len = fs::metadata(path)?.len();
-        infos.push(read_part(&mut Slice::new(File::open(path)?, 0, len)?, format));
+        let mut info = read_part(&mut Slice::new(File::open(path)?, 0, len)?, format);
+        if format == "m4b" {
+            // A same-name JPG supplied with the M4B and CUE takes precedence
+            // over embedded art. Keep the M4B itself byte-for-byte.
+            bundle_cover = read_m4b_sidecars(path, &mut info);
+        }
+        infos.push(info);
         names.push(path.file_name().unwrap_or_default().to_string_lossy().to_string());
     }
     if infos.is_empty() {

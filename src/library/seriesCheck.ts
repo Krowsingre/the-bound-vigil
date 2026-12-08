@@ -14,9 +14,11 @@ import { api, isApp, isHome, isWeb } from "../api";
 import type { MissingBook, SeriesReview, SourceLink } from "../api/types";
 import type { AppSettings } from "../settings/appSettings";
 import { checkWatched } from "./watchList";
+import { savedOnlineCover } from "../lib/onlineCover";
 
 const LAST_KEY = "tbv.series.lastCheck";
 const NEWS_KEY = "tbv.series.news";
+const ART_KEY = "tbv.series.recoveredArt";
 /** Sent when the news or the last check changes. */
 export const SERIES_NEWS = "tbv:series-news";
 /** A rest between series, so a large library's check never crowds other work. */
@@ -252,6 +254,49 @@ export function useLiveSeriesNews(_refreshKey = 0) {
   const { news } = useSeriesNews();
   const newest = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
   return { shown: newest.filter((n) => !n.ignored), ignored: newest.filter((n) => n.ignored), all: newest };
+}
+
+type RecoveredArt = Record<string, SeriesNews[]>;
+
+/** Artwork remains available after its listing is no longer missing. */
+export function recoveredSeriesArt(bookId: string): SeriesNews[] {
+  return read<RecoveredArt>(ART_KEY, {})[bookId] ?? [];
+}
+
+function keepSeriesArt(bookId: string, items: SeriesNews[]) {
+  const existing = read<RecoveredArt>(ART_KEY, {});
+  const withCovers = items.map((item) => ({ ...item, coverUrl: item.coverUrl ?? savedOnlineCover(item.title, item.authors) }));
+  const joined = new Map((existing[bookId] ?? []).map((item) => [newsId(item), item]));
+  for (const item of withCovers) {
+    const before = joined.get(newsId(item));
+    joined.set(newsId(item), { ...item, coverUrl: item.coverUrl ?? before?.coverUrl ?? null, links: item.links ?? before?.links });
+  }
+  write(ART_KEY, { ...existing, [bookId]: [...joined.values()] });
+}
+
+/** The person explicitly identified the copy. This does not merge records. */
+export function recordConfirmedSeriesNews(bookId: string, listing: SeriesNews) {
+  keepSeriesArt(bookId, [listing]);
+  dropSeriesNews([newsId(listing)]);
+}
+
+/**
+ * A single successful import commit changes only cached listings it can own.
+ * Keep the original snapshot so simultaneous finishes cannot lose the artwork.
+ */
+export async function settleImportedSeriesNews(bookId: string): Promise<boolean> {
+  const candidates = seriesNews();
+  if (!candidates.length || !api.matchImportedSeriesListings) return false;
+  try {
+    const identities = candidates.map(({ series, key, title, authors, position }) => ({ series, key, title, authors, position }));
+    const matched = (await api.matchImportedSeriesListings(bookId, identities)).flatMap((at) => candidates[at] ? [candidates[at]] : []);
+    if (!matched.length) return false;
+    keepSeriesArt(bookId, matched);
+    dropSeriesNews(matched.map(newsId));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 let settling: Promise<void> | null = null;

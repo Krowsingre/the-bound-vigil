@@ -126,6 +126,43 @@ fn locator(p: f64) -> ReaderLocator {
 }
 
 #[test]
+fn omnibus_part_ratings_sync_separately_from_start_and_finished() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Saga.epub");
+    crate::epub::tests::write_test_epub_with(&file, "Three Books in One", "Someone", true,
+        r#"<meta name="calibre:series" content="Saga 1-3"/>"#);
+    let ImportResult::Imported { book_id: id, .. } = a.lib().import_files(&[file]).remove(0) else {
+        panic!("the omnibus fixture did not import");
+    };
+    a.sync(&cloud);
+    b.sync(&cloud);
+    a.lib().set_omnibus_part_rating(&id, "1", Some(4.75)).unwrap();
+    b.lib().set_omnibus_part_start(&id, "1", Some(0.2), "Book One").unwrap();
+    b.lib().set_omnibus_part_done(&id, "1", true).unwrap();
+    a.sync(&cloud);
+    b.sync(&cloud);
+    a.sync(&cloud);
+    for device in [&a, &b] {
+        let covers = device.lib().book_covers(&id).unwrap();
+        let parts = covers.omnibus.unwrap().parts;
+        assert_eq!(parts[0].rating, Some(4.75));
+        assert_eq!(parts[0].start, Some(0.2));
+        assert!(parts[0].done);
+        assert_eq!(parts[1].rating, None);
+    }
+    tick();
+    a.lib().set_omnibus_part_rating(&id, "1", None).unwrap();
+    a.sync(&cloud);
+    b.sync(&cloud);
+    let parts = b.lib().book_covers(&id).unwrap().omnibus.unwrap().parts;
+    assert_eq!(parts[0].rating, None);
+    assert!(parts[0].done);
+}
+
+#[test]
 fn a_second_device_receives_the_whole_library() {
     let cloud = FakeRemote::default();
     let a = Device::new();

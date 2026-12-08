@@ -286,6 +286,17 @@ pub fn place_in(book: &BookPreview, name: &str) -> Option<SeriesPlace> {
     places_in(book, name).into_iter().next()
 }
 
+/// A cached listing to check against one just-committed library record.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportListing {
+    pub series: String,
+    pub key: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub position: Option<f64>,
+}
+
 /// A book of the series the library doesn't have.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -372,6 +383,73 @@ fn text(v: &Value) -> Option<String> {
 
 fn number(v: &Value) -> Option<f64> {
     v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().replace(',', ".").parse().ok()))
+}
+
+/// A high-confidence work match, not an edit or a merge. Edition formats
+/// are irrelevant. Unmarked subtitles and initials stay significant, so
+/// uncertain matches still go through the existing approval flow.
+fn work_title(title: &str) -> String {
+    let title = title.trim();
+    let lower = title.to_lowercase();
+    let base = [" (unabridged)", " (audiobook)", " [audiobook]", " (ebook)", " [ebook]"]
+        .iter().find_map(|suffix| lower.strip_suffix(*suffix)).unwrap_or(&lower);
+    folded_work_words(base)
+}
+
+fn folded_work_words(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+fn full_author_key(name: &str) -> String {
+    let display = name.split_once(',').map(|(last, first)| format!("{first} {last}")).unwrap_or_else(|| name.to_string());
+    folded_work_words(&display.to_lowercase())
+}
+
+fn same_work(title: &str, authors: &[String], book: &BookPreview) -> bool {
+    // A song or podcast in Resonance is not another edition of a book.
+    if book.audio_type.as_deref().is_some_and(|kind| kind != "audiobook") {
+        return false;
+    }
+    let title = work_title(title);
+    !title.is_empty() && title == work_title(&book.title) && authors.iter().any(|a| {
+        let key = full_author_key(a);
+        !key.is_empty() && book.authors.iter().any(|b| key == full_author_key(b))
+    })
+}
+
+fn named_omnibus_range(title: &str) -> Option<(String, f64, f64)> {
+    let lower = title.to_lowercase();
+    for (at, delimiter) in lower.char_indices().filter(|(_, c)| matches!(c, ':' | '(' | '[')) {
+        let rest = lower[at + delimiter.len_utf8()..].trim_start();
+        let Some(range) = ["books ", "book ", "volumes ", "volume ", "vols. ", "vol. "]
+            .iter().find_map(|word| rest.strip_prefix(*word)) else { continue };
+        let range = range.split([':', ')', ']']).next().unwrap_or_default();
+        let (_, start, end) = ranged_name(&format!("range {range}"))?;
+        return Some((folded_work_words(&lower[..at]), start, end));
+    }
+    None
+}
+
+/// An explicitly marked matching omnibus is the package as a whole; a
+/// provider that lists it as book zero does not set the owner's volume zero.
+fn same_named_omnibus(title: &str, authors: &[String], series: &str, book: &BookPreview) -> bool {
+    let Some((found, start, end)) = named_omnibus_range(title) else { return false };
+    if named_omnibus_range(&book.title) != Some((found, start, end)) ||
+        !places_in(book, series).iter().any(|p| p.number == Some(start) && p.end == Some(end)) {
+        return false;
+    }
+    authors.iter().any(|a| {
+        let key = full_author_key(a);
+        !key.is_empty() && book.authors.iter().any(|b| key == full_author_key(b))
+    })
+}
+
+fn place_conflicts(book: &BookPreview, series: &str, position: Option<f64>) -> bool {
+    let in_series = places_in(book, series);
+    if in_series.is_empty() {
+        return book.series.as_ref().is_some_and(|name| !name.trim().is_empty()) || !book.series_places.is_empty();
+    }
+    position.is_some_and(|n| in_series.iter().any(|p| p.number.is_some()) && !in_series.iter().any(|p| p.holds(n)))
 }
 
 /// Every surname, compared the way duplicates compare them.
@@ -796,6 +874,43 @@ impl Library {
         Ok(out)
     }
 
+    /// Recheck only the saved candidates for a single committed import. No
+    /// provider lookups, no scan of the library, and no changes to book records.
+    pub fn match_imported_series_listings(&self, book_id: &str, candidates: &[ImportListing]) -> Result<Vec<usize>> {
+        let Some(book) = self.book(book_id)? else { return Ok(Vec::new()) };
+        if book.audio_type.as_deref().is_some_and(|kind| kind != "audiobook") {
+            return Ok(Vec::new());
+        }
+        let mut matched = Vec::new();
+        let mut checked = std::collections::HashMap::new();
+        for (i, entry) in candidates.iter().enumerate() {
+            let exact = same_work(&entry.title, &entry.authors, &book);
+            let volume = entry.position.is_some_and(|n| places_in(&book, &entry.series).iter().any(|p| p.holds(n)));
+            // An explicit series and volume identify an omnibus's contents;
+            // numbers alone, or numbers from another series, don't.
+            let known = volume || same_named_omnibus(&entry.title, &entry.authors, &entry.series, &book) ||
+                (exact && !place_conflicts(&book, &entry.series, entry.position));
+            if !known {
+                continue;
+            }
+            let id = series_id(&entry.series);
+            let saved = match checked.entry(id) {
+                std::collections::hash_map::Entry::Occupied(found) => found.into_mut(),
+                std::collections::hash_map::Entry::Vacant(slot) => slot.insert(self.saved_series(&entry.series)?),
+            };
+            if saved.as_ref().is_some_and(|s| s.denied.iter().any(|id| id == book_id) || s.removed.contains(&entry.key)) {
+                continue;
+            }
+            matched.push(i);
+        }
+        // Competing claims with no series metadata should be confirmed, not
+        // all treated as the same volume just because their titles fit.
+        if book.series.is_none() && book.series_places.is_empty() && matched.len() > 1 {
+            return Ok(Vec::new());
+        }
+        Ok(matched)
+    }
+
     /// The series as TBV sees it now: what's missing, and what in the
     /// library probably belongs to it.
     pub fn series_review(&self, name: &str) -> Result<SeriesReview> {
@@ -848,6 +963,7 @@ impl Library {
         let mut missing = Vec::new();
         let mut matches: Vec<SeriesMatch> = Vec::new();
         let mut offered: HashSet<String> = HashSet::new();
+        let mut matched_owned = Vec::new();
         // Each book here stands for one book of the list: first those whose
         // number says which, then those whose title does.
         let mut used: HashSet<&str> = HashSet::new();
@@ -867,6 +983,9 @@ impl Library {
             if numbered {
                 continue;
             }
+            if inside.iter().any(|b| same_named_omnibus(&entry.title, &entry.authors, &id, b)) {
+                continue;
+            }
             let by_title = inside.iter().find(|b| !used.contains(b.id.as_str()) && alike(&b.title, &entry.title).is_some());
             if let Some(book) = by_title {
                 used.insert(book.id.as_str());
@@ -881,6 +1000,25 @@ impl Library {
             let hidden = saved.hidden.contains(&key);
             let read = saved.read.contains(&key);
             let removed = saved.removed.contains(&key);
+            if !removed {
+                // The same work already in the library may have no series
+                // metadata yet. Represent its ownership, not a metadata edit.
+                let found: Vec<_> = outside.iter().filter(|b| !denied.contains(b.id.as_str()) &&
+                    !used.contains(b.id.as_str()) && !place_conflicts(b, &id, entry.position) &&
+                    same_work(&entry.title, &entry.authors, b) &&
+                    saved.books.iter().filter(|e| !saved.removed.contains(&e.key()) && same_work(&e.title, &e.authors, b)).take(2).count() == 1).collect();
+                if !found.is_empty() {
+                    for book in found {
+                        used.insert(book.id.as_str());
+                        matched_owned.push(OwnedBook {
+                            book: book.clone(),
+                            position: entry.position,
+                            place: SeriesPlace { name: saved.name.clone(), number: entry.position, ..Default::default() },
+                        });
+                    }
+                    continue;
+                }
+            }
             missing.push(MissingBook { key: key.clone(), entry: entry.clone(), hidden, read, removed });
             if hidden || removed {
                 continue;
@@ -900,12 +1038,14 @@ impl Library {
                 }
             }
         }
-        let owned_books = owned_in_order(&inside, &places, &id);
+        let mut owned_books = owned_in_order(&inside, &places, &id);
+        owned_books.extend(matched_owned);
+        owned_books.sort_by(|a, b| a.position.unwrap_or(f64::MAX).total_cmp(&b.position.unwrap_or(f64::MAX)));
         Ok(SeriesReview {
             name: saved.name.clone(),
             checked_at: saved.checked_at.clone(),
             listed: saved.books.iter().filter(|b| !saved.removed.contains(&b.key())).count(),
-            owned: inside.len(),
+            owned: owned_books.len(),
             missing,
             matches,
             owned_books,
@@ -958,7 +1098,13 @@ mod tests {
         let list = vec![entry("The Colour of Magic", 1.0), entry("The Light Fantastic", 2.0), entry("Equal Rites", 3.0), entry("Mort", 4.0)];
 
         let review = library.save_series_found("Discworld", list).unwrap();
-        assert_eq!((review.listed, review.owned), (4, 1));
+        assert_eq!((review.listed, review.owned), (4, 2));
+        assert!(library.book(&loose).unwrap().unwrap().series.is_none());
+        let cache = vec![
+            ImportListing { series: "Discworld".into(), title: "Equal Rites (Audiobook)".into(), authors: vec!["Pratchett, Terry".into()], position: Some(3.0), key: "3".into() },
+            ImportListing { series: "Discworld".into(), title: "Equal Rites".into(), authors: vec!["A Different Pratchett".into()], position: Some(4.0), key: "4".into() },
+        ];
+        assert_eq!(library.match_imported_series_listings(&loose, &cache).unwrap(), [0]);
         // New in your series' lighter look: the same missing books, from the series' own books only.
         let light = library.series_news_review(&["discworld".into(), "Nowhere".into()]);
         let light_missing: Vec<&str> = light[0].as_ref().unwrap().missing.iter().map(|m| m.entry.title.as_str()).collect();
@@ -966,11 +1112,11 @@ mod tests {
         assert!(light[0].as_ref().unwrap().matches.is_empty());
         assert_eq!(light[1].as_ref().unwrap().checked_at, None);
         let missing: Vec<&str> = review.missing.iter().map(|m| m.entry.title.as_str()).collect();
-        assert_eq!(missing, ["The Light Fantastic", "Equal Rites", "Mort"]);
+        assert_eq!(missing, ["The Light Fantastic", "Mort"]);
         let offered: Vec<(&str, Option<f64>)> = review.matches.iter().map(|m| (m.book.title.as_str(), m.position)).collect();
-        assert_eq!(offered, [("The Light Fantastik", Some(2.0)), ("Equal Rites", Some(3.0))]);
-        // Each stands for the missing book it matched, for the book page's strip.
-        assert_eq!(review.matches[1].for_key.as_deref(), Some(review.missing[1].key.as_str()));
+        assert_eq!(offered, [("The Light Fantastik", Some(2.0))]);
+        // A near match still needs approval.
+        assert_eq!(review.matches[0].for_key.as_deref(), Some(review.missing[0].key.as_str()));
 
         // Approving one puts it in the series; denying the other keeps it out of the list.
         library.approve_series_matches("Discworld", &[Approval { book_id: loose.clone(), position: Some(3.0) }]).unwrap();
@@ -998,6 +1144,27 @@ mod tests {
         assert_eq!(review.listed, listed - 1);
         let review = library.remove_listed_series_book("Discworld", "2", false).unwrap();
         assert_eq!(review.listed, listed);
+    }
+
+    #[test]
+    fn a_listing_for_book_zero_matches_the_explicit_omnibus_range_without_rewriting_it() {
+        let (dir, mut library) = open_temp_library();
+        let local = "Barbarian Chef Boxset Omnibus (Volumes 1-3): A Slice of Life Cooking Adventure";
+        let book = add(&mut library, dir.path(), local, Some(("Barbarian Chef", 1)));
+        let range = SeriesPlace { name: "Barbarian Chef".into(), number: Some(1.0), end: Some(3.0), ..Default::default() };
+        library.edit_details(std::slice::from_ref(&book), &[DetailChange {
+            field: "series_list".into(), value: Some(serde_json::to_string(&[range.clone()]).unwrap()),
+        }]).unwrap();
+        let found = ImportListing {
+            series: "Barbarian Chef".into(), key: "0".into(), title: "Barbarian Chef Boxset Omnibus: Books 1-3".into(),
+            authors: vec!["Pratchett, Terry".into()], position: Some(0.0),
+        };
+        assert_eq!(library.match_imported_series_listings(&book, &[found]).unwrap(), [0]);
+        assert!(library.match_imported_series_listings(&book, &[ImportListing {
+            series: "Barbarian Chef".into(), key: "0".into(), title: "Barbarian Chef Boxset Omnibus: Books 1-4".into(),
+            authors: vec!["Terry Pratchett".into()], position: Some(0.0),
+        }]).unwrap().is_empty());
+        assert_eq!(places_in(&library.book(&book).unwrap().unwrap(), "Barbarian Chef"), [range]);
     }
 
     #[test]

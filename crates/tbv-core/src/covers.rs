@@ -93,6 +93,8 @@ pub struct OmnibusPart {
     pub done: bool,
     /// Why it counts as read: "ticked", "own copy" or "whole book".
     pub done_by: Option<String>,
+    /// Your rating for this part only, in quarter stars.
+    pub rating: Option<f64>,
     /// The person's own copy of it, if the library has one.
     pub own_book_id: Option<BookId>,
 }
@@ -775,6 +777,14 @@ impl Library {
                 ))
             })?
             .collect::<std::result::Result<_, _>>()?;
+        let ratings: Vec<(String, f64)> = if look {
+            self.conn
+                .prepare("SELECT part, rating FROM omnibus_part_ratings WHERE book_id = ?1 AND rating IS NOT NULL")?
+                .query_map(params![book.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        } else {
+            Vec::new()
+        };
         // The whole list found online: the books an omnibus holds are left
         // out of a review's missing ones, as the omnibus stands for them.
         let listed_books = if look { self.series_list(&place.name)? } else { Vec::new() };
@@ -818,6 +828,7 @@ impl Library {
                 } else {
                     None
                 };
+                let rating = ratings.iter().find(|(key, _)| key == &part).map(|(_, stars)| *stars);
                 OmnibusPart {
                     part,
                     number,
@@ -826,6 +837,7 @@ impl Library {
                     start_label: kept.map(|k| k.start_label.clone()).unwrap_or_default(),
                     done: done_by.is_some(),
                     done_by: done_by.map(str::to_string),
+                    rating,
                     own_book_id: copy.map(|b| b.id.clone()),
                 }
             })
@@ -849,6 +861,25 @@ impl Library {
             params![book_id, part, done.then(|| now.clone()), now],
         )?;
         self.show_chosen_cover(book_id)
+    }
+
+    /// Rates this part alone. Clearing keeps a nullable record, so the
+    /// cleared rating syncs just like a new one.
+    pub fn set_omnibus_part_rating(&self, book_id: &str, part: &str, rating: Option<f64>) -> Result<()> {
+        if rating.is_some_and(|s| !(0.25..=5.0).contains(&s) || (s * 4.0).fract() != 0.0) {
+            return Err(Error::Unsuitable("a rating is a quarter star to 5 stars".into()));
+        }
+        let book = self.book(book_id)?.ok_or_else(|| Error::Unsuitable("the book is unavailable".into()))?;
+        if !omnibus_place(&book).is_some_and(|place| place.numbers().into_iter().any(|n| number_text(n) == part)) {
+            return Err(Error::Unsuitable("that book isn't part of this omnibus".into()));
+        }
+        self.conn.execute(
+            "INSERT INTO omnibus_part_ratings (book_id, part, rating) VALUES (?1, ?2, ?3)
+             ON CONFLICT (book_id, part) DO UPDATE SET rating = excluded.rating
+             WHERE omnibus_part_ratings.rating IS NOT excluded.rating",
+            params![book_id, part, rating],
+        )?;
+        Ok(())
     }
 
     /// Says where a book inside an omnibus starts (None: TBV works it out again).
@@ -1214,6 +1245,38 @@ mod tests {
             fs::read(library.cover_of(&id).unwrap().unwrap()).unwrap(),
             fs::read(library.cover_picture_file(&first_file).unwrap()).unwrap()
         );
+    }
+
+    #[test]
+    fn omnibus_ratings_persist_independently_of_parent_own_copy_and_reading_state() {
+        let (dir, mut library) = open_temp_library();
+        let id = omnibus(&mut library, dir.path());
+        let own = add(&mut library, dir.path(), "First Wild Waste", false,
+            r#"<meta name="calibre:series" content="Wild Wastes"/><meta name="calibre:series_index" content="1"/>"#);
+        library.set_rating(&id, Some(2.0)).unwrap();
+        library.set_rating(&own, Some(3.0)).unwrap();
+        library.set_omnibus_part_rating(&id, "1", Some(4.75)).unwrap();
+        library.set_omnibus_part_rating(&id, "2", Some(0.25)).unwrap();
+        library.set_omnibus_part_done(&id, "1", true).unwrap();
+        library.set_omnibus_part_start(&id, "1", Some(0.1), "Book One").unwrap();
+        assert!(library.set_omnibus_part_rating(&id, "1", Some(3.3)).is_err());
+        assert!(library.set_omnibus_part_rating(&id, "4", Some(5.0)).is_err());
+        assert!(library.set_omnibus_part_rating(&own, "1", Some(5.0)).is_err());
+
+        let paths = library.paths.clone();
+        drop(library);
+        let library = Library::open(paths).unwrap();
+        let covers = library.book_covers(&id).unwrap();
+        let parts = covers.omnibus.unwrap().parts;
+        assert_eq!(parts.iter().map(|p| p.rating).collect::<Vec<_>>(), [Some(4.75), Some(0.25), None]);
+        assert!(parts[0].done);
+        assert_eq!(parts[0].start, Some(0.1));
+        library.set_omnibus_part_rating(&id, "1", None).unwrap();
+        let parts = library.book_covers(&id).unwrap().omnibus.unwrap().parts;
+        assert_eq!(parts[0].rating, None);
+        assert_eq!(parts[1].rating, Some(0.25));
+        assert_eq!(library.book(&id).unwrap().unwrap().rating, Some(2.0));
+        assert_eq!(library.book(&own).unwrap().unwrap().rating, Some(3.0));
     }
 
     #[test]

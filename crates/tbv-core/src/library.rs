@@ -981,6 +981,16 @@ const MIGRATIONS: &[&str] = &[
         updated_at TEXT NOT NULL
     );
     "#,
+    // v63: ratings of individual books in an omnibus. Synced separately
+    // so changing a rating doesn't replace a tick or chapter on another device.
+    r#"
+    CREATE TABLE omnibus_part_ratings (
+        book_id TEXT NOT NULL,
+        part TEXT NOT NULL,
+        rating REAL CHECK (rating IS NULL OR (rating BETWEEN 0.25 AND 5 AND rating * 4 = CAST(rating * 4 AS INTEGER))),
+        PRIMARY KEY (book_id, part)
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -1197,6 +1207,15 @@ impl Library {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         register_functions(&conn, &self.sync_live)?;
         Ok(Self { conn, paths: self.paths.clone(), sync_live: self.sync_live.clone(), sync_epoch: 0 })
+    }
+
+    /// Keep all queries supplying one view on the same committed SQLite
+    /// snapshot, without freezing readers of other pages or the WAL writer.
+    pub fn read_snapshot<T>(&self, work: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        let transaction = self.conn.unchecked_transaction()?;
+        let result = work(self)?;
+        transaction.commit()?;
+        Ok(result)
     }
 
     /// Discover's history syncs like any browser's (0.92). Libraries from
@@ -2153,6 +2172,114 @@ pub(crate) mod tests {
         let paths = LibraryPaths::new(&dir.path().join("data"), &dir.path().join("cache"));
         let library = Library::open(paths).unwrap();
         (dir, library)
+    }
+
+    #[test]
+    fn separate_connections_see_committed_library_snapshots() {
+        let (_dir, writer) = open_temp_library();
+        writer.set_setting("test.library_revision", "old").unwrap();
+        let reading = writer.open_reader().unwrap();
+        let foreground = writer.open_reader().unwrap();
+
+        reading.read_snapshot(|view| {
+            assert_eq!(view.setting("test.library_revision")?.as_deref(), Some("old"));
+            writer.set_setting("test.library_revision", "new")?;
+            assert_eq!(view.setting("test.library_revision")?.as_deref(), Some("old"));
+            assert_eq!(foreground.read_snapshot(|page| page.setting("test.library_revision"))?.as_deref(), Some("new"));
+            Ok(())
+        }).unwrap();
+
+        assert_eq!(reading.read_snapshot(|view| view.setting("test.library_revision")).unwrap().as_deref(), Some("new"));
+    }
+
+    const SIDECAR_SILENCE: &[u8] = include_bytes!("../tests/fixtures/sidecar-silence.m4b");
+    const SIDECAR_EMBEDDED: &[u8] = include_bytes!("../tests/fixtures/sidecar-embedded.m4b");
+    const SIDECAR_CUE: &str = r#"REM GENERATED TEST CUE
+FILE "Sample Book.m4b" WAVE
+  TRACK 01 AUDIO
+    TITLE "Opening"
+    INDEX 01 00:00:00
+  TRACK 02 AUDIO
+    TITLE "Next chapter"
+    INDEX 00 00:00:74
+    INDEX 01 00:01:38
+"#;
+
+    fn import_sidecar_book(library: &mut Library, sources: &[PathBuf], original: &[u8]) -> BookId {
+        let results = library.import_files(sources);
+        let [ImportResult::Imported { book_id, .. }] = results.as_slice() else {
+            panic!("expected only the M4B to import, got {results:?}");
+        };
+        let (path, format) = library.audio_file(book_id).unwrap();
+        assert_eq!(format, "m4b");
+        assert_eq!(fs::read(path).unwrap(), original);
+        book_id.clone()
+    }
+
+    #[test]
+    fn m4b_import_uses_sibling_cue_and_ignores_it_as_a_book() {
+        let (dir, mut library) = open_temp_library();
+        let book = dir.path().join("Sample Book.m4b");
+        let cue = dir.path().join("Sample Book.CUE");
+        fs::write(&book, SIDECAR_SILENCE).unwrap();
+        fs::write(&cue, SIDECAR_CUE).unwrap();
+        let id = import_sidecar_book(&mut library, &[book], SIDECAR_SILENCE);
+        let chapters = library.audiobook(&id).unwrap().chapters;
+        assert_eq!(chapters.iter().map(|c| (c.title.as_str(), c.start_ms)).collect::<Vec<_>>(),
+                   [("Opening", 0), ("Next chapter", 1506)]);
+        assert!(matches!(library.import_files(&[cue]).as_slice(), [ImportResult::Unsupported { .. }]));
+    }
+
+    #[test]
+    fn m4b_zip_uses_matching_jpeg_and_preserves_embedded_chapters() {
+        let (dir, mut library) = open_temp_library();
+        let mut cover = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut cover)
+            .encode(&[255, 0, 0], 1, 1, image::ExtendedColorType::Rgb8).unwrap();
+        let archive = dir.path().join("delivery.zip");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&archive).unwrap());
+        for (name, bytes) in [
+            ("nested/Sample Book.m4b", SIDECAR_EMBEDDED),
+            ("nested/Sample Book.cue", SIDECAR_CUE.as_bytes()),
+            ("nested/Sample Book.JPG", cover.as_slice()),
+            ("nested/cover.jpg", b"not a cover".as_slice()),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut zip, bytes).unwrap();
+        }
+        zip.finish().unwrap();
+
+        let opened = crate::archives::open_archives(vec![archive], &dir.path().join("opened"));
+        assert!(opened.any && opened.problems.is_empty());
+        let source = opened.sources[0].join("nested/Sample Book.m4b");
+        let original = dir.path().join("embedded-only.m4b");
+        fs::copy(source, &original).unwrap();
+        let embedded = crate::audio::read(&original, "m4b").unwrap().0.cover.unwrap().bytes;
+        assert_ne!(embedded, cover);
+        let id = import_sidecar_book(&mut library, &opened.sources, SIDECAR_EMBEDDED);
+        let chapters = library.audiobook(&id).unwrap().chapters;
+        assert_eq!(chapters.iter().map(|c| (c.title.as_str(), c.start_ms)).collect::<Vec<_>>(),
+                   [("Embedded Introduction", 0), ("Embedded Conclusion", 1500)]);
+        assert_eq!(fs::read(library.cover_of(&id).unwrap().unwrap()).unwrap(), cover);
+    }
+
+    #[test]
+    fn m4b_import_ignores_invalid_or_mismatched_cue() {
+        for invalid in [
+            SIDECAR_CUE.replace("Sample Book.m4b", "Unrelated.m4b"),
+            SIDECAR_CUE.replace("00:01:38", "00:01:75"),
+            SIDECAR_CUE.replace("00:01:38", "00:00:00"),
+            SIDECAR_CUE.replace("00:01:38", "00:10:00"),
+            SIDECAR_CUE.replace("INDEX 01 00:01:38", "REM missing index"),
+        ] {
+            let (dir, mut library) = open_temp_library();
+            let book = dir.path().join("Sample Book.m4b");
+            fs::write(&book, SIDECAR_SILENCE).unwrap();
+            fs::write(dir.path().join("Sample Book.cue"), invalid).unwrap();
+            let id = import_sidecar_book(&mut library, &[book], SIDECAR_SILENCE);
+            let chapters = library.audiobook(&id).unwrap().chapters;
+            assert_eq!(chapters, [crate::audio::Chapter { title: "Sample Book".into(), start_ms: 0 }]);
+        }
     }
 
     #[test]

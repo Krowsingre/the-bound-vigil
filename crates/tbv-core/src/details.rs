@@ -28,28 +28,63 @@ fn cover_host_allowed(host: &str) -> bool {
         || host.ends_with(".mzstatic.com")
 }
 
-/// Downloads a cover picture found online, for [`Library::fill_cover`]. Runs
-/// without the library, so the app carries on while it downloads.
-pub fn download_cover(url: &str) -> Result<Vec<u8>> {
-    let host_of = |u: &str| u.strip_prefix("https://").and_then(|rest| rest.split(['/', '?', ':']).next()).map(str::to_string);
-    let host = host_of(url).ok_or_else(|| Error::Unsuitable("covers are only fetched over https".into()))?;
-    if !cover_host_allowed(&host) {
+fn checked_cover_url(url: url::Url) -> Result<url::Url> {
+    let Some(host) = url.host_str() else {
+        return Err(Error::Unsuitable("the cover URL has no host".into()));
+    };
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return Err(Error::Unsuitable("covers require a standard HTTPS URL with no credentials".into()));
+    }
+    if !cover_host_allowed(host) {
         return Err(Error::Unsuitable(format!("covers aren't fetched from {host}")));
     }
+    Ok(url)
+}
+
+/// Downloads a cover picture found online, without holding the library.
+/// Check the real URL and every redirect against the same cover allowlist.
+pub fn download_cover(url: &str) -> Result<Vec<u8>> {
+    use std::time::{Duration, Instant};
+    let unsafe_url = || Error::Unsuitable("the cover URL isn't valid".into());
+    let failed = |e| Error::Offline(format!("the cover couldn't be downloaded: {e}"));
+    let mut at = checked_cover_url(url::Url::parse(url).map_err(|_| unsafe_url())?)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(30)))
-        .max_redirects(4)
+        .max_redirects(0)
         .user_agent(concat!("The Bound Vigil/", env!("CARGO_PKG_VERSION"), " (desktop eBook reader)"))
         .build()
         .into();
-    let mut response = agent.get(url).call().map_err(|e| Error::Offline(format!("the cover couldn't be downloaded: {e}")))?;
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(8 * 1024 * 1024)
-        .read_to_vec()
-        .map_err(|e| Error::Offline(format!("the cover couldn't be downloaded: {e}")))?;
-    Ok(bytes)
+    let deadline = Instant::now() + Duration::from_secs(30);
+    for _ in 0..5 {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(Error::Offline("the cover download timed out".into()));
+        }
+        let mut response = agent.get(at.as_str()).config().timeout_global(Some(remaining)).build().call()
+            .map_err(|e| failed(e.to_string()))?;
+        if response.status().is_redirection() {
+            let next = response.headers().get("location").and_then(|value| value.to_str().ok())
+                .and_then(|target| at.join(target).ok()).ok_or_else(unsafe_url)?;
+            at = checked_cover_url(next)?;
+            continue;
+        }
+        return response.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec()
+            .map_err(|e| failed(e.to_string()));
+    }
+    Err(Error::Offline("the cover link redirected too many times".into()))
+}
+
+#[cfg(test)]
+#[test]
+fn only_trusted_https_cover_urls_can_be_fetched() {
+    for (value, allowed) in [
+        ("https://m.media-amazon.com/images/book.jpg", true),
+        ("https://is1-ssl.mzstatic.com/book.jpg", true),
+        ("http://m.media-amazon.com/images/book.jpg", false),
+        ("https://unrelated.example/book.jpg", false),
+        ("https://m.media-amazon.com:444/images/book.jpg", false),
+    ] {
+        assert_eq!(checked_cover_url(url::Url::parse(value).unwrap()).is_ok(), allowed, "{value}");
+    }
 }
 
 /// Every detail that can be edited or fetched, in the order the page shows them.

@@ -1,3 +1,4 @@
+import { libraryReadTicket } from "../lib/libraryRevision";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
@@ -15,6 +16,7 @@ import { CompendiumRow } from "./CompendiumRow";
 import { InProgress } from "./InProgress";
 import { PersonalActivity } from "./PersonalActivity";
 import { ReadingGoalControl } from "./ReadingGoal";
+import { RandomReading } from "./RandomReading";
 import { RecentlyAdded } from "./RecentlyAdded";
 import { QuickLinks } from "./QuickLinks";
 import { ResumeHero } from "./ResumeHero";
@@ -76,13 +78,14 @@ export function Home({
 
   useEffect(() => {
     let current = true;
+    const fresh = libraryReadTicket();
     api.getHome().then(
       (home) => {
-        if (!current) return;
+        if (!current || !fresh()) return;
         setLoad({ state: "ready", home });
         onLoaded?.(home);
       },
-      (e: unknown) => current && setLoad({ state: "error", message: String(e) }),
+      (e: unknown) => current && fresh() && setLoad({ state: "error", message: String(e) }),
     );
     return () => {
       current = false;
@@ -154,6 +157,7 @@ export function Home({
   const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
   const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
   const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
+  const random = <RandomReading refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />;
   const sigils = <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
 
   // On a computer: cards in rows, as in embre's pictures; the reading goal is a strip
@@ -167,9 +171,10 @@ export function Home({
         {recent}
         {inProgress}
         {sigils}
-        {/* Suggested reading with the Compendium, one row that folds (embre, 4 December). */}
+        {/* Suggested reading, Random and Compendium fold as one row. */}
         <SanctumFold id="suggested">
           <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
+          {random}
           <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
         </SanctumFold>
         {/* A stripe under Suggested reading and Compendium (embre, 2 December), split
@@ -198,6 +203,7 @@ export function Home({
         {inProgress}
       </div>
       <div className="home-sigils">{sigils}</div>
+      {random}
       {seriesNews}
       <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
       {activity}
@@ -233,7 +239,7 @@ function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
   };
   return (
     <SectionFold.Provider value={{ open, toggle }}>
-      <div className={`home-fold-body${open ? " is-open" : " is-folded"}`}>{children}</div>
+      <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>
     </SectionFold.Provider>
   );
 }

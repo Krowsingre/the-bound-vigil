@@ -15,7 +15,7 @@ vi.mock("../audio/player", async (importOriginal) => ({
 const bar = {
   title: "Test book", focus: false, overlay: true, mobile: true,
   onHome: vi.fn(), contentsOpen: false, onToggleContents: vi.fn(),
-  bookInfoOpen: false, onToggleBookInfo: vi.fn(),
+  onToggleFocus: vi.fn(),
   textSettings: <button>Appearance</button>, readAloud: <button>Listening</button>,
   bookmarked: false, onToggleBookmark: vi.fn(), notesOpen: false, noteCount: 0,
   onToggleNotes: vi.fn(), menu: [],
@@ -99,4 +99,18 @@ describe("mobile reader controls", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Listening" })).not.toBeInTheDocument();
   });
+});
+
+
+it.each([true, false])("keeps desktop Home and the focus toggle available (compact: %s)", (overlay) => {
+  const onToggleFocus = vi.fn();
+  const { container, rerender } = render(<ReaderTopBar {...bar} overlay={overlay} mobile={false} focus onToggleFocus={onToggleFocus} />);
+  expect(container.querySelector(".reader-top")).not.toHaveAttribute("inert");
+  expect(screen.getByRole("button", { name: "Back to Sanctum" })).toBeVisible();
+  const focus = screen.getByRole("button", { name: "Focus Mode" });
+  expect(focus).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(focus);
+  expect(onToggleFocus).toHaveBeenCalledOnce();
+  rerender(<ReaderTopBar {...bar} overlay={overlay} mobile={false} focus={false} onToggleFocus={onToggleFocus} />);
+  expect(screen.getByRole("button", { name: "Focus Mode" })).toHaveAttribute("aria-pressed", "false");
 });
