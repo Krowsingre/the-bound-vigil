@@ -29,6 +29,7 @@ import { DEFAULT_SETTINGS, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KE
 import { useKeyboardScroll } from "./useKeyboardScroll";
 import { ListeningDock, ListeningSheet, MS_PER_PAGE, type ListenMode, type ListenTimer, type NarrationPlace } from "./ListeningSheet";
 import { useReadAloud } from "./useReadAloud";
+import { useNativeReadAloud } from "./useNativeReadAloud";
 import { useReadAlong } from "./useReadAlong";
 import { createPositionSaver } from "./positionSaver";
 import { StructuredViewer } from "./StructuredViewer";
@@ -480,15 +481,32 @@ export function Reader({
   useEffect(() => setTranslationShown(translation.showing), [translation.showing]);
   const [translateOpen, setTranslateOpen] = useState(false);
   const canTranslate = settings.wholeBookTranslate && !engine.fixed && !!api.translatedSections && translation.sides.length > 1;
-  const readAloud = useReadAloud({
+  // Translated overlays are produced live inside WebKit; don't silently read
+  // the original book's off-screen text when a translated page is open.
+  const nativeNarration = isIOS && !translation.showing;
+  const browserReadAloud = useReadAloud({
     getView: engine.getView,
-    ready: engine.ready,
+    ready: engine.ready && !nativeNarration,
+    enabled: !nativeNarration,
     lang: bookLang,
     voices: settings.voices,
     rate: settings.rate,
     dark: theme === "dark" || theme === "vesper",
     glide: settings.followVoice && !engine.fixed && viewSettings.flow === "scrolled",
   });
+  const nativeReadAloud = useNativeReadAloud({
+    enabled: nativeNarration,
+    bookKey: `${bookId}/${openedFile?.id ?? ""}`,
+    getView: engine.getView,
+    ready: engine.ready,
+    lang: bookLang,
+    voices: settings.voices,
+    rate: settings.rate,
+    dark: theme === "dark" || theme === "vesper",
+    timer: listenTimer,
+    recover: !openAt,
+  });
+  const readAloud = nativeNarration ? nativeReadAloud : browserReadAloud;
   const readAlong = useReadAlong({
     getView: engine.getView,
     ready: engine.ready,
@@ -496,7 +514,7 @@ export function Reader({
     dark: theme === "dark" || theme === "vesper",
     manual: !!info && isDocument(info.book.format),
     format: info?.book.format,
-    onStart: readAloud.stop,
+    onStart: nativeNarration ? nativeReadAloud.yieldAudio : readAloud.stop,
   });
 
   const listenMode: ListenMode = listenChoice ?? (readAlong.audiobookId ? "immersion" : "narration");
@@ -615,14 +633,17 @@ export function Reader({
       seek: (f) => {
         if (!totalPages) return;
         quietUntil.current = performance.now() + QUIET_MS;
-        void engine.goToFraction(Math.min(1, (start - 1 + f * (end - start)) / totalPages));
+        const move = () => engine.goToFraction(Math.min(1, (start - 1 + f * (end - start)) / totalPages));
+        if (nativeNarration) nativeReadAloud.moveReader(move);
+        else void move();
       },
       goChapter: (href) => {
         quietUntil.current = performance.now() + QUIET_MS;
-        void engine.goTo(href);
+        if (nativeNarration) nativeReadAloud.moveReader(() => engine.goTo(href));
+        else void engine.goTo(href);
       },
     };
-  }, [entries, current, position?.page, totalPages, engine]);
+  }, [entries, current, position?.page, totalPages, engine, nativeNarration, nativeReadAloud.moveReader]);
 
   // Jumps remember where you were, for "Return to previous location".
   const remember = useCallback(() => {

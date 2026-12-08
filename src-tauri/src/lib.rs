@@ -138,6 +138,21 @@ where
 }
 
 #[tauri::command]
+async fn native_read_aloud(request: serde_json::Value) -> CommandResult<serde_json::Value> {
+    #[cfg(target_os = "ios")]
+    {
+        return tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::read_aloud_native(request))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = request;
+        Err("Native narration is available only on iPhone and iPad.".into())
+    }
+}
+
+#[tauri::command]
 async fn get_home(state: State<'_, AppLibrary>) -> CommandResult<HomeViewModel> {
     with_page_reader(state, true, |library| {
         let mut home = library.home()?;
@@ -2894,6 +2909,7 @@ pub fn run() {
             downloads::downloads_adopt,
             widgets::widget_links,
             widgets::widget_refresh,
+            native_read_aloud,
             look_up::look_up_word,
             look_up::translate_text,
             look_up::apple_translate_ready,

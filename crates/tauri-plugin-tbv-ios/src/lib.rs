@@ -27,6 +27,13 @@ pub fn init() -> TauriPlugin<Wry> {
         .build()
 }
 
+/// Native iPhone narration can continue when WebKit is suspended.
+#[cfg(target_os = "ios")]
+pub fn read_aloud_native(request: serde_json::Value) -> Result<serde_json::Value, String> {
+    let swift = SWIFT.get().ok_or("The iPhone speech service isn't ready.")?;
+    swift.run_mobile_plugin("readAloudNative", request).map_err(|e| e.to_string())
+}
+
 #[cfg(target_os = "ios")]
 #[derive(serde::Serialize)]
 struct PathArgs<'a> {

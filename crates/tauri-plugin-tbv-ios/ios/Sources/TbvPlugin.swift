@@ -115,6 +115,13 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     cloudPaths.removeAll()
   }
 
+  private lazy var readAloudSession = NativeReadAloud()
+
+  @objc public func readAloudNative(_ invoke: Invoke) throws {
+    let request = try invoke.parseArgs(ReadAloudRequest.self)
+    DispatchQueue.main.async { self.readAloudSession.resolve(request, invoke) }
+  }
+
   /// Apple Translate for whole books (BookTranslate.swift does the work).
   @objc public func bookTranslateReady(_ invoke: Invoke) throws {
     try bookTranslateReadyNow(invoke)
