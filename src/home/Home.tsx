@@ -158,7 +158,7 @@ export function Home({
   const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
   const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const random = <RandomReading refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />;
-  const sigils = <QuickLinks refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
+  const sigils = <QuickLinks mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
 
   // On a computer: cards in rows, as in embre's pictures; the reading goal is a strip
   // above Recently added, In progress and Sigils (30 November).
@@ -191,22 +191,27 @@ export function Home({
       </div>
     );
 
-  // A phone (embre's picture, 30 November): the goal in the top bar, then cards, with
-  // Recently added and In progress side by side, Sigils in a strip under them, and
-  // Personal Activity last, folded (embre, 30 November).
+  // The phone keeps the actual Continue Reading card, then the three
+  // disclosures, before the two matching rows of small cards.
   return (
     <div className="home home-phone">
       {goal && headerSlot && createPortal(goal, headerSlot)}
       {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
+      {missingCount > 0 && <SanctumFold id="phone-missing">{seriesNews}</SanctumFold>}
+      {comingCount > 0 && (
+        <SanctumFold id="phone-coming">
+          <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
+        </SanctumFold>
+      )}
+      {activity}
       <div className="home-trio">
         {recent}
         {inProgress}
       </div>
-      <div className="home-sigils">{sigils}</div>
-      {random}
-      {seriesNews}
-      <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
-      {activity}
+      <div className="home-trio home-discovery">
+        {sigils}
+        {random}
+      </div>
     </div>
   );
 }
@@ -222,9 +227,9 @@ function foldsOpen(): Record<string, boolean> {
 }
 
 /**
- * One of Sanctum's rows on a computer that folds (embre, 5 December: no bar
+ * One of Sanctum's rows that folds (embre, 5 December: no bar
  * above it): the cards' own titles fold it, and the cards in the row fold and
- * open together. Open or closed is kept on this computer; closed at first.
+ * open together. Open or closed is remembered on this device; closed at first.
  */
 function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
   const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);

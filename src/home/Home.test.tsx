@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BookPreview, HomeViewModel } from "../api/types";
 import type { Route } from "../shell/routes";
 import { ToastProvider } from "../components/Toast";
@@ -6,6 +6,7 @@ import { Home } from "./Home";
 
 const getHome = vi.fn<() => Promise<HomeViewModel>>();
 const getLibrary = vi.fn();
+const getSigils = vi.fn(async () => [] as { id: string; title: string; target: string; icon: string; picture: string }[]);
 const details = vi.hoisted(() => ({ showBookDetails: vi.fn() }));
 const player = vi.hoisted(() => ({ playAudiobook: vi.fn() }));
 vi.mock("../details/openDetails", () => details);
@@ -20,7 +21,7 @@ vi.mock("../api", () => ({
     getHome: () => getHome(),
     getLibrary: (q: unknown) => getLibrary(q),
     timeSpent: async () => [],
-    sanctumLinks: async () => [],
+    sanctumLinks: () => getSigils(),
     getSetting: async () => null,
     getCollectionsOverview: async () => ({ pinned: [], smart: [], collections: [], series: [] }),
     coverUrl: () => "",
@@ -143,4 +144,59 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   fireEvent.click(screen.getByRole("button", { name: "Details of Dracula" }));
   expect(details.showBookDetails).toHaveBeenCalledWith("sha256:ab");
   vi.useRealTimers();
+});
+
+test("mobile Sanctum keeps Continue Reading and puts three independent collapsed disclosures before both module rows", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query.includes("max-width: 760px"), addEventListener: () => {}, removeEventListener: () => {},
+  }));
+  const missing = { series: "Test series", key: "missing", title: "Missing sequel", position: 2, authors: ["Test Author"], coverUrl: null, foundAt: "2026-12-08" };
+  const next = { kind: "announced", key: "next", title: "Next book", authors: ["Test Author"], coverUrl: null, date: "2027-06", link: null, foundAt: "2026-12-08" };
+  localStorage.setItem("tbv.series.news", JSON.stringify([missing]));
+  localStorage.setItem("tbv.watch.news", JSON.stringify([next]));
+  const reading = { ...dracula, status: "in_progress" as const, totalProgression: 0.42 };
+  getHome.mockResolvedValue({
+    ...emptyHome, resumeBook: reading, recentlyAdded: [dracula], inProgress: [reading],
+    libraryCounts: { total: 1, unread: 0, inProgress: 1, read: 0 },
+  });
+  getLibrary.mockResolvedValue({ books: [dracula], page: 0, total: 1 });
+  getSigils.mockResolvedValue(["One", "Two", "Three"].map(title => ({ id: title, title, target: "page:library", icon: "", picture: "" })));
+  try {
+    const { container, unmount } = renderHome();
+    expect(await screen.findByRole("button", { name: /Continue reading/ })).toBeInTheDocument();
+    const titles = [...container.querySelectorAll(".home-phone h2")].map(node => node.textContent);
+    expect(titles.slice(-7)).toEqual(["Missing from your library", "Coming soon", "Personal activity", "Recently added", "In progress", "Sigils", "Random"]);
+    const missingToggle = screen.getByRole("button", { name: "Missing from your library" });
+    const comingToggle = screen.getByRole("button", { name: "Coming soon" });
+    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
+    expect(comingToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Open Personal activity/ })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(missingToggle);
+    expect(missingToggle).toHaveAttribute("aria-expanded", "true");
+    expect(comingToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(comingToggle);
+    expect(screen.getByRole("button", { name: /Next book/ })).toBeInTheDocument();
+
+    const [history, discovery] = container.querySelectorAll(".home-phone > .home-trio");
+    expect([...history.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Recently added", "In progress"]);
+    expect([...discovery.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Sigils", "Random"]);
+    const sigils = screen.getByRole("region", { name: "Sigils" });
+    await within(sigils).findByRole("button", { name: "Two" });
+    expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(2);
+    expect(within(sigils).queryByRole("button", { name: "Three" })).not.toBeInTheDocument();
+    fireEvent.click(within(sigils).getByRole("button", { name: "Edit" }));
+    expect(within(screen.getByRole("dialog", { name: "Edit Sigils" })).getByText("Three")).toBeInTheDocument();
+
+    const random = screen.getByRole("region", { name: "Random" });
+    expect(await within(random).findByRole("button", { name: "Pick another" })).toHaveTextContent(/^Pick another$/);
+    expect(random.querySelectorAll(".random-book .cover")).toHaveLength(1);
+    expect(random.querySelector(".random-book > .book-author")).toHaveTextContent("Bram Stoker");
+    unmount();
+  } finally {
+    localStorage.removeItem("tbv.series.news");
+    localStorage.removeItem("tbv.watch.news");
+    localStorage.removeItem("tbv.sanctum.folds");
+    getSigils.mockResolvedValue([]);
+    vi.unstubAllGlobals();
+  }
 });
