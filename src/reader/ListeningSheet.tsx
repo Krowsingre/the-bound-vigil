@@ -230,6 +230,7 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
       <>
         <Progress label="Chapter progress" estimated elapsed={n.elapsedMs / settings.rate} total={n.totalMs / settings.rate} onSeek={n.seek} />
         <Controls playing={playing} onPlay={ra.toggle} onBack={() => jump(-1)} onForward={() => jump(1)} onPrevChapter={() => step(-1)} onNextChapter={() => step(1)} />
+        {ra.preparing && <p className="listen-note" role="status">Preparing narration for background playback…</p>}
         {ra.error && <p className="listen-note" role="status">{ra.error}</p>}
         <div className="listen-rows">
           <label className="listen-row">
@@ -411,7 +412,7 @@ export function ListeningDock({ sheetOpen, onOpen, title, readAloud: ra, readAlo
     );
   }
   return (
-    <ListeningBar mode="narration" title={title} left={`~${timeLeft(bookLeftMs / settings.rate)}`}
+    <ListeningBar mode="narration" title={title} left={ra.preparing ? "Preparing…" : `~${timeLeft(bookLeftMs / settings.rate)}`}
       playing={ra.status === "playing"} rate={formatRate(settings.rate)} onPlay={ra.toggle}
       onBack={() => void ra.skipSentences(-1, 4)} onOpen={onOpen} raised={raised} />
   );

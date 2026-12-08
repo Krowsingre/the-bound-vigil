@@ -74,7 +74,7 @@ export function followLink(target: string, go: LinkGo) {
   go.onNavigate("catalogs");
 }
 
-export function QuickLinks({ refreshKey, ...go }: LinkGo & { refreshKey: number }) {
+export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { refreshKey: number; mobile?: boolean }) {
   const [links, setLinks] = useState<SanctumLink[] | null>(null);
   const [editing, setEditing] = useState<null | { mode: "list" | "add" } | { mode: "edit"; link: SanctumLink }>(null);
   const toast = useToast();
@@ -92,7 +92,7 @@ export function QuickLinks({ refreshKey, ...go }: LinkGo & { refreshKey: number 
       }
     >
       <ul className="link-tiles">
-        {links.map((l) => {
+        {(mobile ? links.slice(0, 2) : links).map((l) => {
           const picture = pictureOf(l);
           return (
             <li
@@ -125,12 +125,12 @@ export function QuickLinks({ refreshKey, ...go }: LinkGo & { refreshKey: number 
             </li>
           );
         })}
-        <li>
+        {!mobile && <li>
           <button type="button" className="link-tile link-tile-add" onClick={() => setEditing({ mode: "add" })}>
             <Icon name="plus" size={30} />
             <span>Add Link</span>
           </button>
-        </li>
+        </li>}
       </ul>
       {editing && (
         <LinksEditor

@@ -1877,6 +1877,7 @@
 }
 .home-phone > .hero,
 .home-phone > .section,
+.home-phone > .home-fold-body > .section,
 .home-trio > .section {
   position: relative;
   padding: 16px;
@@ -1925,7 +1926,7 @@
   display: none;
 }
 
-/* Recently added and In progress side by side, small, as in the picture. */
+/* Both mobile module rows share the same two columns and gutter. */
 .home-trio {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1967,22 +1968,22 @@
   display: block;
 }
 .home-trio .shelf > li:nth-child(n + 2),
-.home-trio .shelf-book .book-author,
+.home-trio .shelf .shelf-book .book-author,
 .home-trio .shelf .book-more {
   display: none;
 }
-.home-trio .shelf-book {
+.home-trio .shelf .shelf-book {
   display: grid;
   justify-items: center;
   gap: 6px;
   width: 100%;
 }
-.home-trio .shelf-book .cover {
+.home-trio .shelf .shelf-book .cover {
   width: 64px;
   max-width: 64px;
   margin: 0 auto;
 }
-.home-trio .shelf-book .book-title {
+.home-trio .shelf .shelf-book .book-title {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2033,47 +2034,45 @@
 .home-trio .progress-line .num {
   font-size: 9px;
 }
-/* Sigils: a strip under them, one row of tiles that slides sideways. */
-.home-sigils > .section {
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-m);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+/* Mobile Sigils and Random fit the same small card as the row above. */
+.home-discovery .sanctum-links .view-all {
+  font-size: 11px;
 }
-.home-sigils .section-title {
-  font-size: 10px;
-  letter-spacing: 0.12em;
-}
-.home-sigils .link-tiles {
-  display: flex;
+.home-discovery .link-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  margin: 0 -12px;
-  padding: 0 12px 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.home-sigils .link-tiles::-webkit-scrollbar {
-  display: none;
-}
-.home-sigils .link-tiles > li {
-  flex: none;
-  width: 76px;
-}
-.home-sigils .link-tile {
+.home-discovery .link-tile {
   aspect-ratio: 1;
   min-height: 0;
   gap: 6px;
   padding: 6px 4px;
   font-size: 11px;
 }
-.home-sigils .link-tile svg {
+.home-discovery .link-tile svg {
   width: 22px;
   height: 22px;
 }
-.home-sigils .link-tile-edit {
+.home-discovery .link-tile-edit {
   display: none;
+}
+.home-discovery .random-book {
+  width: 100%;
+}
+.home-discovery .random-book .cover {
+  width: min(100%, 72px);
+}
+.home-discovery .random-pick {
+  margin: 0 auto;
+  font-size: 11px;
+}
+.home-discovery .random-book :is(.book-title, .book-author) {
+  max-width: 100%;
+  font-size: 11px;
+}
+.home-phone > .home-fold-body > .section .section-fold {
+  text-align: start;
 }
 
 /* Personal Activity on a phone: tighter, plain labels as in the picture. */
@@ -2097,10 +2096,10 @@
 .home-trio .progress-open .cover-generated > * {
   display: none;
 }
-.home-trio .shelf-book .cover-title {
+.home-trio .shelf .shelf-book .cover-title {
   font-size: 10px;
 }
-.home-trio .shelf-book .cover-author {
+.home-trio .shelf .shelf-book .cover-author {
   font-size: 6px;
   overflow-wrap: normal;
 }

@@ -19,6 +19,8 @@ export interface ReadAloud {
   /** Why this book can't be read aloud here, or null when it can. */
   unavailable: string | null;
   status: ReadAloudStatus;
+  /** The iPhone is staging the rest of the book before speech starts. */
+  preparing?: boolean;
   voices: SpeechSynthesisVoice[];
   /** The voice in use: the one chosen for the book's language, or the best match. */
   voice: SpeechSynthesisVoice | null;
@@ -46,10 +48,10 @@ const SETTLE_MS = 350;
 export const NO_SPEECH = "Reading aloud isn't available in this browser.";
 export const FIXED_PAGES = "Comics and other books made only of pictures can't be read aloud.";
 
-export function useVoices(): SpeechSynthesisVoice[] {
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => synth?.getVoices() ?? []);
+export function useVoices(enabled = true): SpeechSynthesisVoice[] {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => enabled ? synth?.getVoices() ?? [] : []);
   useEffect(() => {
-    if (!synth) return;
+    if (!enabled || !synth) return;
     // Voices often arrive a moment after the page loads. Some phones never say
     // when they do, so it asks again for a few seconds too.
     const update = () => setVoices((before) => {
@@ -67,7 +69,7 @@ export function useVoices(): SpeechSynthesisVoice[] {
       synth.removeEventListener("voiceschanged", update);
       clearInterval(poll);
     };
-  }, []);
+  }, [enabled]);
   return voices;
 }
 
@@ -100,7 +102,9 @@ export function useReadAloud({
   rate,
   dark,
   glide = false,
+  enabled = true,
 }: {
+  enabled?: boolean;
   /** Reading by scrolling with "Scroll with the voice" on: the page glides at the voice's pace. */
   glide?: boolean;
   getView: () => View | null;
@@ -111,7 +115,7 @@ export function useReadAloud({
   rate: number;
   dark: boolean;
 }): ReadAloud {
-  const voices = useVoices();
+  const voices = useVoices(enabled);
   const voice = pickVoice(voices, chosen, lang);
   const [status, setStatusState] = useState<ReadAloudStatus>("stopped");
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +124,7 @@ export function useReadAloud({
   // Fixed pages with words on them (PDFs, fixed-layout EPUBs) can be read;
   // comics, made of pictures alone, can't.
   const pictures = !!view?.isFixedLayout && !view.book.sections.some((x) => x.createDocument);
-  const unavailable = !synth ? NO_SPEECH : pictures ? FIXED_PAGES : null;
+  const unavailable = !enabled || !synth ? NO_SPEECH : pictures ? FIXED_PAGES : null;
 
   // Everything below runs from speech and engine events, so it reads refs.
   const s = useRef({
@@ -575,7 +579,7 @@ export function useReadAloud({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, getView]);
 
-  useEffect(() => () => synth?.cancel(), []);
+  useEffect(() => () => { if (enabled) synth?.cancel(); }, [enabled]);
 
   return {
     unavailable,
