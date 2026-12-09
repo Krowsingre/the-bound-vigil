@@ -76,12 +76,12 @@ impl Library {
             // pinned as that one is.
             "SELECT b.id, MAX(COALESCE(b.last_opened_at, ''), COALESCE(m.last_opened_at, '')), b.added_at
              FROM books b JOIN local_files lf ON lf.book_id = b.id LEFT JOIN books m ON m.id = b.same_as
-             WHERE b.deleted_at IS NULL AND b.pinned_at IS NULL AND m.pinned_at IS NULL AND lf.path IS NOT NULL AND ({of_kind})"
+             WHERE b.deleted_at IS NULL AND b.id <> ?1 AND b.pinned_at IS NULL AND m.pinned_at IS NULL AND lf.path IS NOT NULL AND ({of_kind})"
         );
         let rows: Vec<(String, Option<String>, Option<String>)> = self
             .conn
             .prepare(&sql)?
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map([self.setting(crate::reader::BACKUP_BOOK)?.unwrap_or_default()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<rusqlite::Result<_>>()?;
         let cutoff = days.map(|d| chrono::Utc::now() - chrono::Duration::days(d.into()));
         for (book_id, last_opened, added) in rows {
@@ -141,6 +141,33 @@ mod tests {
         let copy = library.own_copy(id).unwrap().unwrap();
         let file = fs::File::options().write(true).open(copy).unwrap();
         file.set_modified(SystemTime::now() - Duration::from_secs(days * 86_400)).unwrap();
+    }
+
+    #[test]
+    fn backup_book_is_device_local_and_survives_all_download_cleanup() {
+        let (dir, mut library) = open_temp_library();
+        let backup = add(&mut library, dir.path(), "safe", "Carmilla");
+        let other = add(&mut library, dir.path(), "ordinary", "Dracula");
+        for id in [&backup, &other] {
+            in_cloud(&library, id);
+            age(&library, id, 45);
+            library.note_visit(id).unwrap();
+        }
+        assert_eq!(library.backup_book().unwrap(), None);
+        library.set_backup_book(Some(&backup)).unwrap();
+        assert_eq!(library.backup_book().unwrap().as_deref(), Some(backup.as_str()));
+        assert!(library.set_backup_book(Some("not-in-archive")).is_err());
+        assert!(library.remove_download(&backup).is_err());
+        library.conn.execute("UPDATE phone_visits SET fetched_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+        assert_eq!(library.drop_old_visits(14).unwrap(), 1);
+        assert!(library.book_file(&other).is_err());
+        assert!(library.set_backup_book(Some(&other)).is_err(), "cloud-only replacement fails");
+        assert_eq!(library.offload_inactive(None, &[ItemKind::Books], false).unwrap().count, 0);
+        assert_eq!(library.backup_book().unwrap().as_deref(), Some(backup.as_str()));
+        assert!(library.book_file(&backup).is_ok());
+        library.set_backup_book(None).unwrap();
+        assert_eq!(library.backup_book().unwrap(), None);
+        library.remove_download(&backup).unwrap();
     }
 
     #[test]

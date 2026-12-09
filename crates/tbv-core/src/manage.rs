@@ -534,6 +534,9 @@ impl Library {
     /// Removes the book's file from this device and keeps it in the library,
     /// to download again when it's next opened. Only when the cloud has it.
     pub fn remove_download(&self, book_id: &str) -> Result<()> {
+        if self.setting(crate::reader::BACKUP_BOOK)?.as_deref() == Some(book_id) {
+            return Err(Error::Unsuitable("This is your Backup Book. Clear or replace it from Archive before removing its download.".into()));
+        }
         if !self.file_in_cloud(book_id)? {
             return Err(Error::Unsuitable(
                 "This book's file isn't in the cloud yet, so this device's copy is the only one. Turn on Sync book files and sync first.".into(),

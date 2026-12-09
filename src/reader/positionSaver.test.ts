@@ -57,6 +57,30 @@ describe("positionSaver", () => {
     expect(saver.takeUnsent()).toBe(false);
   });
 
+  it("waits for a position already being written before allowing a private switch", async () => {
+    let complete!: () => void;
+    const saver = createPositionSaver(() => new Promise<void>((resolve) => { complete = resolve; }));
+    saver.note(at("a"));
+    const automatic = saver.flush();
+    const finished = vi.fn();
+    const handoff = saver.flush(true).then(finished);
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    complete();
+    expect(await automatic).toBe(true);
+    await handoff;
+    expect(finished).toHaveBeenCalledTimes(1);
+  });
+
+  it("can report a failed private switch save while preserving the spot to retry", async () => {
+    const save = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce(undefined);
+    const saver = createPositionSaver(save);
+    saver.note(at("a"));
+    await expect(saver.flush(true)).rejects.toThrow("busy");
+    expect(await saver.flush()).toBe(true);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps a place that couldn't be written, for the next try", async () => {
     let fail = true;
     const save = vi.fn(() => (fail ? Promise.reject(new Error("busy")) : Promise.resolve()));

@@ -1,5 +1,7 @@
 import {
+  createContext,
   forwardRef,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -47,6 +49,9 @@ export const itemMenus = new WeakMap<Element, { label: string; items: () => Menu
  * scrolling row never cuts it off, and it opens upwards or inwards when there
  * isn't room below or to the side.
  */
+/** Menus rendered outside a pane must still follow that pane’s visibility. */
+export const MenusSuspended = createContext(false);
+
 export function Menu({
   trigger,
   label,
@@ -68,6 +73,7 @@ export function Menu({
   closeOnScroll?: boolean;
   searchLabel?: string;
 }) {
+  const suspended = useContext(MenusSuspended);
   const [open, setOpen] = useState(false);
   /** Open in the menu window instead (see menuPopups). */
   const [floating, setFloating] = useState(false);
@@ -171,6 +177,13 @@ export function Menu({
   }, [open, section, closeOnScroll]);
 
   useEffect(() => {
+    if (!suspended) return;
+    setOpen(false);
+    setSection(null);
+    setQuery("");
+  }, [suspended]);
+
+  useEffect(() => {
     if (!open) setPlace({ visibility: "hidden" });
   }, [open]);
 
@@ -200,7 +213,7 @@ export function Menu({
       >
         {trigger}
       </button>
-      {open &&
+      {open && !suspended &&
         createPortal(
           <MenuList
             ref={menu}

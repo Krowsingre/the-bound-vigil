@@ -441,7 +441,7 @@ async fn dispatch(app: &AppHandle, command: &str, a: Value) -> Result<Answer, St
         "collections_for_book" => answer(collections_for_book(s(), arg(&a, "bookId")?).await),
         "book_details" => answer(book_details(s(), arg(&a, "bookId")?).await),
         "open_book" => answer(open_book(s(), arg(&a, "bookId")?).await),
-        "read_book_file" => book_bytes(s(), arg(&a, "bookId")?).await.map(Answer::Bytes),
+        "read_book_file" => book_bytes(s(), arg(&a, "bookId")?, false).await.map(Answer::Bytes),
         "book_text" => answer(book_text(s(), arg(&a, "bookId")?).await),
         "save_position" => answer(save_position(s(), arg(&a, "bookId")?, arg(&a, "locator")?).await),
         "get_annotations" => answer(get_annotations(s(), arg(&a, "bookId")?).await),

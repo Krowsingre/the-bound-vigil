@@ -9,6 +9,24 @@
   background: var(--bg);
 }
 
+/* Replace just this pane with an opaque, neutral surface during the private
+   handoff. Keep the book mounted so a failed save doesn't reset its position. */
+.reader.is-backup-masked {
+  isolation: isolate;
+  background: #202124;
+}
+.reader.is-backup-masked > :not(.reader-backup-veil),
+.reader.is-backup-masked > :not(.reader-backup-veil) * {
+  visibility: hidden !important;
+}
+.reader-backup-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2147483647;
+  visibility: visible;
+  background: #202124;
+}
+
 /* Title bar */
 .reader-top {
   display: flex;
@@ -2270,6 +2288,17 @@
   font: 500 14px var(--font-sans);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+}
+
+.listen-bar-mobile-narration {
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.listen-bar-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
 }
 
 @media (prefers-reduced-motion: reduce) {

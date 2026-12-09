@@ -10,12 +10,14 @@ export const SectionFold = createContext<{ open: boolean; toggle: () => void } |
 export function Section({
   title,
   onViewAll,
+  titleAction,
   action,
   className = "",
   children,
 }: {
   title: string;
   onViewAll?: () => void;
+  titleAction?: { label: string; onClick: () => void; disabled?: boolean };
   /** Something else in the heading's row, such as a choice of period. */
   action?: ReactNode;
   className?: string;
@@ -35,7 +37,9 @@ export function Section({
           </button>
         ) : (
           <h2 id={id} className="section-title">
-            {title}
+            {titleAction ? (
+              <button type="button" className="section-title-action" aria-label={titleAction.label} title={titleAction.label} onClick={titleAction.onClick} disabled={titleAction.disabled}>{title}</button>
+            ) : title}
           </h2>
         )}
         {action}

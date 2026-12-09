@@ -60,6 +60,7 @@ function useCoverSize() {
 const items = (n: number) => `${n.toLocaleString()} ${n === 1 ? "item" : "items"}`;
 
 export function CompendiumRow({
+  fixedSlots = false,
   refreshKey,
   onOpenCollection,
   onOpenCompendium,
@@ -67,6 +68,7 @@ export function CompendiumRow({
   onViewAll,
 }: {
   refreshKey: number;
+  fixedSlots?: boolean;
   onOpenCollection: (id: string) => void;
   onOpenCompendium: (kind: SmartKind) => void;
   /** Opens another device's compendium. */
@@ -169,11 +171,11 @@ export function CompendiumRow({
 
   return (
     <Section title="Compendium" className="compendium-row" onViewAll={onViewAll}>
-      {overview && cards.length === 0 ? (
+      {!fixedSlots && overview && cards.length === 0 ? (
         <EmptyNote>Collections you make in the Compendium will show here.</EmptyNote>
       ) : (
         // Shaped and named like the book covers in the rows beside it, five at most (embre, 4 December).
-        <ul className="shelf compendium-shelf" style={beside ? { gridTemplateColumns: `repeat(${SHOWN}, ${beside.width}px)`, columnGap: beside.gap } : undefined}>
+        <ul className="shelf compendium-shelf" style={!fixedSlots && beside ? { gridTemplateColumns: `repeat(${SHOWN}, ${beside.width}px)`, columnGap: beside.gap } : undefined}>
           {cards.slice(0, SHOWN).map((c) => (
             <li key={c.key} {...holdForMenu(c.name, c.menu)}>
               <button type="button" className="shelf-book compendium-book" onClick={c.open} title={c.name}>
@@ -187,6 +189,9 @@ export function CompendiumRow({
                 <span className="book-author">{items(c.count)}</span>
               </button>
             </li>
+          ))}
+          {fixedSlots && Array.from({ length: SHOWN - Math.min(SHOWN, cards.length) }, (_, index) => (
+            <li key={`empty-${index}`} className="compendium-slot-empty" aria-hidden="true"><span className="cover" /></li>
           ))}
         </ul>
       )}

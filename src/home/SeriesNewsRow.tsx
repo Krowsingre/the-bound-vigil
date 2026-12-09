@@ -86,7 +86,7 @@ export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void, onExis
   return items;
 }
 
-export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (name: string) => void; onViewAll?: () => void }) {
+export function SeriesNewsRow({ onOpenSeries, onViewAll, limit }: { limit?: number; onOpenSeries?: (name: string) => void; onViewAll?: () => void }) {
   const narrow = useNarrow();
   const toast = useToast();
   const { shown } = useLiveSeriesNews();
@@ -94,7 +94,7 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
   const seeExisting = (book: SeriesNews, action: ExistingBookAction) => setExisting({ book, action });
   // The computer's row scrolls sideways; the arrows move it a screen at a time (embre, 3 December).
   const { row, ends, measure, page } = useSideScroll([shown.length, narrow]);
-  if (!shown.length && !existing) return null;
+  if (!shown.length && !existing && !limit) return null;
   const open = (series: string) => onOpenSeries?.(series);
   const bookCard = (book: SeriesNews, caption: string) => (
     // Right-click, or a held finger on a phone (embre, 3 December), opens its menu.
@@ -112,15 +112,16 @@ export function SeriesNewsRow({ onOpenSeries, onViewAll }: { onOpenSeries?: (nam
       className="series-news"
       onViewAll={onViewAll}
       action={
-        !narrow ? <ScrollArrows ends={ends} page={page} /> : undefined
+        !narrow && !limit ? <ScrollArrows ends={ends} page={page} /> : undefined
       }
     >
-      {narrow ? (
+      {!shown.length ? <p className="empty-note">No missing books right now.</p> : narrow ? (
         <ul className="shelf">{shown.slice(0, 12).map((book) => bookCard(book, [book.series, bookNumber(book)].filter(Boolean).join(", ")))}</ul>
       ) : (
         // One row that never wraps, holding every series and book; it scrolls sideways (home.css).
-        <ul ref={row} className="shelf series-news-row" onScroll={measure}>
+        <ul ref={limit ? undefined : row} className={limit ? "shelf" : "shelf series-news-row"} onScroll={limit ? undefined : measure}>
           {groupNews(shown)
+            .slice(0, limit)
             .map(({ series, books }) =>
               books.length === 1 ? (
                 bookCard(books[0], [series, bookNumber(books[0])].filter(Boolean).join(", "))

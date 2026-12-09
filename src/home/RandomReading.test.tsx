@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { BookPreview, LibraryQuery } from "../api/types";
-import { RandomReading, drawArchiveBook } from "./RandomReading";
+import { RandomReading, drawDesktopBooks, drawArchiveBook } from "./RandomReading";
 
 const getLibrary = vi.hoisted(() => vi.fn());
 vi.mock("../api", () => ({ api: { getLibrary } }));
@@ -45,4 +45,16 @@ test("a route remount keeps the same book; Pick another changes it", async () =>
   } finally {
     random.mockRestore();
   }
+});
+
+test("desktop deals up to five different books and avoids the previous hand where possible", async () => {
+  const dozen = Array.from({ length: 12 }, (_, index) => book(`Book ${index}`));
+  const first = await drawDesktopBooks(pages(dozen), [], () => 0);
+  expect(first.map(({ book }) => book)).toEqual(dozen.slice(0, 5));
+  const next = await drawDesktopBooks(pages(dozen), first, () => 0);
+  expect(next.map(({ book }) => book)).toEqual(dozen.slice(5, 10));
+  const small = await drawDesktopBooks(pages(dozen.slice(0, 6)), first, () => 0);
+  expect(new Set(small.map(({ book }) => book.id)).size).toBe(5);
+  expect(small[0].book).toBe(dozen[5]);
+  expect(await drawDesktopBooks(pages([]), [], () => 0)).toEqual([]);
 });

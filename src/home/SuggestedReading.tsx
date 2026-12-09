@@ -181,7 +181,9 @@ export function SuggestedReading({
   readAuthors,
   actions,
   onNavigate,
+  limit = SHOWN,
 }: {
+  limit?: number;
   shelves: BookPreview[];
   readAuthors: string[];
   actions: BookActions;
@@ -307,12 +309,12 @@ export function SuggestedReading({
   };
 
   return (
-    <Section title="Suggested reading" className="suggested" onViewAll={list.length > Math.min(SHOWN, onSanctum.length) ? () => setAll(true) : undefined}>
+    <Section title="Suggested reading" className="suggested" onViewAll={list.length > Math.min(limit, onSanctum.length) ? () => setAll(true) : undefined}>
       {!skip ? null : onSanctum.length === 0 ? (
         <EmptyNote>{list.length ? "Nothing new to suggest right now." : "Books you might like to read next will appear here."}</EmptyNote>
       ) : (
         <ul className="shelf">
-          {onSanctum.slice(0, SHOWN).map((s) => (
+          {onSanctum.slice(0, limit).map((s) => (
             <SuggestionCard key={s.key} s={s} onOpen={() => open(s)} menu={menu(s)} />
           ))}
         </ul>

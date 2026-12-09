@@ -954,18 +954,20 @@ async fn reader_book(state: State<'_, AppLibrary>, book_id: String) -> CommandRe
 async fn read_book_file(
     state: State<'_, AppLibrary>,
     book_id: String,
+    offline_only: Option<bool>,
 ) -> CommandResult<tauri::ipc::Response> {
-    Ok(tauri::ipc::Response::new(book_bytes(state, book_id).await?))
+    Ok(tauri::ipc::Response::new(book_bytes(state, book_id, offline_only.unwrap_or(false)).await?))
 }
 
 /// A book's bytes, fetched from the cloud first if it's only there.
-async fn book_bytes(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<Vec<u8>> {
+async fn book_bytes(state: State<'_, AppLibrary>, book_id: String, offline_only: bool) -> CommandResult<Vec<u8>> {
     let library = state.0.clone();
     let shared = state.0.clone();
     let checked_id = book_id.clone();
     let id = book_id.clone();
     let path = match with_library(state, move |library| library.book_file(&id)).await {
         Ok(path) => path,
+        Err(error) if offline_only => return Err(error),
         // Only in the cloud (or gone from here): fetch it, then open it.
         Err(_) => tauri::async_runtime::spawn_blocking(move || {
             sync::download(&library, &book_id)?;
@@ -1042,6 +1044,16 @@ async fn save_annotation(
 #[tauri::command]
 async fn delete_annotation(state: State<'_, AppLibrary>, id: String) -> CommandResult<()> {
     with_library(state, move |library| library.delete_annotation(&id)).await
+}
+
+#[tauri::command]
+async fn backup_book(state: State<'_, AppLibrary>) -> CommandResult<Option<String>> {
+    with_page_reader(state, true, |library| library.backup_book()).await
+}
+
+#[tauri::command]
+async fn set_backup_book(state: State<'_, AppLibrary>, book_id: Option<String>) -> CommandResult<()> {
+    with_library(state, move |library| library.set_backup_book(book_id.as_deref())).await
 }
 
 #[tauri::command]
@@ -3264,6 +3276,8 @@ pub fn run() {
             get_annotations,
             save_annotation,
             delete_annotation,
+            backup_book,
+            set_backup_book,
             get_setting,
             set_setting,
             get_collections_overview,

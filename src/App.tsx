@@ -147,7 +147,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [kindleOpen, setKindleOpen] = useState(false);
   const [browserDraft, setBrowserDraft] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string } | null>(null);
+  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean } | null>(null);
   const [writingSection, setWritingSection] = useState<WritingSection>("notes");
   const [writingBook, setWritingBook] = useState<string | null>(null);
   // An open book beside its tools searches only itself (Scribe, 18 November).
@@ -595,6 +595,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
 
   const onHomeLoaded = useCallback((home: HomeViewModel) => setSync(home.sync), []);
   const openBook = useCallback((bookId: string, at?: string, fileId?: string) => setReading({ bookId, at, fileId }), []);
+  const switchToBackup = useCallback((from: string, bookId: string) => {
+    setReading((current) => current?.bookId === from ? { bookId, offlineBackup: true } : current);
+  }, []);
   const showCollection = useCallback((id: string) => {
     setOpenCollection({ kind: "collection", id });
     setRoute("collections");
@@ -841,7 +844,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const rail = workspaceSplit ? ` workspace-rail${onCloseSplit ? " workspace-right" : ""}` : "";
   if (reading) {
     const reader = <Reader key={`${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
-      fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook} />;
+      fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook}
+      offlineBackup={reading.offlineBackup} onSwitchToBackup={switchToBackup} />;
     return <>
       {workspaceSplit ? <div className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div></div> : reader}
       {workspaceSplit && <ContextMenuHost />}

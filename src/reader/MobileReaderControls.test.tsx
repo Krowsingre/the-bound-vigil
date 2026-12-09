@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { ListeningSheet, type NarrationPlace } from "./ListeningSheet";
+import { ListeningBar, ListeningDock, ListeningSheet, type NarrationPlace } from "./ListeningSheet";
 import { ReaderTopBar } from "./ReaderBars";
 import { DEFAULT_SETTINGS } from "./settings";
 import type { ReadAloud } from "./useReadAloud";
@@ -48,6 +48,9 @@ function ListeningExample({ docked, mobile, readAloud }: {
       onMode={() => {}} onClose={() => setOpen(false)} readAloud={readAloud} readAlong={readAlong}
       ebookId="test" narration={narration} settings={DEFAULT_SETTINGS} onSettings={() => {}}
       lang="en" timer={{ kind: "off" }} onTimer={() => {}} />}
+    <ListeningDock mobile={mobile} sheetOpen={open} onOpen={() => setOpen(true)}
+      title="Test book" readAloud={readAloud} readAlong={readAlong} narration={narration}
+      bookLeftMs={20_000} settings={DEFAULT_SETTINGS} timer={{ kind: "off" }} onTimer={() => {}} raised={false} />
   </div>;
 }
 
@@ -98,6 +101,40 @@ describe("mobile reader controls", () => {
     expect(screen.queryByRole("button", { name: "Close listening controls" })).not.toBeInTheDocument();
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog", { name: "Listening" })).not.toBeInTheDocument();
+  });
+
+  it("dismisses only the narration mini bar and reopens through the listening control", () => {
+    const ra = readingAloud();
+    render(<ListeningExample mobile readAloud={ra} />);
+    const mini = screen.getByRole("region", { name: "Listening" });
+    const back = within(mini).getByRole("button", { name: "Back 30 seconds" });
+    expect(back.querySelector("path")).toHaveAttribute("d", "M14.5 6.5 9 12l5.5 5.5");
+    fireEvent.click(back);
+    expect(ra.skipSentences).toHaveBeenLastCalledWith(-1, 4);
+    fireEvent.click(within(mini).getByRole("button", { name: "Hide narration mini bar" }));
+    expect(mini).not.toBeInTheDocument();
+    expect(ra.pause).not.toHaveBeenCalled();
+    expect(ra.stop).not.toHaveBeenCalled();
+    expect(ra.toggle).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show Listening" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Listening" }));
+    expect(dialog.getByRole("button", { name: "Pause" })).toBeVisible();
+    const rewind = dialog.getByRole("button", { name: "−30s" });
+    const forward = dialog.getByRole("button", { name: "+30s" });
+    expect(rewind.querySelector("path")).toHaveAttribute("d", "M14.5 6.5 9 12l5.5 5.5");
+    expect(forward.querySelector("path")).toHaveAttribute("d", "M9.5 6.5 15 12l-5.5 5.5");
+    fireEvent.click(forward);
+    expect(ra.skipSentences).toHaveBeenLastCalledWith(1, 4);
+    fireEvent.click(dialog.getByRole("button", { name: "Close listening controls" }));
+    expect(screen.getByRole("region", { name: "Listening" })).toBeVisible();
+  });
+
+  it.each([["narration", false], ["immersion", true]] as const)("does not add the mini close button to %s (mobile: %s)", (mode, mobile) => {
+    render(<ListeningBar mode={mode} mobile={mobile} title="Test book" left="2 min left"
+      playing rate="1×" onPlay={() => {}} onBack={() => {}} onOpen={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Hide narration mini bar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back 30 seconds" }).querySelector("path"))
+      .not.toHaveAttribute("d", "M14.5 6.5 9 12l5.5 5.5");
   });
 });
 

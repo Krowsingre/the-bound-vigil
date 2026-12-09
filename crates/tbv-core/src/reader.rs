@@ -53,7 +53,37 @@ fn annotation_from_row(r: &Row) -> rusqlite::Result<Annotation> {
     })
 }
 
+pub(crate) const BACKUP_BOOK: &str = "reader.backup_book";
+
 impl Library {
+    fn local_archive_book(&self, id: &str) -> Result<bool> {
+        let kind = crate::browse::kind_condition(ItemKind::Books);
+        let eligible: bool = self.conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM books b WHERE b.id = ?1
+                AND b.deleted_at IS NULL AND b.hidden_at IS NULL AND b.same_as IS NULL AND ({kind}))"),
+            [id], |r| r.get(0),
+        )?;
+        Ok(eligible && !self.adobe_locked_book(id)? && self.book_file(id).is_ok_and(|path| path.is_file()))
+    }
+
+    /// The designated book only if it can still be opened offline from Archive.
+    pub fn backup_book(&self) -> Result<Option<String>> {
+        let Some(id) = self.setting(BACKUP_BOOK)?.filter(|id| !id.is_empty()) else { return Ok(None) };
+        Ok(self.local_archive_book(&id)?.then_some(id))
+    }
+
+    /// Device-local, independent of Archive pinning and synced display preferences.
+    pub fn set_backup_book(&self, id: Option<&str>) -> Result<()> {
+        if let Some(id) = id {
+            if !self.local_archive_book(id)? {
+                return Err(Error::Unsuitable("Choose a downloaded book from Archive.".into()));
+            }
+            // It could have been downloaded only for a temporary visit.
+            self.keep_download(id, true)?;
+        }
+        self.set_setting(BACKUP_BOOK, id.unwrap_or_default())
+    }
+
     /// One book with its effective metadata, or `None` if it isn't in the library.
     pub fn book(&self, book_id: &str) -> Result<Option<BookPreview>> {
         let sql = format!("{BOOK_COLUMNS} {} AND b.id = ?1", book_from_with_drafts());

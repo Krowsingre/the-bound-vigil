@@ -155,8 +155,8 @@ export function Home({
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
   );
   const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
-  const recent = <RecentlyAdded books={home.recentlyAdded} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
-  const inProgress = !activityHidden && <InProgress books={home.inProgress} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
+  const recent = <RecentlyAdded books={narrow ? home.recentlyAdded : home.recentlyAdded.slice(0, 5)} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
+  const inProgress = !activityHidden && <InProgress books={narrow ? home.inProgress : home.inProgress.slice(0, 4)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const random = <RandomReading refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />;
   const sigils = <QuickLinks mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
 
@@ -168,26 +168,20 @@ export function Home({
         {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
         {activity}
         {goal && <div className="home-goal">{goal}</div>}
-        {recent}
-        {inProgress}
-        {sigils}
-        {/* Suggested reading, Random and Compendium fold as one row. */}
-        <SanctumFold id="suggested">
-          <SuggestedReading shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
-          {random}
-          <CompendiumRow refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
-        </SanctumFold>
-        {/* A stripe under Suggested reading and Compendium (embre, 2 December), split
-            with the watch news (embre, 3 December); either one alone takes it all.
-            It folds as one row too (embre, 4 December). */}
-        {(missingCount > 0 || comingCount > 0) && (
-          <SanctumFold id="news">
-            <div className="home-news-split">
-              {seriesNews}
-              <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
-            </div>
+        <div className={`sanctum-board${activityHidden ? " has-no-progress" : ""}`}>
+          {recent}
+          <SuggestedReading limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
+          <SanctumFold id="desktop-missing" inline>
+            <SeriesNewsRow limit={5} onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />
           </SanctumFold>
-        )}
+          <SanctumFold id="desktop-coming" inline>
+            <WatchNewsRow limit={5} onOpenLink={openLink} onViewAll={onOpenWatchNews} />
+          </SanctumFold>
+          {inProgress}
+          <RandomReading desktop refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />
+          <CompendiumRow fixedSlots refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
+          {sigils}
+        </div>
       </div>
     );
 
@@ -231,7 +225,7 @@ function foldsOpen(): Record<string, boolean> {
  * above it): the cards' own titles fold it, and the cards in the row fold and
  * open together. Open or closed is remembered on this device; closed at first.
  */
-function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
+function SanctumFold({ id, children, inline = false }: { id: string; children: ReactNode; inline?: boolean }) {
   const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);
   const toggle = () => {
     const next = !open;
@@ -244,7 +238,7 @@ function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
   };
   return (
     <SectionFold.Provider value={{ open, toggle }}>
-      <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>
+      {inline ? children : <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>}
     </SectionFold.Provider>
   );
 }

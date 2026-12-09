@@ -16,7 +16,7 @@ export interface PositionSaver {
   /** The page moved here. False when it's where it already was (nothing to save). */
   note(at: ReaderLocator): boolean;
   /** Writes the latest place, if it's new. True when something was written. */
-  flush(): Promise<boolean>;
+  flush(strict?: boolean): Promise<boolean>;
   /** Whether a place was written since this was last asked (then forgets it). */
   takeUnsent(): boolean;
   /** The chapter of the place waiting to be written, if any. */
@@ -27,6 +27,7 @@ export function createPositionSaver(save: (at: ReaderLocator) => Promise<unknown
   let pending: ReaderLocator | null = null;
   let saved: string | null = null;
   let unsent = false;
+  const writing = new Set<Promise<unknown>>();
   return {
     seed(at) {
       if (at?.cfi) saved = positionKey(at);
@@ -42,7 +43,9 @@ export function createPositionSaver(save: (at: ReaderLocator) => Promise<unknown
       pending = at;
       return true;
     },
-    async flush() {
+    async flush(strict = false) {
+      // A background timer may already be writing the place we are leaving.
+      if (strict) while (writing.size) await Promise.allSettled(writing);
       const at = pending;
       pending = null;
       if (!at) return false;
@@ -50,15 +53,20 @@ export function createPositionSaver(save: (at: ReaderLocator) => Promise<unknown
       if (key === saved) return false;
       const before = saved;
       saved = key;
+      const write = Promise.resolve().then(() => save(at));
+      writing.add(write);
       try {
-        await save(at);
+        await write;
         unsent = true;
         return true;
-      } catch {
+      } catch (error) {
         // Not written: tried again with the next move or on leaving.
         if (saved === key) saved = before;
         pending ??= at;
+        if (strict) throw error;
         return false;
+      } finally {
+        writing.delete(write);
       }
     },
     pendingChapter() {
