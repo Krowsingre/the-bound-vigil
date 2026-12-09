@@ -118,13 +118,16 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const drawingCovers = useRef(false);
   const wasRunning = useRef(false);
   const [libraryView, setLibraryView] = useState<LibraryView>(() => initialView("books"));
-  type SeriesPlace = { route: "library" | "audiobooks"; name: string; parentScroll: number; showAll?: boolean };
+  type SeriesPlace = { route: "library" | "documents" | "audiobooks"; name: string; parentScroll: number; showAll?: boolean; overrides?: Partial<LibraryView> };
   const [seriesPlace, setSeriesPlace] = useState<SeriesPlace | null>(null);
   const [unfilteredSeries, setUnfilteredSeries] = useState<SeriesPlace | null>(null);
   const [seriesScroll, setSeriesScroll] = useState<number | null>(null);
   const [seriesSearch, setSeriesSearch] = useState("");
   const [seriesPage, setSeriesPage] = useState(0);
+  const [rootRevision, setRootRevision] = useState(0);
+  const rootScroll = useRef({ library: 0, audiobooks: 0 });
   const openSeries = (destination: SeriesPlace["route"], name: string) => {
+    rememberRootScroll();
     setSeriesPlace({ route: destination, name, showAll: route !== destination, parentScroll: pageScroller()?.scrollTop ?? 0 });
     // A series starts with an empty search: the top bar searches only inside it (embre, 4 December).
     setSeriesSearch("");
@@ -148,6 +151,23 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [browserDraft, setBrowserDraft] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
   const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean } | null>(null);
+  // Each pane owns its genuine root scroll, separate from temporary visits.
+  const rememberRootScroll = (source?: EventTarget) => {
+    if (reading || seriesPlace || seriesScroll !== null || (route !== "library" && route !== "audiobooks")) return;
+    const content = pageScroller();
+    if (content && (!source || source === content)) rootScroll.current[route] = content.scrollTop;
+  };
+  const rememberRootNow = useRef(rememberRootScroll);
+  rememberRootNow.current = rememberRootScroll;
+  const exitReader = useRef<((enter: () => void) => void) | null>(null);
+  const enterAfterReader = useCallback((enter: () => void) => {
+    if (exitReader.current) exitReader.current(enter);
+    else enter();
+  }, []);
+  const leaveReaderFor = useCallback((enter: () => void) => enterAfterReader(() => {
+    setReading(null);
+    enter();
+  }), [enterAfterReader]);
   const [writingSection, setWritingSection] = useState<WritingSection>("notes");
   const [writingBook, setWritingBook] = useState<string | null>(null);
   // An open book beside its tools searches only itself (Scribe, 18 November).
@@ -177,6 +197,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setMenuOpen(false);
     setSeriesPlace(null);
     setSeriesScroll(null);
+    setDetails(null);
     // The sidebar's Collections always starts at the overview.
     if (r === "collections") setOpenCollection(null);
     // Sync & Accounts is a page inside Settings.
@@ -211,23 +232,25 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   };
   const sidebarPlaces = useRef(new Map<Route, SidebarPlace>());
   const section = navRouteOf(route === "book" ? details?.from ?? "library" : route);
-  const selectSidebar = (target: Route) => {
+  const selectSidebar = (target: Route) => enterAfterReader(() => {
+    const root = target === "home" || target === "library" || target === "audiobooks";
+    rememberRootScroll();
+    if (reading) closeBook();
     if (!routesFor({ web: isWeb, home: isHome, android: isAndroid }).some((route) => route === target)) {
       navigate(target);
       return;
     }
     const content = pageScroller();
     const same = target === section;
-    if (!same) {
+    if (!same && section !== "home" && section !== "library" && section !== "audiobooks") {
       sidebarPlaces.current.set(section, {
         route, details, series: seriesPlace, seriesSearch, seriesPage,
         scroll: content?.scrollTop ?? 0, collection: openCollection, kindle: kindleOpen,
         settings: settingsTab, activity: activitySide, writingSection, writingBook,
       });
     }
-    const place = same ? undefined : sidebarPlaces.current.get(target);
+    const place = same || root ? undefined : sidebarPlaces.current.get(target);
     setMenuOpen(false);
-    setReading(null);
     setDetails(place?.details ?? null);
     setSeriesPlace(place?.series ?? null);
     setSeriesSearch(place?.seriesSearch ?? "");
@@ -240,13 +263,19 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setWritingSection(place?.writingSection ?? "notes");
     setWritingBook(place?.writingBook ?? null);
     setRoute(place?.route ?? target);
-    if (target === "library" || target === "audiobooks") setSeriesScroll(place?.scroll ?? 0);
-    else if (same && content) content.scrollTop = 0;
+    if (target === "library" || target === "audiobooks") {
+      // Fold local disclosures but retain the user's root view and scroll.
+      setRootRevision((n) => n + 1);
+      setSeriesScroll(rootScroll.current[target]);
+    } else {
+      setSeriesScroll(null);
+      if (same && content) content.scrollTop = 0;
+    }
     if (same && target === "catalogs") {
       setBrowserDraft("");
       askBrowser({ start: true });
     }
-  };
+  });
   const sidebarAction = useRef(selectSidebar);
   sidebarAction.current = selectSidebar;
 
@@ -292,6 +321,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(
     () =>
       onShowBookDetails((bookId) => {
+        rememberRootNow.current();
         const from = routeNow.current;
         setDetails((d) => ({ bookId, from: from === "book" ? (d?.from ?? "library") : from }));
         setRoute("book");
@@ -315,13 +345,23 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(
     () =>
       onShowInLibrary((kind, change) => {
-        setSeriesPlace(null);
+        rememberRootNow.current();
+        const destination = kind === "books" ? "library" : kind;
         setSeriesScroll(null);
-        setSearchText("", kind === "audiobooks" ? "audiobooks" : "archive");
-        if (kind === "documents") changeDocumentsView(change);
-        else if (kind === "audiobooks") changeAudiobooksView(change);
-        else changeLibraryView(change);
-        setRoute(kind === "books" ? "library" : kind);
+        setDetails(null);
+        if (change.series?.length) {
+          // A series/album shortcut is a visit, not a saved filter change.
+          setSeriesPlace({ route: destination, name: change.series[0], overrides: change, showAll: true, parentScroll: pageScroller()?.scrollTop ?? 0 });
+          setSeriesSearch("");
+          setSeriesPage(0);
+        } else {
+          setSeriesPlace(null);
+          setSearchText("", kind === "audiobooks" ? "audiobooks" : "archive");
+          if (kind === "documents") changeDocumentsView(change);
+          else if (kind === "audiobooks") changeAudiobooksView(change);
+          else changeLibraryView(change);
+        }
+        setRoute(destination);
       }),
     [changeLibraryView, changeDocumentsView, changeAudiobooksView],
   );
@@ -379,21 +419,19 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, []);
 
   // Attune › Profile.
-  const openProfile = useCallback(() => {
-    setReading(null);
+  const openProfile = useCallback(() => leaveReaderFor(() => {
     setMenuOpen(false);
     setSettingsTab("profile");
     setSettingsJump("profile");
     setRoute("settings");
-  }, []);
+  }), [leaveReaderFor]);
 
   // Attune › Your plan, where nothing can be bought it isn't offered.
-  const openPlan = useCallback(() => {
-    setReading(null);
+  const openPlan = useCallback(() => leaveReaderFor(() => {
     setMenuOpen(false);
     setSettingsTab("plan");
     setRoute("settings");
-  }, []);
+  }), [leaveReaderFor]);
 
   // Imports run in the background, book by book; the Imports page follows them.
   useEffect(() => {
@@ -513,7 +551,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // App Back/Forward (Alt+Left/Right; Alt+Shift in Nexus), independent of webpage history.
   type Place = { route: Route; collection: CompendiumRef | null; details: typeof details; series: SeriesPlace | null };
   const { back, forward } = useNavigationHistory<Place>(
-    { route, collection: openCollection, details, series: seriesPlace },
+    { route, collection: route === "collections" ? openCollection : null, details: route === "book" ? details : null,
+      series: route === "book" || seriesPlace?.route === route ? seriesPlace : null },
     (place) => {
       if (seriesPlace && !place.series && seriesPlace.route === place.route) setSeriesScroll(seriesPlace.parentScroll);
       if (place.series !== seriesPlace) {
@@ -527,6 +566,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     },
     (a, b) => a.route === b.route && JSON.stringify(a.collection) === JSON.stringify(b.collection) &&
       a.details?.bookId === b.details?.bookId && a.details?.from === b.details?.from && a.series === b.series,
+    {
+      replace: (from, to) => from.route === "book" && to.route === "book" && from.details?.from === to.details?.from && from.series === to.series,
+      discard: (entry, from, to) => !!from.series && from.series !== to.series && entry.series === from.series,
+    },
   );
   const showingSeries = seriesPlace?.route === route ? seriesPlace : null;
   const showAllSeries = !!showingSeries && (showingSeries.showAll || unfilteredSeries === showingSeries);
@@ -538,35 +581,36 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
 
   useEffect(() => {
     if (!requestedRoute) return;
-    setReading(null);
-    navigate(requestedRoute);
     onRouteHandled?.();
-  }, [requestedRoute, onRouteHandled, navigate]);
+    leaveReaderFor(() => navigate(requestedRoute));
+  }, [requestedRoute, onRouteHandled, navigate, leaveReaderFor]);
   // A page asked for from a page with no way to Nexus of its own (a series' missing book).
   useEffect(() => {
     const open = (event: Event) => {
       const url = (event as CustomEvent<string>).detail;
       if (!url) return;
-      setReading(null);
-      navigate("catalogs");
-      openInDiscover(url);
+      leaveReaderFor(() => {
+        navigate("catalogs");
+        openInDiscover(url);
+      });
     };
     window.addEventListener(OPEN_IN_NEXUS, open);
     return () => window.removeEventListener(OPEN_IN_NEXUS, open);
-  }, [navigate]);
+  }, [navigate, leaveReaderFor]);
   useEffect(() => {
     const open = (event: Event) => {
-      setReading(null);
       const target = (event as CustomEvent<string>).detail;
-      if (target.startsWith("book:")) showBookDetails(target.slice(5));
-      else navigate(target as Route);
+      leaveReaderFor(() => {
+        if (target.startsWith("book:")) showBookDetails(target.slice(5));
+        else navigate(target as Route);
+      });
     };
     if (!workspaceFrame) return;
     window.addEventListener("tbv:workspace-navigate", open);
     return () => window.removeEventListener("tbv:workspace-navigate", open);
-  }, [navigate]);
+  }, [navigate, leaveReaderFor]);
   const seriesView = (base: LibraryView): LibraryView => showingSeries
-    ? { ...base, ...(showAllSeries ? { ...NO_FILTERS, tab: "all" as const } : {}), series: [showingSeries.name], sort: "series", reverse: false, seriesGrouping: "individual", page: seriesPage }
+    ? { ...base, ...(showAllSeries ? { ...NO_FILTERS, tab: "all" as const } : {}), ...showingSeries.overrides, series: [showingSeries.name], sort: "series", reverse: false, seriesGrouping: "individual", page: seriesPage }
     : base;
   useNavigationShortcuts({ back, forward, reading: !!reading, discover: route === "catalogs", webpage: navigateBrowserHistory });
 
@@ -594,7 +638,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, [toggleSidebar, importBooks, reading, navigate, togglePrivacy, workspaceSplit]);
 
   const onHomeLoaded = useCallback((home: HomeViewModel) => setSync(home.sync), []);
-  const openBook = useCallback((bookId: string, at?: string, fileId?: string) => setReading({ bookId, at, fileId }), []);
+  const openBook = useCallback((bookId: string, at?: string, fileId?: string) => {
+    rememberRootNow.current();
+    setReading({ bookId, at, fileId });
+  }, []);
   const switchToBackup = useCallback((from: string, bookId: string) => {
     setReading((current) => current?.bookId === from ? { bookId, offlineBackup: true } : current);
   }, []);
@@ -702,63 +749,50 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // that tab (Attune › Discover can turn this off; see pipReturn.ts).
   useEffect(() => {
     if (workspaceFrame) return;
-    const back = (event: Event) => {
+    const back = (event: Event) => enterAfterReader(() => {
       if (reading) closeBook();
       navigate("catalogs");
       showTabInDiscover((event as CustomEvent<string>).detail);
-    };
+    });
     window.addEventListener(PIP_RETURN, back);
     return () => window.removeEventListener(PIP_RETURN, back);
-  }, [reading, closeBook, navigate]);
+  }, [reading, closeBook, navigate, enterAfterReader]);
 
   // The reader's Translate, with no AI set up: Attunement at Reading.
   useEffect(() => {
-    const open = (event: Event) => {
-      setReading(null);
+    const open = (event: Event) => leaveReaderFor(() => {
       // After navigate, which opens Attunement at its first page.
       navigate("settings");
       setSettingsTab((event as CustomEvent<SettingsTab>).detail ?? "reading");
-    };
+    });
     window.addEventListener(OPEN_ATTUNEMENT, open);
     return () => window.removeEventListener(OPEN_ATTUNEMENT, open);
-  }, [navigate]);
+  }, [navigate, leaveReaderFor]);
 
   const shell = {
     sync,
     profile,
     onOpenProfile: openProfile,
     onOpenPlan: isApp || api.kind === "preview" ? openPlan : undefined,
-    onOpenPreferences: api.kind === "web" ? undefined : () => {
-      setReading(null);
-      navigate("settings");
-    },
+    onOpenPreferences: api.kind === "web" ? undefined : () => leaveReaderFor(() => navigate("settings")),
     onImportBooks: importBooks,
     onImportFolder: importFolder,
-    onOpenSyncSettings: () => {
-      setReading(null);
-      navigate("sync");
-    },
+    onOpenSyncSettings: () => leaveReaderFor(() => navigate("sync")),
     // The reader's Search (and Translate where Apple's isn't there): a new Discover tab.
-    onOpenWeb: (url: string) => {
+    onOpenWeb: (url: string) => enterAfterReader(() => {
       closeBook();
       navigate("catalogs");
       openInDiscover(url);
-    },
+    }),
     // The phone version syncs in the background with no activity page.
     onOpenActivity:
       api.kind === "web"
         ? undefined
-        : () => {
-            setReading(null);
-            navigate("activity");
-          },
+        : () => leaveReaderFor(() => navigate("activity")),
     onOpenPlaces:
       api.kind === "web"
         ? undefined
-        : () => {
-            setReading(null);
-            navigate("places");
-          },
+        : () => leaveReaderFor(() => navigate("places")),
   };
 
   // Phone swipes: left to the Archive, right opens the sidebar; a long pull
@@ -801,12 +835,14 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useSwipes(appRoot, pullHome, narrow && !workspaceSplit && menuOpen && !reading, { onLeft: closeMenu, overMenu: true });
 
   const leaveSeries = () => {
+    if (back()) return;
     if (seriesPlace) setSeriesScroll(seriesPlace.parentScroll);
     setSeriesPlace(null);
     setSeriesSearch("");
     setSeriesPage(0);
   };
   const closeDetails = () => {
+    if (back()) return;
     const destination = details?.from;
     setDetails(null);
     setRoute(destination && destination !== "book" ? destination : "library");
@@ -845,7 +881,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   if (reading) {
     const reader = <Reader key={`${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
       fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook}
-      offlineBackup={reading.offlineBackup} onSwitchToBackup={switchToBackup} />;
+      offlineBackup={reading.offlineBackup} onSwitchToBackup={switchToBackup} exitRequest={exitReader} />;
     return <>
       {workspaceSplit ? <div className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div></div> : reader}
       {workspaceSplit && <ContextMenuHost />}
@@ -940,7 +976,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           onOpenPreferences={shell.onOpenPreferences}
         />
         <div className="workspace-content">
-        {route !== "catalogs" && <main className="content">
+        {route !== "catalogs" && <main className="content" onScrollCapture={(event) => rememberRootScroll(event.target)}>
           {route === "home" ? (
             <Home
               refreshKey={refreshKey}
@@ -965,6 +1001,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
             />
           ) : route === "library" ? (
             <Library
+              key={rootRevision}
               switcher={archiveSwitch}
               view={seriesView(libraryView)}
               search={showingSeries ? seriesSearch : searchText}
@@ -985,11 +1022,14 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
             <Library
               kind="documents"
               switcher={archiveSwitch}
-              view={documentsView}
-              search={searchText}
+              view={seriesView(documentsView)}
+              search={showingSeries ? seriesSearch : searchText}
               refreshKey={refreshKey}
-              onChange={changeDocumentsView}
-              onClearSearch={() => changeSearch("")}
+              onChange={showingSeries ? (change) => setSeriesPage(change.page ?? 0) : changeDocumentsView}
+              onClearSearch={() => showingSeries ? setSeriesSearch("") : changeSearch("")}
+              seriesBack={showingSeries ? leaveSeries : undefined}
+              restoreScroll={seriesScroll}
+              onScrollRestored={() => setSeriesScroll(null)}
               onImportBooks={importBooks}
               onImportFolder={importFolder}
               onOpenBook={openBook}
@@ -1026,6 +1066,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
             />
           ) : route === "audiobooks" ? (
             <Audiobooks
+              key={rootRevision}
               view={seriesView(audiobooksView)}
               search={showingSeries ? seriesSearch : searchText}
               refreshKey={refreshKey}

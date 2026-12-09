@@ -183,6 +183,9 @@ pub struct Frame {
 pub struct BrowserPane {
     tab: String,
     frame: Frame,
+    #[cfg(desktop)]
+    #[serde(default, rename = "leftScrollbar")]
+    left_scrollbar: bool,
 }
 
 /// Something a tab did, for TBV's page.
@@ -579,6 +582,27 @@ mod view {
     /// Run first on every page: stands in for blocked trackers' answers, and
     /// lets parts of a page be removed (browser_stand_ins.js, browser_page_tools.js).
     const STAND_INS: &str = super::PAGE_SCRIPTS;
+    const LEFT_SCROLLBAR: &str = include_str!("browser_left_scrollbar.js");
+    static SCROLLBAR_PANE: Mutex<Option<String>> = Mutex::new(None);
+
+    fn place_scrollbar(view: &tauri::Webview, enabled: bool) {
+        // Failure must not prevent Nexus from showing its normal page.
+        let _ = view.eval(format!("({LEFT_SCROLLBAR})({enabled})"));
+    }
+
+    fn set_scrollbar_pane(app: &tauri::AppHandle, next: Option<String>) {
+        let previous = {
+            let Ok(mut pane) = SCROLLBAR_PANE.lock() else { return };
+            if *pane == next { return; }
+            std::mem::replace(&mut *pane, next.clone())
+        };
+        if let Some(view) = previous.and_then(|label| app.get_webview(&label)) {
+            place_scrollbar(&view, false);
+        }
+        if let Some(view) = next.and_then(|label| app.get_webview(&label)) {
+            place_scrollbar(&view, true);
+        }
+    }
 
     pub fn show(app: &tauri::AppHandle, tab: &str, url: Option<tauri::Url>, frame: Frame, protection: Option<Protection>, private: bool, background: bool) -> CommandResult<()> {
         if let Some(p) = protection {
@@ -631,8 +655,11 @@ mod view {
             // in the background when chosen, in embedded players too.
             .initialization_script_for_all_frames(super::all_frames_script())
             .on_page_load(move |page_view, payload| {
-                #[cfg(not(windows))]
-                let _ = &page_view;
+                if matches!(payload.event(), PageLoadEvent::Finished)
+                    && SCROLLBAR_PANE.lock().ok().is_some_and(|pane| pane.as_deref() == Some(page_view.label()))
+                {
+                    place_scrollbar(&page_view, true);
+                }
                 super::note(&page_tab, format!("page {} {}", if matches!(payload.event(), PageLoadEvent::Started) { "started" } else { "finished" }, payload.url()));
                 if matches!(payload.event(), PageLoadEvent::Started) {
                     set_site(&page_tab, payload.url());
@@ -753,6 +780,7 @@ mod view {
     }
 
     pub fn layout(app: &tauri::AppHandle, panes: &[super::BrowserPane], active: &str) -> CommandResult<()> {
+        set_scrollbar_pane(app, panes.iter().find(|pane| pane.left_scrollbar).map(|pane| label(&pane.tab)));
         if let Ok(mut front) = ACTIVE.lock() {
             *front = Some(active.to_string());
         }
@@ -771,6 +799,7 @@ mod view {
     }
 
     pub fn hide(app: &tauri::AppHandle) -> CommandResult<()> {
+        set_scrollbar_pane(app, None);
         for view in tabs(app) {
             view.hide().map_err(|e| e.to_string())?;
         }

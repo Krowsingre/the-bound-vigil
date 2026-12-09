@@ -1,3 +1,4 @@
+import { finishSplitTabReadiness, pendingSplitTabs, registerMainTabRecipient, registerSplitTabSource } from "./splitTabHandoff";
 import { TAB_WAITING, tabWaiting, WAITING, waiting } from "./discoverQueue";
 import { checkForPip, notePopped, whenStillOpen } from "./pipReturn";
 export { openInDiscover } from "./discoverQueue";
@@ -294,6 +295,7 @@ let openedThisRun = false;
  * page: coming back shows them as they were instead of loading them again. */
 const madeViews = new Set<string>();
 const releasingViews = new Set<string>();
+const transferredViews = new Set<string>();
 whenStillOpen((id) => madeViews.has(id) && !releasingViews.has(id));
 
 function releaseView(id: string) {
@@ -335,6 +337,13 @@ function startingTabs(): TabsState {
   const first = !openedThisRun;
   openedThisRun = true;
   startedFresh = false;
+  if (!workspaceFrame) {
+    const pending = pendingSplitTabs();
+    if (pending) {
+      pending.ready.forEach((id) => madeViews.add(id));
+      return pending.tabs;
+    }
+  }
   if (!(prefs.comeBack === "leave" || (prefs.comeBack === "close" && first))) return readTabs(home);
   startedFresh = true;
   // Pages kept from before (when the choice was still to keep them) would
@@ -494,6 +503,41 @@ export function Browser({
   }, []);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+  useLayoutEffect(() => {
+    if (companion || isIOS) return;
+    if (workspaceFrame) {
+      registerSplitTabSource({
+        owner: window.frameElement,
+        read: () => tabsRef.current,
+        ready: (id) => madeViews.has(id) && !releasingViews.has(id),
+        retiring: (id) => releasingViews.has(id),
+        settle: async () => {
+          if (!preparing.current.size) return true;
+          let timeout = 0;
+          try {
+            return await Promise.race([
+              Promise.allSettled([...preparing.current.values()]).then(() => true),
+              new Promise<boolean>((resolve) => { timeout = window.setTimeout(() => resolve(false), 750); }),
+            ]);
+          } finally { window.clearTimeout(timeout); }
+        },
+        detach: (ids) => ids.forEach((id) => {
+          transferredViews.add(id);
+          madeViews.delete(id);
+        }),
+      });
+      return;
+    }
+    finishSplitTabReadiness();
+    return registerMainTabRecipient({
+      read: () => tabsRef.current,
+      adopt: (next, ready) => {
+        ready.forEach((id) => madeViews.add(id));
+        tabsRef.current = next;
+        setTabs(next);
+      },
+    });
+  }, [companion]);
   const refit = useRef<() => void>(() => undefined);
   const heardAsk = useRef<(ask: BrowserAsk) => void>(() => undefined);
   /** A tab shortcut, pressed in TBV or (on Windows) while a page had the keyboard. */
@@ -554,7 +598,7 @@ export function Browser({
     if (eidolonNow()) closeEidolon();
   }, [active.id, pageOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => writeTabs(tabs), [tabs]);
+  useEffect(() => { writeTabs(tabs); }, [tabs]);
   useEffect(() => onClosedTabs(() => setClosedTabs(readClosedTabs())), []);
   // A tab that's gone (the oldest, past the most kept) has its page closed too.
   useEffect(() => {
@@ -604,11 +648,12 @@ export function Browser({
     if (made.current.has(id)) return;
     const task = new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       .then(() => {
-        if (mounted.current && tabsRef.current.tabs.some((tab) => tab.id === id)) {
+        if (!transferredViews.has(id) && mounted.current && tabsRef.current.tabs.some((tab) => tab.id === id)) {
           return api.browserShow(id, url, at, protectionOf(readBrowserPrefs()), privately, true);
         }
       })
       .then(() => {
+        if (transferredViews.has(id)) return;
         if (mounted.current && tabsRef.current.tabs.some((tab) => tab.id === id)) {
           made.current.add(id);
           fitZoom(id, url);

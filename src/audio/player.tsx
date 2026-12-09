@@ -4,17 +4,19 @@ import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt"
 // they were one long recording, and remembers where you are as you listen.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { api, isHome } from "../api";
+import { api, isHome, isIOS } from "../api";
 import type { AudioChapter, Audiobook } from "../api/types";
 import { useToast } from "../components/Toast";
 import { recordTime } from "../lib/recordTime";
 import { onBeforeQuit } from "../lib/beforeQuit";
 import { useAppSettings } from "../settings/appSettings";
 import { refreshWidgets } from "../widgets";
+import { NARRATION_STARTING, prepareAudiobookAudio } from "./iosNarration";
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const SAVE_EVERY_MS = 15_000;
 const PREFS_KEY = "tbv.player";
+const BOOK_MEDIA_ACTIONS = ["play", "pause", "seekbackward", "seekforward", "previoustrack", "nexttrack", "seekto"] as const;
 
 export interface PlayerState {
   book: Audiobook | null;
@@ -154,6 +156,27 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   const now = useRef(state);
   now.current = state;
   const part = useRef(-1);
+  const playbackTurn = useRef(0);
+  const ownsBrowserMedia = useRef(false);
+  const [narrationOwnsMedia, setNarrationOwnsMedia] = useState(false);
+  useEffect(() => {
+    if (!isIOS) return;
+    const relinquish = () => {
+      playbackTurn.current++;
+      audio?.pause();
+      setNarrationOwnsMedia(true);
+      const session = navigator.mediaSession;
+      if (!session || !ownsBrowserMedia.current) return;
+      ownsBrowserMedia.current = false;
+      try {
+        for (const action of BOOK_MEDIA_ACTIONS) session.setActionHandler(action, null);
+        session.metadata = null;
+        session.playbackState = "none";
+      } catch { /* native narration can still claim the audio session */ }
+    };
+    window.addEventListener(NARRATION_STARTING, relinquish);
+    return () => window.removeEventListener(NARRATION_STARTING, relinquish);
+  }, [audio]);
   const closedPlay = useRef(new Map<string, number>());
   /** A book put in the bar by a tap, not loaded to play yet. */
   const cued = useRef<string | null>(null);
@@ -188,13 +211,26 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
       let index = book.parts.findIndex((p) => clamped >= p.startMs && clamped < p.startMs + p.durationMs);
       if (index < 0) index = Math.max(0, book.parts.length - 1);
       const within = (clamped - (book.parts[index]?.startMs ?? 0)) / 1000;
+      const turn = isIOS ? ++playbackTurn.current : 0;
       update({ positionMs: clamped });
       const start = () => {
-        if (now.current.book?.book.id !== book.book.id || part.current !== index) return;
+        const current = () => now.current.book?.book.id === book.book.id && part.current === index && (!isIOS || playbackTurn.current === turn);
+        if (!current()) return;
         audio.currentTime = within;
         if (play) {
-          playInBackground();
-          void audio.play().catch(() => update({ playing: false }));
+          const playHere = () => {
+            if (!current()) return;
+            if (isIOS) setNarrationOwnsMedia(false);
+            playInBackground();
+            void audio.play().catch(() => update({ playing: false }));
+          };
+          if (isIOS) void prepareAudiobookAudio().then(playHere, () => {
+            if (current()) {
+              update({ playing: false, loading: false });
+              toast("Couldn't switch audio. Try Play again.");
+            }
+          });
+          else playHere();
         }
       };
       if (index !== part.current || !audio.src) {
@@ -454,10 +490,11 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   // Media keys and the system's now-playing controls.
   useEffect(() => {
     const session = typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
-    if (!session || !state.book) return;
+    if (!session || !state.book || narrationOwnsMedia) return;
     const b = state.book.book;
     try {
       const cover = b.coverPath ? api.coverUrl(b.coverPath) : "";
+      ownsBrowserMedia.current = true;
       session.metadata = new MediaMetadata({
         title: b.title,
         artist: b.authors.join(", "),
@@ -474,13 +511,13 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
     } catch {
       /* not every webview offers these */
     }
-  }, [state.book, toggle, skip, chapter, seek]);
+  }, [state.book, narrationOwnsMedia, toggle, skip, chapter, seek]);
 
   // The lock screen's progress bar, kept in step a few times a minute.
   const shownAt = useRef(0);
   useEffect(() => {
     const session = typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
-    if (!session?.setPositionState || !state.book || Date.now() - shownAt.current < 5000) return;
+    if (!session?.setPositionState || !state.book || narrationOwnsMedia || Date.now() - shownAt.current < 5000) return;
     shownAt.current = Date.now();
     const duration = state.book.durationMs / 1000;
     try {
@@ -488,12 +525,12 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
     } catch {
       /* not every browser takes these */
     }
-  }, [state.book, state.positionMs, state.rate]);
+  }, [state.book, state.positionMs, state.rate, narrationOwnsMedia]);
   useEffect(() => {
     const session = typeof navigator !== "undefined" ? navigator.mediaSession : undefined;
-    if (session && state.book) session.playbackState = state.playing ? "playing" : "paused";
+    if (session && state.book && !narrationOwnsMedia) session.playbackState = state.playing ? "playing" : "paused";
     shownAt.current = 0;
-  }, [state.book, state.playing]);
+  }, [state.book, state.playing, narrationOwnsMedia]);
 
   const player: Player = {
     ...state,
