@@ -2,6 +2,7 @@
 // This hook only supplies anchored sentences and displays native playback state.
 import { useEffect, useRef, useState } from "react";
 import type { View } from "../vendor/foliate-js/view.js";
+import { AUDIOBOOK_STARTING, claimNarrationAudio } from "../audio/iosNarration";
 import { pickVoice } from "./readAloud";
 import { stageNarration, type AnchoredSentence } from "./nativeReadAloud";
 import type { ListenTimer } from "./ListeningSheet";
@@ -152,7 +153,7 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
     return work;
   };
 
-  const stop = (closing = false, handoff = false) => {
+  const stop = (closing = false) => {
     const session = state.session;
     state.controller?.abort();
     state.controller = null;
@@ -171,13 +172,14 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
       // Wait behind a possibly in-flight start so a late bridge call cannot
       // resurrect a stopped or closed book.
       controls.current = controls.current.catch(() => undefined)
-        .then(() => request({ action: handoff ? "handoff" : "stop", session })).catch(() => undefined);
+        .then(() => request({ action: "stop", session })).catch(() => undefined);
     }
   };
 
   const play = () => {
     if (!opts.current.enabled || unavailable || state.status === "playing") return;
     if (state.status === "paused" && state.sent) {
+      claimNarrationAudio();
       set("playing");
       void sendControl("resume");
       return;
@@ -206,6 +208,7 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
       const work = controls.current.catch(() => undefined).then(async () => {
         if (state.session !== session) return;
         state.sent = true;
+        claimNarrationAudio();
         const result = await request({ action: "start", session, bookKey, queue, ...appearance(), ...timerArgs() });
         if (state.session === session) setPreparing(false);
         await apply(result, session, revision);
@@ -225,6 +228,24 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
     set("paused");
     void sendControl("pause");
   };
+
+  const yieldAudio = () => {
+    if (state.status === "stopped") return;
+    if (!state.sent) { stop(); return; }
+    set("paused");
+    void sendControl("handoff");
+  };
+
+  useEffect(() => {
+    if (!options.enabled) return;
+    // A late queue cannot steal playback from an audiobook started during setup.
+    const bookStarting = () => {
+      if (state.session && !state.sent) stop();
+    };
+    window.addEventListener(AUDIOBOOK_STARTING, bookStarting);
+    return () => window.removeEventListener(AUDIOBOOK_STARTING, bookStarting);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options.enabled]);
 
   useEffect(() => {
     if (!options.enabled) return;
@@ -290,7 +311,7 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
   const skipSentences = async (dir: 1 | -1, count: number) => { await sendControl("seek", { offset: dir * count }); };
   return {
     unavailable, status, preparing, error, voices, voice, play, pause, moveReader,
-    stop: () => stop(), yieldAudio: () => stop(false, true), toggle: () => state.status === "playing" ? pause() : play(),
+    stop: () => stop(), yieldAudio, toggle: () => state.status === "playing" ? pause() : play(),
     prevSentence: () => void skipSentences(-1, 1), nextSentence: () => void skipSentences(1, 1),
     skipSentences,
   };

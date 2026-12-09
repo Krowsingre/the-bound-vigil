@@ -22,7 +22,9 @@ export function workspaceOffset() {
 
 export function placeWorkspaceBrowser(panes: BrowserPane[], active: string) {
   if (workspaceFrame && (!window.frameElement?.isConnected || window.frameElement.hasAttribute("data-tbv-closing"))) return Promise.resolve();
-  return queuePlacement(workspaceFrame ? 1 : 0, active ? { panes, active } : undefined);
+  const leftScrollbar = workspaceFrame && !!window.frameElement?.closest(".tbv-workspace-secondary.has-rail-close");
+  const positioned = leftScrollbar ? panes.map((pane) => ({ ...pane, leftScrollbar: true })) : panes;
+  return queuePlacement(workspaceFrame ? 1 : 0, active ? { panes: positioned, active } : undefined);
 }
 
 export function clearWorkspaceBrowser(secondaryOnly: boolean) {

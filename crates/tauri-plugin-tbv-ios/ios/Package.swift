@@ -29,6 +29,7 @@ let package = Package(
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),
                 .linkedFramework("Foundation"),
+                .linkedFramework("MediaPlayer"),
             ]),
     ]
 )

@@ -27,15 +27,16 @@ export function createPositionSaver(save: (at: ReaderLocator) => Promise<unknown
   let pending: ReaderLocator | null = null;
   let saved: string | null = null;
   let unsent = false;
-  const writing = new Set<Promise<unknown>>();
+  let writing: Promise<unknown> | null = null;
+  let writingKey: string | null = null;
   return {
     seed(at) {
       if (at?.cfi) saved = positionKey(at);
     },
     note(at) {
       const key = positionKey(at);
-      if (key === saved) {
-        // Back where it was saved: nothing waiting needs writing.
+      if (key === (writingKey ?? saved)) {
+        // Back to the newest write (including one still in flight).
         pending = null;
         return false;
       }
@@ -44,29 +45,29 @@ export function createPositionSaver(save: (at: ReaderLocator) => Promise<unknown
       return true;
     },
     async flush(strict = false) {
-      // A background timer may already be writing the place we are leaving.
-      if (strict) while (writing.size) await Promise.allSettled(writing);
+      // Serialize even ordinary timer writes. Otherwise an older local
+      // write can finish after the newer one, including just before exit.
+      while (writing) await writing.catch(() => undefined);
       const at = pending;
       pending = null;
       if (!at) return false;
       const key = positionKey(at);
       if (key === saved) return false;
-      const before = saved;
-      saved = key;
-      const write = Promise.resolve().then(() => save(at));
-      writing.add(write);
+      writingKey = key;
+      writing = Promise.resolve().then(() => save(at));
       try {
-        await write;
+        await writing;
+        saved = key;
         unsent = true;
         return true;
       } catch (error) {
         // Not written: tried again with the next move or on leaving.
-        if (saved === key) saved = before;
         pending ??= at;
         if (strict) throw error;
         return false;
       } finally {
-        writing.delete(write);
+        writing = null;
+        writingKey = null;
       }
     },
     pendingChapter() {

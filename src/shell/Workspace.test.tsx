@@ -1,3 +1,6 @@
+import { ToastProvider } from "../components/Toast";
+import { finishSplitTabReadiness, registerSplitTabSource } from "../browse/splitTabHandoff";
+import { readTabs } from "../browse/browserTabs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Workspace } from "./Workspace";
 import { workspaceHost } from "./workspaceFrame";
@@ -38,6 +41,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete workspaceHost.tbvWorkspace;
+  finishSplitTabReadiness();
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -81,4 +86,23 @@ test("iPad split keeps its existing close row", () => {
   render(<Workspace />);
   fireEvent.click(screen.getByRole("button", { name: "Open other pane" }));
   expect(screen.getByRole("button", { name: "Close split" })).toBeTruthy();
+});
+
+test("Close split moves Nexus tabs in the background and offers to open Nexus", async () => {
+  const host = render(<ToastProvider><Workspace /></ToastProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Open other pane" }));
+  const pane = screen.getByTitle("Secondary TBV pane");
+  const detach = vi.fn();
+  registerSplitTabSource({
+    owner: pane,
+    read: () => ({ active: "live", tabs: [{ id: "live", url: "https://example.test/read", title: "Keep me" }] }),
+    ready: () => true, retiring: () => false, settle: async () => true, detach,
+  });
+  setStacked(true);
+  fireEvent.click(screen.getByRole("button", { name: "Close split" }));
+  await waitFor(() => expect(host.queryByTitle("Secondary TBV pane")).toBeNull());
+  expect(readTabs("tbv:start", false).tabs.some((tab) => tab.id === "live")).toBe(true);
+  expect(detach).toHaveBeenCalledWith(new Set(["live"]));
+  expect(screen.getByText("Moved 1 tab to Nexus.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open Nexus" })).toBeInTheDocument();
 });

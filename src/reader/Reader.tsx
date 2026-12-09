@@ -1,5 +1,6 @@
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
 import { EndOfBook } from "./EndOfBook";
+import { prepareReaderExit } from "./prepareReaderExit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
@@ -157,6 +158,7 @@ export function Reader({
   compact = false,
   shell,
   onClose,
+  exitRequest,
   offlineBackup,
   onSwitchToBackup,
 }: {
@@ -168,10 +170,19 @@ export function Reader({
   compact?: boolean;
   shell: ReaderShellProps;
   onClose: () => void;
+  /** Assigns the same saved exit for a direct destination in this pane. */
+  exitRequest?: { current: ((enter: () => void) => void) | null };
   offlineBackup?: boolean;
   onSwitchToBackup?: (from: string, bookId: string) => void;
 }) {
   const toast = useToast();
+  const leaving = useRef(false);
+  const [exitSaving, setExitSaving] = useState(false);
+  const exitAlive = useRef(true);
+  useLayoutEffect(() => {
+    exitAlive.current = true;
+    return () => { exitAlive.current = false; };
+  }, []);
   const [info, setInfo] = useState<ReaderBook | null>(null);
   const [file, setFile] = useState<ReaderSource | null>(null);
   // The format of the file open now, when it isn't the book's own.
@@ -451,7 +462,7 @@ export function Reader({
           chapter: r.tocItem?.label?.trim() || undefined,
           format: fileFormat ?? undefined,
         });
-        if (!moved) return;
+        if (!moved || leaving.current) return;
         clearTimeout(timer.current);
         // Saved once it stops moving; while it keeps moving (auto-scroll,
         // a voice reading on), at least every half a minute.
@@ -895,15 +906,35 @@ export function Reader({
   /** The end panel stays up after "Mark as read" to ask about the download. */
   const [endOpen, setEndOpen] = useState(false);
   const finishedOnLeave = useRef<{ book: ReaderBook["book"]; status: ReadStatus } | null>(null);
-  const leave = useCallback(() => {
-    if (fullscreen) void setWindowFullscreen(false);
+  const requestLeave = useCallback((enter: () => void) => {
+    if (leaving.current) return;
+    leaving.current = true;
+    setExitSaving(true);
     reportPosition.current();
     const finished = finishedOnLeave.current;
-    void flush().then(() => {
-      onClose();
-      if (finished) offerFinishedDownloadRemoval(finished.book, finished.status);
-    });
-  }, [flush, onClose, fullscreen]);
+    void (async () => {
+      try {
+        await prepareReaderExit(() => flush(true), fullscreen ? () => setWindowFullscreen(false) : undefined);
+        if (!exitAlive.current) return;
+        enter();
+        if (finished) offerFinishedDownloadRemoval(finished.book, finished.status);
+      } catch {
+        if (exitAlive.current) {
+          leaving.current = false;
+          setExitSaving(false);
+          toast("Couldn't save your reading place. Try leaving again.");
+        }
+      }
+    })();
+  }, [flush, fullscreen, toast]);
+  const leave = useCallback(() => requestLeave(onClose), [requestLeave, onClose]);
+  useLayoutEffect(() => {
+    if (!exitRequest) return;
+    exitRequest.current = requestLeave;
+    return () => {
+      if (exitRequest.current === requestLeave) exitRequest.current = null;
+    };
+  }, [exitRequest, requestLeave]);
 
   const backupInFlight = useRef(false);
   const backupAlive = useRef(false);
@@ -967,7 +998,7 @@ export function Reader({
     let previous = performance.now();
     let remainder = 0;
     const tick = (now: number) => {
-      if (!document.hidden) {
+      if (!document.hidden && !leaving.current) {
         remainder += Math.min(50, Math.max(0, now - previous)) * settings.autoScrollSpeed * 0.004;
         const pixels = Math.floor(remainder);
         if (pixels) scrollByPixels(pixels);
@@ -986,7 +1017,7 @@ export function Reader({
   // Keyboard: the window's keys, plus keys pressed inside the book's pages.
   const onKeyRef = useRef<(e: KeyboardEvent, fromBook?: boolean) => void>(() => {});
   onKeyRef.current = (e, fromBook = false) => {
-    if (e.defaultPrevented || backupMasked) return;
+    if (e.defaultPrevented || backupMasked || leaving.current) return;
     if (!isMobile && onSwitchToBackup && api.backupBook && isBackupShortcut(e)) {
       if (!ownsBackupKey(readerRoot.current, e.target, fromBook)) return;
       e.preventDefault();
@@ -1057,15 +1088,15 @@ export function Reader({
 
   if (loadError) {
     return (
-      <div className={`reader reader-message${backupMasked ? " is-backup-masked" : ""}`} ref={readerRoot} inert={backupMasked} aria-hidden={backupMasked || undefined} style={backupMasked ? { visibility: "hidden" } : undefined}>
+      <div className={`reader reader-message${backupMasked ? " is-backup-masked" : ""}`} ref={readerRoot} inert={backupMasked || exitSaving} aria-hidden={backupMasked || undefined} style={backupMasked ? { visibility: "hidden" } : undefined}>
         {backupMasked && <div className="reader-backup-veil" aria-hidden="true" />}
-        <ReaderTopBarFallback onHome={onClose} />
+        <ReaderTopBarFallback onHome={leave} />
         <div className="reader-message-body">
           <Icon name="warning" size={28} />
           {/* A copy locked by Adobe says so (embre, 30 November). */}
           <h1>{loadError.startsWith(ADOBE_LOCKED) ? "Locked by Adobe" : "This book couldn't be opened"}</h1>
           <p>{loadError.startsWith(ADOBE_LOCKED) ? loadError.slice(ADOBE_LOCKED.length + 1).trim().replace(/^./, (c) => c.toUpperCase()) : loadError}</p>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
+          <button type="button" className="btn btn-primary" onClick={leave}>
             Back to Sanctum
           </button>
           {fileCheck ? (
@@ -1243,7 +1274,8 @@ export function Reader({
     <MenusSuspended.Provider value={backupMasked}>
     <div
       ref={readerRoot}
-      inert={backupMasked}
+      inert={backupMasked || exitSaving}
+      aria-busy={exitSaving || undefined}
       aria-hidden={backupMasked || undefined}
       className={`reader${backupMasked ? " is-backup-masked" : ""} theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}`}
       style={{ visibility: backupMasked ? "hidden" : undefined, ["--text-shift" as string]: `${textShift}px`, ["--fade" as string]: `${settings.fadeStrength}%`, ["--page-bg" as string]: colors.background, ["--page-text" as string]: colors.text, ["--page-muted" as string]: colors.muted }}

@@ -1019,6 +1019,18 @@
 .tbv-workspaces .split-divider.is-horizontal::before { width: 100%; height: 2px; }
 .tbv-workspace-frame .window-controls { display: none; }
 
+/* Move only the known vertical page scrollers in the desktop right pane.
+   Restore TBV's normal direction on their content, not on Reader documents
+   or the external sites loaded in the native Nexus webview. */
+.workspace-right > .main > .workspace-content > .content,
+.workspace-right .side-filtered > .side-filtered-main {
+  direction: rtl;
+}
+.workspace-right > .main > .workspace-content > .content > *,
+.workspace-right .side-filtered > .side-filtered-main > * {
+  direction: ltr;
+}
+
 /* Where a page puts its own things in the header (Scribe's open book). */
 .header-slot {
   display: contents;

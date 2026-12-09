@@ -72,6 +72,25 @@ describe("positionSaver", () => {
     expect(finished).toHaveBeenCalledTimes(1);
   });
 
+  it("serializes timer writes so an older completion cannot overwrite the latest place", async () => {
+    let firstDone!: () => void;
+    const save = vi.fn().mockImplementationOnce(() => new Promise<void>((resolve) => { firstDone = resolve; }))
+      .mockResolvedValue(undefined);
+    const saver = createPositionSaver(save);
+    saver.note(at("first"));
+    const first = saver.flush();
+    await Promise.resolve();
+    saver.note(at("intermediate"));
+    const timer = saver.flush();
+    saver.note(at("latest"));
+    const exit = saver.flush(true);
+    await Promise.resolve();
+    expect(save).toHaveBeenCalledTimes(1);
+    firstDone();
+    await Promise.all([first, timer, exit]);
+    expect(save.mock.calls.map(([a]) => a.cfi)).toEqual(["first", "latest"]);
+  });
+
   it("can report a failed private switch save while preserving the spot to retry", async () => {
     const save = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("busy")).mockResolvedValueOnce(undefined);
     const saver = createPositionSaver(save);
