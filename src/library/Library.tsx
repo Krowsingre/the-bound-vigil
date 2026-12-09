@@ -5,9 +5,8 @@ import { counted, failedNote } from "../lib/counted";
 import { formatBytes } from "../settings/controls";
 import { filtersOn as searchOrFilterOn, kindOf, sameShelf } from "../lib/queryBooks";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
-import { tracked, wasStopped } from "./cloudDownloads";
 import type { BookPreview, CollectionPreview, ItemKind, LibraryPage } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { askAlbum, askEditDetails, askFetchManyDetails, showBookDetails } from "../details/openDetails";
@@ -52,7 +51,7 @@ export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string,
   return [
     bytes ? `Frees ${formatBytes(bytes)} on this device.` : "",
     "They stay in the cloud.",
-    plan.backupKept ? "Your Backup Book stays downloaded." : "",
+    plan.backupKept ? "One protected copy stays on this device." : "",
     plan.kept ? `${plan.kept.toLocaleString()} not in the cloud yet ${plan.kept === 1 ? "stays" : "stay"} here.` : "",
   ].filter(Boolean).join(" ");
 }
@@ -175,36 +174,6 @@ export function Library({
   };
   /** The search and filters everything was last chosen for. */
   const toast = useToast();
-  const [backupId, setBackupId] = useState<string | null>(null);
-  const backupAvailable = kind === "books" && !!api.setBackupBook && !!api.backupBook;
-  useEffect(() => {
-    if (!backupAvailable) return;
-    let current = true;
-    void api.backupBook!().then((id) => { if (current) setBackupId(id); }, () => undefined);
-    return () => { current = false; };
-  }, [backupAvailable]);
-  const choosingBackup = useRef(false);
-  const chooseBackup = useCallback((book: BookPreview | null) => {
-    if (choosingBackup.current || !api.setBackupBook) return;
-    choosingBackup.current = true;
-    void (async () => {
-      try {
-        if (book && book.availability !== "local") {
-          toast("Downloading your Backup Book…");
-          await tracked(book.id, api.downloadBook(book.id));
-        }
-        const id = book?.id ?? null;
-        await api.setBackupBook!(id);
-        setBackupId(id);
-        setReload((n) => n + 1);
-        toast(id ? "Backup Book set for this device." : "Backup Book cleared.");
-      } catch (error) {
-        if (!wasStopped(error)) toast("Couldn't set Backup Book. " + String(error));
-      } finally {
-        choosingBackup.current = false;
-      }
-    })();
-  }, [toast]);
   /**
    * Remove download counts only the books really downloaded here (and in the
    * cloud, so nothing is lost), and says the space it frees (embre, 1 December).
@@ -215,7 +184,7 @@ export function Library({
     const list = here.filter((book) => book.inCloud && book.id !== protectedId);
     if (!list.length) {
       setSeriesRemoval(null);
-      toast(here.some((book) => book.id === protectedId) ? "Your Backup Book stays downloaded." : here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
+      toast(here.some((book) => book.id === protectedId) ? "Protected copies stay on this device." : here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
       return;
     }
     const sizes = await (api.downloadSizes?.(list.map((b) => b.id)) ?? Promise.resolve({})).catch(() => ({}));
@@ -420,9 +389,8 @@ export function Library({
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
       editAround: (book: BookPreview) => editAround.current(book),
-      backupBook: backupAvailable ? { id: backupId, choose: chooseBackup } : undefined,
     }),
-    [toast, onOpenBook, backupAvailable, backupId, chooseBackup],
+    [toast, onOpenBook],
   );
 
   // On a computer the side filter and the Downloaded / Finished buttons are the

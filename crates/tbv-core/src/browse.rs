@@ -318,16 +318,17 @@ fn location_condition(location: Option<Location>) -> Option<&'static str> {
 }
 
 /// The books on a shelf, as a condition (None: every book).
-fn shelf_condition(shelf: Shelf) -> Option<&'static str> {
-    match shelf {
-        Shelf::All => None,
+fn shelf_condition(shelf: Shelf) -> Option<std::borrow::Cow<'static, str>> {
+    let condition = match shelf {
+        Shelf::All => return None,
         Shelf::Favorites => Some("b.favorite = 1"),
         Shelf::WantToRead => Some("b.want_to_read = 1"),
         Shelf::SendToDevice => Some("b.phone_wanted = 1"),
-        Shelf::InProgress => Some("b.status = 'in_progress'"),
+        Shelf::InProgress => return Some(format!("b.status = 'in_progress' AND {}", crate::reader::NOT_BACKUP_BOOK).into()),
         Shelf::Read => Some("b.status IN ('read', 'dropped')"),
         Shelf::Unread => Some("b.status = 'unread'"),
-    }
+    };
+    condition.map(Into::into)
 }
 
 impl Library {
@@ -339,7 +340,7 @@ impl Library {
         let mut search_rank: Option<String> = None;
 
         if let Some(condition) = shelf_condition(query.shelf) {
-            conditions.push(condition.into());
+            conditions.push(condition.into_owned());
         }
         for shelf in &query.exclude.shelves {
             if let Some(condition) = shelf_condition(*shelf) {

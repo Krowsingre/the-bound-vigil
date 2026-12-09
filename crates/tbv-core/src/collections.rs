@@ -147,7 +147,11 @@ impl Library {
                 };
                 // What's new shows each book once, not every copy of it.
                 let condition =
-                    if matches!(smart, SmartKind::RecentlyAdded) { format!("{condition} AND {}", crate::home::NEWEST_COPY_ALL) } else { condition.into() };
+                    match smart {
+                        SmartKind::RecentlyAdded => format!("{condition} AND {}", crate::home::NEWEST_COPY_ALL),
+                        SmartKind::InProgress => format!("{condition} AND {}", crate::reader::NOT_BACKUP_BOOK),
+                        _ => condition.into(),
+                    };
                 Members {
                     condition,
                     order: format!("{order}, {TITLE}"),

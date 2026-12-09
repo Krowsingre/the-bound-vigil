@@ -87,6 +87,7 @@ export const ReaderSearch = forwardRef<
         <SearchBox
           ref={inputRef}
           aria-label="Search in this book"
+          clearLabel="Clear"
           placeholder="Search in this book…"
           value={query}
           onValue={(value) => {

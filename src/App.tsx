@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
-import type { CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, SmartKind, SyncStatus } from "./api/types";
+import type { BookPreview, CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, ReaderLocator, SmartKind, SyncStatus } from "./api/types";
 import { isKindleList, KINDLE_CHANGED, KindleReviewDialog } from "./imports/KindleReview";
 import { ImportSeriesDialog, isArchive } from "./imports/ImportSeries";
 import { AddToCollectionHost } from "./collections/AddToCollection";
@@ -56,6 +56,7 @@ import { BookPlacesPage } from "./sync/BookPlaces";
 import { importSummary } from "./lib/importSummary";
 import { Library, PageSwitch } from "./library/Library";
 import { Reader } from "./reader/Reader";
+import { BACKUP_CHANGED, type BackupSwap } from "./reader/backupBook";
 import { initialView, NO_FILTERS, rememberView, type LibraryView } from "./library/libraryView";
 import { useAppSettings } from "./settings/appSettings";
 import { Settings } from "./settings/Settings";
@@ -151,8 +152,15 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [kindleOpen, setKindleOpen] = useState(false);
   const [browserDraft, setBrowserDraft] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean; returnToArchive: boolean; entryId: number } | null>(null);
+  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean; returningFromBackup?: boolean; returnLocator?: ReaderLocator; returnToArchive: boolean; entryId: number } | null>(null);
   const readerEntryId = useRef(0);
+  // Private, pane-local presentation state. Never persist or sync the association.
+  const [backupSwap, setBackupSwap] = useState<BackupSwap | null>(null);
+  useEffect(() => {
+    const changed = () => { setBackupSwap(null); refresh(); };
+    window.addEventListener(BACKUP_CHANGED, changed);
+    return () => window.removeEventListener(BACKUP_CHANGED, changed);
+  }, [refresh]);
   useArrowScroll(!reading && (route === "library" || route === "documents" || route === "audiobooks"));
   // Each pane owns its genuine root scroll, separate from temporary visits.
   const rememberRootScroll = (source?: EventTarget) => {
@@ -698,7 +706,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, [toggleSidebar, importBooks, reading, navigate, togglePrivacy, workspaceSplit]);
 
   const onHomeLoaded = useCallback((home: HomeViewModel) => setSync(home.sync), []);
-  const startReader = useCallback((entry: ReaderEntry, bookId: string, at?: string, fileId?: string) => {
+  const startReader = useCallback((entry: ReaderEntry, bookId: string, at?: string, fileId?: string, reopenBackup = false) => {
     const place = activePlace.current;
     const returnToArchive = readerReturn(entry, place.route, place.details?.from) === "archive";
     rememberRootNow.current();
@@ -707,18 +715,33 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     ++detailsRequest.current;
     enterAfterReader(() => {
       if (returnToArchive) originScroll.current = null;
-      setReading({ bookId, at, fileId, returnToArchive, entryId: ++readerEntryId.current });
+      setReading({ bookId, at, fileId, offlineBackup: reopenBackup, returnToArchive, entryId: ++readerEntryId.current });
     });
   }, [enterAfterReader]);
   const openBook = useCallback((bookId: string, at?: string, fileId?: string) => {
-    startReader("ordinary", bookId, at, fileId);
-  }, [startReader]);
+    // Reopening the substituted book keeps the private return target until it
+    // is used or the designation changes. Without a swap it opens normally.
+    startReader("ordinary", bookId, at, fileId, backupSwap?.backup.id === bookId);
+  }, [startReader, backupSwap]);
   const openReadAlong = useCallback((bookId: string) => startReader("read-along", bookId), [startReader]);
   const openNotePassage = useCallback((bookId: string, at: string) => startReader("note-passage", bookId, at), [startReader]);
-  const switchToBackup = useCallback((from: string, bookId: string) => {
-    setReading((current) => current?.bookId === from
-      ? { ...current, bookId, at: undefined, fileId: undefined, offlineBackup: true }
-      : current);
+  const switchToBackup = useCallback((from: string, backup: BookPreview | null, fileId?: string, returnLocator?: ReaderLocator) => {
+    const current = activePlace.current.reading;
+    if (!current || current.bookId !== from) return;
+    if (backup) {
+      setBackupSwap({ original: { bookId: from, fileId, returnLocator }, backup });
+      setReading({ ...current, bookId: backup.id, at: undefined, fileId: undefined, offlineBackup: true, returningFromBackup: false, returnLocator: undefined });
+    } else if (backupSwap && backupSwap.backup.id === from && current.offlineBackup) {
+      const original = backupSwap.original;
+      setBackupSwap(null);
+      // Don't bump the original's position in the list; the saved locator is
+      // already current and this isn't a new ordinary open.
+      setReading({ ...current, ...original, at: undefined, offlineBackup: false, returningFromBackup: true });
+    }
+  }, [backupSwap]);
+  const onBackupPosition = useCallback((bookId: string, progress: number | null) => {
+    setBackupSwap((swap) => !swap || swap.backup.id !== bookId ? swap
+      : { ...swap, backup: { ...swap.backup, totalProgression: progress } });
   }, []);
   const showCollection = useCallback((id: string) => {
     setOpenCollection({ kind: "collection", id });
@@ -969,7 +992,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   if (reading) {
     const reader = <Reader key={`${reading.entryId}/${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
       fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook}
-      offlineBackup={reading.offlineBackup} onSwitchToBackup={switchToBackup} exitRequest={exitReader} />;
+      offlineBackup={reading.offlineBackup} returningFromBackup={reading.returningFromBackup} returnLocator={reading.returnLocator}
+      canReturnFromBackup={!!reading.offlineBackup && backupSwap?.backup.id === reading.bookId}
+      onBackupPosition={onBackupPosition} onSwitchToBackup={switchToBackup} exitRequest={exitReader} />;
     readerOverlay = workspaceSplit
       ? <div key="reader" className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div><ContextMenuHost /></div>
       : <div key="reader" style={{ display: "contents" }}>{reader}</div>;
@@ -1079,6 +1104,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onImportFolder={importFolder}
               onLoaded={onHomeLoaded}
               onOpenBook={openBook}
+              backupSwap={backupSwap}
               onOpenCompendium={openCompendium}
               onOpenSeriesNews={openSeriesNews}
               onOpenRef={(ref) => {
@@ -1152,6 +1178,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onDiscover={navFor({ web: isWeb, home: isHome, android: isAndroid }).some((item) => item.route === "catalogs") ? () => navigate("catalogs") : undefined}
               onOpenBook={openBook}
               onChanged={refresh}
+              backupSwap={backupSwap}
               search={searchText}
             />
           ) : route === "audiobooks" ? (

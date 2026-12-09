@@ -2,6 +2,7 @@
 // Library and Management, built from the framework in attune.tsx to the approved pictures
 // in tbv-next/0.168 (mock3, library5). Phones keep their own pages for now.
 
+import { PrivateReaderShortcuts } from "./PrivateReaderShortcuts";
 import { TranslateSection } from "./AiSection";
 import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
@@ -337,6 +338,7 @@ export function DeskReading() {
           </AtRow>
         </AtRows>
       </AtSection>
+      <PrivateReaderShortcuts />
       <TranslateSection on={reader.wholeBookTranslate} onChange={(wholeBookTranslate) => change({ wholeBookTranslate })} />
     </AtPage>
   );

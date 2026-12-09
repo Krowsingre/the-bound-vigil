@@ -163,7 +163,7 @@ impl Library {
         // Home is for reading; audiobooks have their own page and Continue listening.
         let audio = crate::audio::AUDIO_FORMATS.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>().join(", ");
         let in_progress = self.books(
-            &format!("AND b.status = 'in_progress' AND b.format NOT IN ({audio}) ORDER BY b.last_opened_at IS NULL, b.last_opened_at DESC"),
+            &format!("AND b.status = 'in_progress' AND b.format NOT IN ({audio}) AND {} ORDER BY b.last_opened_at IS NULL, b.last_opened_at DESC", crate::reader::NOT_BACKUP_BOOK),
             IN_PROGRESS_LIMIT,
         )?;
         Ok(HomeViewModel {

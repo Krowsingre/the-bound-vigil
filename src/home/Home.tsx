@@ -28,6 +28,8 @@ import { useLiveSeriesNews } from "../library/seriesCheck";
 import { openInDiscover } from "../browse/discoverQueue";
 import { useAppSettings } from "../settings/appSettings";
 
+import { replaceBackupSlot, type BackupSwap } from "../reader/backupBook";
+
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; home: HomeViewModel };
 
 export function Home({
@@ -39,6 +41,7 @@ export function Home({
   onImportFolder,
   onLoaded,
   onOpenBook,
+  backupSwap,
   onOpenCompendium,
   onOpenSeriesNews,
   onOpenWatchNews,
@@ -52,6 +55,7 @@ export function Home({
   onImportFolder: () => void;
   onLoaded?: (home: HomeViewModel) => void;
   onOpenBook: (bookId: string) => void;
+  backupSwap?: BackupSwap | null;
   /** Opens one of the smart compendiums, for "View all". */
   onOpenCompendium: (kind: SmartKind) => void;
   /** The New in your series smart compendium. */
@@ -154,7 +158,7 @@ export function Home({
   );
   const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
   const recent = <RecentlyAdded books={home.recentlyAdded} limit={5} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
-  const inProgress = !activityHidden && <InProgress books={home.inProgress.slice(0, 4)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
+  const inProgress = !activityHidden && <InProgress books={replaceBackupSlot(home.inProgress, backupSwap).slice(0, narrow ? 4 : 3)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const hero = !activityHidden && <ResumeHero readingRoom subheading={!narrow} book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />;
   const sigils = <QuickLinks compact mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
   const discover = (

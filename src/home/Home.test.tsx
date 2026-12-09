@@ -68,10 +68,10 @@ const dracula: BookPreview = {
   genres: [],
 };
 
-function renderHome(onNavigate: (route: Route) => void = () => {}, onOpenWatchNews?: () => void) {
+function renderHome(onNavigate: (route: Route) => void = () => {}, onOpenWatchNews?: () => void, onOpenCompendium = vi.fn()) {
   return render(
     <ToastProvider>
-      <Home refreshKey={0} onNavigate={onNavigate} onOpenLibrary={() => {}} onImportBooks={() => {}} onImportFolder={() => {}} onOpenBook={() => {}} onOpenCompendium={() => {}} onOpenCollection={() => {}} onOpenWatchNews={onOpenWatchNews} />
+      <Home refreshKey={0} onNavigate={onNavigate} onOpenLibrary={() => {}} onImportBooks={() => {}} onImportFolder={() => {}} onOpenBook={() => {}} onOpenCompendium={onOpenCompendium} onOpenCollection={() => {}} onOpenWatchNews={onOpenWatchNews} />
     </ToastProvider>,
   );
 }
@@ -154,9 +154,10 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
   localStorage.setItem("tbv.series.news", JSON.stringify([missing]));
   localStorage.setItem("tbv.watch.news", JSON.stringify([next]));
   const reading = { ...dracula, status: "in_progress" as const, totalProgression: 0.42 };
+  const inProgress = Array.from({ length: 5 }, (_, i) => ({ ...reading, id: `sha256:mobile-${i}` as const }));
   getHome.mockResolvedValue({
-    ...emptyHome, resumeBook: reading, recentlyAdded: [dracula], inProgress: [reading],
-    libraryCounts: { total: 1, unread: 0, inProgress: 1, read: 0 },
+    ...emptyHome, resumeBook: reading, recentlyAdded: [dracula], inProgress,
+    libraryCounts: { total: 5, unread: 0, inProgress: 5, read: 0 },
   });
   getLibrary.mockResolvedValue({ books: [dracula], page: 0, total: 1 });
   getSigils.mockResolvedValue(["One", "Two", "Three"].map(title => ({ id: title, title, target: "page:library", icon: "", picture: "" })));
@@ -167,6 +168,7 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
     expect(screen.queryByRole("heading", { name: "Sanctum" })).not.toBeInTheDocument();
     expect(container.querySelector(".home-reading-room")?.firstElementChild).toHaveClass("hero--reading-room");
     expect(container.querySelector(".reading-room-progress")?.nextElementSibling).toHaveClass("reading-room-recent");
+    expect(container.querySelectorAll(".reading-room-progress .progress-row")).toHaveLength(4);
     const missingToggle = screen.getByRole("button", { name: "Missing from your library" });
     const activityToggle = screen.getByRole("button", { name: "Personal activity" });
     expect(missingToggle).toHaveAttribute("aria-expanded", "false");
@@ -202,14 +204,19 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
   }
 });
 
-test("desktop Sanctum shows four real progress rows and keeps the five-slot Sigils row in the title", async () => {
+test("desktop Sanctum shows three real progress rows and keeps the five-slot Sigils row in the title", async () => {
   const reading = Array.from({ length: 5 }, (_, i) => ({ ...dracula, id: `sha256:book-${i}` as const, title: `Book ${i}`, status: "in_progress" as const }));
   getHome.mockResolvedValue({ ...emptyHome, resumeBook: reading[0], recentlyAdded: reading, inProgress: reading,
     libraryCounts: { total: 5, unread: 0, inProgress: 5, read: 0 } });
   getSigils.mockResolvedValueOnce([{ id: "one", title: "First", target: "page:library", icon: "", picture: "" }]);
-  const { container } = renderHome();
+  const openCompendium = vi.fn();
+  const { container } = renderHome(undefined, undefined, openCompendium);
   expect(await screen.findByRole("heading", { name: "Sanctum" })).toBeInTheDocument();
-  expect(container.querySelectorAll(".progress-list > li")).toHaveLength(4);
+  const progress = screen.getByRole("region", { name: "In progress" });
+  expect(progress.querySelectorAll(".progress-list > li")).toHaveLength(3);
+  expect(within(progress).queryByText("Book 3")).not.toBeInTheDocument();
+  fireEvent.click(within(progress).getByRole("button", { name: "View all" }));
+  expect(openCompendium).toHaveBeenCalledWith("in_progress");
   expect(container.querySelectorAll(".rr-recent .shelf > li")).toHaveLength(5);
   const sigils = await screen.findByRole("region", { name: "Sigils" });
   expect(sigils.closest(".rr-heading")).not.toBeNull();

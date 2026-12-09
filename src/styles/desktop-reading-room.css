@@ -95,7 +95,6 @@
   position: relative;
   width: 100%;
   height: 100%;
-  min-height: 384px;
   isolation: isolate;
   overflow: hidden;
   border-radius: 10px;
@@ -214,7 +213,6 @@
 
 @container reading-room (max-width: 1050px) {
   .reading-room .rr-heading { min-height: 106px; }
-  .reading-room .rr-hero .hero { min-height: 324px; }
   .reading-room .rr-progress .progress-list > .progress-row { min-height: 69px; }
   .reading-room .rr-grid { row-gap: 24px; }
 }
@@ -224,11 +222,13 @@
   .reading-room .rr-goal { margin-left: 0; }
 }
 
-/* Keeping the reading/listening carousel must not crowd the resume title. */
+/* Reserve a footer for carousel controls so they don't obscure the artwork
+   when the hero follows the shorter three-row progress panel. */
+.reading-room .rr-hero .hero.is-turning { padding-bottom: 58px; }
 .reading-room .rr-hero .hero-turn {
   top: auto;
   bottom: 14px;
-  transform: none;
+  translate: none;
 }
 .reading-room .rr-hero .hero-turn-back { left: auto; right: 60px; }
 .reading-room .rr-hero .hero-turn-next { right: 18px; }
@@ -340,3 +340,7 @@
 .reading-room .rr-goal .reading-goal:has(.reading-goal-period) .reading-goal-name { display: inline; }
 .reading-room .rr-goal .reading-goal-label { color: var(--text); font-size: 14px !important; font-weight: 650 !important; }
 .reading-room .rr-goal .reading-goal-bar { width: clamp(35px, 4vw, 80px); }
+
+/* Fit the artwork inside the existing desktop slots, rather than filling the
+   slot by trimming wide, short or especially tall cover files. */
+.reading-room .rr-grid .cover > img { object-fit: contain; }
