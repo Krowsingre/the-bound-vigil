@@ -2,6 +2,7 @@
 // JavaScript under screen lock, but speech completion stays native.
 import AVFoundation
 import Foundation
+import MediaPlayer
 import Tauri
 import UIKit
 
@@ -42,6 +43,14 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   private var until: Double?
   private var endChapter: Int?
   private var ownsAudio = false
+  private var speechHeld = false
+  private let nowPlaying = MPNowPlayingInfoCenter.default()
+  private var remoteTargets: [(MPRemoteCommand, Any, Bool)] = []
+  private var remoteOwner: UUID?
+  // MediaPlayer may call off-main. Admission is atomic, then rechecked on main.
+  private let remoteLock = NSLock()
+  private var publishedRemoteOwner: UUID?
+  private enum RemoteCommand { case play, pause, toggle }
   private static let anchorKey = "tbv.narration.lastAnchor"
   private var recovery = UserDefaults.standard.dictionary(forKey: NativeReadAloud.anchorKey)
 
@@ -90,6 +99,11 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       }
       return
     }
+    if request.action == "yieldToAudiobook" {
+      yieldAudio()
+      invoke.resolve(snapshot)
+      return
+    }
     if request.action == "start" {
       guard let id = request.session, let key = request.bookKey, let items = request.queue, !items.isEmpty else {
         invoke.reject("No text was prepared for narration.")
@@ -108,9 +122,9 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     } else if request.session == session {
       switch request.action {
       case "pause": pause()
-      case "resume": if status == "paused" { startSpeaking() }
+      case "resume": resume()
       case "stop": stop(clearAnchor: true)
-      case "handoff": stop(clearAnchor: true, releaseAudio: false)
+      case "handoff": yieldAudio()
       case "seek":
         if status != "stopped", !queue.isEmpty {
           let playing = status == "playing"
@@ -158,6 +172,11 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     DispatchQueue.main.asyncAfter(deadline: .now() + max(0, (deadline / 1000) - Date().timeIntervalSince1970), execute: work)
   }
 
+  private func resume() {
+    guard status == "paused" else { return }
+    startSpeaking()
+  }
+
   private func startSpeaking() {
     guard queue.indices.contains(cursor),
           endChapter == nil || queue[cursor].section == endChapter,
@@ -166,22 +185,34 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       return
     }
     do {
-      if !ownsAudio {
-        try audio.setCategory(.playback, mode: .spokenAudio)
-        try audio.setActive(true)
-        ownsAudio = true
-      }
+      if !ownsAudio { try audio.setCategory(.playback, mode: .spokenAudio) }
+      // A paused session may have been suspended before iOS notified us.
+      if !ownsAudio || status == "paused" { try audio.setActive(true) }
+      ownsAudio = true
     } catch {
       self.error = "The iPhone couldn't start the narration audio session."
       stop(clearAnchor: false)
       return
     }
     status = "playing"
+    claimRemoteCommands()
+    publishNowPlaying()
+    if speechHeld {
+      speechHeld = false
+      // Continue the utterance if iOS did not discard its paused state.
+      if speech.continueSpeaking() {
+        feedSpeech()
+        return
+      }
+      cancelUtterance()
+    }
     nextToQueue = cursor
     feedSpeech()
   }
 
   private func feedSpeech() {
+    // didFinish can arrive after a pause, with no lookahead at a chapter edge.
+    guard status == "playing" else { return }
     while status == "playing" && pending.count < 2 && queue.indices.contains(nextToQueue) {
       let section = queue[nextToQueue].section
       if let endChapter = endChapter, section != endChapter { break }
@@ -209,11 +240,12 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func cancelUtterance() {
+    speechHeld = false
     pending.removeAll()
     speech.stopSpeaking(at: .immediate)
   }
 
-  private func stop(clearAnchor: Bool, releaseAudio: Bool = true) {
+  private func stop(clearAnchor: Bool) {
     cancelUtterance()
     timer?.cancel()
     timer = nil
@@ -221,36 +253,158 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
     endChapter = nil
     status = "stopped"
     queue = []
+    releaseRemoteCommands()
     if clearAnchor {
       recovery = nil
       UserDefaults.standard.removeObject(forKey: Self.anchorKey)
     }
     if ownsAudio {
       ownsAudio = false
-      if releaseAudio { try? audio.setActive(false, options: .notifyOthersOnDeactivation) }
+      try? audio.setActive(false, options: .notifyOthersOnDeactivation)
     }
   }
 
   private func pause() {
     guard status == "playing" else { return }
-    cancelUtterance()
     status = "paused"
-    if ownsAudio {
-      ownsAudio = false
-      try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+    speechHeld = speech.pauseSpeaking(at: .immediate)
+    if !speechHeld { cancelUtterance() }
+    // A deliberate pause stays resumable on the Lock Screen without audio.
+    if ownsNowPlaying { publishNowPlaying() }
+  }
+
+  private func yieldAudio() {
+    guard status != "stopped" else { return }
+    status = "paused"
+    cancelUtterance()
+    releaseRemoteCommands()
+    // Leave the shared AVAudioSession alone as the other playback takes over.
+    ownsAudio = false
+  }
+
+  private func claimRemoteCommands() {
+    guard remoteOwner == nil else { return }
+    let center = MPRemoteCommandCenter.shared()
+    let owner = UUID()
+    remoteOwner = owner
+    let commands: [(MPRemoteCommand, RemoteCommand)] = [
+      (center.playCommand, .play), (center.pauseCommand, .pause), (center.togglePlayPauseCommand, .toggle),
+    ]
+    remoteTargets = commands.map { (command, action) in
+      let wasEnabled = command.isEnabled
+      command.isEnabled = true
+      let token = command.addTarget { [weak self] _ in
+        guard let self = self else { return .noActionableNowPlayingItem }
+        if Thread.isMainThread { return self.handleRemote(action, owner: owner) }
+        guard self.currentPublishedRemoteOwner() == owner else { return .noActionableNowPlayingItem }
+        // Never block MediaPlayer waiting for main: publishing/removing
+        // a target can reenter it. Main revalidates accepted commands.
+        DispatchQueue.main.async { [weak self] in _ = self?.handleRemote(action, owner: owner) }
+        return .success
+      }
+      return (command, token, wasEnabled)
+    }
+  }
+
+  private func currentPublishedRemoteOwner() -> UUID? {
+    remoteLock.lock()
+    defer { remoteLock.unlock() }
+    return publishedRemoteOwner
+  }
+
+  private func setPublishedRemoteOwner(_ owner: UUID?) {
+    remoteLock.lock()
+    publishedRemoteOwner = owner
+    remoteLock.unlock()
+  }
+
+  private func handleRemote(_ command: RemoteCommand, owner: UUID) -> MPRemoteCommandHandlerStatus {
+    guard remoteOwner == owner, ownsNowPlaying, status != "stopped" else { return .noActionableNowPlayingItem }
+    switch command {
+    case .play:
+      resume()
+      return status == "playing" ? .success : .commandFailed
+    case .pause:
+      pause()
+      return status == "paused" ? .success : .commandFailed
+    case .toggle:
+      let wasPlaying = status == "playing"
+      if wasPlaying { pause() } else { resume() }
+      return status == (wasPlaying ? "paused" : "playing") ? .success : .commandFailed
+    }
+  }
+
+  private var ownsNowPlaying: Bool {
+    guard let owner = remoteOwner else { return false }
+    return nowPlaying.nowPlayingInfo?[MPNowPlayingInfoPropertyExternalContentIdentifier] as? String == owner.uuidString
+  }
+
+  private func publishNowPlaying() {
+    guard let owner = remoteOwner else { return }
+    // Rate zero is iOS's paused state. Do not publish a fictitious timeline,
+    // book name, passage, or reading position on the Lock Screen.
+    var info: [String: Any] = [
+      MPMediaItemPropertyTitle: "Read Aloud",
+      MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.audio.rawValue,
+      MPNowPlayingInfoPropertyPlaybackRate: status == "playing" ? rate : 0,
+      MPNowPlayingInfoPropertyExternalContentIdentifier: owner.uuidString,
+    ]
+    if #available(iOS 17.2, *) { info[MPNowPlayingInfoPropertyExcludeFromSuggestions] = true }
+    nowPlaying.nowPlayingInfo = info
+    setPublishedRemoteOwner(owner)
+  }
+
+  private func releaseRemoteCommands() {
+    setPublishedRemoteOwner(nil)
+    let clearInfo = ownsNowPlaying
+    remoteOwner = nil
+    for (command, token, wasEnabled) in remoteTargets {
+      command.removeTarget(token)
+      if clearInfo { command.isEnabled = wasEnabled }
+    }
+    remoteTargets.removeAll()
+    if clearInfo { nowPlaying.nowPlayingInfo = nil }
+  }
+
+  private func forCurrentAudio(_ action: @escaping (NativeReadAloud) -> Void) {
+    if Thread.isMainThread {
+      if remoteOwner != nil { action(self) }
+      return
+    }
+    guard let owner = currentPublishedRemoteOwner() else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.remoteOwner == owner else { return }
+      action(self)
     }
   }
 
   @objc private func interruption(_ notification: Notification) {
     guard (notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue else { return }
-    // A call or Siri should not make TBV begin talking again when dismissed.
-    DispatchQueue.main.async { [weak self] in self?.pause() }
+    var suspended = notification.userInfo?[AVAudioSessionInterruptionWasSuspendedKey] as? Bool ?? false
+    if #available(iOS 14.5, *),
+       let reason = notification.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt,
+       reason == AVAudioSession.InterruptionReason.appWasSuspended.rawValue {
+      suspended = true
+    }
+    // Never auto-resume after a call or other audio. Ordinary suspension of
+    // an already paused app need not discard its remote resume.
+    forCurrentAudio { reader in
+      if suspended && reader.status == "paused" {
+        reader.cancelUtterance()
+        reader.ownsAudio = false
+      } else {
+        reader.yieldAudio()
+      }
+    }
   }
 
   @objc private func routeChanged(_ notification: Notification) {
     guard (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue else { return }
-    // Don't read out loud on the phone speaker after headphones disconnect.
-    DispatchQueue.main.async { [weak self] in self?.pause() }
+    forCurrentAudio { reader in
+      let deactivate = reader.ownsAudio
+      reader.yieldAudio()
+      if deactivate { try? reader.audio.setActive(false, options: .notifyOthersOnDeactivation) }
+    }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
@@ -266,7 +420,7 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
     DispatchQueue.main.async { [weak self] in
       guard let self = self, let finished = self.pending.removeValue(forKey: ObjectIdentifier(utterance)) else { return }
-      if self.pending.isEmpty { self.cursor = finished + 1 }
+      self.cursor = max(self.cursor, finished + 1)
       self.feedSpeech()
     }
   }

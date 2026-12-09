@@ -20,7 +20,7 @@ export interface TabsState {
   active: string;
 }
 
-const KEY = workspaceFrame ? "tbv.browser.tabs.secondary" : "tbv.browser.tabs";
+const keyFor = (secondary: boolean) => secondary ? "tbv.browser.tabs.secondary" : "tbv.browser.tabs";
 /** Where the one page was kept before there were tabs. */
 const LAST_KEY = "tbv.browser.last";
 
@@ -37,9 +37,9 @@ export function freshTabs(home: string): TabsState {
   return { tabs: [{ id, url: home, title: null }], active: id };
 }
 
-export function readTabs(home: string): TabsState {
+export function readTabs(home: string, secondary = workspaceFrame): TabsState {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Partial<TabsState> | null;
+    const saved = JSON.parse(localStorage.getItem(keyFor(secondary)) ?? "null") as Partial<TabsState> | null;
     const tabs = (saved?.tabs ?? []).filter((t): t is BrowserTab => !!t && /^[a-z0-9-]{1,40}$/i.test(t.id) && (/^https?:\/\//i.test(t.url) || t.url === "tbv:start"));
     if (tabs.length) return { tabs: pinnedFirst(tabs), active: tabs.some((t) => t.id === saved?.active) ? saved!.active! : tabs[0].id };
   } catch {
@@ -47,7 +47,7 @@ export function readTabs(home: string): TabsState {
   }
   let last: string | null = null;
   try {
-    last = workspaceFrame ? null : localStorage.getItem(LAST_KEY);
+    last = secondary ? null : localStorage.getItem(LAST_KEY);
   } catch {
     // Home, then.
   }
@@ -56,13 +56,14 @@ export function readTabs(home: string): TabsState {
 }
 
 /** Private tabs aren't kept. */
-export function writeTabs(state: TabsState): void {
+export function writeTabs(state: TabsState, secondary = workspaceFrame): boolean {
   const kept = state.tabs.filter((t) => !t.private);
   const active = kept.some((t) => t.id === state.active) ? state.active : kept[0]?.id;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ tabs: kept.map(({ id, url, title, pinned }) => (pinned ? { id, url, title, pinned } : { id, url, title })), active }));
+    localStorage.setItem(keyFor(secondary), JSON.stringify({ tabs: kept.map(({ id, url, title, pinned }) => (pinned ? { id, url, title, pinned } : { id, url, title })), active }));
+    return true;
   } catch {
-    // Forgotten after this visit.
+    return false;
   }
 }
 

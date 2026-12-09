@@ -1995,7 +1995,7 @@ export interface SanctumLink {
 }
 
 /** The space the Browser tab keeps for web pages, in the window's points. */
-export interface BrowserPane { tab: string; frame: BrowserFrame }
+export interface BrowserPane { tab: string; frame: BrowserFrame; leftScrollbar?: boolean }
 
 export interface BrowserFrame {
   x: number;

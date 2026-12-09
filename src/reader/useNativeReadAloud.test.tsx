@@ -100,3 +100,59 @@ test("a native interruption pauses the reader, and Play resumes that same queue"
   await waitFor(() => expect(invoke.mock.calls.some(([, p]) => p.request.action === "resume")).toBe(true));
   expect(invoke.mock.calls.filter(([, p]) => p.request.action === "start")).toHaveLength(1);
 });
+
+test("reflects a system pause while suspended, then resumes at the native spoken anchor", async () => {
+  const { opts, goTo } = fixture();
+  let hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  let state: "playing" | "paused" = "playing";
+  const watched = vi.fn();
+  invoke.mockImplementation(async (_name: string, { request }: { request: FakeRequest }) => {
+    if (request.action === "state") {
+      watched();
+      return { session: request.session, status: state, cfi: state === "playing" ? "second" : "first", foreground: !hidden };
+    }
+    return { session: request.session, status: "playing" };
+  });
+  const { result } = renderHook(() => useNativeReadAloud(opts));
+  act(() => result.current.play());
+  await waitFor(() => expect(invoke.mock.calls.some(([, p]) => p.request.action === "start")).toBe(true));
+  hidden = true;
+  state = "paused";
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(watched).not.toHaveBeenCalled();
+  hidden = false;
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(result.current.status).toBe("paused"));
+  await waitFor(() => expect(goTo).toHaveBeenCalledTimes(1));
+  hidden = true;
+  state = "playing";
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  expect(goTo).toHaveBeenCalledTimes(1);
+  hidden = false;
+  act(() => document.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(result.current.status).toBe("playing"));
+  await waitFor(() => expect(goTo).toHaveBeenCalledTimes(2));
+  expect(invoke.mock.calls.filter(([, p]) => ["start", "resume"].includes(p.request.action))).toHaveLength(1);
+});
+
+test("a paired audiobook handoff leaves the native queue available to resume", async () => {
+  const { opts } = fixture();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  invoke.mockImplementation(async (_name: string, { request }: { request: FakeRequest }) => ({
+    session: request.session,
+    status: request.action === "handoff" ? "paused" : "playing",
+  }));
+  const { result } = renderHook(() => useNativeReadAloud(opts));
+  act(() => result.current.play());
+  await waitFor(() => expect(invoke.mock.calls.some(([, p]) => p.request.action === "start")).toBe(true));
+  act(() => result.current.yieldAudio());
+  expect(result.current.status).toBe("paused");
+  await waitFor(() => expect(invoke.mock.calls.some(([, p]) => p.request.action === "handoff")).toBe(true));
+  act(() => result.current.play());
+  await waitFor(() => expect(invoke.mock.calls.some(([, p]) => p.request.action === "resume")).toBe(true));
+  const active = invoke.mock.calls.find(([, p]) => p.request.action === "start")?.[1].request.session;
+  const actions = invoke.mock.calls.filter(([, p]) => p.request.session === active).map(([, p]) => p.request.action);
+  expect(actions.filter((action) => action === "start")).toHaveLength(1);
+  expect(actions).not.toContain("stop");
+});

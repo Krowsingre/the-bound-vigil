@@ -1,3 +1,5 @@
+import { useToast } from "../components/Toast";
+import { moveSplitTabs } from "../browse/splitTabHandoff";
 import { FinishedDownloadPrompt } from "../library/FinishedDownloadPrompt";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { App } from "../App";
@@ -34,6 +36,7 @@ export function Workspace() {
   const frame = useRef<HTMLIFrameElement>(null);
   const primary = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef(false);
+  const toast = useToast();
 
   useEffect(() => {
     // The secondary iframe follows the host window, not its own narrower viewport.
@@ -48,11 +51,21 @@ export function Workspace() {
     if (!pane || pane.hasAttribute("data-tbv-closing")) return;
     pane.setAttribute("data-tbv-closing", "");
     await workspaceHost.tbvWorkspace?.flush?.().catch(() => undefined);
+    const moved = isIOS || isAndroid ? 0 : await moveSplitTabs(pane);
+    if (moved === null) {
+      pane.removeAttribute("data-tbv-closing");
+      window.dispatchEvent(new Event("tbv:workspace-layout"));
+      toast("Could not move the Nexus tabs. The split is still open.");
+      return;
+    }
     workspaceHost.tbvWorkspace?.dispose?.();
     if (isAppBrowser()) void clearWorkspaceBrowser(true).catch(() => undefined);
+    if (moved > 0) toast(`Moved ${moved} ${moved === 1 ? "tab" : "tabs"} to Nexus.`, {
+      label: "Open Nexus", run: () => setPrimaryRoute("catalogs"),
+    });
     restoreFocus.current = true;
     setRoute(null);
-  }, []);
+  }, [toast]);
 
   useLayoutEffect(() => {
     if (route || !restoreFocus.current) return;
