@@ -349,7 +349,7 @@ final class NativeReadAloud: NSObject, AVSpeechSynthesizerDelegate {
       MPNowPlayingInfoPropertyPlaybackRate: status == "playing" ? rate : 0,
       MPNowPlayingInfoPropertyExternalContentIdentifier: owner.uuidString,
     ]
-    if #available(iOS 17.2, *) { info[MPNowPlayingInfoPropertyExcludeFromSuggestions] = true }
+    if #available(iOS 18.0, *) { info[MPNowPlayingInfoPropertyExcludeFromSuggestions] = true }
     nowPlaying.nowPlayingInfo = info
     setPublishedRemoteOwner(owner)
   }
