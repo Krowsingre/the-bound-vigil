@@ -74,23 +74,15 @@ export function followLink(target: string, go: LinkGo) {
   go.onNavigate("catalogs");
 }
 
-export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { refreshKey: number; mobile?: boolean }) {
+export function QuickLinks({ refreshKey, mobile = false, compact = false, ...go }: LinkGo & { refreshKey: number; mobile?: boolean; compact?: boolean }) {
   const [links, setLinks] = useState<SanctumLink[] | null>(null);
   const [editing, setEditing] = useState<null | { mode: "list" | "add" } | { mode: "edit"; link: SanctumLink }>(null);
   const toast = useToast();
   const reload = useCallback(() => api.sanctumLinks().then(setLinks, () => setLinks([])), []);
   useEffect(() => void reload(), [reload, refreshKey]);
-  if (!links) return <Section title="Sigils" className="sanctum-links">{null}</Section>;
-  return (
-    <Section
-      title="Sigils"
-      className="sanctum-links"
-      action={
-        <button type="button" className="view-all" onClick={() => setEditing({ mode: "list" })}>
-          Edit <span aria-hidden>→</span>
-        </button>
-      }
-    >
+  if (!links) return compact ? <div className="room-sigils" aria-busy="true" /> : <Section title="Sigils" className="sanctum-links">{null}</Section>;
+  const edit = <button type="button" className="view-all" onClick={() => setEditing({ mode: "list" })}>Edit{!compact && <span aria-hidden> →</span>}</button>;
+  const content = (<>
       <ul className="link-tiles">
         {links.slice(0, mobile ? 2 : 5).map((l) => {
           const picture = pictureOf(l);
@@ -110,13 +102,13 @@ export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { ref
             >
               <button
                 type="button"
-                className={`link-tile${picture ? " has-picture" : ""}`}
+                className={`link-tile${picture && !compact ? " has-picture" : ""}`}
                 data-tone={hashOf(l.title) % 4}
                 onClick={() => followLink(l.target, go)}
                 title={l.title}
               >
-                {picture && <img className={l.picture?.startsWith("gallery:") ? undefined : "private-picture"} src={picture} alt="" draggable={false} />}
-                <Icon name={iconOf(l)} size={30} />
+                {picture && !compact && <img className={l.picture?.startsWith("gallery:") ? undefined : "private-picture"} src={picture} alt="" draggable={false} />}
+                <Icon name={iconOf(l)} size={compact ? 12 : 30} />
                 <span>{l.title}</span>
               </button>
               <button type="button" className="link-tile-edit" aria-label={`Edit ${l.title}`} title="Edit" onClick={() => setEditing({ mode: "edit", link: l })}>
@@ -126,7 +118,9 @@ export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { ref
           );
         })}
         {!mobile && Array.from({ length: 5 - Math.min(5, links.length) }, (_, index) => (
-          <li key={`empty-${index}`} className="link-slot-empty" aria-hidden="true" />
+          <li key={`empty-${index}`} className="link-slot-empty" aria-hidden={compact ? undefined : true}>
+            {compact && <button type="button" aria-label={`Add Sigil in slot ${links.length + index + 1}`} onClick={() => setEditing({ mode: "add" })}>+</button>}
+          </li>
         ))}
       </ul>
       {editing && (
@@ -137,8 +131,9 @@ export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { ref
           onClose={() => setEditing(null)}
         />
       )}
-    </Section>
-  );
+    </>);
+  if (compact) return <section className="room-sigils" aria-label="Sigils"><span className="room-sigils-title" aria-hidden>Sigils</span>{content}{edit}</section>;
+  return <Section title="Sigils" className="sanctum-links" action={edit}>{content}</Section>;
 }
 
 interface Draft {

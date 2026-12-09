@@ -65,6 +65,7 @@ export function Writing({
   search,
   onClearSearch,
   onOpenBook,
+  onOpenPassage,
   booksShown: booksWanted = true,
   chip, setChip, openId, setOpenId,
   widgetAsk = null,
@@ -77,7 +78,8 @@ export function Writing({
   /** The header's search box, which searches notes, and your books on the Books tab. */
   search: string;
   onClearSearch: () => void;
-  onOpenBook: (bookId: string, cfi?: string) => void;
+  onOpenBook: (bookId: string) => void;
+  onOpenPassage: (bookId: string, cfi: string) => void;
   /** An iPhone widget asking for a new note, or to show one. */
   widgetAsk?: ScribeAsk | null;
   /** False where your own books aren't kept (the phone web app): only notes show. */
@@ -247,6 +249,7 @@ export function Writing({
           refreshKey={refreshKey}
           onClearSearch={onClearSearch}
           onOpenBook={onOpenBook}
+          onOpenPassage={onOpenPassage}
           onGoToBooks={booksShown ? () => setChip("books") : undefined}
         />
       )}

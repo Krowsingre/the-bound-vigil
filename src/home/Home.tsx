@@ -12,7 +12,9 @@ import type { LibraryView } from "../library/libraryView";
 import type { Route } from "../shell/routes";
 import { useNarrow } from "../lib/useNarrow";
 import { makeBookActions } from "./bookActions";
-import { CompendiumRow } from "./CompendiumRow";
+import { DesktopReadingRoom } from "./DesktopReadingRoom";
+import { MobileReadingRoom } from "./MobileReadingRoom";
+import { SanctumDiscover } from "./SanctumDiscover";
 import { InProgress } from "./InProgress";
 import { PersonalActivity } from "./PersonalActivity";
 import { ReadingGoalControl } from "./ReadingGoal";
@@ -22,9 +24,7 @@ import { QuickLinks } from "./QuickLinks";
 import { ResumeHero } from "./ResumeHero";
 import { SuggestedReading } from "./SuggestedReading";
 import { SeriesNewsRow } from "./SeriesNewsRow";
-import { WatchNewsRow } from "./WatchNewsRow";
 import { useLiveSeriesNews } from "../library/seriesCheck";
-import { useWatch } from "../library/watchList";
 import { openInDiscover } from "../browse/discoverQueue";
 import { useAppSettings } from "../settings/appSettings";
 
@@ -43,7 +43,6 @@ export function Home({
   onOpenSeriesNews,
   onOpenWatchNews,
   onOpenCollection,
-  onOpenRef,
 }: {
   refreshKey: number;
   onNavigate: (route: Route) => void;
@@ -70,7 +69,6 @@ export function Home({
   const [reload, setReload] = useState(0);
   // For the folded rows' bars: how many books each half holds.
   const missingCount = useLiveSeriesNews().shown.length;
-  const comingCount = useWatch().news.length;
   const toast = useToast();
   // A phone's top bar holds the reading goal in the search box's place.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -155,58 +153,32 @@ export function Home({
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
   );
   const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
-  const recent = <RecentlyAdded books={narrow ? home.recentlyAdded : home.recentlyAdded.slice(0, 5)} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
-  const inProgress = !activityHidden && <InProgress books={narrow ? home.inProgress : home.inProgress.slice(0, 4)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
-  const random = <RandomReading refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />;
-  const sigils = <QuickLinks mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
-
-  // On a computer: cards in rows, as in embre's pictures; the reading goal is a strip
-  // above Recently added, In progress and Sigils (30 November).
-  if (!narrow)
-    return (
-      <div className="home home-desk">
-        {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
-        {activity}
-        {goal && <div className="home-goal">{goal}</div>}
-        <div className={`sanctum-board${activityHidden ? " has-no-progress" : ""}`}>
-          {recent}
-          <SuggestedReading limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />
-          <SanctumFold id="desktop-missing" inline>
-            <SeriesNewsRow limit={5} onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />
-          </SanctumFold>
-          <SanctumFold id="desktop-coming" inline>
-            <WatchNewsRow limit={5} onOpenLink={openLink} onViewAll={onOpenWatchNews} />
-          </SanctumFold>
-          {inProgress}
-          <RandomReading desktop refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />
-          <CompendiumRow fixedSlots refreshKey={refreshKey} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium} onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
-          {sigils}
-        </div>
-      </div>
-    );
-
-  // Keep the history and discovery rows together. The news remains in
-  // its original bottom region; only its default disclosure state changes.
+  const recent = <RecentlyAdded books={home.recentlyAdded} limit={5} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
+  const inProgress = !activityHidden && <InProgress books={home.inProgress.slice(0, 4)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
+  const hero = !activityHidden && <ResumeHero readingRoom subheading={!narrow} book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />;
+  const sigils = <QuickLinks compact mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
+  const discover = (
+    <SanctumDiscover
+      mobileSigils={narrow ? sigils : undefined}
+      random={(toolbar) => <RandomReading desktop inDiscover toolbar={toolbar} refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />}
+      suggested={<SuggestedReading inDiscover limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />}
+      onOpenLink={openLink}
+      onViewAll={onOpenWatchNews}
+    />
+  );
+  if (!narrow) return <DesktopReadingRoom hero={hero} goal={goal} recent={recent} progress={inProgress} discover={discover} sigils={sigils} />;
   return (
-    <div className="home home-phone">
+    <>
       {goal && headerSlot && createPortal(goal, headerSlot)}
-      {!activityHidden && <ResumeHero book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />}
-      <div className="home-trio">
-        {recent}
-        {inProgress}
-      </div>
-      <div className="home-trio home-discovery">
-        {random}
-        {sigils}
-      </div>
-      {activity}
-      {missingCount > 0 && <SanctumFold id="phone-missing">{seriesNews}</SanctumFold>}
-      {comingCount > 0 && (
-        <SanctumFold id="phone-coming">
-          <WatchNewsRow onOpenLink={openLink} onViewAll={onOpenWatchNews} />
-        </SanctumFold>
-      )}
-    </div>
+      <MobileReadingRoom
+        hero={hero}
+        progress={inProgress}
+        recent={recent}
+        discover={discover}
+        activity={activity}
+        missing={missingCount > 0 && <SanctumFold id="phone-missing">{seriesNews}</SanctumFold>}
+      />
+    </>
   );
 }
 
@@ -225,7 +197,7 @@ function foldsOpen(): Record<string, boolean> {
  * above it): the cards' own titles fold it, and the cards in the row fold and
  * open together. Open or closed is remembered on this device; closed at first.
  */
-function SanctumFold({ id, children, inline = false }: { id: string; children: ReactNode; inline?: boolean }) {
+function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
   const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);
   const toggle = () => {
     const next = !open;
@@ -238,7 +210,7 @@ function SanctumFold({ id, children, inline = false }: { id: string; children: R
   };
   return (
     <SectionFold.Provider value={{ open, toggle }}>
-      {inline ? children : <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>}
+      <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>
     </SectionFold.Provider>
   );
 }

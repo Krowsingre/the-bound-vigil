@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BookPreview, HomeViewModel } from "../api/types";
 import type { Route } from "../shell/routes";
 import { ToastProvider } from "../components/Toast";
@@ -68,10 +68,10 @@ const dracula: BookPreview = {
   genres: [],
 };
 
-function renderHome(onNavigate: (route: Route) => void = () => {}) {
+function renderHome(onNavigate: (route: Route) => void = () => {}, onOpenWatchNews?: () => void) {
   return render(
     <ToastProvider>
-      <Home refreshKey={0} onNavigate={onNavigate} onOpenLibrary={() => {}} onImportBooks={() => {}} onImportFolder={() => {}} onOpenBook={() => {}} onOpenCompendium={() => {}} onOpenCollection={() => {}} />
+      <Home refreshKey={0} onNavigate={onNavigate} onOpenLibrary={() => {}} onImportBooks={() => {}} onImportFolder={() => {}} onOpenBook={() => {}} onOpenCompendium={() => {}} onOpenCollection={() => {}} onOpenWatchNews={onOpenWatchNews} />
     </ToastProvider>,
   );
 }
@@ -96,9 +96,8 @@ test("a library with nothing in progress invites the reader to begin", async () 
   renderHome();
   expect(await screen.findByText("Begin reading")).toBeInTheDocument();
   expect(screen.getAllByText("Dracula").length).toBeGreaterThan(0);
-  // Personal Activity counts the Archive and Resonance; with no goal, the strip says so.
-  expect(screen.getByText("Personal activity")).toBeInTheDocument();
-  expect(screen.getByText("Unplayed")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Sanctum", level: 1 })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Compendium" })).not.toBeInTheDocument();
   expect(screen.getByText("No goal set")).toBeInTheDocument();
 });
 
@@ -117,9 +116,9 @@ test("the resume hero shows the in-progress book and other devices' positions", 
     libraryCounts: { total: 1, unread: 0, inProgress: 1, read: 0 },
   });
   renderHome();
-  expect(await screen.findByRole("heading", { name: "Dracula", level: 1 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Dracula", level: 2 })).toBeInTheDocument();
   expect(screen.getByText(/On Phone you're at 50%/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /Continue reading/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Resume reading$/ })).toBeInTheDocument();
 });
 
 test("Continue reading and Continue listening take turns; the cover opens details", async () => {
@@ -129,12 +128,12 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   getLibrary.mockResolvedValue({ books: [listening], total: 1 });
   getHome.mockResolvedValue({ ...emptyHome, resumeBook: reading, inProgress: [reading], libraryCounts: { total: 2, unread: 0, inProgress: 2, read: 0 } });
   renderHome();
-  expect(await screen.findByRole("heading", { name: "Dracula", level: 1 })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Dracula", level: 2 })).toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "Next" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Show Continue reading" })).toHaveAttribute("aria-current", "true");
 
   // It turns by itself.
-  await vi.advanceTimersByTimeAsync(8000);
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
   await waitFor(() => expect(screen.getByRole("button", { name: "Show Continue listening" })).toHaveAttribute("aria-current", "true"));
   fireEvent.click(screen.getByRole("button", { name: "Continue listening" }));
   expect(player.playAudiobook).toHaveBeenCalledWith("sha256:cd");
@@ -146,7 +145,7 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   vi.useRealTimers();
 });
 
-test("mobile Sanctum keeps both history rows above Personal Activity and the original bottom news", async () => {
+test("mobile Sanctum integrates Sigils into Discover and retains mobile-only disclosures", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width: 760px"), addEventListener: () => {}, removeEventListener: () => {},
   }));
@@ -162,41 +161,37 @@ test("mobile Sanctum keeps both history rows above Personal Activity and the ori
   getLibrary.mockResolvedValue({ books: [dracula], page: 0, total: 1 });
   getSigils.mockResolvedValue(["One", "Two", "Three"].map(title => ({ id: title, title, target: "page:library", icon: "", picture: "" })));
   try {
-    const { container, unmount } = renderHome();
-    expect(await screen.findByRole("button", { name: /Continue reading/ })).toBeInTheDocument();
-    const titles = [...container.querySelectorAll(".home-phone h2")].map(node => node.textContent);
-    expect(titles.slice(-7)).toEqual(["Recently added", "In progress", "Random", "Sigils", "Personal activity", "Missing from your library", "Coming soon"]);
+    const viewAllNews = vi.fn();
+    const { container, unmount } = renderHome(undefined, viewAllNews);
+    expect(await screen.findByRole("button", { name: "Resume reading" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sanctum" })).not.toBeInTheDocument();
+    expect(container.querySelector(".home-reading-room")?.firstElementChild).toHaveClass("hero--reading-room");
+    expect(container.querySelector(".reading-room-progress")?.nextElementSibling).toHaveClass("reading-room-recent");
     const missingToggle = screen.getByRole("button", { name: "Missing from your library" });
-    const comingToggle = screen.getByRole("button", { name: "Coming soon" });
-    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
-    expect(comingToggle).toHaveAttribute("aria-expanded", "false");
     const activityToggle = screen.getByRole("button", { name: "Personal activity" });
+    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
     expect(activityToggle).toHaveAttribute("aria-expanded", "false");
     expect(activityToggle.firstElementChild?.tagName.toLowerCase()).toBe("svg");
     fireEvent.click(activityToggle);
     expect(activityToggle).toHaveAttribute("aria-expanded", "true");
     expect(missingToggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(activityToggle);
-    fireEvent.click(missingToggle);
-    expect(missingToggle).toHaveAttribute("aria-expanded", "true");
-    expect(comingToggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(comingToggle);
-    expect(screen.getByRole("button", { name: /Next book/ })).toBeInTheDocument();
 
-    const [history, discovery] = container.querySelectorAll(".home-phone > .home-trio");
-    expect([...history.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Recently added", "In progress"]);
-    expect([...discovery.querySelectorAll("h2")].map(n => n.textContent)).toEqual(["Random", "Sigils"]);
-    const sigils = screen.getByRole("region", { name: "Sigils" });
+    const discover = screen.getByRole("region", { name: "Discover" });
+    expect(within(discover).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Random", "Suggested Reading", "Coming Soon"]);
+    const sigils = within(discover).getByRole("region", { name: "Sigils" });
     await within(sigils).findByRole("button", { name: "Two" });
     expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(2);
     expect(within(sigils).queryByRole("button", { name: "Three" })).not.toBeInTheDocument();
     fireEvent.click(within(sigils).getByRole("button", { name: "Edit" }));
     expect(within(screen.getByRole("dialog", { name: "Edit Sigils" })).getByText("Three")).toBeInTheDocument();
-
-    const random = screen.getByRole("region", { name: "Random" });
-    expect(await within(random).findByRole("button", { name: "Pick another" })).toHaveTextContent(/^Pick another$/);
-    expect(random.querySelectorAll(".random-book .cover")).toHaveLength(1);
-    expect(random.querySelector(".random-book > .book-author")).toHaveTextContent("Bram Stoker");
+    fireEvent.click(within(discover).getByRole("tab", { name: "Coming Soon" }));
+    const coming = within(discover).getByRole("tabpanel", { name: "Coming Soon" });
+    expect(within(coming).getByText("Next book")).toBeInTheDocument();
+    const viewAll = within(coming).getByRole("button", { name: "View all" });
+    expect(viewAll.closest(".room-tab-foot")).not.toBeNull();
+    expect(within(discover).queryByRole("button", { name: "Watch List" })).not.toBeInTheDocument();
+    fireEvent.click(viewAll);
+    expect(viewAllNews).toHaveBeenCalledOnce();
     unmount();
   } finally {
     localStorage.removeItem("tbv.series.news");
@@ -205,4 +200,21 @@ test("mobile Sanctum keeps both history rows above Personal Activity and the ori
     getSigils.mockResolvedValue([]);
     vi.unstubAllGlobals();
   }
+});
+
+test("desktop Sanctum shows four real progress rows and keeps the five-slot Sigils row in the title", async () => {
+  const reading = Array.from({ length: 5 }, (_, i) => ({ ...dracula, id: `sha256:book-${i}` as const, title: `Book ${i}`, status: "in_progress" as const }));
+  getHome.mockResolvedValue({ ...emptyHome, resumeBook: reading[0], recentlyAdded: reading, inProgress: reading,
+    libraryCounts: { total: 5, unread: 0, inProgress: 5, read: 0 } });
+  getSigils.mockResolvedValueOnce([{ id: "one", title: "First", target: "page:library", icon: "", picture: "" }]);
+  const { container } = renderHome();
+  expect(await screen.findByRole("heading", { name: "Sanctum" })).toBeInTheDocument();
+  expect(container.querySelectorAll(".progress-list > li")).toHaveLength(4);
+  expect(container.querySelectorAll(".rr-recent .shelf > li")).toHaveLength(5);
+  const sigils = await screen.findByRole("region", { name: "Sigils" });
+  expect(sigils.closest(".rr-heading")).not.toBeNull();
+  expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(5);
+  fireEvent.click(within(sigils).getByRole("button", { name: "Add Sigil in slot 2" }));
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Missing from your library" })).not.toBeInTheDocument();
 });

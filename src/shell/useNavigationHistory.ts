@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 
 /** Session-only app screens. Webpage and book-location histories stay separate. */
 export function useNavigationHistory<T>(place: T, restore: (place: T) => void, same: (a: T, b: T) => boolean, policy?: {
+  /** A logical predecessor, without rendering an intermediate page. */
+  via?: (to: T) => T | undefined;
   replace?: (from: T, to: T) => boolean;
   discard?: (entry: T, from: T, to: T) => boolean;
 }) {
@@ -13,7 +15,13 @@ export function useNavigationHistory<T>(place: T, restore: (place: T) => void, s
     if (callbacks.current.same(h.current, place)) return;
     const { policy, same } = callbacks.current;
     const previous = h.current;
-    if (!policy?.replace?.(previous, place)) h.past = [...h.past.slice(-49), previous];
+    if (!policy?.replace?.(previous, place)) {
+      h.past = [...h.past.slice(-49), previous];
+      const via = policy?.via?.(place);
+      if (via !== undefined && !same(previous, via)) {
+        h.past = [...h.past.slice(-49), via];
+      }
+    }
     h.past = h.past.filter((entry) => !policy?.discard?.(entry, previous, place));
     while (h.past.length && same(h.past[h.past.length - 1], place)) h.past.pop();
     h.current = place;

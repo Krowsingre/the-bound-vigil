@@ -1,7 +1,7 @@
 import { advanceLibraryRevision } from "./lib/libraryRevision";
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
@@ -18,7 +18,7 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary, showBookDetails } from "./details/openDetails";
+import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
 import { Browse } from "./browse/Browse";
@@ -72,6 +72,8 @@ import { useSwipes } from "./shell/useSwipes";
 import { drawImportedCovers } from "./reader/formats";
 import { useNavigationHistory } from "./shell/useNavigationHistory";
 import { useNavigationShortcuts } from "./shell/useNavigationShortcuts";
+import { isAudio } from "./lib/queryBooks";
+import { archiveRootFor, archiveOrigin, readerReturn, type ReaderEntry } from "./shell/readerRoute";
 import { pageScroller } from "./lib/pageScroller";
 
 const COLLAPSE_KEY = "tbv.sidebarCollapsed";
@@ -97,7 +99,6 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   onCloseSplit?: () => void;
 } = {}) {
   const [route, setRoute] = useState<Route>(initialRoute);
-  useArrowScroll(route === "library" || route === "documents" || route === "audiobooks");
   const [collapsedWide, setCollapsed] = useState(readCollapsed);
   // On a phone the sidebar is a menu opened from the header, always with names.
   const narrow = useNarrow();
@@ -125,7 +126,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [seriesSearch, setSeriesSearch] = useState("");
   const [seriesPage, setSeriesPage] = useState(0);
   const [rootRevision, setRootRevision] = useState(0);
-  const rootScroll = useRef({ library: 0, audiobooks: 0 });
+  const rootScroll = useRef({ library: 0, documents: 0, audiobooks: 0 });
   const openSeries = (destination: SeriesPlace["route"], name: string) => {
     rememberRootScroll();
     setSeriesPlace({ route: destination, name, showAll: route !== destination, parentScroll: pageScroller()?.scrollTop ?? 0 });
@@ -137,7 +138,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [audiobooksView, setAudiobooksView] = useState<LibraryView>(() => initialView("audiobooks"));
   const player = usePlayer();
   // The book the details page shows, and the page to go back to.
-  const [details, setDetails] = useState<{ bookId: string; from: Route } | null>(null);
+  const [details, setDetails] = useState<{ bookId: string; from: Route; canonical?: true } | null>(null);
   // Each page keeps its own search, and Attunement's never touches the others (embre, 4 December).
   const [searches, setSearches] = useState<Record<SearchArea, string>>(NO_SEARCHES);
   const area = searchAreaOf(route === "book" ? details?.from ?? "library" : route);
@@ -150,21 +151,29 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [kindleOpen, setKindleOpen] = useState(false);
   const [browserDraft, setBrowserDraft] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean } | null>(null);
+  const [reading, setReading] = useState<{ bookId: string; at?: string; fileId?: string; offlineBackup?: boolean; returnToArchive: boolean; entryId: number } | null>(null);
+  const readerEntryId = useRef(0);
+  useArrowScroll(!reading && (route === "library" || route === "documents" || route === "audiobooks"));
   // Each pane owns its genuine root scroll, separate from temporary visits.
   const rememberRootScroll = (source?: EventTarget) => {
-    if (reading || seriesPlace || seriesScroll !== null || (route !== "library" && route !== "audiobooks")) return;
+    if (reading || seriesPlace || seriesScroll !== null || (route !== "library" && route !== "documents" && route !== "audiobooks")) return;
     const content = pageScroller();
     if (content && (!source || source === content)) rootScroll.current[route] = content.scrollTop;
   };
-  const rememberRootNow = useRef(rememberRootScroll);
-  rememberRootNow.current = rememberRootScroll;
+  const originScroll = useRef<{ node: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    if (reading || !originScroll.current) return;
+    const { node, top } = originScroll.current;
+    originScroll.current = null;
+    if (node.isConnected) node.scrollTop = top;
+  }, [reading]);
   const exitReader = useRef<((enter: () => void) => void) | null>(null);
   const enterAfterReader = useCallback((enter: () => void) => {
     if (exitReader.current) exitReader.current(enter);
     else enter();
   }, []);
   const leaveReaderFor = useCallback((enter: () => void) => enterAfterReader(() => {
+    originScroll.current = null;
     setReading(null);
     enter();
   }), [enterAfterReader]);
@@ -235,7 +244,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const selectSidebar = (target: Route) => enterAfterReader(() => {
     const root = target === "home" || target === "library" || target === "audiobooks";
     rememberRootScroll();
-    if (reading) closeBook();
+    if (reading) {
+      originScroll.current = null;
+      finishReader();
+    }
     if (!routesFor({ web: isWeb, home: isHome, android: isAndroid }).some((route) => route === target)) {
       navigate(target);
       return;
@@ -315,19 +327,59 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     });
   }, []);
 
-  // Any book menu can open the details page.
-  const routeNow = useRef(route);
-  routeNow.current = route;
-  useEffect(
-    () =>
-      onShowBookDetails((bookId) => {
-        rememberRootNow.current();
-        const from = routeNow.current;
-        setDetails((d) => ({ bookId, from: from === "book" ? (d?.from ?? "library") : from }));
-        setRoute("book");
-      }),
-    [],
-  );
+  const setArchiveRoot = useCallback((destination: "library" | "documents") => {
+    navigate(destination);
+    setRootRevision((n) => n + 1);
+    setSeriesSearch("");
+    setSeriesPage(0);
+    setSeriesScroll(rootScroll.current[destination]);
+  }, [navigate]);
+
+  // One event surface per pane (the secondary pane has its own iframe). Read a
+  // stable callback here; only a genuinely external opener needs format lookup.
+  const detailsRequest = useRef(0);
+  const activePlace = useRef({ route, details, seriesPlace, reading });
+  activePlace.current = { route, details, seriesPlace, reading };
+  const openDetailsNow = useRef<(bookId: string, external?: boolean) => void>(() => {});
+  openDetailsNow.current = (bookId, external = false) => {
+    const request = ++detailsRequest.current;
+    const place = activePlace.current;
+    const stillHere = () => request === detailsRequest.current &&
+      activePlace.current.route === place.route && activePlace.current.details === place.details &&
+      activePlace.current.seriesPlace === place.seriesPlace && activePlace.current.reading === place.reading;
+    const from = external ? null : archiveOrigin(place.route, place.details?.from);
+    const show = (format?: string) => {
+      if (!stillHere()) return;
+      // Audio has its own playback and navigation. A book's metadata must
+      // not move an audiobook's Details out of its existing context.
+      const audio = !!format && isAudio(format);
+      const originalFrom = place.route === "book" ? place.details?.from ?? "library" : place.route;
+      const destination = audio ? originalFrom : from ?? archiveRootFor(format);
+      rememberRootScroll();
+      if (!from && !audio) {
+        setSeriesPlace(null);
+        setSeriesSearch("");
+        setSeriesPage(0);
+        setSeriesScroll(null);
+        setMenuOpen(false);
+      }
+      setDetails({ bookId, from: destination, canonical: !audio && (!from || place.details?.canonical) ? true : undefined });
+      setRoute("book");
+    };
+    if (from) show();
+    else void api.bookDetails(bookId).then((data) => show(data.book.format), () => show());
+  };
+  const [detailsAfterReader, setDetailsAfterReader] = useState<{ bookId: string; external: boolean } | null>(null);
+  const openDetails = useCallback((bookId: string, external = false) => {
+    if (!activePlace.current.reading) openDetailsNow.current(bookId, external);
+    else leaveReaderFor(() => setDetailsAfterReader({ bookId, external }));
+  }, [leaveReaderFor]);
+  useEffect(() => onShowBookDetails(openDetails), [openDetails]);
+  useEffect(() => {
+    if (reading || !detailsAfterReader) return;
+    setDetailsAfterReader(null);
+    openDetailsNow.current(detailsAfterReader.bookId, detailsAfterReader.external);
+  }, [reading, detailsAfterReader]);
 
   // Split screen from a book menu: its details in the other pane.
   const splitNow = useRef(onSplit);
@@ -338,8 +390,11 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     if (!workspaceFrame) return;
     const bookId = new URLSearchParams(location.search).get("book");
-    if (bookId) showBookDetails(bookId);
+    if (bookId) openDetailsNow.current(bookId, true);
   }, []);
+
+  const rememberRootNow = useRef(rememberRootScroll);
+  rememberRootNow.current = rememberRootScroll;
 
   // Show series / Show author, from any book menu.
   useEffect(
@@ -555,6 +610,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       series: route === "book" || seriesPlace?.route === route ? seriesPlace : null },
     (place) => {
       if (seriesPlace && !place.series && seriesPlace.route === place.route) setSeriesScroll(seriesPlace.parentScroll);
+      else if (!place.series && (place.route === "library" || place.route === "documents") && details?.canonical) {
+        setRootRevision((n) => n + 1);
+        setSeriesScroll(rootScroll.current[place.route]);
+      }
       if (place.series !== seriesPlace) {
         setSeriesSearch("");
         setSeriesPage(0);
@@ -567,6 +626,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     (a, b) => a.route === b.route && JSON.stringify(a.collection) === JSON.stringify(b.collection) &&
       a.details?.bookId === b.details?.bookId && a.details?.from === b.details?.from && a.series === b.series,
     {
+      via: (to) => to.route === "book" && to.details?.canonical
+        ? { route: to.details.from, collection: null, details: null, series: null }
+        : undefined,
       replace: (from, to) => from.route === "book" && to.route === "book" && from.details?.from === to.details?.from && from.series === to.series,
       discard: (entry, from, to) => !!from.series && from.series !== to.series && entry.series === from.series,
     },
@@ -600,15 +662,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     const open = (event: Event) => {
       const target = (event as CustomEvent<string>).detail;
-      leaveReaderFor(() => {
-        if (target.startsWith("book:")) showBookDetails(target.slice(5));
-        else navigate(target as Route);
-      });
+      if (target.startsWith("book:")) openDetails(target.slice(5), true);
+      else leaveReaderFor(() => navigate(target as Route));
     };
     if (!workspaceFrame) return;
     window.addEventListener("tbv:workspace-navigate", open);
     return () => window.removeEventListener("tbv:workspace-navigate", open);
-  }, [navigate, leaveReaderFor]);
+  }, [navigate, leaveReaderFor, openDetails]);
   const seriesView = (base: LibraryView): LibraryView => showingSeries
     ? { ...base, ...(showAllSeries ? { ...NO_FILTERS, tab: "all" as const } : {}), ...showingSeries.overrides, series: [showingSeries.name], sort: "series", reverse: false, seriesGrouping: "individual", page: seriesPage }
     : base;
@@ -638,12 +698,27 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   }, [toggleSidebar, importBooks, reading, navigate, togglePrivacy, workspaceSplit]);
 
   const onHomeLoaded = useCallback((home: HomeViewModel) => setSync(home.sync), []);
-  const openBook = useCallback((bookId: string, at?: string, fileId?: string) => {
+  const startReader = useCallback((entry: ReaderEntry, bookId: string, at?: string, fileId?: string) => {
+    const place = activePlace.current;
+    const returnToArchive = readerReturn(entry, place.route, place.details?.from) === "archive";
     rememberRootNow.current();
-    setReading({ bookId, at, fileId });
-  }, []);
+    const scroller = returnToArchive ? null : pageScroller();
+    if (!place.reading) originScroll.current = scroller ? { node: scroller, top: scroller.scrollTop } : null;
+    ++detailsRequest.current;
+    enterAfterReader(() => {
+      if (returnToArchive) originScroll.current = null;
+      setReading({ bookId, at, fileId, returnToArchive, entryId: ++readerEntryId.current });
+    });
+  }, [enterAfterReader]);
+  const openBook = useCallback((bookId: string, at?: string, fileId?: string) => {
+    startReader("ordinary", bookId, at, fileId);
+  }, [startReader]);
+  const openReadAlong = useCallback((bookId: string) => startReader("read-along", bookId), [startReader]);
+  const openNotePassage = useCallback((bookId: string, at: string) => startReader("note-passage", bookId, at), [startReader]);
   const switchToBackup = useCallback((from: string, bookId: string) => {
-    setReading((current) => current?.bookId === from ? { bookId, offlineBackup: true } : current);
+    setReading((current) => current?.bookId === from
+      ? { ...current, bookId, at: undefined, fileId: undefined, offlineBackup: true }
+      : current);
   }, []);
   const showCollection = useCallback((id: string) => {
     setOpenCollection({ kind: "collection", id });
@@ -687,34 +762,12 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const followWidget = useCallback(
     (link: WidgetLink) => {
       const p = playerNow.current;
-      // Somewhere other than a book: leave the book that's open.
-      if (link.kind !== "book" && link.kind !== "audio") setReading(null);
-      if (link.kind === "book") openBook(link.id);
-      else if (link.kind === "home") navigate("home");
-      else if (link.kind === "bind") {
-        window.dispatchEvent(new CustomEvent(OPEN_ATTUNEMENT, { detail: "account" }));
-        bindSignet(link.signet);
-      } else if (link.kind === "page") navigate(link.route);
-      else if (link.kind === "scribe") {
-        navigate("writing");
-        if (link.open === "book" && link.id) {
-          setWritingSection("books");
-          setWritingBook(link.id);
-        } else {
-          setWritingBook(null);
-          setWritingSection("notes");
-          setScribeAsk((a) => ({ open: link.open === "note" ? "note" : "new", id: link.id, n: (a?.n ?? 0) + 1 }));
-        }
+      if (link.kind === "book") {
+        startReader("external", link.id);
+        return;
       }
-      else if (link.kind === "sigil")
-        void api.sanctumLinks().then(
-          (links) => {
-            const sigil = links.find((l) => l.id === link.id);
-            if (sigil) followLink(sigil.target, { onNavigate: navigate, onOpenBook: (id) => openBook(id), onOpenCollection: showCollection });
-          },
-          () => undefined,
-        );
-      else {
+      if (link.kind === "audio") {
+        // Audio controls can run while reading without navigating either pane.
         const loaded = p.book?.book.id;
         const want = link.bookId ?? loaded;
         if (!want) return;
@@ -722,11 +775,37 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           void p.load(want, link.action !== "back").then(() => link.action === "back" && playerNow.current.skip(-30_000));
         } else if (link.action === "toggle" || (link.action === "play" && !p.playing)) p.toggle();
         else if (link.action === "back") p.skip(-30_000);
+        return;
       }
+      leaveReaderFor(() => {
+        if (link.kind === "home") navigate("home");
+        else if (link.kind === "bind") {
+          navigate("settings");
+          setSettingsTab("account");
+          bindSignet(link.signet);
+        } else if (link.kind === "page") navigate(link.route);
+        else if (link.kind === "scribe") {
+          navigate("writing");
+          if (link.open === "book" && link.id) {
+            setWritingSection("books");
+            setWritingBook(link.id);
+          } else {
+            setWritingBook(null);
+            setWritingSection("notes");
+            setScribeAsk((a) => ({ open: link.open === "note" ? "note" : "new", id: link.id, n: (a?.n ?? 0) + 1 }));
+          }
+        } else void api.sanctumLinks().then(
+          (links) => {
+            const sigil = links.find((l) => l.id === link.id);
+            if (sigil) followLink(sigil.target, { onNavigate: navigate, onOpenBook: (id) => startReader("external", id), onOpenCollection: showCollection });
+          },
+          () => undefined,
+        );
+      });
     },
-    [openBook, navigate, showCollection],
+    [startReader, leaveReaderFor, navigate, showCollection],
   );
-  useWidgetLinks(followWidget);
+  useWidgetLinks(followWidget, !workspaceFrame);
   useWidgetRefresh();
 
   // Sync runs in the background; show its state, and what it brings in.
@@ -738,25 +817,32 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return api.onSync({ status: setSync, libraryChanged: refresh });
   }, [refresh]);
 
-  const closeBook = useCallback(() => {
+  const finishReader = useCallback(() => {
     setReading(null);
     refresh();
     // Adaptive takes its colour from the book just read.
     refreshAdaptive();
   }, [refresh, refreshAdaptive]);
+  const closeBook = useCallback((format?: string) => {
+    if (activePlace.current.reading?.returnToArchive && (!format || !isAudio(format))) setArchiveRoot(archiveRootFor(format));
+    finishReader();
+  }, [finishReader, setArchiveRoot]);
 
   // A video popped out of a Nexus tab, brought back to full size: Nexus, at
   // that tab (Attune › Discover can turn this off; see pipReturn.ts).
   useEffect(() => {
     if (workspaceFrame) return;
     const back = (event: Event) => enterAfterReader(() => {
-      if (reading) closeBook();
+      if (reading) {
+        originScroll.current = null;
+        finishReader();
+      }
       navigate("catalogs");
       showTabInDiscover((event as CustomEvent<string>).detail);
     });
     window.addEventListener(PIP_RETURN, back);
     return () => window.removeEventListener(PIP_RETURN, back);
-  }, [reading, closeBook, navigate, enterAfterReader]);
+  }, [reading, finishReader, navigate, enterAfterReader]);
 
   // The reader's Translate, with no AI set up: Attunement at Reading.
   useEffect(() => {
@@ -843,6 +929,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   };
   const closeDetails = () => {
     if (back()) return;
+    if (details?.canonical) return setArchiveRoot(archiveOrigin("book", details.from) ?? "library");
     const destination = details?.from;
     setDetails(null);
     setRoute(destination && destination !== "book" ? destination : "library");
@@ -878,25 +965,27 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     />
   );
   const rail = workspaceSplit ? ` workspace-rail${onCloseSplit ? " workspace-right" : ""}` : "";
+  let readerOverlay = null;
   if (reading) {
-    const reader = <Reader key={`${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
+    const reader = <Reader key={`${reading.entryId}/${reading.bookId}/${reading.fileId ?? ""}`} bookId={reading.bookId}
       fileId={reading.fileId} openAt={reading.at} compact={compactReader || workspaceSplit} shell={shell} onClose={closeBook}
       offlineBackup={reading.offlineBackup} onSwitchToBackup={switchToBackup} exitRequest={exitReader} />;
-    return <>
-      {workspaceSplit ? <div className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div></div> : reader}
-      {workspaceSplit && <ContextMenuHost />}
-    </>;
+    readerOverlay = workspaceSplit
+      ? <div key="reader" className={`app sidebar-collapsed${rail}`}>{sidebar}<div className="main">{reader}</div><ContextMenuHost /></div>
+      : <div key="reader" style={{ display: "contents" }}>{reader}</div>;
   }
 
   return (
-    <div ref={appRoot} className={`app${collapsed ? " sidebar-collapsed" : ""}${rail}${player.book ? " has-player" : ""}`}>
+    <>
+    {(!reading || !reading.returnToArchive) && <div key="origin" ref={appRoot} className={`app${collapsed ? " sidebar-collapsed" : ""}${rail}${player.book ? " has-player" : ""}`}
+      hidden={!!reading} style={reading ? { display: "none" } : undefined}>
       {narrow && !workspaceSplit && route !== "home" && (
         <div ref={pullHome} className="pull-home" aria-hidden>
           <Icon name="home" size={16} /> <span className="pull-home-far">Keep pulling for Sanctum</span>
           <span className="pull-home-ready">Let go for Sanctum</span>
         </div>
       )}
-      {sidebar}
+      {!reading && sidebar}
       <div className="main">
         <Header
           ref={search}
@@ -1020,6 +1109,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
             />
           ) : route === "documents" ? (
             <Library
+              key={rootRevision}
               kind="documents"
               switcher={archiveSwitch}
               view={seriesView(documentsView)}
@@ -1080,7 +1170,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onImportBooks={importBooks}
               onImportFolder={importFolder}
               onOpenCollection={showCollection}
-              onReadAlong={(ebookId) => openBook(ebookId)}
+              onReadAlong={openReadAlong}
             />
           ) : route === "geas" ? (
             <Geas
@@ -1110,6 +1200,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               refreshKey={refreshKey}
               onClearSearch={() => changeSearch("")}
               onOpenBook={openBook}
+              onOpenPassage={openNotePassage}
             />
           ) : (
             <Settings
@@ -1160,6 +1251,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         </main>}
         </div>
       </div>
+      {!reading && <>
       {dropping && (
         <div className="drop-overlay" aria-hidden>
           <p>Drop to add to your library</p>
@@ -1197,7 +1289,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         />
       )}
       {!isWeb && !isHome && <LocalSendOffers />}
-      <PlayerBar onShowAudiobooks={() => navigate("audiobooks")} onReadAlong={(ebookId) => openBook(ebookId)} />
+      <PlayerBar onShowAudiobooks={() => navigate("audiobooks")} onReadAlong={openReadAlong} />
       <AddToCollectionHost onChanged={refresh} />
       <BookDialogsHost onChanged={refresh} />
       <CoverPreviewHost />
@@ -1215,6 +1307,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       <SendWithLocalSendHost />
       <ContextMenuHost />
       <PairHost />
-    </div>
+      </>}
+    </div>}
+    {readerOverlay}
+    </>
   );
 }

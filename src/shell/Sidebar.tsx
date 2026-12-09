@@ -235,11 +235,6 @@ export function Sidebar({
         {!collapsed && (
           <figure className="sidebar-quote" aria-hidden>
             <span className="sidebar-rule" />
-            <blockquote>
-              Wider worlds live
-              <br />
-              between these pages
-            </blockquote>
             <figcaption className="sidebar-quote-by">Krowsingre</figcaption>
             <span className="sidebar-rule" />
           </figure>
