@@ -2272,6 +2272,17 @@
   cursor: pointer;
 }
 
+.listen-bar-mobile-narration {
+  gap: 6px;
+  padding-inline: 8px;
+}
+
+.listen-bar-close {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reader.is-overlay .listen-bar {
     transition: none;

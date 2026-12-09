@@ -43,6 +43,7 @@ export interface Player extends PlayerState {
   setMuted: (muted: boolean) => void;
   setShuffle: (on: boolean) => void;
   close: () => void;
+  closeBook?: (bookId: string) => void;
   /** Reloads the book's details, after they change. */
   refresh: () => void;
 }
@@ -153,6 +154,7 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   const now = useRef(state);
   now.current = state;
   const part = useRef(-1);
+  const closedPlay = useRef(new Map<string, number>());
   /** A book put in the bar by a tap, not loaded to play yet. */
   const cued = useRef<string | null>(null);
   /** Counts taps, so only the latest one's book shows. */
@@ -188,6 +190,7 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
       const within = (clamped - (book.parts[index]?.startMs ?? 0)) / 1000;
       update({ positionMs: clamped });
       const start = () => {
+        if (now.current.book?.book.id !== book.book.id || part.current !== index) return;
         audio.currentTime = within;
         if (play) {
           playInBackground();
@@ -217,7 +220,10 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
         if (play && audio?.paused) goTo(now.current.positionMs, true);
         return;
       }
+      const turn = closedPlay.current.get(bookId);
+      const isClosed = () => closedPlay.current.get(bookId) !== turn;
       if (current) await save();
+      if (isClosed()) return;
       let book: Audiobook;
       let links: string[] | null = null;
       try {
@@ -235,15 +241,17 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
         }
         // Otherwise a cloud-only audiobook comes down first, where this device can play it.
         if (play && !stream && book.book.availability === "cloud" && api.audioUrl(bookId, 0)) {
+          if (isClosed()) return;
           toast(`Downloading “${book.book.title}” to play it…`);
           await api.downloadBook(bookId, true);
           book = await api.audiobook(bookId);
           changed.current?.();
         }
       } catch (e) {
-        toast(`This audiobook couldn't be opened: ${String(e)}`);
+        if (!isClosed()) toast(`This audiobook couldn't be opened: ${String(e)}`);
         return;
       }
+      if (isClosed()) return;
       audio?.pause();
       audio?.removeAttribute("src");
       part.current = -1;
@@ -416,6 +424,19 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
     update({ book: null, playing: false, loading: false });
   }, [audio, save, update]);
 
+  const closeBook = (bookId: string) => {
+    closedPlay.current.set(bookId, (closedPlay.current.get(bookId) ?? 0) + 1);
+    if (now.current.book?.book.id !== bookId) return;
+    close();
+    now.current = { ...now.current, book: null, playing: false, loading: false };
+    try {
+      if (typeof navigator !== "undefined" && navigator.mediaSession) {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = "none";
+      }
+    } catch { /* older webviews may not support Media Session */ }
+  };
+
   const refresh = useCallback(() => {
     const id = now.current.book?.book.id;
     if (!id) return;
@@ -487,6 +508,7 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
     setMuted: (muted) => update({ muted }),
     setShuffle: (shuffle) => update({ shuffle }),
     close,
+    closeBook,
     refresh,
   };
   // The iPhone widgets show the audiobook and whether it's playing.

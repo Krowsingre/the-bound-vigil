@@ -341,18 +341,17 @@ const SIGN_INS: [&str; 7] = [
     crate::opds::SETTINGS_KEY,
 ];
 
-/// Settings that hold a password or sign-in. The page's general settings
-/// calls can't read or change them; only their own commands can, and those
-/// never hand a password back.
+/// The page cannot read or change secrets or the local Backup Book through
+/// generic settings calls: only dedicated commands can access them.
 pub fn is_secret_setting(key: &str) -> bool {
-    SIGN_INS.contains(&key)
+    SIGN_INS.contains(&key) || key == crate::reader::BACKUP_BOOK
 }
 
 /// Takes this device's sign-ins out of a backup copy, so a backup file never
-/// holds a way into the cloud or into Hardcover.
+/// holds a way into the cloud or into Hardcover. Backup Book is device-local too.
 fn forget_device_only(copy: &Path) -> Result<()> {
     let conn = Connection::open(copy)?;
-    for key in SIGN_INS {
+    for key in SIGN_INS.iter().copied().chain([crate::reader::BACKUP_BOOK]) {
         conn.execute("DELETE FROM device_settings WHERE key = ?1", [key])?;
     }
     Ok(())

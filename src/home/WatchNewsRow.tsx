@@ -54,24 +54,24 @@ export function watchNewsMenu(book: WatchNews, toast: ShowToast, onOpenLink?: (u
   ];
 }
 
-export function WatchNewsRow({ onOpenLink, onViewAll }: { onOpenLink?: (url: string) => void; onViewAll?: () => void }) {
+export function WatchNewsRow({ onOpenLink, onViewAll, limit }: { limit?: number; onOpenLink?: (url: string) => void; onViewAll?: () => void }) {
   const { news } = useWatch();
   const narrow = useNarrow();
   const toast = useToast();
   const menu = (book: WatchNews) => watchNewsMenu(book, toast, onOpenLink);
   const { row, ends, measure, page } = useSideScroll([news.length, narrow]);
-  if (!news.length) return null;
+  if (!news.length && !limit) return null;
   const sorted = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
-  const shown = narrow ? sorted.slice(0, 12) : sorted;
+  const shown = sorted.slice(0, limit ?? (narrow ? 12 : sorted.length));
   return (
     <Section
       title="Coming soon"
       className="series-news watch-news"
       // View all opens Coming soon's own compendium, where it can be cleared (embre, 4 December).
       onViewAll={onViewAll}
-      action={!narrow ? <ScrollArrows ends={ends} page={page} /> : undefined}
+      action={!narrow && !limit ? <ScrollArrows ends={ends} page={page} /> : undefined}
     >
-      <ul ref={narrow ? undefined : row} className={narrow ? "shelf" : "shelf series-news-row"} onScroll={narrow ? undefined : measure}>
+      {shown.length === 0 ? <p className="empty-note">No upcoming books right now.</p> : <ul ref={narrow || limit ? undefined : row} className={narrow || limit ? "shelf" : "shelf series-news-row"} onScroll={narrow || limit ? undefined : measure}>
         {shown.map((book) => (
           <li key={book.key} {...holdForMenu(book.title, () => menu(book))}>
             <button
@@ -87,7 +87,7 @@ export function WatchNewsRow({ onOpenLink, onViewAll }: { onOpenLink?: (url: str
             </button>
           </li>
         ))}
-      </ul>
+      </ul>}
     </Section>
   );
 }

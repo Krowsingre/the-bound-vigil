@@ -3,7 +3,7 @@
 // the narrator) share one sheet, with a switch at the top. Closed while
 // something plays, it folds into a slim bar at the bottom.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chapterAt, chapterLength, clock, SPEEDS, usePlayer } from "../audio/player";
 import { Icon } from "../components/Icon";
 import { LiningUpStatus } from "./ReaderPopovers";
@@ -66,7 +66,7 @@ function Progress({ label, elapsed, total, onSeek, estimated }: { label: string;
   );
 }
 
-function Controls({ playing, onPlay, onBack, onForward, onPrevChapter, onNextChapter, disabled }: {
+function Controls({ playing, onPlay, onBack, onForward, onPrevChapter, onNextChapter, disabled, seekChevrons = false }: {
   playing: boolean;
   onPlay: () => void;
   onBack: () => void;
@@ -74,6 +74,7 @@ function Controls({ playing, onPlay, onBack, onForward, onPrevChapter, onNextCha
   onPrevChapter: () => void;
   onNextChapter: () => void;
   disabled?: boolean;
+  seekChevrons?: boolean;
 }) {
   return (
     <div className="listen-controls" role="group" aria-label="Playback">
@@ -81,13 +82,13 @@ function Controls({ playing, onPlay, onBack, onForward, onPrevChapter, onNextCha
         <Icon name="skipBack" size={22} /><span>Back chapter</span>
       </button>
       <button type="button" className="listen-ctl" onClick={onBack} disabled={disabled}>
-        <Icon name="undo" size={22} /><span>−30s</span>
+        <Icon name={seekChevrons ? "chevronLeft" : "undo"} size={22} /><span>−30s</span>
       </button>
       <button type="button" className="listen-play" aria-label={playing ? "Pause" : "Play"} onClick={onPlay} disabled={disabled}>
         <Icon name={playing ? "pause" : "play"} size={28} filled={!playing} />
       </button>
       <button type="button" className="listen-ctl" onClick={onForward} disabled={disabled}>
-        <Icon name="redo" size={22} /><span>+30s</span>
+        <Icon name={seekChevrons ? "chevronRight" : "redo"} size={22} /><span>+30s</span>
       </button>
       <button type="button" className="listen-ctl" onClick={onNextChapter} disabled={disabled}>
         <Icon name="skipForward" size={22} /><span>Next chapter</span>
@@ -229,7 +230,7 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
     body = (
       <>
         <Progress label="Chapter progress" estimated elapsed={n.elapsedMs / settings.rate} total={n.totalMs / settings.rate} onSeek={n.seek} />
-        <Controls playing={playing} onPlay={ra.toggle} onBack={() => jump(-1)} onForward={() => jump(1)} onPrevChapter={() => step(-1)} onNextChapter={() => step(1)} />
+        <Controls playing={playing} onPlay={ra.toggle} onBack={() => jump(-1)} onForward={() => jump(1)} onPrevChapter={() => step(-1)} onNextChapter={() => step(1)} seekChevrons={mobile} />
         {ra.preparing && <p className="listen-note" role="status">Preparing narration for background playback…</p>}
         {ra.error && <p className="listen-note" role="status">{ra.error}</p>}
         <div className="listen-rows">
@@ -308,8 +309,9 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
 }
 
 /** The slim bar while listening with the sheet closed: play/pause, back 30 seconds, what's playing, and its speed. */
-export function ListeningBar({ mode, title, left, playing, rate, onPlay, onBack, onOpen, raised }: {
+export function ListeningBar({ mode, title, left, playing, rate, onPlay, onBack, onOpen, raised, mobile = false }: {
   raised?: boolean;
+  mobile?: boolean;
   mode: ListenMode;
   title: string;
   /** How long is left, already worded. */
@@ -320,13 +322,18 @@ export function ListeningBar({ mode, title, left, playing, rate, onPlay, onBack,
   onBack: () => void;
   onOpen: () => void;
 }) {
+  const [dismissed, setDismissed] = useState(false);
+  const mobileNarration = mobile && mode === "narration";
+  // The bar unmounts while the sheet is open, so closing the sheet after
+  // reopening it from the Reader toolbar brings the mini bar back.
+  if (mobileNarration && dismissed) return null;
   return (
-    <div className={`listen-bar${raised ? " is-raised" : ""}`} role="region" aria-label="Listening">
+    <div className={`listen-bar${raised ? " is-raised" : ""}${mobileNarration ? " listen-bar-mobile-narration" : ""}`} role="region" aria-label="Listening">
       <button type="button" className="listen-play listen-play-small" aria-label={playing ? "Pause" : "Play"} onClick={onPlay}>
         <Icon name={playing ? "pause" : "play"} size={20} filled={!playing} />
       </button>
       <button type="button" className="icon-btn" aria-label="Back 30 seconds" onClick={onBack}>
-        <Icon name="undo" size={20} />
+        <Icon name={mobileNarration ? "chevronLeft" : "undo"} size={20} />
       </button>
       <span className="listen-bar-rule" aria-hidden />
       <button type="button" className="listen-bar-what" onClick={onOpen} aria-label={`Open ${mode === "immersion" ? "Immersion" : "Narration"}`}>
@@ -334,6 +341,11 @@ export function ListeningBar({ mode, title, left, playing, rate, onPlay, onBack,
         <span className="muted"><Icon name={mode === "immersion" ? "headphones" : "readAloud"} size={14} /> {mode === "immersion" ? "Immersion" : "Narration"} · {left}</span>
       </button>
       <button type="button" className="listen-bar-rate" onClick={onOpen} aria-label={`Speed ${rate}`}>{rate}</button>
+      {mobileNarration && (
+        <button type="button" className="icon-btn listen-bar-close" aria-label="Hide narration mini bar" onClick={() => setDismissed(true)}>
+          <Icon name="close" size={20} />
+        </button>
+      )}
     </div>
   );
 }
@@ -350,10 +362,11 @@ export function timeLeft(ms: number): string {
  * or paused with the sheet closed. Kept apart from the reader so the
  * audiobook's clock ticking doesn't redraw the whole page.
  */
-export function ListeningDock({ sheetOpen, onOpen, title, readAloud: ra, readAlong, narration, bookLeftMs, settings, timer, onTimer, raised }: {
+export function ListeningDock({ sheetOpen, onOpen, title, readAloud: ra, readAlong, narration, bookLeftMs, settings, timer, onTimer, raised, mobile = false }: {
   sheetOpen: boolean;
   /** Phones: the reader's bottom bar is showing, so the bar sits above it. */
   raised: boolean;
+  mobile?: boolean;
   onOpen: () => void;
   title: string;
   readAloud: ReadAloud;
@@ -406,14 +419,14 @@ export function ListeningDock({ sheetOpen, onOpen, title, readAloud: ra, readAlo
   if (active === "immersion") {
     const left = audiobook ? ((audiobook.book.durationMs ?? 0) - player.positionMs) / (player.rate || 1) : 0;
     return (
-      <ListeningBar mode="immersion" title={audiobook?.book.title ?? title} left={audiobook?.book.durationMs ? timeLeft(left) : readAlong.playing ? "Playing" : "Paused"}
+      <ListeningBar key="immersion" mode="immersion" title={audiobook?.book.title ?? title} left={audiobook?.book.durationMs ? timeLeft(left) : readAlong.playing ? "Playing" : "Paused"}
         playing={readAlong.playing} rate={`${player.rate}×`} onPlay={readAlong.playPause}
         onBack={() => (audiobook ? player.skip(-30_000) : readAlong.playPause())} onOpen={onOpen} raised={raised} />
     );
   }
   return (
-    <ListeningBar mode="narration" title={title} left={ra.preparing ? "Preparing…" : `~${timeLeft(bookLeftMs / settings.rate)}`}
+    <ListeningBar key="narration" mode="narration" title={title} left={ra.preparing ? "Preparing…" : `~${timeLeft(bookLeftMs / settings.rate)}`}
       playing={ra.status === "playing"} rate={formatRate(settings.rate)} onPlay={ra.toggle}
-      onBack={() => void ra.skipSentences(-1, 4)} onOpen={onOpen} raised={raised} />
+      onBack={() => void ra.skipSentences(-1, 4)} onOpen={onOpen} raised={raised} mobile={mobile} />
   );
 }

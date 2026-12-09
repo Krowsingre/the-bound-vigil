@@ -92,7 +92,7 @@ export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { ref
       }
     >
       <ul className="link-tiles">
-        {(mobile ? links.slice(0, 2) : links).map((l) => {
+        {links.slice(0, mobile ? 2 : 5).map((l) => {
           const picture = pictureOf(l);
           return (
             <li
@@ -125,12 +125,9 @@ export function QuickLinks({ refreshKey, mobile = false, ...go }: LinkGo & { ref
             </li>
           );
         })}
-        {!mobile && <li>
-          <button type="button" className="link-tile link-tile-add" onClick={() => setEditing({ mode: "add" })}>
-            <Icon name="plus" size={30} />
-            <span>Add Link</span>
-          </button>
-        </li>}
+        {!mobile && Array.from({ length: 5 - Math.min(5, links.length) }, (_, index) => (
+          <li key={`empty-${index}`} className="link-slot-empty" aria-hidden="true" />
+        ))}
       </ul>
       {editing && (
         <LinksEditor

@@ -39,6 +39,8 @@ export interface ReadAlong {
   follow: (on: boolean) => void;
   /** Plays or pauses the audiobook, following it when it can be followed. */
   playPause: () => void;
+  /** A private book switch clears the paired title and stops its audio. */
+  leaveBook?: () => void;
 }
 
 function flatten(items: TocItem[] | undefined, view: View, out: TocEntry[] = []): TocEntry[] {
@@ -344,6 +346,7 @@ export function useReadAlong({
     toggle,
     follow,
     playPause,
+    leaveBook: () => { if (audiobookId) player.closeBook?.(audiobookId); },
     lineUp,
     linesUp: linesUp(format),
     manual,

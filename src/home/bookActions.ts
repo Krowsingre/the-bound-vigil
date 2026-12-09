@@ -40,6 +40,8 @@ export interface BookActions {
   setRating: (book: BookPreview, rating: number | null) => void;
   /** Pins it to the top of the Archive, or unpins it. */
   setPinned?: (book: BookPreview, pinned: boolean) => void;
+  /** Only provided by Archive, and only on devices that can keep an offline copy. */
+  backupBook?: { id: string | null; choose: (book: BookPreview | null) => void };
   /** Fetches a cloud-only book onto this device. */
   download?: (book: BookPreview) => void;
   /** Translates the book in the background, so it opens translated. */
@@ -176,6 +178,12 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
       onSelect: () => askPair(book),
     },
     ...(book.audioType === "music" && book.series ? [{ label: "Take out of its album", icon: "close" as const, onSelect: () => askAlbum([book], true) }] : []),
+    ...(actions.backupBook && !audio && kindOf(book.format) === "books" ? [
+      actions.backupBook.id === book.id
+        ? { label: "Clear Backup Book", onSelect: () => actions.backupBook?.choose(null) }
+        : { label: "Set as Backup Book", disabled: !!book.fileUnavailable || isDownloading(book.id), hint: book.availability !== "local" ? "Downloads and keeps this book on this device" : "Keeps this book on this device",
+            onSelect: () => actions.backupBook?.choose(book) },
+    ] : []),
     downloadItem(book, actions),
     "divider",
     ...(actions.unhide
@@ -242,6 +250,8 @@ export function bookContextMenu(book: BookPreview, actions: BookActions, around?
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */
 export function downloadItem(book: BookPreview, actions: BookActions): MenuItem {
+  if (actions.backupBook?.id === book.id)
+    return { label: "Remove download", icon: "cloudOff", hint: "Clear Backup Book first", disabled: true };
   if (actions.stopDownload && isDownloading(book.id))
     return { label: "Stop download", icon: "close", hint: "Downloading now", onSelect: () => actions.stopDownload?.(book) };
   if (book.fileUnavailable) return { label: "Download", icon: "download", hint: "File not in the cloud", disabled: true };

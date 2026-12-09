@@ -214,6 +214,8 @@ export interface Api {
   getCollections(): Promise<CollectionPreview[]>;
   setFavorite(bookId: string, favorite: boolean): Promise<void>;
   /** Pins a book to the top of the Archive, or unpins it. */
+  backupBook?(): Promise<string | null>;
+  setBackupBook?(bookId: string | null): Promise<void>;
   archiveSeriesPins(): Promise<string[]>;
   setArchiveSeriesPin(name: string, pinned: boolean): Promise<void>;
   /** Favourite series (the stack, not each book), as named. */
@@ -386,7 +388,7 @@ export interface Api {
   /** Where a book's file is on this computer: TBV's copy and its synced folder's copy. */
   bookFilePlaces(bookId: string): Promise<{ here: string | null; cloud: string | null; service: string | null }>;
   /** The book file itself, for the reader's page engine. */
-  readBookFile(bookId: string): Promise<Blob>;
+  readBookFile(bookId: string, offlineOnly?: boolean): Promise<Blob>;
   savePosition(bookId: string, locator: ReaderLocator): Promise<void>;
   getAnnotations(bookId: string): Promise<Annotation[]>;
   saveAnnotation(annotation: AnnotationInput): Promise<Annotation>;
@@ -1209,6 +1211,8 @@ function appApi(): Api {
     getLibrary: async (query, foreground = false) => (await core).invoke<LibraryPage>("get_library", { query, foreground }),
     getCollections: async () => (await core).invoke<CollectionPreview[]>("get_collections"),
     setFavorite: async (bookId, favorite) => (await core).invoke("set_favorite", { bookId, favorite }),
+    backupBook: isApp ? async () => (await core).invoke<string | null>("backup_book") : undefined,
+    setBackupBook: isApp ? async (bookId) => (await core).invoke("set_backup_book", { bookId }) : undefined,
     archiveSeriesPins: async () => (await core).invoke<string[]>("archive_series_pins"),
     setArchiveSeriesPin: async (name, pinned) => (await core).invoke("set_archive_series_pin", { name, pinned }),
     favouriteSeries: async () => (await core).invoke<string[]>("favourite_series"),
@@ -1397,10 +1401,10 @@ function appApi(): Api {
     checkBookFile: async (bookId) => (await core).invoke<string>("check_book_file", { bookId }),
     bookFilePlaces: async (bookId) =>
       (await core).invoke<{ here: string | null; cloud: string | null; service: string | null }>("book_file_places", { bookId }),
-    readBookFile: async (bookId) => {
+    readBookFile: async (bookId, offlineOnly) => {
       // Raw bytes normally arrive as an ArrayBuffer, but if Tauri has to fall
       // back to its slower message channel they come as a list of numbers.
-      const bytes = await (await core).invoke<ArrayBuffer | number[]>("read_book_file", { bookId });
+      const bytes = await (await core).invoke<ArrayBuffer | number[]>("read_book_file", { bookId, offlineOnly });
       return new Blob([Array.isArray(bytes) ? new Uint8Array(bytes) : bytes]);
     },
     savePosition: async (bookId, locator) => (await core).invoke("save_position", { bookId, locator }),

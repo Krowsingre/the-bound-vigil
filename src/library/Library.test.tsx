@@ -8,6 +8,8 @@ import { FinishedDownloadPrompt } from "./FinishedDownloadPrompt";
 import type { LibraryView } from "./libraryView";
 
 const getLibrary = vi.fn<(q: LibraryQuery) => Promise<LibraryPage>>();
+let backupId: string | null = null;
+const setBackupBook = vi.fn(async (id: string | null) => { backupId = id; });
 const setFavorite = vi.fn(async () => {});
 const downloadBook = vi.fn<(id: string) => Promise<void>>();
 const removeDownload = vi.fn<(id: string) => Promise<void>>(async () => {});
@@ -21,6 +23,8 @@ vi.mock("../api", () => ({
   isHome: false,
   api: {
     kind: "app",
+    backupBook: async () => backupId,
+    setBackupBook: (id: string | null) => setBackupBook(id),
     getLibrary: (q: LibraryQuery) => getLibrary(q),
     getCollections: async () => [],
     getCollection: (...args: unknown[]) => getCollection(...args),
@@ -584,4 +588,26 @@ test("the side filter keeps a chosen name no book has any more, and right-click 
   expect(editDetails).toHaveBeenCalledWith(["sha256:2"], [{ field: "authors", value: '["Jasper Primo"]' }]);
   expect(await screen.findByText(/Renamed “Jaz Primo” to “Jasper Primo” on 2 books/)).toBeInTheDocument();
   localStorage.clear();
+});
+
+test("downloads a cloud copy before replacing a designated Backup Book from Archive", async () => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  backupId = "old-backup";
+  setBackupBook.mockClear();
+  downloadBook.mockImplementationOnce(() => promise);
+  getLibrary.mockResolvedValue({
+    books: [book(1, { availability: "cloud", inCloud: true })], total: 1, page: 0, pageSize: 24, counts,
+    formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [],
+  });
+  renderLibrary();
+  fireEvent.click(await screen.findByRole("button", { name: "More for Book 1" }));
+  fireEvent.click(await screen.findByText("Set as Backup Book"));
+  expect(downloadBook).toHaveBeenCalledWith("sha256:1");
+  expect(setBackupBook).not.toHaveBeenCalled();
+  expect(backupId).toBe("old-backup");
+  resolve();
+  await waitFor(() => expect(setBackupBook).toHaveBeenCalledWith("sha256:1"));
+  expect(backupId).toBe("sha256:1");
+  backupId = null;
 });

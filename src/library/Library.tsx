@@ -5,8 +5,9 @@ import { counted, failedNote } from "../lib/counted";
 import { formatBytes } from "../settings/controls";
 import { filtersOn as searchOrFilterOn, kindOf, sameShelf } from "../lib/queryBooks";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
+import { tracked, wasStopped } from "./cloudDownloads";
 import type { BookPreview, CollectionPreview, ItemKind, LibraryPage } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { askAlbum, askEditDetails, askFetchManyDetails, showBookDetails } from "../details/openDetails";
@@ -45,12 +46,13 @@ const WORDS = {
 } as const;
 
 /** What removing downloads does, in a few words: the space it frees, and what stays. */
-export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string, number>; kept: number } | null): string {
+export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string, number>; kept: number; backupKept?: boolean } | null): string {
   if (!plan) return "";
   const bytes = plan.books.reduce((sum, b) => sum + (plan.sizes[b.id] ?? 0), 0);
   return [
     bytes ? `Frees ${formatBytes(bytes)} on this device.` : "",
     "They stay in the cloud.",
+    plan.backupKept ? "Your Backup Book stays downloaded." : "",
     plan.kept ? `${plan.kept.toLocaleString()} not in the cloud yet ${plan.kept === 1 ? "stays" : "stay"} here.` : "",
   ].filter(Boolean).join(" ");
 }
@@ -148,7 +150,7 @@ export function Library({
   const [asking, setAsking] = useState<"remove" | "delete" | "download" | null>(null);
   const [seriesRemoval, setSeriesRemoval] = useState<{ name: string; books: BookPreview[] } | null>(null);
   /** Remove download: only the books really downloaded here and in the cloud, and what each frees. */
-  const [downloadPlan, setDownloadPlan] = useState<{ books: BookPreview[]; sizes: Record<string, number>; kept: number } | null>(null);
+  const [downloadPlan, setDownloadPlan] = useState<{ books: BookPreview[]; sizes: Record<string, number>; kept: number; backupKept?: boolean } | null>(null);
   const [bulkBusy, setBusy] = useState<string | null>(null);
   const downloads = useBatchDownloads(() => setReload((n) => n + 1));
   const busy = bulkBusy || downloads.progress || null;
@@ -173,20 +175,51 @@ export function Library({
   };
   /** The search and filters everything was last chosen for. */
   const toast = useToast();
+  const [backupId, setBackupId] = useState<string | null>(null);
+  const backupAvailable = kind === "books" && !!api.setBackupBook && !!api.backupBook;
+  useEffect(() => {
+    if (!backupAvailable) return;
+    let current = true;
+    void api.backupBook!().then((id) => { if (current) setBackupId(id); }, () => undefined);
+    return () => { current = false; };
+  }, [backupAvailable]);
+  const choosingBackup = useRef(false);
+  const chooseBackup = useCallback((book: BookPreview | null) => {
+    if (choosingBackup.current || !api.setBackupBook) return;
+    choosingBackup.current = true;
+    void (async () => {
+      try {
+        if (book && book.availability !== "local") {
+          toast("Downloading your Backup Book…");
+          await tracked(book.id, api.downloadBook(book.id));
+        }
+        const id = book?.id ?? null;
+        await api.setBackupBook!(id);
+        setBackupId(id);
+        setReload((n) => n + 1);
+        toast(id ? "Backup Book set for this device." : "Backup Book cleared.");
+      } catch (error) {
+        if (!wasStopped(error)) toast("Couldn't set Backup Book. " + String(error));
+      } finally {
+        choosingBackup.current = false;
+      }
+    })();
+  }, [toast]);
   /**
    * Remove download counts only the books really downloaded here (and in the
    * cloud, so nothing is lost), and says the space it frees (embre, 1 December).
    */
   async function planDownloads(books: BookPreview[]) {
     const here = books.filter((book) => book.availability === "local");
-    const list = here.filter((book) => book.inCloud);
+    const protectedId = await api.backupBook?.().catch(() => null);
+    const list = here.filter((book) => book.inCloud && book.id !== protectedId);
     if (!list.length) {
       setSeriesRemoval(null);
-      toast(here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
+      toast(here.some((book) => book.id === protectedId) ? "Your Backup Book stays downloaded." : here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
       return;
     }
     const sizes = await (api.downloadSizes?.(list.map((b) => b.id)) ?? Promise.resolve({})).catch(() => ({}));
-    setDownloadPlan({ books: list, sizes, kept: here.length - list.length });
+    setDownloadPlan({ books: list, sizes, kept: here.filter((book) => !book.inCloud && book.id !== protectedId).length, backupKept: here.some((book) => book.id === protectedId) });
     setAsking("download");
   }
   const askRemoveSeriesDownloads = async (name: string, from: (name: string) => Promise<BookPreview[]> = seriesBooks) => {
@@ -387,8 +420,9 @@ export function Library({
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
       editAround: (book: BookPreview) => editAround.current(book),
+      backupBook: backupAvailable ? { id: backupId, choose: chooseBackup } : undefined,
     }),
-    [toast, onOpenBook],
+    [toast, onOpenBook, backupAvailable, backupId, chooseBackup],
   );
 
   // On a computer the side filter and the Downloaded / Finished buttons are the

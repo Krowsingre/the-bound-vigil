@@ -17,6 +17,7 @@ import { drawPdfCover, readerSource, type ReaderSource } from "./formats";
 import { contentsEntries, currentEntry, pageOf, pushJump, type Jump } from "./pages";
 import { parseBibleTarget } from "../browse/bibleBooks";
 import { openChapter } from "../browse/openChapter";
+import { isBackupShortcut, ownsBackupKey } from "./backupBook";
 import { ReaderBottomBar, ReaderTopBar, ReturnPill, Popover } from "./ReaderBars";
 import { LeftPanel, RightPanel, type AnnotationHandlers, type RightTab } from "./ReaderPanels";
 import { navigationDirection } from "../shell/navigationKeys";
@@ -156,6 +157,8 @@ export function Reader({
   compact = false,
   shell,
   onClose,
+  offlineBackup,
+  onSwitchToBackup,
 }: {
   bookId: string;
   /** One of the book's files, when copies in other formats are kept with it. */
@@ -165,6 +168,8 @@ export function Reader({
   compact?: boolean;
   shell: ReaderShellProps;
   onClose: () => void;
+  offlineBackup?: boolean;
+  onSwitchToBackup?: (from: string, bookId: string) => void;
 }) {
   const toast = useToast();
   const [info, setInfo] = useState<ReaderBook | null>(null);
@@ -212,6 +217,7 @@ export function Reader({
   const [noteEdit, setNoteEdit] = useState<{ a?: Annotation; selection?: TextSelection } | null>(null);
   const [lastColor, setLastColor] = useState<HighlightColor>("rose");
   const host = useRef<HTMLDivElement>(null);
+  const readerRoot = useRef<HTMLDivElement>(null);
   const [expandedContent, setExpandedContent] = useState<{ content: StructuredContent; cfi?: string; width: number; height: number } | null>(null);
   useEffect(() => setExpandedContent(null), [file]);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -260,12 +266,18 @@ export function Reader({
         const lastIn = (openAt ? list.find((a) => a.locator.cfi === openAt)?.locator : opened.book.resumeLocator)?.format;
         const chosen =
           fileId || (lastIn && lastIn !== opened.book.format)
-            ? (await api.bookFiles(bookId).catch(() => [])).find((f) => (fileId ? f.id === fileId : f.format === lastIn))
+            ? (await api.bookFiles(bookId).catch(() => [])).find((f) => (fileId ? f.id === fileId : f.format === lastIn) && (!offlineBackup || f.downloaded))
             : undefined;
         if (cancelled) return;
-        const reading = chosen ?? { id: bookId, format: opened.book.format };
+        const primary = { id: bookId, format: opened.book.format };
+        let reading = chosen ?? primary;
+        const blob = await api.readBookFile(reading.id, offlineBackup).catch((error: unknown) => {
+          if (!offlineBackup || reading.id === primary.id) throw error;
+          reading = primary;
+          return api.readBookFile(primary.id, true);
+        });
+        if (cancelled) return;
         setFileFormat(reading.format === opened.book.format ? null : reading.format);
-        const blob = await api.readBookFile(reading.id);
         const format = reading.format;
         // The page engine tells formats apart partly by file name.
         // A CBR arrives already made into a zip.
@@ -294,7 +306,7 @@ export function Reader({
     return () => {
       cancelled = true;
     };
-  }, [bookId, fileId]);
+  }, [bookId, fileId, offlineBackup]);
 
   // A place or mark is found by its CFI only in the format it was made in;
   // in another of the book's files it's found by how far through it was.
@@ -466,7 +478,7 @@ export function Reader({
           setActive({ a, rect });
         }
       },
-      onKey: (e) => onKeyRef.current(e),
+      onKey: (e) => onKeyRef.current(e, true),
       onKeyUp: (e) => keyScrollRef.current(e),
       onZoom: (pageZoom) => changeSettingsRef.current({ pageZoom }),
     },
@@ -893,6 +905,38 @@ export function Reader({
     });
   }, [flush, onClose, fullscreen]);
 
+  const backupInFlight = useRef(false);
+  const backupAlive = useRef(false);
+  const [mobileBackup, setMobileBackup] = useState(false);
+  useEffect(() => {
+    backupAlive.current = true;
+    if (isMobile && onSwitchToBackup) {
+      void api.backupBook?.().then((id) => {
+        if (backupAlive.current) setMobileBackup(!!id && id !== bookId);
+      }, () => undefined);
+    }
+    return () => { backupAlive.current = false; };
+  }, [bookId, onSwitchToBackup]);
+  const openBackup = () => {
+    if (!api.backupBook || !onSwitchToBackup || backupInFlight.current) return;
+    backupInFlight.current = true;
+    void (async () => {
+      try {
+        const backup = await api.backupBook!();
+        if (!backupAlive.current || !backup || backup === bookId) return;
+        readAloud.stop();
+        readAlong.leaveBook?.();
+        reportPosition.current();
+        await flush();
+        if (backupAlive.current) onSwitchToBackup(bookId, backup);
+      } catch {
+        // Quiet by design: never show a book title or fall back to the Archive.
+      } finally {
+        backupInFlight.current = false;
+      }
+    })();
+  };
+
   const [autoScrolling, setAutoScrolling] = useState(false);
   autoScrollingRef.current = autoScrolling;
   const scrolling = engine.fixed ? viewSettings.pageFlow !== "paginated" : viewSettings.flow === "scrolled";
@@ -936,8 +980,16 @@ export function Reader({
   keyScrollRef.current = keyboardScroll.release;
 
   // Keyboard: the window's keys, plus keys pressed inside the book's pages.
-  const onKeyRef = useRef<(e: KeyboardEvent) => void>(() => {});
-  onKeyRef.current = (e) => {
+  const onKeyRef = useRef<(e: KeyboardEvent, fromBook?: boolean) => void>(() => {});
+  onKeyRef.current = (e, fromBook = false) => {
+    if (e.defaultPrevented) return;
+    if (!isMobile && onSwitchToBackup && api.backupBook && isBackupShortcut(e)) {
+      if (!ownsBackupKey(readerRoot.current, e.target, fromBook)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) openBackup();
+      return;
+    }
     if (noteEdit || expandedContent || e.defaultPrevented) return;
     const backKey = navigationDirection(e, false) === "back";
     if (isTyping(e.target) && e.key !== "Escape" && !backKey) return;
@@ -1001,7 +1053,7 @@ export function Reader({
 
   if (loadError) {
     return (
-      <div className="reader reader-message">
+      <div className="reader reader-message" ref={readerRoot}>
         <ReaderTopBarFallback onHome={onClose} />
         <div className="reader-message-body">
           <Icon name="warning" size={28} />
@@ -1184,6 +1236,7 @@ export function Reader({
 
   return (
     <div
+      ref={readerRoot}
       className={`reader theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}`}
       style={{ ["--text-shift" as string]: `${textShift}px`, ["--fade" as string]: `${settings.fadeStrength}%`, ["--page-bg" as string]: colors.background, ["--page-text" as string]: colors.text, ["--page-muted" as string]: colors.muted }}
     >
@@ -1193,6 +1246,7 @@ export function Reader({
         overlay={overlay}
         mobile={isMobile}
         onHome={leave}
+        onBackupHome={mobileBackup ? openBackup : undefined}
         contentsOpen={showLeft}
         onToggleContents={() => (showLeft ? pagePanels({ left: false }) : openContents())}
         onToggleFocus={() => setFocus((f) => !f)}
@@ -1303,6 +1357,7 @@ export function Reader({
             </div>
           )}
           <ListeningDock
+            mobile={isMobile}
             sheetOpen={listenOpen}
             onOpen={() => {
               // On a computer it drops down from the top bar, which focus mode hides.

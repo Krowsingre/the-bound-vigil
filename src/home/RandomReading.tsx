@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "../api";
 import type { BookPreview, LibraryPage, LibraryQuery } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -54,7 +54,11 @@ function pick() {
   );
 }
 
-export function RandomReading({ refreshKey, onOpenBook }: { refreshKey: number; onOpenBook: (id: string) => void }) {
+export function RandomReading({ desktop, ...props }: { desktop?: boolean; refreshKey: number; onOpenBook: (id: string) => void }) {
+  return desktop ? <DesktopRandomReading {...props} /> : <MobileRandomReading {...props} />;
+}
+
+function MobileRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; onOpenBook: (id: string) => void }) {
   const { draw, busy, failed } = useSyncExternalStore(subscribe, snapshot);
   useEffect(() => {
     // A route or layout remount is not a new app session.
@@ -80,6 +84,78 @@ export function RandomReading({ refreshKey, onOpenBook }: { refreshKey: number; 
       ) : (
         <EmptyNote>{busy ? "Picking a book…" : "No books in the Archive yet."}</EmptyNote>
       )}
+    </Section>
+  );
+}
+
+/** Five distinct Archive pages, with no repeats from the previous draw when possible. */
+export async function drawDesktopBooks(fetchPage: FetchPage, previous: Draw[], random = Math.random): Promise<Draw[]> {
+  const first = await fetchPage(archive);
+  const count = Math.min(first.total, 5);
+  const oldPages = new Set(previous.map(({ page }) => page).filter((page) => page < first.total));
+  // Pick uniformly from available indexes. Keep the small exclusion list sorted
+  // so we can skip previously seen pages without allocating an array of the library.
+  const excluded = [...oldPages].sort((a, b) => a - b);
+  const picked: number[] = [];
+  function sample(blocked: number[]) {
+    let index = Math.floor(random() * (first.total - blocked.length));
+    for (const n of blocked) if (index >= n) index++;
+    return index;
+  }
+  for (let i = 0; i < count; i++) {
+    const fresh = [...excluded, ...picked.filter((page) => !oldPages.has(page))].sort((a, b) => a - b);
+    picked.push(sample(fresh.length < first.total ? fresh : [...picked].sort((a, b) => a - b)));
+  }
+  const pages = await Promise.all(picked.map((page) => page === 0 ? first : fetchPage({ ...archive, page })));
+  const unique = new Map<string, Draw>();
+  for (const { books, page, total } of pages) if (books[0]) unique.set(books[0].id, { book: books[0], page, total });
+  return [...unique.values()];
+}
+
+let desktopDraw: Draw[] = [];
+let pendingDraw: Promise<Draw[]> | null = null;
+function desktopPick() {
+  return pendingDraw ??= drawDesktopBooks((query) => api.getLibrary(query), desktopDraw)
+    .then((draw) => (desktopDraw = draw))
+    .finally(() => { pendingDraw = null; });
+}
+
+function DesktopRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; onOpenBook: (id: string) => void }) {
+  const [draw, setDraw] = useState(desktopDraw);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (desktopDraw.length) return;
+    let current = true;
+    setBusy(true);
+    void desktopPick().then((next) => { if (current) setDraw(next); }, () => { if (current) setFailed(true); })
+      .finally(() => { if (current) setBusy(false); });
+    return () => { current = false; };
+  }, [refreshKey]);
+
+  const reroll = () => {
+    setBusy(true);
+    setFailed(false);
+    void desktopPick().then(setDraw, () => setFailed(true)).finally(() => setBusy(false));
+  };
+  return (
+    <Section title="Random" className="random-reading" titleAction={{
+      label: "Random: pick five different books", onClick: reroll, disabled: busy,
+    }}>
+      {draw.length > 0 ? (
+        <ul className="shelf random-shelf" aria-live="polite">
+          {draw.map(({ book }) => (
+            <li key={book.id}>
+              <button type="button" className="shelf-book" onClick={() => onOpenBook(book.id)} aria-label={`Open ${book.title}`}>
+                <BookCover book={book} />
+                <span className="book-title">{book.title}</span>
+                <span className="book-author">{authorLine(book.authors)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : <EmptyNote>{busy ? "Picking books…" : "No books in the Archive yet."}</EmptyNote>}
+      {failed && <span className="muted" role="status">Couldn't pick more books.</span>}
     </Section>
   );
 }

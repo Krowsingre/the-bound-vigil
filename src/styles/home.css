@@ -2305,3 +2305,116 @@
   padding-top: 14px;
   padding-bottom: 14px;
 }
+
+/* Desktop Sanctum: two matching shelf columns and one activity column.
+   Using the same tracks for the footer keeps all card edges in alignment. */
+.sanctum-board {
+  --board-gap: 16px;
+  --slot-gap: 11px;
+  --cover-width: 70px;
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, calc(30% - var(--board-gap) / 2)) minmax(0, 1fr);
+  grid-template-areas: "recent suggested progress" "missing coming progress" "random compendium sigils";
+  gap: var(--board-gap);
+}
+.sanctum-board > .recent { grid-area: recent; }
+.sanctum-board > .suggested { grid-area: suggested; }
+.sanctum-board > .series-news { grid-area: missing; }
+.sanctum-board > .watch-news { grid-area: coming; }
+.sanctum-board > .in-progress { grid-area: progress; }
+.sanctum-board > .random-reading { grid-area: random; }
+.sanctum-board > .compendium-row { grid-area: compendium; }
+.sanctum-board > .sanctum-links { grid-area: sigils; }
+
+.sanctum-board > .section {
+  position: relative;
+  min-width: 0;
+  padding: 18px clamp(10px, 1.2vw, 22px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.sanctum-board > .section.is-folded { padding-block: 14px; }
+.sanctum-board > .section > .section-head {
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sanctum-board > .section.is-folded > .section-head { margin-bottom: 0; }
+.sanctum-board .section-title {
+  font-size: 14px;
+  letter-spacing: 0.12em;
+}
+.sanctum-board .section-head .view-all { font-size: 12px; flex: none; }
+.sanctum-board .section-fold { text-align: left; }
+
+.home-desk .sanctum-board .shelf, .home-desk .sanctum-board .link-tiles {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--slot-gap);
+}
+.sanctum-board .shelf > li {
+  width: min(100%, var(--cover-width));
+  min-width: 0;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+.home-desk .sanctum-board .shelf .cover {
+  display: block;
+  width: 100%;
+  max-width: var(--cover-width);
+  aspect-ratio: 2 / 3;
+}
+.home-desk .sanctum-board :is(.recent, .suggested) .shelf > li.has-menu > .menu-root {
+  top: calc(150cqw + 4px);
+}
+.sanctum-board .shelf .book-title,
+.sanctum-board .shelf .book-author {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sanctum-board .shelf .book-author { font-size: 11px; }
+.sanctum-board .in-progress { display: flex; flex-direction: column; }
+.sanctum-board .progress-list {
+  flex: 1;
+  display: grid;
+  grid-auto-rows: minmax(66px, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.sanctum-board .section-title-action {
+  padding: 4px 10px;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+}
+.sanctum-board .section-title-action:is(:hover, :focus-visible) { background: var(--surface-sunk); }
+.sanctum-board .random-reading:has(.random-shelf) { text-align: start; }
+.sanctum-board .link-tiles > li { min-width: 0; }
+.sanctum-board .link-tile { height: 110px; min-height: 0; }
+.sanctum-board .link-tile > svg { width: min(26px, 100%); }
+.sanctum-board .link-tiles .link-slot-empty { height: 110px; border-radius: var(--radius-s); }
+.sanctum-board .compendium-slot-empty .cover,
+.sanctum-board .link-slot-empty {
+  background: var(--surface-sunk);
+  border: 1px dashed var(--border);
+  box-shadow: none;
+}
+.sanctum-board.has-no-progress {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas: "recent suggested" "missing coming" "random compendium" "sigils sigils";
+}
+@media (max-width: 1080px) {
+  .sanctum-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "recent suggested" "missing coming" "progress progress" "random compendium" "sigils sigils";
+  }
+}

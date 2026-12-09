@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useBackupHome } from "./backupBook";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { percent } from "../lib/format";
@@ -23,6 +24,7 @@ export function ReaderTopBar({
   overlay,
   mobile,
   onHome,
+  onBackupHome,
   contentsOpen,
   onToggleContents,
   onToggleFocus,
@@ -43,6 +45,7 @@ export function ReaderTopBar({
   overlay: boolean;
   mobile: boolean;
   onHome: () => void;
+  onBackupHome?: () => void;
   contentsOpen: boolean;
   onToggleContents: () => void;
   /** The desktop (i) control enters and leaves Focus Mode. */
@@ -60,6 +63,7 @@ export function ReaderTopBar({
   /** Computers: the sync circle. */
   avatar?: ReactNode;
 }) {
+  const home = useBackupHome(onHome, mobile ? onBackupHome : undefined);
   const hidden = overlay && mobile && focus;
   const keys = useShortcuts();
   const bookmarkLabel = `${bookmarked ? "Remove bookmark" : "Bookmark this page"}${keys ? " (Ctrl+B)" : ""}`;
@@ -151,7 +155,7 @@ export function ReaderTopBar({
         inert={hidden || undefined}
       >
         <div className={`reader-top-row${mobile ? " reader-top-row-mobile" : ""}`} data-tauri-drag-region>
-          <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" onClick={onHome}>
+          <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" {...home}>
             <Icon name="home" size={22} filled />
           </button>
           {mobile ? <div className="reader-top-tools">{readingTools}</div> : <>
@@ -186,7 +190,7 @@ export function ReaderTopBar({
   return (
     <header className={`reader-top${focus ? " reader-top-focus" : ""}`} data-tauri-drag-region>
       <div className="reader-top-row" data-tauri-drag-region>
-        <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" onClick={onHome}>
+        <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" {...home}>
           <Icon name="home" size={22} filled />
         </button>
         {focusToggle}
