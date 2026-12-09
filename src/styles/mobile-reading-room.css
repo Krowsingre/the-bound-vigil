@@ -1,0 +1,244 @@
+/* Reading Room is mounted only by the existing mobile Sanctum breakpoint. */
+.home.home-reading-room {
+  --room-line: color-mix(in srgb, var(--text) 23%, var(--bg));
+  --room-gold: light-dark(#76502e, #d2b18a);
+  --room-progress: light-dark(#8f613f, #c8a27b);
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+  padding: 16px clamp(12px, 4.35vw, 24px) 24px;
+  background: linear-gradient(130deg, light-dark(#f9f4ea, #242b36), light-dark(#f3eddf, #1b2028) 58%);
+  color: light-dark(#292921, #f2eadc);
+  --text-muted: light-dark(#57534c, #adb3bd);
+}
+.home-reading-room :is(.reading-room-band, .reading-room-utility) {
+  min-width: 0;
+  border-top: 1px solid var(--room-line);
+}
+.home-reading-room .reading-room-band { padding-top: 12px; }
+.home-reading-room .reading-room-band > .section { gap: 8px; }
+.home-reading-room .reading-room-band .section-head { align-items: center; min-height: 37px; }
+.home-reading-room .reading-room-band .section-title {
+  font: 500 clamp(22px, 6vw, 26px)/1.08 var(--font-serif);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.home-reading-room :is(.reading-room-recent, .reading-room-progress) .section-title { text-transform: capitalize; }
+.home-reading-room .reading-room-band .view-all {
+  color: var(--room-gold);
+  min-height: 38px;
+  flex: none;
+  font-size: 11px;
+}
+
+/* One warm paper hero on both themes, with the original reading/listening carousel. */
+.home.home-reading-room > .hero {
+  color: #292928;
+  background: linear-gradient(113deg, #eddec4, #c9b08b);
+  border: 0;
+  border-radius: 8px;
+  box-shadow: none;
+  min-width: 0;
+  min-height: 216px;
+  padding: 16px;
+  isolation: isolate;
+}
+.home.home-reading-room > .hero.is-turning { padding: 13px 16px 44px; }
+.home-reading-room > .hero::before,
+.home-reading-room > .hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 250px;
+  height: 350px;
+  right: -62px;
+  top: -59px;
+  border: 1px solid #76573255;
+  border-radius: 50%;
+  transform: rotate(23deg);
+  pointer-events: none;
+}
+.home-reading-room > .hero::after { right: -75px; top: -68px; width: 265px; height: 365px; }
+.home-reading-room .hero-backdrop { display: none; }
+.home-reading-room .hero-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(64px, 21vw, 105px);
+  align-items: center;
+  gap: 10px;
+  min-height: 184px;
+}
+.home-reading-room .hero-empty .hero-inner { grid-template-columns: minmax(0, 1fr); }
+.home-reading-room .hero-cover {
+  grid-column: 2;
+  grid-row: 1;
+  transform: rotate(-4deg);
+}
+.home-reading-room .hero-cover .cover-l { width: 100%; max-width: none; }
+.home-reading-room .hero-cover .cover-generated { font-size: 11px; }
+.home-reading-room .hero-body { grid-column: 1; grid-row: 1; gap: 6px; color: inherit; }
+.home-reading-room .hero .eyebrow {
+  color: #684c34;
+  font: 750 9px/1.2 var(--font-sans);
+  letter-spacing: .16em;
+}
+.home-reading-room .hero .hero-title {
+  font: 600 clamp(25px, 7.4vw, 34px)/1.05 var(--font-serif);
+  letter-spacing: -.035em;
+  margin: 3px 0;
+}
+.home-reading-room .hero :is(.hero-author, .hero-where, .hero-percent) {
+  color: #594e43;
+  margin: 0;
+  font: 400 11px/1.25 var(--font-sans);
+}
+.home-reading-room .hero-where { order: 5; }
+.home-reading-room .hero-progress { display: none; }
+.home-reading-room .hero-actions { gap: 6px; flex-wrap: wrap; margin: 3px 0 0; }
+.home-reading-room .hero-actions .btn-primary {
+  background: #2b2d30;
+  color: #fbf1df;
+  border-radius: 4px;
+  padding: 0 8px;
+  min-height: 40px;
+  max-width: 100%;
+  gap: 3px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.home-reading-room .hero-actions .hero-info {
+  color: inherit;
+  font-size: 11px;
+  min-height: 34px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.home-reading-room .hero-actions .icon-btn-round {
+  width: 31px;
+  height: 34px;
+  color: inherit;
+  border-color: #76573255;
+}
+.home-reading-room .hero .hero-turn {
+  inset-block: auto 4px;
+  translate: 0;
+  background: transparent;
+  color: #292928;
+  border-color: #76573255;
+  opacity: 1;
+  width: 37px;
+  height: 37px;
+}
+.home-reading-room .hero-turn-back { left: 12px; }
+.home-reading-room .hero-turn-next { right: 12px; }
+.home-reading-room .hero.is-turning .hero-dots { bottom: 11px; }
+.home-reading-room .hero-dot::after { background: #594e4360; }
+.home-reading-room .hero-dot.is-on::after { background: #292928; }
+
+/* Four real reading rows use their existing open/book menu actions. */
+.home-reading-room .reading-room-progress .progress-list {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.home-reading-room .reading-room-progress .progress-row {
+  min-height: 53px;
+  align-items: center;
+  gap: 3px;
+  border-bottom: 1px solid var(--room-line);
+}
+.home-reading-room .reading-room-progress .progress-row:last-child { border-bottom: 0; }
+.home-reading-room .reading-room-progress .progress-open {
+  position: relative;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  padding: 4px 34px 4px 0;
+}
+.home-reading-room .reading-room-progress .cover { width: 24px; box-shadow: none; }
+.home-reading-room .reading-room-progress .cover-badge { width: 14px; height: 14px; }
+.home-reading-room .reading-room-progress .cover-badge svg { width: 9px; height: 9px; }
+.home-reading-room .reading-room-progress .progress-text { gap: 2px; }
+.home-reading-room .reading-room-progress .progress-line { margin: 3px 0 0; }
+.home-reading-room .reading-room-progress .progress { height: 2px; border-radius: 0; background: var(--room-line); }
+.home-reading-room .reading-room-progress .progress-fill { background: var(--room-progress); }
+.home-reading-room .reading-room-progress .num {
+  position: absolute;
+  top: 50%;
+  right: 1px;
+  translate: 0 -50%;
+  color: var(--room-gold);
+  font-size: 11px;
+}
+.home-reading-room .reading-room-progress .book-more {
+  width: 30px;
+  height: 44px;
+  flex: none;
+  border: 0;
+  color: var(--text-muted);
+}
+.home-reading-room :is(.reading-room-recent, .reading-room-progress) .book-title {
+  font: 600 clamp(14px, 4vw, 17px)/1.17 var(--font-serif);
+  -webkit-line-clamp: 1;
+}
+.home-reading-room :is(.reading-room-recent, .reading-room-progress) .book-author {
+  font: 400 10px/1.2 var(--font-sans);
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The existing shelf's covers retain real assets, navigation and download badges. */
+.home-reading-room .reading-room-recent .shelf {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding-bottom: 3px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--room-line) transparent;
+}
+.home-reading-room .reading-room-recent .shelf > li:nth-child(n) {
+  display: block;
+  min-width: 0;
+  flex: 0 0 clamp(67px, 22.6vw, 94px);
+  scroll-snap-align: start;
+}
+.home-reading-room .reading-room-recent :is(.shelf-book, .shelf-book .cover) { width: 100%; max-width: none; }
+.home-reading-room .reading-room-recent .cover { margin-bottom: 1px; }
+.home-reading-room .reading-room-recent .shelf-book { gap: 3px; }
+
+.home-reading-room .reading-room-utility > *,
+.home-reading-room .reading-room-utility .home-fold-body > .section {
+  min-width: 0;
+  margin: 0;
+}
+.home-reading-room .reading-room-utility .section {
+  padding: 0 0 4px;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.home-reading-room .reading-room-utility > :is(.section, .home-fold-body) { border-bottom: 1px solid var(--room-line); }
+.home-reading-room .reading-room-utility .section-head { min-height: 42px; margin: 0; align-items: center; }
+.home-reading-room .reading-room-utility .section-fold { min-height: 42px; text-align: left; }
+.home-reading-room .reading-room-utility .section-fold svg { color: var(--room-gold); }
+.home-reading-room .reading-room-utility .section-title {
+  font: 500 clamp(17px, 4.7vw, 20px)/1.1 var(--font-serif);
+  text-transform: none;
+  letter-spacing: normal;
+}
+.home-reading-room .reading-room-utility .section.is-folded .view-all { display: none; }
+.home-reading-room .reading-room-utility .personal-activity .section-title { text-transform: capitalize; }
+
+@media (prefers-reduced-motion: reduce) {
+  .home-reading-room .hero-title-text {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

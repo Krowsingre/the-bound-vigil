@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { BookPreview, LibraryPage, LibraryQuery } from "../api/types";
 import { BookCover } from "../components/BookCover";
@@ -54,7 +55,7 @@ function pick() {
   );
 }
 
-export function RandomReading({ desktop, ...props }: { desktop?: boolean; refreshKey: number; onOpenBook: (id: string) => void }) {
+export function RandomReading({ desktop, ...props }: { desktop?: boolean; inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
   return desktop ? <DesktopRandomReading {...props} /> : <MobileRandomReading {...props} />;
 }
 
@@ -120,7 +121,7 @@ function desktopPick() {
     .finally(() => { pendingDraw = null; });
 }
 
-function DesktopRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; onOpenBook: (id: string) => void }) {
+function DesktopRandomReading({ inDiscover, toolbar, refreshKey, onOpenBook }: { inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
   const [draw, setDraw] = useState(desktopDraw);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -139,9 +140,12 @@ function DesktopRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; 
     void desktopPick().then(setDraw, () => setFailed(true)).finally(() => setBusy(false));
   };
   return (
-    <Section title="Random" className="random-reading" titleAction={{
+    <Section embedded={inDiscover} title="Random" className="random-reading" titleAction={{
       label: "Random: pick five different books", onClick: reroll, disabled: busy,
     }}>
+      {inDiscover && toolbar && createPortal(
+        <button type="button" className="room-shuffle" onClick={reroll} disabled={busy || (draw.length > 0 && draw[0].total < 2)}>Shuffle</button>, toolbar,
+      )}
       {draw.length > 0 ? (
         <ul className="shelf random-shelf" aria-live="polite">
           {draw.map(({ book }) => (
@@ -155,6 +159,7 @@ function DesktopRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; 
           ))}
         </ul>
       ) : <EmptyNote>{busy ? "Picking books…" : "No books in the Archive yet."}</EmptyNote>}
+      {inDiscover && !toolbar && <div className="room-tab-foot"><button type="button" className="view-all" onClick={reroll} disabled={busy || (draw.length > 0 && draw[0].total < 2)}>Shuffle</button></div>}
       {failed && <span className="muted" role="status">Couldn't pick more books.</span>}
     </Section>
   );

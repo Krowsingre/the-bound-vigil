@@ -506,7 +506,7 @@ function home(): HomeViewModel {
   return {
     resumeBook: inProgress[0] ?? null,
     recentlyAdded: reading.filter((b) => Date.now() - Date.parse(b.addedAt) < 7 * 86_400_000).sort((a, b) => b.addedAt.localeCompare(a.addedAt)).slice(0, 5),
-    inProgress: inProgress.slice(0, 3),
+    inProgress: inProgress.slice(0, 4),
     collections: collections.previews().slice(0, 4),
     annotations: empty
       ? []
@@ -1252,7 +1252,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.4", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.5", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

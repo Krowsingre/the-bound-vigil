@@ -182,8 +182,10 @@ export function SuggestedReading({
   actions,
   onNavigate,
   limit = SHOWN,
+  inDiscover = false,
 }: {
   limit?: number;
+  inDiscover?: boolean;
   shelves: BookPreview[];
   readAuthors: string[];
   actions: BookActions;
@@ -309,7 +311,7 @@ export function SuggestedReading({
   };
 
   return (
-    <Section title="Suggested reading" className="suggested" onViewAll={list.length > Math.min(limit, onSanctum.length) ? () => setAll(true) : undefined}>
+    <Section embedded={inDiscover} title="Suggested reading" className="suggested" onViewAll={list.length > Math.min(limit, onSanctum.length) ? () => setAll(true) : undefined}>
       {!skip ? null : onSanctum.length === 0 ? (
         <EmptyNote>{list.length ? "Nothing new to suggest right now." : "Books you might like to read next will appear here."}</EmptyNote>
       ) : (

@@ -113,11 +113,15 @@ export function ResumeHero({
   actions,
   onOpenLibrary,
   refresh = 0,
+  readingRoom = false,
+  subheading = false,
 }: {
   book: BookPreview | null;
   actions: BookActions;
   onOpenLibrary: () => void;
   refresh?: number;
+  readingRoom?: boolean;
+  subheading?: boolean;
 }) {
   useDownloadsChanging();
   const listening = useListening(refresh);
@@ -167,13 +171,14 @@ export function ResumeHero({
   };
 
   if (!count) {
+    const Heading = subheading ? "h2" : "h1";
     return (
-      <section className="hero hero-empty" aria-labelledby="hero-title">
+      <section className={`hero hero-empty${readingRoom ? " hero--reading-room" : ""}`} aria-labelledby="hero-title">
         <div className="hero-body">
           <p className="eyebrow">Continue reading</p>
-          <h1 id="hero-title" className="hero-title">
+          <Heading id="hero-title" className="hero-title">
             Begin reading
-          </h1>
+          </Heading>
           <p className="hero-synopsis">Nothing is in progress yet. Choose a book from Recently added, or open your Archive to find one.</p>
           <div className="hero-actions">
             <button type="button" className="btn btn-primary" onClick={onOpenLibrary}>
@@ -188,7 +193,7 @@ export function ResumeHero({
   const turning = count > 1;
   return (
     <section
-      className={`hero${turning ? " is-turning" : ""}`}
+      className={`hero${turning ? " is-turning" : ""}${readingRoom ? " hero--reading-room" : ""}`}
       aria-roledescription={turning ? "carousel" : undefined}
       aria-label={turning ? "Continue reading and listening" : undefined}
       aria-labelledby={turning ? undefined : `hero-title-${slides[0].kind}`}
@@ -211,6 +216,8 @@ export function ResumeHero({
             on={i === showing}
             label={turning ? `${i + 1} of ${count}` : undefined}
             onTitleTime={titleTime}
+            readingRoom={readingRoom}
+            subheading={subheading}
           />
         ))}
       </div>
@@ -247,12 +254,16 @@ function Slide({
   on,
   label,
   onTitleTime,
+  readingRoom,
+  subheading,
 }: {
   kind: "read" | "listen";
   book: BookPreview;
   actions: BookActions;
   on: boolean;
   label?: string;
+  readingRoom?: boolean;
+  subheading?: boolean;
   onTitleTime?: (kind: string, ms: number) => void;
 }) {
   const titleBox = useRef<HTMLHeadingElement>(null);
@@ -289,7 +300,7 @@ function Slide({
         </button>
         <div className="hero-body">
           <p className="eyebrow">{reading ? "Continue reading" : "Continue listening"}</p>
-          {reading ? (
+          {reading && !subheading ? (
             <h1 id={titleId} ref={titleBox} className="hero-title">
               <span className="hero-title-text">{book.title}</span>
             </h1>
@@ -316,14 +327,15 @@ function Slide({
           <div className="hero-actions">
             {reading ? (
               // The button just says Continue, for books and audio alike (embre, 20 November).
-              <button type="button" className="btn btn-primary btn-large" aria-label="Continue reading" onClick={() => actions.open(book)}>
-                <Icon name="play" size={16} /> Continue
+              <button type="button" className="btn btn-primary btn-large" aria-label={readingRoom ? "Resume reading" : "Continue reading"} onClick={() => actions.open(book)}>
+                <Icon name="play" size={16} /> {readingRoom ? "Resume reading" : "Continue"}
               </button>
             ) : (
               <button type="button" className="btn btn-primary btn-large" aria-label="Continue listening" onClick={() => playAudiobook(book.id)}>
                 <Icon name="play" size={16} /> Continue
               </button>
             )}
+            {readingRoom && <button type="button" className="hero-info" onClick={() => showBookDetails(book.id)}>{subheading ? "Book details" : "Book info"}</button>}
             <BookMore book={book} actions={actions} className="icon-btn icon-btn-round" align="start" />
           </div>
         </div>

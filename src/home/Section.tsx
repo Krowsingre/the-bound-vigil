@@ -13,6 +13,7 @@ export function Section({
   titleAction,
   action,
   className = "",
+  embedded = false,
   children,
 }: {
   title: string;
@@ -21,10 +22,18 @@ export function Section({
   /** Something else in the heading's row, such as a choice of period. */
   action?: ReactNode;
   className?: string;
+  /** Used under an already titled tab; keep any secondary action at the bottom. */
+  embedded?: boolean;
   children: ReactNode;
 }) {
   const id = `section-${title.toLowerCase().replace(/\W+/g, "-")}`;
   const fold = useContext(SectionFold);
+  if (embedded) return (
+    <div className={`section ${className}`}>
+      {children}
+      {onViewAll && <div className="room-tab-foot"><button type="button" className="view-all" onClick={onViewAll}>View all <span aria-hidden>→</span></button></div>}
+    </div>
+  );
   return (
     <section className={`section ${className}${fold && !fold.open ? " is-folded" : ""}`} aria-labelledby={id}>
       <div className="section-head">
