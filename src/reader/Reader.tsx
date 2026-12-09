@@ -169,7 +169,7 @@ export function Reader({
   openAt?: string;
   compact?: boolean;
   shell: ReaderShellProps;
-  onClose: () => void;
+  onClose: (format?: string) => void;
   /** Assigns the same saved exit for a direct destination in this pane. */
   exitRequest?: { current: ((enter: () => void) => void) | null };
   offlineBackup?: boolean;
@@ -927,7 +927,7 @@ export function Reader({
       }
     })();
   }, [flush, fullscreen, toast]);
-  const leave = useCallback(() => requestLeave(onClose), [requestLeave, onClose]);
+  const leave = useCallback(() => requestLeave(() => onClose(mainFormat)), [requestLeave, onClose, mainFormat]);
   useLayoutEffect(() => {
     if (!exitRequest) return;
     exitRequest.current = requestLeave;
@@ -1097,7 +1097,7 @@ export function Reader({
           <h1>{loadError.startsWith(ADOBE_LOCKED) ? "Locked by Adobe" : "This book couldn't be opened"}</h1>
           <p>{loadError.startsWith(ADOBE_LOCKED) ? loadError.slice(ADOBE_LOCKED.length + 1).trim().replace(/^./, (c) => c.toUpperCase()) : loadError}</p>
           <button type="button" className="btn btn-primary" onClick={leave}>
-            Back to Sanctum
+            Close reader
           </button>
           {fileCheck ? (
             <>
@@ -1204,9 +1204,8 @@ export function Reader({
   const removeAtEnd = () => {
     if (!info) return;
     const id = info.book.id;
-    reportPosition.current();
-    void flush().then(() => {
-      onClose();
+    requestLeave(() => {
+      onClose(mainFormat);
       void api.removeDownload(id).then(
         () => toast("Removed the download from this device."),
         (e: unknown) => toast(String(e)),
@@ -1526,7 +1525,7 @@ function ReaderTopBarFallback({ onHome }: { onHome: () => void }) {
   return (
     <header className="reader-top" data-tauri-drag-region>
       <div className="reader-top-row" data-tauri-drag-region>
-        <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" onClick={onHome}>
+        <button type="button" className="icon-btn reader-home" aria-label="Close reader" title="Back to Sanctum" onClick={onHome}>
           <Icon name="home" size={22} filled />
         </button>
         <span className="reader-top-spacer" data-tauri-drag-region />

@@ -41,7 +41,7 @@ pub(crate) const RECENT_DAYS: i64 = 7;
 fn recent_since() -> String {
     (chrono::Utc::now() - chrono::Duration::days(RECENT_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
-const IN_PROGRESS_LIMIT: u32 = 3;
+const IN_PROGRESS_LIMIT: u32 = 4;
 const COLLECTIONS_LIMIT: u32 = 4;
 const ANNOTATIONS_LIMIT: u32 = 2;
 const SUGGESTED_LIMIT: usize = 6;
@@ -605,6 +605,19 @@ mod tests {
         let c = home.library_counts;
         assert_eq!((c.total, c.unread, c.in_progress, c.read), (3, 1, 1, 1));
         assert_eq!(c.unread + c.in_progress + c.read, c.total);
+    }
+
+    #[test]
+    fn sanctum_home_supplies_four_real_reading_rows() {
+        let (dir, mut library) = open_temp_library();
+        for i in 0..5 {
+            let id = import(&mut library, dir.path(), &format!("Book {i}"));
+            library.set_status(&id, ReadStatus::InProgress).unwrap();
+        }
+        let home = library.home().unwrap();
+        assert_eq!(home.library_counts.in_progress, 5);
+        assert_eq!(home.in_progress.len(), 4);
+        assert_eq!(home.resume_book.unwrap().id, home.in_progress[0].id);
     }
 
     #[test]

@@ -11,7 +11,7 @@ import { EmptyNote, Section } from "./Section";
 import { BookMore } from "./BookMore";
 
 /** The newest books, as covers. On a computer each has a ••• menu beside its title. */
-export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus = false }: { books: BookPreview[]; actions: BookActions; onViewAll: () => void; onOpenSeries: (name: string) => void; menus?: boolean }) {
+export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus = false, limit = Infinity }: { books: BookPreview[]; actions: BookActions; onViewAll: () => void; onOpenSeries: (name: string) => void; menus?: boolean; limit?: number }) {
   useDownloadsChanging();
   let coverChoices: Record<string, string> = {};
   try { coverChoices = JSON.parse(localStorage.getItem("tbv.stackCovers.books") ?? "{}") ?? {}; } catch { /* Use automatic covers. */ }
@@ -45,7 +45,10 @@ export function RecentlyAdded({ books, actions, onViewAll, onOpenSeries, menus =
         <EmptyNote>Books you import will appear here.</EmptyNote>
       ) : (
         <ul className="shelf">
-          {books.map((book) => {
+          {books.filter((book) => {
+            const group = stacks.get(book.series?.trim().toLowerCase() ?? "");
+            return !group || group[0] === book;
+          }).slice(0, limit).map((book) => {
             const name = book.series?.trim();
             const members = name ? stacks.get(name.toLowerCase()) : undefined;
             if (name && members && members.length > 1) {

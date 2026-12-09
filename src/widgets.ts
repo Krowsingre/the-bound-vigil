@@ -73,9 +73,9 @@ export function readWidgetLink(text: string): WidgetLink | null {
 }
 
 /** Follows each widget tap, including the one TBV was opened with. */
-export function useWidgetLinks(follow: (link: WidgetLink) => void) {
+export function useWidgetLinks(follow: (link: WidgetLink) => void, enabled = true) {
   useEffect(() => {
-    if (!isIOS) return;
+    if (!isIOS || !enabled) return;
     let stopped = false;
     let stop: (() => void) | null = null;
     const take = () =>
@@ -99,7 +99,7 @@ export function useWidgetLinks(follow: (link: WidgetLink) => void) {
       stopped = true;
       stop?.();
     };
-  }, [follow]);
+  }, [follow, enabled]);
 }
 
 /** Rewrites the widgets when TBV starts and each time it goes off screen. */

@@ -118,6 +118,7 @@ export function Notes({
   refreshKey,
   onClearSearch,
   onOpenBook,
+  onOpenPassage,
   ask = null,
   show = null,
   onGoToBooks,
@@ -127,7 +128,8 @@ export function Notes({
   search: string;
   refreshKey: number;
   onClearSearch: () => void;
-  onOpenBook: (bookId: string, cfi?: string) => void;
+  onOpenBook: (bookId: string) => void;
+  onOpenPassage: (bookId: string, cfi: string) => void;
   /** Scribe's New button asking for a note; a new `n` asks again. */
   ask?: { kind: NewNoteKind; n: number } | null;
   /** A note to open (from an iPhone widget); a new `n` asks again. */
@@ -239,8 +241,12 @@ export function Notes({
   const changed = () => setReload((n) => n + 1);
 
   const openInReader = useCallback(
-    (n: NoteItem) => n.book && onOpenBook(n.book.id, n.locator?.cfi ?? undefined),
-    [onOpenBook],
+    (n: NoteItem) => {
+      if (!n.book) return;
+      if (n.locator?.cfi) onOpenPassage(n.book.id, n.locator.cfi);
+      else onOpenBook(n.book.id);
+    },
+    [onOpenBook, onOpenPassage],
   );
 
   const saveWords = async (n: NoteItem, words: string, title: string | null) => {
