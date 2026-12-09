@@ -3,6 +3,7 @@ import { useLayoutEffect, useState } from "react";
 import { api } from "../api";
 import type { NoteItem } from "../api/types";
 import type { WidgetLink } from "../widgets";
+import type { Route } from "./routes";
 import { App } from "../App";
 import { showBookDetails, showInLibrary } from "../details/openDetails";
 import { NO_FILTERS, type LibraryView } from "../library/libraryView";
@@ -129,7 +130,7 @@ const sidebar = (route: "Archive" | "Sanctum" | "Resonance") => button(new RegEx
 const history = (key = "ArrowLeft") => {
   fireEvent.keyDown(window, { key, altKey: true });
 };
-const mount = async (route: React.ComponentProps<typeof App>["initialRoute"], split = false) => {
+const mount = async (route: Route, split = false) => {
   await act(async () => { render(<App initialRoute={route} workspaceSplit={split} />); });
 };
 
@@ -314,7 +315,7 @@ test("explicit Read Along in Resonance keeps the exact selected audio context; a
 
 test("the exact Scribe passage returns to the same open note, but opening its linked book alone exits to Archive", async () => {
   const note: NoteItem = {
-    id: "anchored", kind: "highlight", color: "yellow", locator: { cfi: "epubcfi(/6/4)" },
+    id: "anchored", kind: "highlight", color: "amber", locator: { cfi: "epubcfi(/6/4)" },
     excerpt: "An anchored passage", title: null, note: null,
     book: { id: "sha256:aa", title: "Book with notes", authors: ["Test Author"], coverPath: null },
     createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z",

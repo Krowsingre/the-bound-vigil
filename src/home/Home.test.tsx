@@ -203,7 +203,7 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
 });
 
 test("desktop Sanctum shows four real progress rows and keeps the five-slot Sigils row in the title", async () => {
-  const reading = Array.from({ length: 5 }, (_, i) => ({ ...dracula, id: `book-${i}`, title: `Book ${i}`, status: "in_progress" as const }));
+  const reading = Array.from({ length: 5 }, (_, i) => ({ ...dracula, id: `sha256:book-${i}` as const, title: `Book ${i}`, status: "in_progress" as const }));
   getHome.mockResolvedValue({ ...emptyHome, resumeBook: reading[0], recentlyAdded: reading, inProgress: reading,
     libraryCounts: { total: 5, unread: 0, inProgress: 5, read: 0 } });
   getSigils.mockResolvedValueOnce([{ id: "one", title: "First", target: "page:library", icon: "", picture: "" }]);
