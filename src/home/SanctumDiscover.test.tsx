@@ -44,3 +44,17 @@ test("Discover has three keyboard-navigable tabs and Sigils stay outside the cha
   fireEvent.click(link);
   expect(viewAll).toHaveBeenCalledOnce();
 });
+
+test("desktop can hide Suggested Reading without breaking keyboard navigation", () => {
+  fixture.news = [];
+  render(<ToastProvider><SanctumDiscover random={() => <p>Random picks</p>} onOpenLink={vi.fn()} /></ToastProvider>);
+  const random = screen.getByRole("tab", { name: "Random" });
+  expect(screen.queryByRole("tab", { name: "Suggested Reading" })).not.toBeInTheDocument();
+  fireEvent.keyDown(random, { key: "ArrowRight" });
+  const coming = screen.getByRole("tab", { name: "Coming Soon" });
+  expect(coming).toHaveFocus();
+  expect(coming).toHaveAttribute("aria-selected", "true");
+  fireEvent.keyDown(coming, { key: "ArrowRight" });
+  expect(random).toHaveFocus();
+  expect(random).toHaveAttribute("aria-selected", "true");
+});

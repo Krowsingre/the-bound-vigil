@@ -15,8 +15,10 @@ export function DesktopReadingRoom({ hero, goal, recent, progress, discover, sig
   return (
     <div className="reading-room">
       <header className="rr-heading">
-        <h1>Sanctum</h1>
-        <div className="rr-sigils">{sigils}</div>
+        <div className="rr-title-band">
+          <h1>Sanctum</h1>
+          <div className="rr-sigils">{sigils}</div>
+        </div>
         {goal && <div className="rr-goal">{goal}</div>}
       </header>
       <div className="rr-grid">

@@ -150,7 +150,7 @@ export function Home({
     <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} foldable={narrow} />
   );
   const goal = !activityHidden && (
-    <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} onChanged={() => setReload((n) => n + 1)} />
+    <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} popover={!narrow} onChanged={() => setReload((n) => n + 1)} />
   );
   const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
   const recent = <RecentlyAdded books={home.recentlyAdded} limit={5} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
@@ -161,7 +161,7 @@ export function Home({
     <SanctumDiscover
       mobileSigils={narrow ? sigils : undefined}
       random={(toolbar) => <RandomReading desktop inDiscover toolbar={toolbar} refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />}
-      suggested={<SuggestedReading inDiscover limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} />}
+      suggested={narrow ? <SuggestedReading inDiscover limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} /> : undefined}
       onOpenLink={openLink}
       onViewAll={onOpenWatchNews}
     />
