@@ -5,7 +5,7 @@ import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
 import type { Annotation, HighlightColor, OmnibusPart, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
 import { Icon } from "../components/Icon";
-import type { MenuEntry } from "../components/Menu";
+import { MenusSuspended, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { onBeforeQuit } from "../lib/beforeQuit";
 import { noteReading, recordReading } from "../lib/recordTime";
@@ -341,10 +341,10 @@ export function Reader({
   const pendingSince = useRef(0);
   const sentChapter = useRef<string | undefined>(undefined);
   if (sentChapter.current === undefined && info) sentChapter.current = info.book.resumeLocator?.chapter;
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (strict = false) => {
     clearTimeout(timer.current);
     const chapter = saver.pendingChapter();
-    const saved = await saver.flush();
+    const saved = await saver.flush(strict);
     if (saved && isIOS) {
       clearTimeout(idleSend.current);
       const send = () => {
@@ -908,6 +908,8 @@ export function Reader({
   const backupInFlight = useRef(false);
   const backupAlive = useRef(false);
   const [mobileBackup, setMobileBackup] = useState(false);
+  const [backupSaving, setBackupSaving] = useState(false);
+  const backupMasked = backupSaving || (!!offlineBackup && !engine.ready && !engine.error && !loadError);
   useEffect(() => {
     backupAlive.current = true;
     if (isMobile && onSwitchToBackup) {
@@ -924,13 +926,15 @@ export function Reader({
       try {
         const backup = await api.backupBook!();
         if (!backupAlive.current || !backup || backup === bookId) return;
+        setBackupSaving(true);
         readAloud.stop();
         readAlong.leaveBook?.();
         reportPosition.current();
-        await flush();
+        await flush(true);
         if (backupAlive.current) onSwitchToBackup(bookId, backup);
       } catch {
-        // Quiet by design: never show a book title or fall back to the Archive.
+        // If saving fails, restore the original view without naming it.
+        if (backupAlive.current) setBackupSaving(false);
       } finally {
         backupInFlight.current = false;
       }
@@ -958,7 +962,7 @@ export function Reader({
   // voice moves the page; auto-scroll waits and carries on when it stops.
   const voiceLeads = (readAlong.following && readAlong.playing) || readAloud.status === "playing";
   useEffect(() => {
-    if (!autoScrolling || !scrolling || !engine.ready || expandedContent || noteEdit || voiceLeads) return;
+    if (!autoScrolling || backupMasked || !scrolling || !engine.ready || expandedContent || noteEdit || voiceLeads) return;
     let frame = 0;
     let previous = performance.now();
     let remainder = 0;
@@ -974,7 +978,7 @@ export function Reader({
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [autoScrolling, scrolling, engine.ready, scrollByPixels, expandedContent, noteEdit, settings.autoScrollSpeed, voiceLeads]);
+  }, [autoScrolling, backupMasked, scrolling, engine.ready, scrollByPixels, expandedContent, noteEdit, settings.autoScrollSpeed, voiceLeads]);
   const keyboardScroll = useKeyboardScroll(scrollByPixels, settings.keyboardScrollSpeed, engine.ready && scrolling && !expandedContent && !noteEdit);
   const keyScrollRef = useRef(keyboardScroll.release);
   keyScrollRef.current = keyboardScroll.release;
@@ -982,7 +986,7 @@ export function Reader({
   // Keyboard: the window's keys, plus keys pressed inside the book's pages.
   const onKeyRef = useRef<(e: KeyboardEvent, fromBook?: boolean) => void>(() => {});
   onKeyRef.current = (e, fromBook = false) => {
-    if (e.defaultPrevented) return;
+    if (e.defaultPrevented || backupMasked) return;
     if (!isMobile && onSwitchToBackup && api.backupBook && isBackupShortcut(e)) {
       if (!ownsBackupKey(readerRoot.current, e.target, fromBook)) return;
       e.preventDefault();
@@ -1053,7 +1057,8 @@ export function Reader({
 
   if (loadError) {
     return (
-      <div className="reader reader-message" ref={readerRoot}>
+      <div className={`reader reader-message${backupMasked ? " is-backup-masked" : ""}`} ref={readerRoot} inert={backupMasked} aria-hidden={backupMasked || undefined} style={backupMasked ? { visibility: "hidden" } : undefined}>
+        {backupMasked && <div className="reader-backup-veil" aria-hidden="true" />}
         <ReaderTopBarFallback onHome={onClose} />
         <div className="reader-message-body">
           <Icon name="warning" size={28} />
@@ -1235,11 +1240,15 @@ export function Reader({
   );
 
   return (
+    <MenusSuspended.Provider value={backupMasked}>
     <div
       ref={readerRoot}
-      className={`reader theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}`}
-      style={{ ["--text-shift" as string]: `${textShift}px`, ["--fade" as string]: `${settings.fadeStrength}%`, ["--page-bg" as string]: colors.background, ["--page-text" as string]: colors.text, ["--page-muted" as string]: colors.muted }}
+      inert={backupMasked}
+      aria-hidden={backupMasked || undefined}
+      className={`reader${backupMasked ? " is-backup-masked" : ""} theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}`}
+      style={{ visibility: backupMasked ? "hidden" : undefined, ["--text-shift" as string]: `${textShift}px`, ["--fade" as string]: `${settings.fadeStrength}%`, ["--page-bg" as string]: colors.background, ["--page-text" as string]: colors.text, ["--page-muted" as string]: colors.muted }}
     >
+      {backupMasked && <div className="reader-backup-veil" aria-hidden="true" />}
       <ReaderTopBar
         title={info?.book.title ?? ""}
         focus={focus}
@@ -1477,6 +1486,7 @@ export function Reader({
         />
       )}
     </div>
+    </MenusSuspended.Provider>
   );
 }
 
