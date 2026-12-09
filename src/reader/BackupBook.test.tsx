@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { isBackupShortcut, ownsBackupKey, useBackupHome } from "./backupBook";
+import type { BookPreview } from "../api/types";
+import { isBackupShortcut, ownsBackupKey, replaceBackupSlot, useBackupHome } from "./backupBook";
 
 afterEach(() => {
   cleanup();
@@ -71,4 +72,15 @@ test("touch-hold triggers Backup Book once without also going Home; ordinary tap
   fireEvent.click(button, { detail: 1 });
   expect(backup).toHaveBeenCalledTimes(1);
   expect(home).toHaveBeenCalledTimes(1);
+});
+
+test("only the original slot is replaced, with no inserted slot or duplicate", () => {
+  const card = (id: string) => ({ id, title: id } as BookPreview);
+  const books = [card("first"), card("original"), card("third")];
+  const swap = { original: { bookId: "original" }, backup: card("safe") };
+  const ids = (rows: BookPreview[]) => rows.map((row) => row.id);
+  expect(ids(replaceBackupSlot(books, swap))).toEqual(["first", "safe", "third"]);
+  expect(ids(replaceBackupSlot(books, null))).toEqual(["first", "original", "third"]);
+  expect(ids(replaceBackupSlot([books[0], books[2]], swap))).toEqual(["first", "third"]);
+  expect(ids(replaceBackupSlot([...books, swap.backup], swap))).toEqual(["first", "safe", "third"]);
 });

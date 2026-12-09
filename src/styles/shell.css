@@ -1095,6 +1095,22 @@
   margin: 0;
 }
 
+
+/* Reader Search has a separate X to dismiss the panel. Its in-field action
+   uses text instead, with room reserved only while the button is present. */
+.search-box--text-clear:has(> .search-box-clear) > input[type="search"] {
+  padding-right: 4rem;
+}
+.search-box--text-clear > .search-box-clear {
+  width: auto;
+  min-width: 3.1rem;
+  height: 28px;
+  padding-inline: 8px;
+  border-radius: 6px;
+  font: 600 13px/1 var(--font-sans);
+  color: var(--text);
+}
+
 /* A sort's two arrows: the one going the way the list is sorted takes the theme's accent (embre, 4 December). */
 .sort-icon path {
   opacity: 0.4;

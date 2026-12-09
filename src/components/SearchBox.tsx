@@ -11,13 +11,15 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "type" | "value" | "onC
   onValue: (value: string) => void;
   /** Classes for the box around the field (its place in a row); the field keeps `className`. */
   boxClassName?: string;
+  /** Visible alternative to the usual X when a nearby X closes the search panel. */
+  clearLabel?: string;
 };
 
-export const SearchBox = forwardRef<HTMLInputElement, Props>(function SearchBox({ value, onValue, onKeyDown, boxClassName, ...field }, ref) {
+export const SearchBox = forwardRef<HTMLInputElement, Props>(function SearchBox({ value, onValue, onKeyDown, boxClassName, clearLabel, ...field }, ref) {
   const input = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => input.current as HTMLInputElement);
   return (
-    <span className={`search-box${boxClassName ? ` ${boxClassName}` : ""}`}>
+    <span className={`search-box${clearLabel ? " search-box--text-clear" : ""}${boxClassName ? ` ${boxClassName}` : ""}`}>
       <input
         {...field}
         ref={input}
@@ -46,7 +48,7 @@ export const SearchBox = forwardRef<HTMLInputElement, Props>(function SearchBox(
             input.current?.focus();
           }}
         >
-          <Icon name="close" size={14} />
+          {clearLabel ?? <Icon name="close" size={14} />}
         </button>
       )}
     </span>

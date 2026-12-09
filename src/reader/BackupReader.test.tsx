@@ -38,7 +38,7 @@ vi.mock("../audio/player", async (original) => ({
   usePlayer: () => ({ book: null }),
 }));
 
-test("the Reader chord replaces the current book once, never toggles back, and leaves the other pane alone", async () => {
+test("the Reader chord returns to the original with the same chord and leaves the other pane alone", async () => {
   const library = await api.getLibrary({ kind: "books", shelf: "all", sort: "title", search: null, formats: ["epub"], location: null, page: 0, pageSize: 5 });
   const [original, safe] = library.books;
   let releaseFile!: () => void;
@@ -52,7 +52,8 @@ test("the Reader chord replaces the current book once, never toggles back, and l
     const [open, setOpen] = useState<string>(original.id);
     return <>
       <Reader key={open} bookId={open} shell={shell} onClose={onClose} offlineBackup={open === safe.id}
-        onSwitchToBackup={(from, to) => { switcher("left", from, to); setOpen(to); }} />
+        canReturnFromBackup={open === safe.id} returningFromBackup={open === original.id && switcher.mock.calls.length > 0}
+        onSwitchToBackup={(from, to, fileId) => { switcher("left", from, to?.id ?? null, fileId); setOpen(to?.id ?? original.id); }} />
       <Reader bookId={original.id} shell={shell} onClose={onClose} onSwitchToBackup={() => switcher("right")} />
     </>;
   }
@@ -65,7 +66,7 @@ test("the Reader chord replaces the current book once, never toggles back, and l
   fireEvent.keyDown(left, { ...key, repeat: true });
   expect(backup).not.toHaveBeenCalled();
   fireEvent.keyDown(left, key);
-  await waitFor(() => expect(switcher).toHaveBeenCalledWith("left", original.id, safe.id));
+  await waitFor(() => expect(switcher).toHaveBeenCalledWith("left", original.id, safe.id, original.id));
   const safeTitle = await screen.findByText(safe.title);
   expect(safeTitle).not.toBeVisible();
   expect(safeTitle.closest(".reader")).toHaveAttribute("inert");
@@ -75,8 +76,9 @@ test("the Reader chord replaces the current book once, never toggles back, and l
   const [nowLeft] = screen.getAllByRole("button", { name: "Back to Sanctum" });
   nowLeft.focus();
   fireEvent.keyDown(nowLeft, key);
-  await waitFor(() => expect(backup).toHaveBeenCalledTimes(2));
-  expect(switcher).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(switcher).toHaveBeenCalledWith("left", safe.id, null, safe.id));
+  expect(backup).toHaveBeenCalledTimes(1);
+  expect(switcher).toHaveBeenCalledTimes(2);
   expect(onClose).not.toHaveBeenCalled();
 });
 

@@ -1,20 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type React from "react";
 
 const STAR = "M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z";
 
 function Star({ fill, size }: { fill: number; size: number }) {
   // `fill` is 0 to 1, so averages like 3.5 show a half star.
-  const id = `star-${Math.round(fill * 100)}`;
+  const id = `rating-${useId()}`;
   return (
     <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden className="star">
-      <defs>
+      {fill > 0 && fill < 1 && <defs>
         <linearGradient id={id}>
           <stop offset={`${fill * 100}%`} stopColor="currentColor" />
           <stop offset={`${fill * 100}%`} stopColor="transparent" />
         </linearGradient>
-      </defs>
-      <path d={STAR} fill={`url(#${id})`} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      </defs>}
+      <path d={STAR} fill={fill <= 0 ? "none" : fill >= 1 ? "currentColor" : `url(#${id})`} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
   );
 }

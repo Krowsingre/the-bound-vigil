@@ -54,6 +54,9 @@ fn annotation_from_row(r: &Row) -> rusqlite::Result<Annotation> {
 }
 
 pub(crate) const BACKUP_BOOK: &str = "reader.backup_book";
+/// The private designation is device-local; don't show this book on ordinary In Progress lists.
+pub(crate) const NOT_BACKUP_BOOK: &str =
+    "b.id != COALESCE((SELECT value FROM device_settings WHERE key = 'reader.backup_book'), '')";
 
 impl Library {
     fn local_archive_book(&self, id: &str) -> Result<bool> {
@@ -96,6 +99,11 @@ impl Library {
     /// Opens a book for reading: records when it was opened and, the first
     /// time, moves it from Unread to In progress.
     pub fn open_book(&self, book_id: &str) -> Result<ReaderBook> {
+        if self.setting(BACKUP_BOOK)?.as_deref() == Some(book_id) {
+            // Position is still saved independently by the reader, without making this an
+            // ordinary reading-activity entry or changing its explicit read status.
+            return self.reader_book(book_id);
+        }
         let previously_opened_at: Option<String> = self
             .conn
             .query_row(
@@ -327,6 +335,29 @@ mod tests {
             "SELECT COUNT(*) FROM sync_clock WHERE kind = 'book_shelves' AND pushed = 0", [], |r| r.get(0)).unwrap();
         assert_eq!(waiting, 1);
         assert!(library.open_book("sha256:nope").is_err());
+    }
+
+    #[test]
+    fn private_backup_saves_its_own_progress_without_taking_an_ordinary_slot() {
+        let (dir, mut library) = open_temp_library();
+        let original = import(&mut library, dir.path(), "Original");
+        let backup = import(&mut library, dir.path(), "Alternative");
+        library.open_book(&original).unwrap();
+        library.save_position(&original, &at("epubcfi(/6/2)", 0.2)).unwrap();
+        library.set_backup_book(Some(&backup)).unwrap();
+        let safe = library.open_book(&backup).unwrap().book;
+        assert_eq!(safe.status, ReadStatus::Unread);
+        assert!(safe.last_opened_at.is_none());
+        library.save_position(&backup, &at("epubcfi(/6/4)", 0.4)).unwrap();
+        assert_eq!(library.open_book(&backup).unwrap().book.total_progression, Some(0.4));
+        assert_eq!(library.reader_book(&original).unwrap().book.total_progression, Some(0.2));
+        // A backup put In Progress before it was designated is still hidden from these lists.
+        library.set_status(&backup, ReadStatus::InProgress).unwrap();
+        assert_eq!(library.home().unwrap().in_progress.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec![original.as_str()]);
+        let all = library.collection_detail(&CollectionRef::Smart { smart: SmartKind::InProgress }).unwrap();
+        assert_eq!(all.books.iter().map(|b| b.id.as_str()).collect::<Vec<_>>(), vec![original.as_str()]);
+        library.set_backup_book(None).unwrap();
+        assert_eq!(library.home().unwrap().in_progress.len(), 2);
     }
 
     #[test]

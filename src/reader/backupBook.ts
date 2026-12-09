@@ -1,5 +1,20 @@
 import { useEffect, useRef, type ButtonHTMLAttributes } from "react";
 
+import type { BookPreview, ReaderLocator } from "../api/types";
+
+export const BACKUP_CHANGED = "tbv:private-reader-choice-changed";
+export interface BackupSwap {
+  original: { bookId: string; fileId?: string; returnLocator?: ReaderLocator };
+  backup: BookPreview;
+}
+
+/** Projection only; the private role never changes either book's library record. */
+export function replaceBackupSlot(books: BookPreview[], swap: BackupSwap | null | undefined): BookPreview[] {
+  if (!swap) return books;
+  return books.filter((book) => book.id !== swap.backup.id)
+    .map((book) => book.id === swap.original.bookId ? swap.backup : book);
+}
+
 export function isBackupShortcut(event: KeyboardEvent): boolean {
   return (event.code === "Space" || (!event.code && event.key === " ")) &&
     event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey &&

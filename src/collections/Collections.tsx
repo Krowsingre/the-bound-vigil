@@ -1,3 +1,4 @@
+import type { BackupSwap } from "../reader/backupBook";
 import { libraryReadTicket } from "../lib/libraryRevision";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
@@ -130,6 +131,7 @@ export function Collections({
   onOpenBook,
   onChanged,
   onDiscover,
+  backupSwap,
   search, kindleOpen, setKindleOpen, insideSearch, onClearInsideSearch, onList,
 }: {
   /** What's typed in the top bar's search box: the collections are filtered by it. */
@@ -148,6 +150,7 @@ export function Collections({
   onOpen: (collection: CompendiumRef | null) => void;
   onOpenBook: (bookId: string) => void;
   onDiscover?: () => void;
+  backupSwap?: BackupSwap | null;
   /** Something changed that other pages show (counts, Home's collections). */
   onChanged: () => void;
 }) {
@@ -549,6 +552,7 @@ export function Collections({
           onClearSearch={onClearInsideSearch}
           onBack={() => onOpen(null)}
           onOpenBook={onOpenBook}
+          backupSwap={open.kind === "smart" && open.smart === "in_progress" ? backupSwap : undefined}
           onOpenSeries={(name) => onOpen({ kind: "series", name })}
           onChanged={changed}
         />

@@ -4550,3 +4550,36 @@ kbd {
   width: 72px;
   text-align: right;
 }
+
+/* Attunement › Reading › Private shortcuts. */
+.private-reader-choice {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  max-width: 28rem;
+}
+.private-reader-choice :is(p, ul) {
+  margin: 0;
+}
+.private-reader-choice > button,
+.private-reader-choice li > button {
+  justify-self: start;
+}
+.private-reader-choice > form {
+  display: flex;
+  gap: 8px;
+}
+.private-reader-choice > form > .input {
+  flex: 1;
+  min-width: 0;
+}
+.private-reader-choice > ul {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+.private-reader-choice li > button {
+  white-space: normal;
+  text-align: left;
+}

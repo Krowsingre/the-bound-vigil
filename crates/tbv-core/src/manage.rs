@@ -535,7 +535,7 @@ impl Library {
     /// to download again when it's next opened. Only when the cloud has it.
     pub fn remove_download(&self, book_id: &str) -> Result<()> {
         if self.setting(crate::reader::BACKUP_BOOK)?.as_deref() == Some(book_id) {
-            return Err(Error::Unsuitable("This is your Backup Book. Clear or replace it from Archive before removing its download.".into()));
+            return Err(Error::Unsuitable("This download is protected on this device.".into()));
         }
         if !self.file_in_cloud(book_id)? {
             return Err(Error::Unsuitable(

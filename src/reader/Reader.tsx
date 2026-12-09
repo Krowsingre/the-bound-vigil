@@ -4,7 +4,7 @@ import { prepareReaderExit } from "./prepareReaderExit";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
-import type { Annotation, HighlightColor, OmnibusPart, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
+import type { Annotation, BookPreview, HighlightColor, OmnibusPart, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
 import { Icon } from "../components/Icon";
 import { MenusSuspended, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
@@ -160,6 +160,10 @@ export function Reader({
   onClose,
   exitRequest,
   offlineBackup,
+  returningFromBackup,
+  returnLocator,
+  canReturnFromBackup,
+  onBackupPosition,
   onSwitchToBackup,
 }: {
   bookId: string;
@@ -173,7 +177,11 @@ export function Reader({
   /** Assigns the same saved exit for a direct destination in this pane. */
   exitRequest?: { current: ((enter: () => void) => void) | null };
   offlineBackup?: boolean;
-  onSwitchToBackup?: (from: string, bookId: string) => void;
+  returningFromBackup?: boolean;
+  returnLocator?: ReaderLocator;
+  canReturnFromBackup?: boolean;
+  onBackupPosition?: (bookId: string, progress: number | null) => void;
+  onSwitchToBackup?: (from: string, backup: BookPreview | null, fileId?: string, locator?: ReaderLocator) => void;
 }) {
   const toast = useToast();
   const leaving = useRef(false);
@@ -271,6 +279,7 @@ export function Reader({
         setInfo(opened);
         setAnnotations(list);
         setSettings(parseSettings(saved));
+        if (returnLocator) opened.book = { ...opened.book, resumeLocator: returnLocator };
         const { title, authors, coverPath } = opened.book;
         // With copies kept together: the file asked for, the one a mark
         // being opened was made in, or else the one last read.
@@ -299,7 +308,7 @@ export function Reader({
           setFile(source);
           setOpenedFile(reading);
           // Now it counts as opened: when, and Unread becomes In progress.
-          void api.openBook(bookId).then(
+          if (!returningFromBackup) void api.openBook(bookId).then(
             (now) => !cancelled && setInfo((i) => (i ? { ...i, book: { ...i.book, status: now.book.status, lastOpenedAt: now.book.lastOpenedAt, wantToRead: now.book.wantToRead } } : i)),
             () => undefined,
           );
@@ -317,7 +326,7 @@ export function Reader({
     return () => {
       cancelled = true;
     };
-  }, [bookId, fileId, offlineBackup]);
+  }, [bookId, fileId, offlineBackup, returningFromBackup, returnLocator]);
 
   // A place or mark is found by its CFI only in the format it was made in;
   // in another of the book's files it's found by how far through it was.
@@ -332,12 +341,16 @@ export function Reader({
   // A place the page reports again without having moved is not written again,
   // and the cloud is asked to sync on leaving only when a new place was written
   // since it last was (battery, 6 December).
-  const saver = useMemo(() => createPositionSaver((at) => api.savePosition(bookId, at)), [bookId]);
+  const saver = useMemo(() => createPositionSaver(async (at) => {
+    await api.savePosition(bookId, at);
+    if (offlineBackup && at.totalProgression != null) onBackupPosition?.(bookId, at.totalProgression);
+  }), [bookId, offlineBackup, onBackupPosition]);
   const seeded = useRef(false);
   if (!seeded.current && info && usable(info.book.resumeLocator)) {
     seeded.current = true;
     saver.seed(info.book.resumeLocator);
   }
+  const lastReportedLocator = useRef<ReaderLocator | undefined>(undefined);
   const reportPosition = useRef<() => void>(() => undefined);
   /** Starts or stops auto-scroll (Ctrl+Space, or three taps on the page). */
   const toggleAutoScroll = useRef<() => void>(() => undefined);
@@ -455,13 +468,15 @@ export function Reader({
         const n = now.current;
         if (n.toFocus && !n.focus && !n.panels && !n.busy && performance.now() > quietUntil.current) setFocus(true);
         const page = pageOf(r.location);
-        const moved = saver.note({
+        const locator: ReaderLocator = {
           cfi: r.cfi,
           totalProgression: r.fraction,
           pageIndex: page ? page.page - 1 : undefined,
           chapter: r.tocItem?.label?.trim() || undefined,
           format: fileFormat ?? undefined,
-        });
+        };
+        lastReportedLocator.current = locator;
+        const moved = saver.note(locator);
         if (!moved || leaving.current) return;
         clearTimeout(timer.current);
         // Saved once it stops moving; while it keeps moving (auto-scroll,
@@ -940,7 +955,7 @@ export function Reader({
   const backupAlive = useRef(false);
   const [mobileBackup, setMobileBackup] = useState(false);
   const [backupSaving, setBackupSaving] = useState(false);
-  const backupMasked = backupSaving || (!!offlineBackup && !engine.ready && !engine.error && !loadError);
+  const backupMasked = backupSaving || ((!!offlineBackup || !!returningFromBackup) && !engine.ready && !engine.error && !loadError);
   useEffect(() => {
     backupAlive.current = true;
     if (isMobile && onSwitchToBackup) {
@@ -950,22 +965,34 @@ export function Reader({
     }
     return () => { backupAlive.current = false; };
   }, [bookId, onSwitchToBackup]);
-  const openBackup = () => {
-    if (!api.backupBook || !onSwitchToBackup || backupInFlight.current) return;
+  useEffect(() => {
+    if (!isMobile && (offlineBackup || returningFromBackup) && engine.ready && !backupMasked) {
+      readerRoot.current?.focus({ preventScroll: true });
+    }
+  }, [offlineBackup, returningFromBackup, engine.ready, backupMasked]);
+  const openBackup = (allowReturn = false) => {
+    if (!api.backupBook || !onSwitchToBackup || backupInFlight.current || !engine.ready) return;
     backupInFlight.current = true;
     void (async () => {
       try {
-        const backup = await api.backupBook!();
-        if (!backupAlive.current || !backup || backup === bookId) return;
+        const returning = allowReturn && canReturnFromBackup;
+        const backup = returning ? null : await api.backupBook!();
+        if (!backupAlive.current || (!returning && (!backup || backup === bookId))) return;
         setBackupSaving(true);
+        const replacement = backup ? (await api.readerBook(backup)).book : null;
+        if (!backupAlive.current) return;
         readAloud.stop();
         readAlong.leaveBook?.();
         reportPosition.current();
+        const location = lastReportedLocator.current ?? info?.book.resumeLocator ?? undefined;
         await flush(true);
-        if (backupAlive.current) onSwitchToBackup(bookId, backup);
+        if (backupAlive.current) onSwitchToBackup(bookId, replacement, openedFile?.id, location);
       } catch {
         // If saving fails, restore the original view without naming it.
-        if (backupAlive.current) setBackupSaving(false);
+        if (backupAlive.current) {
+          setBackupSaving(false);
+          if (!isMobile) requestAnimationFrame(() => readerRoot.current?.focus({ preventScroll: true }));
+        }
       } finally {
         backupInFlight.current = false;
       }
@@ -1022,7 +1049,7 @@ export function Reader({
       if (!ownsBackupKey(readerRoot.current, e.target, fromBook)) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) openBackup();
+      if (!e.repeat) openBackup(true);
       return;
     }
     if (noteEdit || expandedContent || e.defaultPrevented) return;
@@ -1273,6 +1300,7 @@ export function Reader({
     <MenusSuspended.Provider value={backupMasked}>
     <div
       ref={readerRoot}
+      tabIndex={-1}
       inert={backupMasked || exitSaving}
       aria-busy={exitSaving || undefined}
       aria-hidden={backupMasked || undefined}
@@ -1286,7 +1314,7 @@ export function Reader({
         overlay={overlay}
         mobile={isMobile}
         onHome={leave}
-        onBackupHome={mobileBackup ? openBackup : undefined}
+        onBackupHome={mobileBackup ? () => openBackup() : undefined}
         contentsOpen={showLeft}
         onToggleContents={() => (showLeft ? pagePanels({ left: false }) : openContents())}
         onToggleFocus={() => setFocus((f) => !f)}

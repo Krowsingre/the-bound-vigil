@@ -1,11 +1,9 @@
 import type { ShowToast } from "../components/Toast";
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
-import { createElement } from "react";
 import type { AudioType, BookPreview } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { StarRating } from "../components/StarRating";
 import { askAlbum, askEditDetails, askFetchDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
@@ -40,8 +38,6 @@ export interface BookActions {
   setRating: (book: BookPreview, rating: number | null) => void;
   /** Pins it to the top of the Archive, or unpins it. */
   setPinned?: (book: BookPreview, pinned: boolean) => void;
-  /** Only provided by Archive, and only on devices that can keep an offline copy. */
-  backupBook?: { id: string | null; choose: (book: BookPreview | null) => void };
   /** Fetches a cloud-only book onto this device. */
   download?: (book: BookPreview) => void;
   /** Translates the book in the background, so it opens translated. */
@@ -127,28 +123,49 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   ];
   const ignore = isWeb ? null : blockMenu(book, (name) => askDeleteIgnored(book, name));
   const watch = watchMenu(book);
+  // The shared menu only has one submenu level. Keep infrequent actions together
+  // with labelled groups, rather than putting another submenu inside More.
+  const grouped = (entry: MenuEntry | null): MenuEntry[] => {
+    if (!entry) return [];
+    return typeof entry === "object" && "submenu" in entry && entry.submenu
+      ? [{ heading: entry.label }, ...entry.submenu]
+      : [entry];
+  };
+  const more: MenuEntry[] = [
+    // Keep the list-aware edit and lookup flows available here as well as in Book Info.
+    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) },
+    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
+    {
+      label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
+      icon: "headphones",
+      onSelect: () => askPair(book),
+    },
+    ...(canShowBeside() ? [{ label: "Split screen", icon: "splitScreen" as const, onSelect: () => showBookDetailsBeside(book.id) }] : []),
+    ...(!audio && actions.translate && canTranslate(book)
+      ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
+      : []),
+    ...(book.audioType === "music" && book.series ? [{ label: "Take out of its album", icon: "close" as const, onSelect: () => askAlbum([book], true) }] : []),
+    downloadItem(book, actions),
+    ...(actions.unhide
+      ? [{ label: "Unhide", icon: "eye" as const, onSelect: () => actions.unhide?.(book) }]
+      : actions.hide
+        ? [{ label: "Hide", icon: "eyeOff" as const, onSelect: () => actions.hide?.(book) }]
+        : []),
+    ...(goTo.length ? [{ heading: "Go to" }, ...goTo] : []),
+    ...grouped(watch),
+    ...grouped(ignore),
+    ...(audio && actions.setAudioType
+      ? [{ heading: "Audio type" }, ...types.map(([kind, label]): MenuEntry => ({
+          label, icon: (book.audioType ?? "audiobook") === kind ? "check" as const : undefined, onSelect: () => actions.setAudioType?.(book, kind),
+        }))]
+      : []),
+  ];
   return [
     audio
       ? { label: "Listen", icon: "play" as const, onSelect: () => playAudiobook(book.id) }
       : { label: "Read", icon: "bookOpen" as const, onSelect: () => actions.open(book) },
     { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id) },
-    // The editing window is back under View info (embre, 3 December), stepping
-    // through the chosen books, the open stack or the series page with Previous and Next.
-    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) },
-    {
-      heading: createElement(
-        "span",
-        { className: "menu-rating" },
-        createElement(StarRating, { value: book.rating, size: 18, onChange: (r) => actions.setRating(book, r) }),
-      ),
-    },
-    "divider",
     markAs(book, actions),
-    ...(audio && actions.setAudioType
-      ? [{ label: "Audio type", icon: "headphones" as const, submenu: types.map(([kind, label]): MenuEntry => ({
-          label, icon: (book.audioType ?? "audiobook") === kind ? "check" as const : undefined, onSelect: () => actions.setAudioType?.(book, kind),
-        })) }]
-      : []),
     { label: "Add to", icon: "collections", submenu: [
       toggle("Favourites", book.favorite, (on) => actions.setFavorite(book, on)),
       toggle("Up next", book.wantToRead, (on) => actions.setWantToRead(book, on)),
@@ -161,37 +178,9 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
         : []),
       ...(actions.setPinned ? [toggle(`Pin to ${place}`, !!book.pinnedAt, (on) => actions.setPinned?.(book, on))] : []),
     ] },
-    ...(goTo.length ? [{ label: "Go to", icon: "chevronRight" as const, submenu: goTo }] : []),
-    ...(watch ? [watch] : []),
     ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
-    // Its details beside the Archive, which keeps its place (embre, 3 December).
-    ...(canShowBeside() ? [{ label: "Split screen", icon: "splitScreen" as const, onSelect: () => showBookDetailsBeside(book.id) }] : []),
+    { label: "More", icon: "more", submenu: more },
     "divider",
-    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
-    // Translates the whole book in the background (embre, 3 December).
-    ...(!audio && actions.translate && canTranslate(book)
-      ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
-      : []),
-    {
-      label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
-      icon: "headphones",
-      onSelect: () => askPair(book),
-    },
-    ...(book.audioType === "music" && book.series ? [{ label: "Take out of its album", icon: "close" as const, onSelect: () => askAlbum([book], true) }] : []),
-    ...(actions.backupBook && !audio && kindOf(book.format) === "books" ? [
-      actions.backupBook.id === book.id
-        ? { label: "Clear Backup Book", onSelect: () => actions.backupBook?.choose(null) }
-        : { label: "Set as Backup Book", disabled: !!book.fileUnavailable || isDownloading(book.id), hint: book.availability !== "local" ? "Downloads and keeps this book on this device" : "Keeps this book on this device",
-            onSelect: () => actions.backupBook?.choose(book) },
-    ] : []),
-    downloadItem(book, actions),
-    "divider",
-    ...(actions.unhide
-      ? [{ label: "Unhide", icon: "eye" as const, onSelect: () => actions.unhide?.(book) }]
-      : actions.hide
-        ? [{ label: "Hide", icon: "eyeOff" as const, onSelect: () => actions.hide?.(book) }]
-        : []),
-    ...(ignore ? [ignore] : []),
     { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) },
   ];
 }
@@ -250,8 +239,6 @@ export function bookContextMenu(book: BookPreview, actions: BookActions, around?
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */
 export function downloadItem(book: BookPreview, actions: BookActions): MenuItem {
-  if (actions.backupBook?.id === book.id)
-    return { label: "Remove download", icon: "cloudOff", hint: "Clear Backup Book first", disabled: true };
   if (actions.stopDownload && isDownloading(book.id))
     return { label: "Stop download", icon: "close", hint: "Downloading now", onSelect: () => actions.stopDownload?.(book) };
   if (book.fileUnavailable) return { label: "Download", icon: "download", hint: "File not in the cloud", disabled: true };

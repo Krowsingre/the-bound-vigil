@@ -9,7 +9,6 @@ import type { LibraryView } from "./libraryView";
 
 const getLibrary = vi.fn<(q: LibraryQuery) => Promise<LibraryPage>>();
 let backupId: string | null = null;
-const setBackupBook = vi.fn(async (id: string | null) => { backupId = id; });
 const setFavorite = vi.fn(async () => {});
 const downloadBook = vi.fn<(id: string) => Promise<void>>();
 const removeDownload = vi.fn<(id: string) => Promise<void>>(async () => {});
@@ -24,7 +23,6 @@ vi.mock("../api", () => ({
   api: {
     kind: "app",
     backupBook: async () => backupId,
-    setBackupBook: (id: string | null) => setBackupBook(id),
     getLibrary: (q: LibraryQuery) => getLibrary(q),
     getCollections: async () => [],
     getCollection: (...args: unknown[]) => getCollection(...args),
@@ -590,24 +588,14 @@ test("the side filter keeps a chosen name no book has any more, and right-click 
   localStorage.clear();
 });
 
-test("downloads a cloud copy before replacing a designated Backup Book from Archive", async () => {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => { resolve = done; });
-  backupId = "old-backup";
-  setBackupBook.mockClear();
-  downloadBook.mockImplementationOnce(() => promise);
+test("Archive does not reveal which book is designated for the private shortcut", async () => {
+  backupId = "sha256:1";
   getLibrary.mockResolvedValue({
-    books: [book(1, { availability: "cloud", inCloud: true })], total: 1, page: 0, pageSize: 24, counts,
+    books: [book(1, { availability: "local", inCloud: true })], total: 1, page: 0, pageSize: 24, counts,
     formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [],
   });
   renderLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "More for Book 1" }));
-  fireEvent.click(await screen.findByText("Set as Backup Book"));
-  expect(downloadBook).toHaveBeenCalledWith("sha256:1");
-  expect(setBackupBook).not.toHaveBeenCalled();
-  expect(backupId).toBe("old-backup");
-  resolve();
-  await waitFor(() => expect(setBackupBook).toHaveBeenCalledWith("sha256:1"));
-  expect(backupId).toBe("sha256:1");
+  expect(screen.queryByText(/Backup Book/i)).not.toBeInTheDocument();
   backupId = null;
 });

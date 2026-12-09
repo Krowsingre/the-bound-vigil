@@ -1,3 +1,4 @@
+import { replaceBackupSlot, type BackupSwap } from "../reader/backupBook";
 import { useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { useRangePick, withShift } from "../lib/rangePick";
@@ -56,8 +57,10 @@ export function CollectionView({
   onChanged,
   search,
   onClearSearch,
+  backupSwap,
 }: {
   collection: CollectionRef;
+  backupSwap?: BackupSwap | null;
   /** The top bar's search, which searches only this collection while it's open (embre, 4 December). */
   search: string;
   onClearSearch: () => void;
@@ -164,7 +167,11 @@ export function CollectionView({
   const smartOne = smartInfo(collection);
   const name = smartOne ? smartOne.name : collection.kind === "series" ? collection.name : (c?.name ?? "");
   const readSwitch = collection.kind === "smart" && collection.smart === "read";
-  const viewed = viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, search, readSwitch ? NO_FILTER : filter, sort, reverse);
+  const viewed = backupSwap
+    ? (!filter.stages.length || filter.stages.includes("in_progress")
+      ? viewCompendium(replaceBackupSlot(viewCompendium(detail.books, "", NO_FILTER, sort, reverse), backupSwap), search, { ...filter, stages: [] }, "own")
+      : [])
+    : viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, search, readSwitch ? NO_FILTER : filter, sort, reverse);
   const stacks = stackSeries(viewed, device ? grouping : "individual");
   const books = stacks.books;
   const filtered = filter.kinds.length + filter.stages.length;
