@@ -1,0 +1,27 @@
+name: Clean up the abandoned TBV iPhone build certificate
+on:
+  push:
+    branches: ['ci/cleanup-tbv-02504-signing']
+    paths: ['.github/workflows/cleanup-02504.yml']
+permissions:
+  contents: read
+jobs:
+  cleanup:
+    if: github.repository == 'Krowsingre/the-bound-vigil' && github.ref == 'refs/heads/ci/cleanup-tbv-02504-signing'
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Revoke only the certificate allocated to failed iPhone job 147986897541
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/private_keys"
+          key="$HOME/private_keys/AuthKey_${APPLE_API_KEY_ID}.p8"
+          umask 077
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$APPLE_API_KEY_P8" > "$key"
+          python3 scripts/ios_ci_certificate.py revoke VRT2393Q94
