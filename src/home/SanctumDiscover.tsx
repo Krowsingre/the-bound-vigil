@@ -12,21 +12,23 @@ type Tab = typeof TABS[number][0];
 
 export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, onViewAll }: {
   random: (toolbar: HTMLElement | null) => ReactNode;
-  suggested: ReactNode;
+  suggested?: ReactNode;
   mobileSigils?: ReactNode;
   onOpenLink: (url: string) => void;
   onViewAll?: () => void;
 }) {
-  const [active, setActive] = useState<Tab>("random");
+  const tabs = suggested ? TABS : TABS.filter(([tab]) => tab !== "suggested");
+  const [selected, setActive] = useState<Tab>("random");
+  const active = tabs.some(([tab]) => tab === selected) ? selected : "random";
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const id = useId();
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const next = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 :
-      event.key === "ArrowRight" ? (index + 1) % TABS.length :
-      event.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length : null;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 :
+      event.key === "ArrowRight" ? (index + 1) % tabs.length :
+      event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length : null;
     if (next === null) return;
     event.preventDefault();
-    setActive(TABS[next][0]);
+    setActive(tabs[next][0]);
     event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("button")[next]?.focus();
   };
   return (
@@ -35,7 +37,7 @@ export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, o
         <h2 id={`${id}-discover`} className="section-title">Discover</h2>
         {mobileSigils}
         <div className="room-discover-tabs" role="tablist" aria-label="Discover">
-          {TABS.map(([tab, label], index) => (
+          {tabs.map(([tab, label], index) => (
             <button key={tab} id={`${id}-${tab}`} type="button" role="tab" tabIndex={active === tab ? 0 : -1}
               aria-controls={`${id}-panel-${tab}`} aria-selected={active === tab} onClick={() => setActive(tab)}
               onKeyDown={(event) => keyDown(event, index)}>{label}</button>
@@ -43,7 +45,7 @@ export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, o
         </div>
         {!mobileSigils && active === "random" && <div className="room-discover-action" ref={setToolbar} />}
       </div>
-      {TABS.map(([tab]) => (
+      {tabs.map(([tab]) => (
         <div key={tab} className="room-discover-panel" id={`${id}-panel-${tab}`} role="tabpanel" tabIndex={active === tab ? 0 : -1}
           aria-labelledby={`${id}-${tab}`} hidden={active !== tab}>
           {active === tab && (tab === "random"

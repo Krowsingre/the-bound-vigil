@@ -62,14 +62,26 @@ export function ReadingGoalControl({
   goal,
   finishedDates,
   compact = false,
+  popover = false,
   onChanged,
 }: {
   goal: ReadingGoal | null;
   finishedDates: string[];
   compact?: boolean;
+  popover?: boolean;
   onChanged: () => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!editing || !popover) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setEditing(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [editing, popover]);
   const body = useRef<HTMLButtonElement>(null);
   const progress = goal ? goalProgress(goal, finishedDates) : null;
   const named = goal && PERIOD_NAMES.find((p) => p.value === goal.period)!;
@@ -84,11 +96,13 @@ export function ReadingGoalControl({
   const unit = (n: number) => (n === 1 ? "book" : "books");
   return (
     <div
+      ref={root}
       className={`reading-goal${compact ? " is-compact" : ""}${editing ? " is-editing" : ""}${compact && progress ? ` pace-${progress.pace !== "behind" ? "ahead" : progress.far ? "far" : "behind"}` : ""}`}
     >
       <button
         type="button"
         className="reading-goal-label"
+        ref={label}
         aria-expanded={editing}
         aria-label={
           editing ? "Reading goal" : `Reading goal: ${said} Change it`
@@ -98,7 +112,7 @@ export function ReadingGoalControl({
         <Icon name="target" size={compact ? 15 : 22} />
         <span className="reading-goal-name">Reading Goal</span>
       </button>
-      {editing && !compact ? (
+      {editing && !compact && !popover ? (
         <GoalForm
           goal={goal}
           compact={compact}
@@ -151,6 +165,16 @@ export function ReadingGoalControl({
           )}
         </button>
       )}
+      {editing && popover && (
+        <div className="reading-goal-popover">
+          <h2>Reading Goal</h2>
+          <GoalForm goal={goal} compact={false} anchored onDone={(changed) => {
+            setEditing(false);
+            label.current?.focus({ preventScroll: true });
+            if (changed) onChanged();
+          }} />
+        </div>
+      )}
       {editing &&
         compact &&
         createPortal(
@@ -183,11 +207,13 @@ function GoalForm({
   goal,
   compact,
   top,
+  anchored = false,
   onDone,
 }: {
   goal: ReadingGoal | null;
   compact: boolean;
   top?: number;
+  anchored?: boolean;
   onDone: (changed: boolean) => void;
 }) {
   const toast = useToast();
@@ -196,8 +222,15 @@ function GoalForm({
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    if (!compact) form.current?.querySelector("input")?.select();
-  }, [compact]);
+    if (anchored) {
+      form.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (compact) return;
+    const input = form.current?.querySelector("input");
+    input?.focus({ preventScroll: true });
+    input?.setSelectionRange(0, input.value.length);
+  }, [anchored, compact]);
   const count = Number(books.trim());
   const valid = /^\d+$/.test(books.trim()) && count > 0 && count <= 100_000;
   const step = (by: number) =>
@@ -243,6 +276,7 @@ function GoalForm({
   return (
     <form
       ref={form}
+      tabIndex={anchored ? -1 : undefined}
       className={compact ? "reading-goal-sheet" : "reading-goal-form"}
       style={compact ? { top } : undefined}
       aria-label="Reading goal"

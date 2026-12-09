@@ -232,3 +232,111 @@
 }
 .reading-room .rr-hero .hero-turn-back { left: auto; right: 60px; }
 .reading-room .rr-hero .hero-turn-next { right: 18px; }
+
+/* Match the desktop approval: same shelf geometry and four separate frames. */
+.reading-room {
+  --rr-gap: clamp(16px, 1.5vw, 26px);
+  --rr-pad: clamp(12px, 1.05vw, 18px);
+  --rr-frame: color-mix(in srgb, var(--surface) 68%, var(--bg));
+  --rr-hero-soft: color-mix(in srgb, var(--accent) 15%, var(--bg));
+  --rr-hero-rich: color-mix(in srgb, var(--accent) 42%, var(--bg));
+}
+.reading-room .rr-heading,
+.reading-room .rr-grid { width: min(100%, 1334px); margin-inline: auto; }
+.reading-room .rr-heading { min-height: 90px; margin-bottom: var(--rr-gap); border-bottom: 1px solid var(--rr-line); }
+.reading-room .rr-title-band {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px clamp(14px, 1.5vw, 25px);
+  max-width: 100%;
+  min-width: 0;
+}
+.reading-room .rr-title-band h1 { font-size: clamp(38px, 2.72vw, 52px); }
+.reading-room .rr-sigils .room-sigils { align-items: baseline; }
+.reading-room .rr-sigils .room-sigils-title { font-size: 12px; color: var(--text); }
+.reading-room .rr-sigils .view-all { color: var(--text); font-size: 14px; font-weight: 600; }
+
+.reading-room .rr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rr-gap); }
+.reading-room :is(.rr-progress, .rr-recent, .rr-discover) {
+  border: 1px solid var(--rr-line);
+  border-radius: 10px;
+  padding: var(--rr-pad);
+  background: var(--rr-frame);
+}
+.reading-room .rr-hero .hero {
+  border: 1px solid var(--rr-line);
+  background: linear-gradient(115deg, var(--rr-hero-soft), var(--rr-hero-rich));
+  padding-inline: calc(2 * var(--rr-pad));
+}
+.reading-room .rr-hero .hero-body,
+.reading-room .rr-hero .hero .eyebrow,
+.reading-room .rr-hero .hero-author,
+.reading-room .rr-hero .hero-progress .hero-percent { color: var(--text); }
+.reading-room .rr-hero .hero::before,
+.reading-room .rr-hero .hero::after { border-color: color-mix(in srgb, var(--text) 20%, transparent); }
+.reading-room .rr-hero .hero .eyebrow::before { background: currentColor; }
+.reading-room .rr-hero .hero-cover .cover-l { width: clamp(82px, 7.15vw, 137px); }
+.reading-room .rr-hero .hero-title { font-size: clamp(28px, 2.5vw, 48px); }
+.reading-room .rr-hero .hero-progress .progress { --accent: var(--text); background: color-mix(in srgb, var(--text) 22%, transparent); }
+.reading-room .rr-hero :focus-visible { outline-color: var(--text); }
+.reading-room .rr-hero .hero-turn { color: var(--text); background: color-mix(in srgb, var(--bg) 58%, transparent); }
+.reading-room .rr-grid .section-head { min-height: 46px; }
+.reading-room .rr-grid .view-all,
+.reading-room .room-discover-tabs button,
+.reading-room .room-shuffle { color: var(--text); font-size: 15px; font-weight: 650; }
+.reading-room .room-discover-tabs [aria-selected="true"] { border-bottom-color: currentColor; }
+.reading-room :is(.rr-recent, .rr-discover) .shelf {
+  grid-template-columns: repeat(5, minmax(0, 116px));
+  gap: clamp(6px, .5vw, 10px);
+  justify-content: space-between;
+  margin-top: 14px;
+}
+.reading-room .rr-discover .room-discover-panel:not([hidden]) { height: auto; overflow: visible; }
+.reading-room .rr-discover .room-discover-panel .shelf { margin-top: 14px; }
+.reading-room .rr-recent .shelf > li.has-menu .shelf-book { width: 100%; }
+.reading-room .rr-recent .shelf > li.has-menu .book-title { max-width: calc(100% - 22px); }
+
+.reading-room .rr-goal .reading-goal { position: relative; z-index: 3; }
+.reading-room .rr-goal .reading-goal-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(440px, calc(100cqw - 8px));
+  padding: 16px;
+  border: 1px solid var(--rr-line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.reading-room .rr-goal .reading-goal-popover h2 {
+  margin: 0 0 10px;
+  font: 500 27px/1.1 var(--rr-serif);
+}
+.reading-room .rr-goal .reading-goal-popover .reading-goal-form {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+}
+.reading-room .rr-goal .reading-goal-popover .reading-goal-field { justify-content: space-between; }
+.reading-room .rr-goal .reading-goal-popover .reading-goal-periods { display: flex; }
+.reading-room .rr-goal .reading-goal-popover .reading-goal-periods > button { flex: 1; }
+.reading-room .rr-goal .reading-goal-popover .reading-goal-actions { margin: 0; flex-wrap: wrap; }
+@container reading-room (max-width: 720px) {
+  .reading-room .rr-grid { grid-template-columns: minmax(0, 1fr); }
+}
+/* The older generic shelf rules hide slots on small desktops. Both framed
+   shelves already limit their data to five, so keep all of those slots visible. */
+.reading-room :is(.rr-recent, .rr-discover) .shelf > li:nth-child(n) { display: block; }
+.reading-room .rr-goal .reading-goal {
+  border: 1px solid var(--rr-line);
+  border-radius: 7px;
+  background: var(--rr-frame);
+  padding: 2px 7px;
+  gap: 4px;
+}
+.reading-room .rr-goal .reading-goal:has(.reading-goal-period) .reading-goal-name { display: inline; }
+.reading-room .rr-goal .reading-goal-label { color: var(--text); font-size: 14px !important; font-weight: 650 !important; }
+.reading-room .rr-goal .reading-goal-bar { width: clamp(35px, 4vw, 80px); }
