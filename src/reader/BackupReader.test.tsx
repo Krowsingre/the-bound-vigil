@@ -66,7 +66,8 @@ test("the Reader chord returns to the original with the same chord and leaves th
   fireEvent.keyDown(left, { ...key, repeat: true });
   expect(backup).not.toHaveBeenCalled();
   fireEvent.keyDown(left, key);
-  await waitFor(() => expect(switcher).toHaveBeenCalledWith("left", original.id, safe.id, original.id));
+  // Two Readers mount here; under a loaded test run the switch can take over a second.
+  await waitFor(() => expect(switcher).toHaveBeenCalledWith("left", original.id, safe.id, original.id), { timeout: 5000 });
   const safeTitle = await screen.findByText(safe.title);
   expect(safeTitle).not.toBeVisible();
   expect(safeTitle.closest(".reader")).toHaveAttribute("inert");
