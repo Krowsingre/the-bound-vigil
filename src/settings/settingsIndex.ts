@@ -21,7 +21,11 @@ export type SettingsTab =
   | "shortcuts"
   | "advanced"
   | "about"
-  | "profile";
+  | "profile"
+  // Management's own pages on a computer, under it in the list (embre, 10 December).
+  | "duplicates"
+  | "watching"
+  | "ignored";
 
 export const SETTINGS_TABS: {
   tab: SettingsTab;
@@ -55,6 +59,24 @@ export const SETTINGS_TABS: {
     label: "Visage",
     icon: "person",
     lede: "Your picture, your name, this device's name and your friends.",
+  },
+  {
+    tab: "duplicates",
+    label: "Duplicates",
+    icon: "copy",
+    lede: "Copies of the same book, side by side, to pick which to keep.",
+  },
+  {
+    tab: "watching",
+    label: "Watched",
+    icon: "eye",
+    lede: "Authors, series and books you watch for news.",
+  },
+  {
+    tab: "ignored",
+    label: "Ignored",
+    icon: "eyeOff",
+    lede: "Authors whose new books imports leave out.",
   },
   {
     tab: "appearance",
@@ -276,7 +298,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     words: "tags labels remove rename filter",
   },
   {
-    tab: "library",
+    tab: "duplicates",
     section: "duplicates",
     label: "Duplicates",
     words: "duplicate duplicates copies same book twice isbn find delete",
@@ -288,7 +310,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     words: "deleted removed books come back again import previously skip",
   },
   {
-    tab: "library",
+    tab: "ignored",
     section: "blocked",
     label: "Ignored authors",
     words: "ignore ignored block blocked authors writer import skip leave out ban hide",
@@ -318,7 +340,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     words: "series new books missing check online schedule daily weekly monthly yearly custom days check now",
   },
   {
-    tab: "collections",
+    tab: "watching",
     section: "watching",
     label: "Watching authors and books",
     words: "watch follow author authors book books new announced release released coming out alerts news bell",

@@ -4583,3 +4583,469 @@ kbd {
   white-space: normal;
   text-align: left;
 }
+
+/* Management › Duplicates (embre's picture, 10 December): the queue beside one set's copies. */
+.at-page.at-duplicates {
+  display: block;
+}
+.dup-review {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.duplicates-dialog.is-review {
+  width: min(1100px, 96vw);
+  max-width: none;
+}
+.dup-toolbar,
+.dup-done {
+  display: flex;
+  justify-content: flex-end;
+}
+.dup-batch,
+.dup-formats {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+.dup-queue-tools .dup-formats {
+  flex: none;
+  padding-inline: 10px;
+}
+.dup-formats.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.dup-columns {
+  display: grid;
+  grid-template-columns: minmax(230px, 272px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+.dup-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  background: var(--surface);
+}
+.dup-empty {
+  margin: 0;
+  padding: 18px 16px;
+}
+
+/* The queue. */
+.dup-queue-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 16px 8px;
+}
+.dup-queue-head h2,
+.dup-title {
+  margin: 0;
+  font: 400 22px/1.2 var(--font-serif);
+}
+.dup-badge {
+  min-width: 26px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.dup-queue-tools {
+  display: flex;
+  gap: 6px;
+  padding: 0 14px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.dup-search {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+.dup-search > svg {
+  position: absolute;
+  left: 10px;
+  z-index: 1;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.dup-search .search-box {
+  flex: 1;
+  min-width: 0;
+}
+.dup-search input {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding-left: 30px;
+  font-size: 13px;
+}
+.dup-queue-list {
+  flex: 1;
+  margin: 0;
+  padding: 10px 10px 6px;
+  list-style: none;
+}
+.dup-queue-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid transparent;
+  border-left-width: 3px;
+  border-radius: var(--radius-m, 8px);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.dup-queue-item:hover {
+  background: var(--surface-sunk);
+}
+.dup-queue-item.is-on {
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.dup-queue-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.dup-queue-title {
+  overflow: hidden;
+  font: 400 16px/1.25 var(--font-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dup-queue-facts,
+.dup-queue-foot {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.dup-queue-item > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.dup-queue-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+.dup-pager {
+  display: flex;
+  gap: 2px;
+}
+
+/* One set. */
+.dup-compare-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.dup-eyebrow {
+  margin: 0 0 4px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.dup-title {
+  font-size: 28px;
+}
+.dup-reason {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.dup-count {
+  flex: none;
+  color: var(--text-muted);
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+}
+.dup-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  overflow-x: auto;
+}
+.dup-table {
+  display: grid;
+  grid-template-columns: 104px repeat(var(--copies), minmax(130px, 1fr));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m, 8px);
+  overflow: hidden;
+}
+.dup-row {
+  display: contents;
+}
+.dup-label,
+.dup-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  font-size: 13px;
+}
+.dup-row:first-child > * {
+  border-top: 0;
+}
+.dup-label {
+  background: var(--surface-sunk);
+  color: var(--text-muted);
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  line-height: 1.3;
+}
+.dup-cell + .dup-cell {
+  border-left: 1px solid var(--border);
+}
+.dup-cell.is-different {
+  background: color-mix(in srgb, #c9a46b 14%, var(--surface));
+}
+.dup-cell.is-going {
+  background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+}
+.dup-copy {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.dup-copy .cover {
+  flex: none;
+}
+.dup-copy-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-muted);
+}
+.dup-format {
+  color: var(--text);
+  font: 600 22px/1.1 var(--font-sans);
+  letter-spacing: 0.02em;
+}
+.dup-small {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+.dup-tick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant: small-caps;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.dup-cell.is-going .dup-tick {
+  color: var(--danger);
+}
+.dup-tick input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--danger);
+}
+.dup-cover-art {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m, 8px);
+}
+.dup-cover-art > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+.dup-cover-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.dup-cover-text strong {
+  color: var(--text);
+  font-size: 14px;
+  font-variant: small-caps;
+  letter-spacing: 0.06em;
+}
+.dup-cover-art .btn,
+.dup-actions .btn {
+  font-variant: small-caps;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.dup-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.dup-status > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--danger);
+}
+.dup-status strong {
+  color: var(--text);
+}
+.dup-status.is-warning {
+  color: var(--danger);
+}
+.dup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-sunk) 35%, var(--surface));
+  border-radius: 0 0 var(--radius-l) var(--radius-l);
+}
+.dup-actions .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.dup-actions .dup-remove {
+  margin-left: auto;
+}
+.dup-cleanup-card {
+  padding: 16px 20px;
+}
+
+/* A phone (and an iPad held upright): the queue, then one set on a page of its own. */
+.dup-review.is-phone .dup-card {
+  border: 0;
+  border-radius: 12px;
+}
+.dup-review.is-phone .dup-queue-tools {
+  flex-wrap: wrap;
+}
+.dup-review.is-phone .dup-search {
+  flex-basis: 100%;
+}
+.dup-review.is-phone .dup-queue-item {
+  min-height: 52px;
+}
+.dup-review.is-phone .dup-compare-head {
+  padding: 16px;
+}
+.dup-review.is-phone .dup-count {
+  display: none;
+}
+.dup-review.is-phone .dup-title {
+  font-size: 24px;
+}
+.dup-review.is-phone .dup-body {
+  padding: 14px 12px;
+}
+/* The names sit over their row, so the copies get the whole width. */
+.dup-review.is-phone .dup-table {
+  grid-template-columns: repeat(var(--copies), minmax(104px, 1fr));
+}
+.dup-review.is-phone .dup-label {
+  grid-column: 1 / -1;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.dup-review.is-phone .dup-cell {
+  align-items: flex-start;
+  flex-wrap: wrap;
+  border-top: 0;
+}
+.dup-review.is-phone .dup-cell:nth-child(2) {
+  border-left: 0;
+}
+.dup-review.is-phone .dup-copy {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.dup-review.is-phone .dup-actions {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  padding: 12px;
+}
+.dup-review.is-phone .dup-actions .btn {
+  justify-content: center;
+  min-height: 44px;
+}
+.dup-review.is-phone .dup-actions .dup-remove {
+  margin-left: 0;
+}
+.dup-review.is-phone .dup-cover-art {
+  flex-wrap: wrap;
+}
+.dup-review.is-phone .dup-cover-art .btn {
+  width: 100%;
+}
+.at-page .at-ios-card.at-ios-links {
+  margin: 8px 0 0;
+  padding: 0;
+}
+.at-page .at-ios-links .at-ios-link-label {
+  padding-left: 0;
+}
+.dup-review .btn.dup-remove:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Narrower (an iPad held sideways): a slimmer queue, and the cover button under its words. */
+@container (max-width: 900px) {
+  .dup-columns {
+    grid-template-columns: 216px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .dup-queue-tools {
+    flex-wrap: wrap;
+  }
+  .dup-search {
+    flex-basis: 100%;
+  }
+  .dup-body,
+  .dup-compare-head,
+  .dup-actions {
+    padding-inline: 14px;
+  }
+}
+/* Too narrow for the two side by side: the queue sits above the set. */
+@container (max-width: 600px) {
+  .dup-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
