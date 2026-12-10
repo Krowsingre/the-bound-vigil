@@ -10,15 +10,15 @@ import { askAddToCollection } from "../collections/AddToCollection";
 import { useAppSettings } from "../settings/appSettings";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
-import { Menu, type MenuEntry } from "../components/Menu";
+import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
-import { bookMenu, downloadItem, makeBookActions } from "../home/bookActions";
+import { bookMenuParts, makeBookActions } from "../home/bookActions";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
-import { askFetchDetails } from "./openDetails";
+import { askFetchDetails, type AroundList } from "./openDetails";
 import { EditableDetail, EditableSeries, EditableTags } from "./InlineEdit";
 import { FormatsRow } from "./FormatsRow";
 import { LocationsRow } from "./LocationsRow";
@@ -41,6 +41,7 @@ function origin(f: DetailField | undefined): string | null {
 
 export function BookDetailsPage({
   bookId,
+  around,
   refreshKey,
   onBack,
   onOpenBook,
@@ -48,6 +49,7 @@ export function BookDetailsPage({
   onOpenLibrary,
 }: {
   bookId: string;
+  around?: AroundList;
   refreshKey: number;
   onBack: () => void;
   /** Opens the book; `fileId` picks one of its files when copies are kept together. */
@@ -186,13 +188,25 @@ export function BookDetailsPage({
           ? "On this device and in the cloud"
           : "On this device";
 
-  // The page's own buttons aren't in More options: Read, Find info online, and Download (embre, 3 December).
-  const download = downloadItem(book, actions);
-  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", download.label]);
-  const pageMenu: MenuEntry[] = [
-    ...bookMenu(book, actions).filter((e) => typeof e === "string" || ("label" in e ? !onPage.has(e.label) : !("heading" in e && typeof e.heading !== "string"))),
-    ...(findItems.length ? ["divider" as const, ...findItems] : []),
-  ].filter((e, n, all) => e !== "divider" || (n > 0 && all[n - 1] !== "divider"));
+  const menu = bookMenuParts(book, actions, around);
+  const download = menu.download;
+  const option = (entry: MenuEntry | null, reloadAfter = false) => {
+    if (!entry || typeof entry !== "object" || !("label" in entry)) return null;
+    const label = entry.label;
+    const contents = <>{entry.icon && <Icon name={entry.icon} size={16} />} {label}</>;
+    const run = (item: MenuItem) => {
+      item.onSelect?.();
+      if (reloadAfter) refresh();
+    };
+    return entry.submenu ? (
+      <Menu key={label} label={label} className="btn btn-quiet" trigger={contents}
+        items={entry.submenu.map((sub) => typeof sub === "object" && "label" in sub ? { ...sub, onSelect: () => run(sub) } : sub)} />
+    ) : (
+      <button key={label} type="button" className={`btn btn-quiet${entry.danger ? " btn-danger-text" : ""}`} disabled={entry.disabled}
+        title={entry.hint} onClick={() => run(entry)}>{contents}</button>
+    );
+  };
+  const fileMenu: MenuEntry[] = [...(menu.sharing ? [menu.sharing] : []), ...findItems];
   return (
     <div className="book-details">
       {back}
@@ -226,7 +240,7 @@ export function BookDetailsPage({
             <ProgressBar value={book.totalProgression} label={`${Math.round((book.totalProgression ?? 0) * 100)}% read`} />
           ) : null}
           <div className="details-side-actions">
-            <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book)}>
+            <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book, undefined, around)}>
               <Icon name="search" size={16} /> Find info online
             </button>
             {changed && (
@@ -236,16 +250,11 @@ export function BookDetailsPage({
             )}
             {/* Download or Remove download: always just before More options (embre, 3 December). */}
             <button type="button" className="btn btn-quiet" disabled={download.disabled} title={download.hint} onClick={download.onSelect}>
-              {download.icon && <Icon name={download.icon} size={16} />} {download.label.replace(" (keep in cloud)", "")}
+              {download.icon && <Icon name={download.icon} size={16} />} {download.label}
             </button>
-            {/* The book's other options (embre, 29 November): what the page already shows is left out.
-                Always the last button here (embre, 1 December). */}
-            <Menu
-              label={`More options for ${book.title}`}
-              className="btn btn-quiet details-more"
-              trigger={<><Icon name="more" size={16} /> More options</>}
-              items={pageMenu}
-            />
+            {option(menu.translate)}
+            {fileMenu.map((entry) => option(entry))}
+            {option(menu.remove)}
           </div>
         </aside>
 
@@ -276,6 +285,13 @@ export function BookDetailsPage({
                   ))}
                 </EditableSeries>
               )}
+              <div className="details-chips">
+                {option(menu.edit)}
+                {menu.go?.submenu?.map((entry) => {
+                  if (typeof entry !== "object" || !("label" in entry)) return null;
+                  return option({ ...entry, label: `Go to ${entry.label.toLowerCase()}`, icon: "arrowRight" });
+                })}
+              </div>
             </div>
           </header>
 
@@ -322,7 +338,7 @@ export function BookDetailsPage({
                 empty={
                   <>
                     Add a description, or{" "}
-                    <button type="button" className="view-all" onClick={() => askFetchDetails(book)}>
+                    <button type="button" className="view-all" onClick={() => askFetchDetails(book, undefined, around)}>
                       find one online
                     </button>
                   </>
@@ -364,6 +380,7 @@ export function BookDetailsPage({
               <LocationsRow bookId={book.id} refreshKey={refreshKey + reload} fallback={where} />
               {files.length > 1 && <FormatsRow bookId={book.id} files={files} onOpen={(fileId) => onOpenBook(book.id, undefined, fileId)} onChanged={refresh} />}
               {kind !== "music" && <PairRow book={book} refreshKey={refreshKey + reload} />}
+              {menu.audioType && <div><dt>Audio format</dt><dd>{option(menu.audioType)}{option(menu.ungroup)}</dd></div>}
               <FindAlikeRow bookId={book.id} refreshKey={refreshKey + reload} />
             </dl>
           </section>
@@ -388,6 +405,12 @@ export function BookDetailsPage({
               <button type="button" className="view-all" onClick={() => askAddToCollection(book)}>
                 Add to a collection
               </button>
+            </div>
+            <div className="details-chips">
+              {menu.organize.map((entry) => option(entry))}
+              {option(menu.watch, true)}
+              {option(menu.hide)}
+              {option(menu.ignore, true)}
             </div>
             <p className="muted">
               {annotations

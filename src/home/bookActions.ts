@@ -2,9 +2,9 @@ import type { ShowToast } from "../components/Toast";
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
 import type { AudioType, BookPreview } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
-import { holdForMenu } from "../components/ContextMenu";
+import { holdForMenu, type BookMenuContent } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { askAlbum, askEditDetails, askFetchDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
+import { askAlbum, askEditDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
@@ -81,7 +81,7 @@ export function detailsLabel(book: BookPreview): string {
  * open it, view or edit its info, rate it; organize it; look it up; then hide, ignore or
  * delete it. Select, Find alike, Tags and Remove from library aren't here.
  */
-export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]): MenuEntry[] {
+export function bookMenuParts(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[])) {
   // Edit info and Find info online step with Previous and Next through the list the book
   // is shown in, wherever that is: the page's own choice (the books selected, an open
   // stack) first, else the list itself (embre, 3 December: the same everywhere).
@@ -123,48 +123,33 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   ];
   const ignore = isWeb ? null : blockMenu(book, (name) => askDeleteIgnored(book, name));
   const watch = watchMenu(book);
-  // The shared menu only has one submenu level. Keep infrequent actions together
-  // with labelled groups, rather than putting another submenu inside More.
-  const grouped = (entry: MenuEntry | null): MenuEntry[] => {
-    if (!entry) return [];
-    return typeof entry === "object" && "submenu" in entry && entry.submenu
-      ? [{ heading: entry.label }, ...entry.submenu]
-      : [entry];
+  const edit: MenuItem = { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) };
+  const pair: MenuItem = {
+    label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
+    icon: "headphones", onSelect: () => askPair(book),
   };
-  const more: MenuEntry[] = [
-    // Keep the list-aware edit and lookup flows available here as well as in Book Info.
-    { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) },
-    { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) },
-    {
-      label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
-      icon: "headphones",
-      onSelect: () => askPair(book),
-    },
-    ...(canShowBeside() ? [{ label: "Split screen", icon: "splitScreen" as const, onSelect: () => showBookDetailsBeside(book.id) }] : []),
-    ...(!audio && actions.translate && canTranslate(book)
-      ? [{ label: "Translate", icon: "translate" as const, onSelect: () => actions.translate?.(book) }]
-      : []),
-    ...(book.audioType === "music" && book.series ? [{ label: "Take out of its album", icon: "close" as const, onSelect: () => askAlbum([book], true) }] : []),
-    downloadItem(book, actions),
-    ...(actions.unhide
-      ? [{ label: "Unhide", icon: "eye" as const, onSelect: () => actions.unhide?.(book) }]
-      : actions.hide
-        ? [{ label: "Hide", icon: "eyeOff" as const, onSelect: () => actions.hide?.(book) }]
-        : []),
-    ...(goTo.length ? [{ heading: "Go to" }, ...goTo] : []),
-    ...grouped(watch),
-    ...grouped(ignore),
-    ...(audio && actions.setAudioType
-      ? [{ heading: "Audio type" }, ...types.map(([kind, label]): MenuEntry => ({
-          label, icon: (book.audioType ?? "audiobook") === kind ? "check" as const : undefined, onSelect: () => actions.setAudioType?.(book, kind),
-        }))]
-      : []),
-  ];
-  return [
-    audio
-      ? { label: "Listen", icon: "play" as const, onSelect: () => playAudiobook(book.id) }
-      : { label: "Read", icon: "bookOpen" as const, onSelect: () => actions.open(book) },
-    { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id) },
+  const split: MenuItem | null = canShowBeside()
+    ? { label: "Split screen", icon: "splitScreen", onSelect: () => showBookDetailsBeside(book.id) }
+    : null;
+  const translate: MenuItem | null = !audio && actions.translate && canTranslate(book)
+    ? { label: "Translate", icon: "translate", onSelect: () => actions.translate?.(book) }
+    : null;
+  const ungroup: MenuItem | null = book.audioType === "music" && book.series
+    ? { label: "Take out of its album", icon: "close", onSelect: () => askAlbum([book], true) }
+    : null;
+  const hide: MenuItem | null = actions.unhide
+    ? { label: "Unhide", icon: "eye", onSelect: () => actions.unhide?.(book) }
+    : actions.hide ? { label: "Hide", icon: "eyeOff", onSelect: () => actions.hide?.(book) } : null;
+  const audioType: MenuItem | null = audio && actions.setAudioType
+    ? { label: "Audio type", submenu: types.map(([kind, label]) => ({
+        label, icon: (book.audioType ?? "audiobook") === kind ? "check" : undefined, onSelect: () => actions.setAudioType?.(book, kind),
+      })) }
+    : null;
+  const open: MenuItem = audio
+    ? { label: "Listen", icon: "play", onSelect: () => playAudiobook(book.id) }
+    : { label: "Read", icon: "bookOpen", onSelect: () => actions.open(book) };
+  const info: MenuItem = { label: "View info", icon: "info", onSelect: () => showBookDetails(book.id, among()) };
+  const organize: MenuEntry[] = [
     markAs(book, actions),
     { label: "Add to", icon: "collections", submenu: [
       toggle("Favourites", book.favorite, (on) => actions.setFavorite(book, on)),
@@ -178,11 +163,27 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
         : []),
       ...(actions.setPinned ? [toggle(`Pin to ${place}`, !!book.pinnedAt, (on) => actions.setPinned?.(book, on))] : []),
     ] },
-    ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
-    { label: "More", icon: "more", submenu: more },
-    "divider",
-    { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) },
   ];
+  const sharing: MenuItem | null = share.length ? { label: "Share", icon: "share", submenu: share } : null;
+  const go: MenuItem | null = goTo.length ? { label: "Go to", icon: "arrowRight", submenu: goTo } : null;
+  const download = downloadItem(book, actions);
+  const remove: MenuItem = { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) };
+  return { edit, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, download, remove };
+}
+
+export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[], extras: MenuEntry[] = []): BookMenuContent {
+  const p = bookMenuParts(book, actions, around);
+  const compact = [p.open, p.info, ...extras];
+  const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
+  return {
+    title: book.title,
+    book: present<MenuEntry>([...compact, p.split, p.translate, p.pair, p.sharing]),
+    library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
+    mobileBook: compact,
+    mobileLibrary: [...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])],
+    file: present([p.sharing]),
+    footer: [p.download, p.remove],
+  };
 }
 
 /** "Mark as" (embre, 3 December): the statuses; the one it has now is greyed. */
@@ -234,7 +235,7 @@ const onAudiobooksPage = () => !!document.querySelector(".audiobooks:not(.is-fil
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
 export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {
-  return holdForMenu(`More for ${book.title}`, () => bookMenu(book, actions, around));
+  return holdForMenu(`More for ${book.title}`, () => [], () => bookMenu(book, actions, around));
 }
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */
@@ -248,7 +249,7 @@ export function downloadItem(book: BookPreview, actions: BookActions): MenuItem 
   if (book.availability === "missing")
     return { label: "Download again", icon: "download", hint: "File missing here", disabled: !actions.download, onSelect: () => actions.download?.(book) };
   if (!book.inCloud) return { label: "Remove download", icon: "cloudOff", hint: "Not in the cloud yet", disabled: true };
-  return { label: "Remove download (keep in cloud)", icon: "cloudOff", disabled: !actions.removeDownload, onSelect: () => actions.removeDownload?.(book) };
+  return { label: "Remove download", icon: "cloudOff", disabled: !actions.removeDownload, onSelect: () => actions.removeDownload?.(book) };
 }
 
 

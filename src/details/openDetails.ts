@@ -21,13 +21,14 @@ type Ask =
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
-let pageListener: ((bookId: string) => void) | null = null;
+let pageListener: ((bookId: string, around?: AroundList) => void) | null = null;
 let besideListener: ((bookId: string) => void) | null = null;
 let libraryListener: ((kind: ItemKind, change: Partial<LibraryView>) => void) | null = null;
 let dialogListener: ((ask: Ask) => void) | null = null;
 
-export function showBookDetails(bookId: string) {
-  pageListener?.(bookId);
+export function showBookDetails(bookId: string, around?: AroundList) {
+  if (around === undefined) pageListener?.(bookId);
+  else pageListener?.(bookId, around);
 }
 
 /**
@@ -81,7 +82,7 @@ export function askAlbum(books: BookPreview[], ungroup: boolean, onDone?: () => 
   if (books.length) dialogListener?.({ kind: "album", books, ungroup, onDone });
 }
 
-export function onShowBookDetails(listen: (bookId: string) => void) {
+export function onShowBookDetails(listen: (bookId: string, around?: AroundList) => void) {
   pageListener = listen;
   return () => {
     if (pageListener === listen) pageListener = null;
