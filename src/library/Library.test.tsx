@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BookPreview, LibraryPage, LibraryQuery } from "../api/types";
 import { ContextMenuHost } from "../components/ContextMenu";
 import { ToastProvider } from "../components/Toast";
 import { queryBooks } from "../lib/queryBooks";
 import { Library } from "./Library";
+import { BookGrid, BookList, BookTable, PhoneList } from "./BookViews";
+import type { BookActions } from "../home/bookActions";
 import { FinishedDownloadPrompt } from "./FinishedDownloadPrompt";
 import type { LibraryView } from "./libraryView";
 
@@ -16,6 +18,8 @@ const getCollection = vi.fn();
 const archiveSeriesPins = vi.fn<() => Promise<string[]>>(async () => []);
 const setBookStatus = vi.fn<(id: string, status: string) => Promise<void>>(async () => {});
 const editDetails = vi.fn(async (_ids: string[], _changes: unknown[]) => {});
+const deleteBook = vi.fn(async (_id: string) => {});
+const setRating = vi.fn(async (_id: string, _rating: number | null) => {});
 vi.mock("../api", () => ({
   isApp: false,
   isWeb: false,
@@ -37,6 +41,8 @@ vi.mock("../api", () => ({
     setBookStatus: (id: string, status: string) => setBookStatus(id, status),
     archiveSeriesPins: () => archiveSeriesPins(),
     coverUrl: () => "",
+    deleteBook: (id: string) => deleteBook(id),
+    setRating: (id: string, rating: number | null) => setRating(id, rating),
     editDetails: (ids: string[], changes: unknown[]) => editDetails(ids, changes),
   },
 }));
@@ -463,6 +469,103 @@ test("Undo restores reading status after dismissing the download prompt", async 
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
   expect(setBookStatus.mock.calls).toEqual([[reading.id, "read"], [reading.id, "in_progress"]]);
 });
+
+test("the mobile Archive series ellipsis opens the shared bottom sheet, not a popover", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    media: query, matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  try {
+    const lead = book(1, { series: "Shared series", inCloud: true });
+    const member = book(2, { series: "Shared series" });
+    getLibrary.mockResolvedValue({
+      books: [lead], seriesCounts: { [lead.id]: 2 }, total: 1, page: 0, pageSize: 24,
+      counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [],
+    });
+    getCollection.mockResolvedValue({ books: [lead, member] });
+    renderLibrary({ view: { ...view, seriesGrouping: "mixed" } });
+    fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
+    const sheet = screen.getByRole("dialog", { name: "Shared series" });
+    expect(within(sheet).getByText("Rate every book")).toBeVisible();
+    for (const section of ["Series", "Library", "File"]) {
+      expect(within(sheet).getByRole("region", { name: section })).toBeVisible();
+    }
+    expect(screen.queryByRole("menu", { name: "More for Shared series" })).not.toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Delete books…" })).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("mobile stack rating and confirmed deletion only affect books matching the active filter", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    media: query, matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  const matching = book(1, { series: "Shared series", authors: ["Matching author"] });
+  const unchanged = book(2, { series: "Shared series", authors: ["Other author"] });
+  const mockPage = { counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [] };
+  getLibrary.mockImplementation(async (query) => {
+    const books = query?.series?.includes("Shared series") && !query.authors?.includes("Matching author")
+      ? [matching, unchanged] : [matching];
+    return { ...mockPage, books, total: books.length, page: query?.page ?? 0, pageSize: query?.pageSize ?? 24,
+      seriesCounts: { [matching.id]: 1 }, seriesPublished: { [matching.id]: 2 } };
+  });
+  getCollection.mockResolvedValue({ books: [matching, unchanged] });
+  deleteBook.mockClear();
+  setRating.mockClear();
+  try {
+    renderLibrary({ view: { ...view, layout: "list", authors: ["Matching author"], seriesGrouping: "mixed" } });
+    fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
+    const sheet = screen.getByRole("dialog", { name: "Shared series" });
+    expect(sheet).toHaveAccessibleDescription("Batch actions apply to matching books.");
+    expect(within(sheet).getByText("Rate matching books")).toBeVisible();
+    fireEvent.keyDown(within(sheet).getByRole("slider"), { key: "End" });
+    await waitFor(() => expect(setRating.mock.calls).toEqual([[matching.id, 5]]));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete books…" }));
+    const confirm = await screen.findByRole("button", { name: "Delete" });
+    expect(deleteBook).not.toHaveBeenCalled();
+    fireEvent.click(confirm);
+    await waitFor(() => expect(deleteBook.mock.calls).toEqual([[matching.id]]));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test.each([["grid", BookGrid], ["list", BookList], ["table", BookTable], ["phone list", PhoneList]] as const)(
+  "the %s series stack routes its ellipsis and long press to the same mobile sheet",
+  (_layout, Layout) => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query, matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const lead = book(1, { series: "Shared series" });
+    const actions = { open: vi.fn() } as unknown as BookActions;
+    try {
+      const { container } = render(<>
+        <Layout books={[lead]} actions={actions} onOpenSeries={vi.fn()} seriesCounts={{ [lead.id]: 2 }}
+          seriesMenu={() => [{ label: "Old popover" }]}
+          seriesSheet={(name) => ({ title: name, primarySection: "Series", book: [{ label: "Open series" }], library: [], file: [], footer: [] })} />
+        <ContextMenuHost />
+      </>);
+      const trigger = screen.getByRole("button", { name: "More for Shared series" });
+      fireEvent.click(trigger);
+      const sheet = screen.getByRole("dialog", { name: "Shared series" });
+      expect(within(sheet).getByRole("button", { name: "Open series" })).toBeVisible();
+      expect(screen.queryByText("Old popover")).not.toBeInTheDocument();
+      fireEvent.click(within(sheet).getByRole("button", { name: "Close book menu" }));
+
+      const row = container.querySelector<HTMLElement>("[data-hold]")!;
+      vi.useFakeTimers();
+      fireEvent.touchStart(row, { touches: [{ clientX: 8, clientY: 24 }] });
+      act(() => vi.advanceTimersByTime(500));
+      expect(screen.getByRole("dialog", { name: "Shared series" })).toBeVisible();
+      fireEvent.touchEnd(row);
+      // The click that can follow a long press must not also open the stack.
+      fireEvent.click(trigger);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 test("removing downloads from a stack keeps cloud-only and local-only books untouched", async () => {
   const backedUp = book(1, { series: "Shared series", inCloud: true });

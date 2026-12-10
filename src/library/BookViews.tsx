@@ -3,8 +3,7 @@ import { Marquee } from "../components/Marquee";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
-import { Menu } from "../components/Menu";
-import { holdForMenu } from "../components/ContextMenu";
+import { StackMore, holdForStack, type StackMenuEntries, type StackSheet } from "../components/StackMore";
 import { ProgressBar } from "../components/ProgressBar";
 import { Stars } from "../components/StarRating";
 import { authorLine, percent } from "../lib/format";
@@ -56,7 +55,8 @@ type Props = {
   seriesAuthors?: Record<string, string>;
   showStatus?: boolean;
   seriesCovers?: Record<string, BookPreview>;
-  seriesMenu?: (name: string) => import("../components/Menu").MenuEntry[];
+  seriesMenu?: StackMenuEntries;
+  seriesSheet?: StackSheet;
   onOpenSeries?: (name: string) => void;
   /** Showing one series: each book's place in it. */
   inSeries?: string;
@@ -192,9 +192,7 @@ function Progress({ book }: { book: BookPreview }) {
 }
 
 /** Right-click (or press and hold) on a stack opens its menu, as on a book. */
-const stackMenu = (name: string, seriesMenu?: Props["seriesMenu"]) => (seriesMenu ? holdForMenu(`More for ${name}`, () => seriesMenu(name)) : {});
-
-export function BookGrid({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, showStatus, inSeries, pinnedCard, lead, fan }: Props) {
+export function BookGrid({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, seriesSheet, showStatus, inSeries, pinnedCard, lead, fan }: Props) {
   const mixed = mixedKinds(books, inSeries);
   const row = (book: BookPreview, leading?: string) => {
     const badge = kindBadge(book, mixed);
@@ -206,7 +204,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
           const fanned = pick ? null : fan?.(name);
           return (
             <Fragment key={book.id}>
-            <li className={`grid-card series-stack${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...stackMenu(name, seriesMenu)}>
+            <li className={`grid-card series-stack${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...holdForStack(name, seriesMenu, seriesSheet)}>
               <button
                 type="button"
                 className="grid-open"
@@ -223,7 +221,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
                   <Marquee className="book-title">{name}</Marquee>
                   {seriesAuthors?.[book.id] && <span className="book-author">{seriesAuthors[book.id]}</span>}
                 </div>
-                {seriesMenu && <Menu label={"More for " + name} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
+                {seriesMenu && <StackMore name={name} entries={seriesMenu} sheet={seriesSheet} />}
               </div>
             </li>
             {fanned && <li className="series-fan">{fanned}</li>}
@@ -270,7 +268,7 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
   );
 }
 
-export function BookList({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, inSeries, pinnedCard, lead, fan }: Props) {
+export function BookList({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, seriesSheet, inSeries, pinnedCard, lead, fan }: Props) {
   const row = (book: BookPreview, leading?: string) => {
         const count = leading ? undefined : seriesCounts?.[book.id];
         const name = book.series?.trim();
@@ -278,7 +276,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
           const cover = seriesCovers?.[book.id] ?? book;
           const pick = pickedSeries(name, selection, book, books);
           const fanned = pick ? null : fan?.(name);
-          return <Fragment key={book.id}><li className={`list-row series-list-row${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...stackMenu(name, seriesMenu)}>
+          return <Fragment key={book.id}><li className={`list-row series-list-row${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...holdForStack(name, seriesMenu, seriesSheet)}>
             <button type="button" className="list-open" aria-label={pick ? `Choose series ${name}` : `Open series ${name}`}
               aria-pressed={pick ? pick.on : undefined} aria-expanded={fan && !pick ? !!fanned : undefined} onClick={(e) => (pick ? pick.toggle(e.shiftKey) : onOpenSeries(name))}>
               {pick?.mark}
@@ -288,7 +286,7 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
                 {seriesAuthors?.[book.id] && <span className="book-author">{seriesAuthors[book.id]}</span>}
               </span>
             </button>
-            {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
+            {seriesMenu && <StackMore name={name} entries={seriesMenu} sheet={seriesSheet} />}
           </li>
           {fanned && <li className="series-fan">{fanned}</li>}
           </Fragment>;
@@ -331,13 +329,13 @@ export function BookList({ books, actions, selection, seriesCounts, seriesPublis
   );
 }
 
-export function BookTable({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, inSeries, pinnedCard, lead, fan }: Props) {
+export function BookTable({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, seriesSheet, inSeries, pinnedCard, lead, fan }: Props) {
   const row = (book: BookPreview, leading?: string) => {
           const count = leading ? undefined : seriesCounts?.[book.id];
           const name = book.series?.trim();
           const pick = count && name ? pickedSeries(name, selection, book, books) : null;
           const fanned = count && name && !pick ? fan?.(name) : null;
-          if (count && name && onOpenSeries) return <Fragment key={book.id}><tr className={`series-table-row${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...stackMenu(name, seriesMenu)}>
+          if (count && name && onOpenSeries) return <Fragment key={book.id}><tr className={`series-table-row${pick?.on ? " is-selected" : ""}${fanned ? " is-fanned" : ""}`} {...holdForStack(name, seriesMenu, seriesSheet)}>
             <td colSpan={7}>
               <button type="button" aria-label={pick ? `Choose series ${name}` : `Open series ${name}`} aria-pressed={pick ? pick.on : undefined}
                 aria-expanded={fan && !pick ? !!fanned : undefined}
@@ -348,7 +346,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
                 {seriesAuthors?.[book.id] && <span className="muted series-table-author">{seriesAuthors[book.id]}</span>}
               </button>
             </td>
-            <td>{seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}</td>
+            <td>{seriesMenu && <StackMore name={name} entries={seriesMenu} sheet={seriesSheet} />}</td>
           </tr>
           {fanned && <tr className="series-fan-row"><td colSpan={8}><div className="series-fan">{fanned}</div></td></tr>}
           </Fragment>;
@@ -409,7 +407,7 @@ export function BookTable({ books, actions, selection, seriesCounts, seriesPubli
  * The list on a phone, portrait iPad or upright Duo (embre, 20 November): just the name (cut short
  * when there's no room), how far along once started, and the ••• menu. A series is just its name.
  */
-export function PhoneList({ books, actions, selection, seriesCounts, onOpenSeries, seriesMenu, inSeries, pinnedCard, lead }: Props) {
+export function PhoneList({ books, actions, selection, seriesCounts, onOpenSeries, seriesMenu, seriesSheet, inSeries, pinnedCard, lead }: Props) {
   const mixed = mixedKinds(books, inSeries);
   const row = (book: BookPreview, leading?: string) => {
     const count = leading ? undefined : seriesCounts?.[book.id];
@@ -417,13 +415,13 @@ export function PhoneList({ books, actions, selection, seriesCounts, onOpenSerie
     if (count && name && onOpenSeries) {
       const pick = pickedSeries(name, selection, book, books);
       return (
-        <li key={book.id} className={`phone-row is-series${pick?.on ? " is-selected" : ""}`} {...stackMenu(name, seriesMenu)}>
+        <li key={book.id} className={`phone-row is-series${pick?.on ? " is-selected" : ""}`} {...holdForStack(name, seriesMenu, seriesSheet)}>
           <button type="button" className="phone-open" aria-label={pick ? `Choose series ${name}` : `Open series ${name}`}
             aria-pressed={pick ? pick.on : undefined} onClick={(e) => (pick ? pick.toggle(e.shiftKey) : onOpenSeries(name))}>
             {pick?.mark}
             <span className="book-title">{name}</span>
           </button>
-          {seriesMenu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={() => seriesMenu(name)} />}
+          {seriesMenu && <StackMore name={name} entries={seriesMenu} sheet={seriesSheet} />}
         </li>
       );
     }

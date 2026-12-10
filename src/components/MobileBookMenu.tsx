@@ -3,17 +3,20 @@ import { Icon } from "./Icon";
 import type { MenuEntry, MenuItem } from "./Menu";
 import "../styles/mobile-book-menu.css";
 
-interface MobileBookMenuProps {
+export interface MobileBookMenuContent {
   title: string;
   book: MenuEntry[];
   library: MenuEntry[];
   file: MenuEntry[];
   footer: MenuItem[];
-  onClose: () => void;
+  primarySection?: "Book" | "Series" | "Album";
+  scope?: string;
 }
 
+type MobileBookMenuProps = MobileBookMenuContent & { onClose: () => void };
+
 /** A long-press action sheet, with a persistent file footer and no tabs or More page. */
-export function MobileBookMenu({ title, book, library, file, footer, onClose }: MobileBookMenuProps) {
+export function MobileBookMenu({ title, book, library, file, footer, primarySection = "Book", scope, onClose }: MobileBookMenuProps) {
   const [path, setPath] = useState<MenuItem[]>([]);
   const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -48,22 +51,24 @@ export function MobileBookMenu({ title, book, library, file, footer, onClose }: 
   };
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Tab") return;
-    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));
-    const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (index < 0 || (!event.shiftKey && index === buttons.length - 1) || (event.shiftKey && index === 0)) {
+    const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), [tabindex="0"]',
+    ));
+    const index = focusable.indexOf(document.activeElement as HTMLElement);
+    if (index < 0 || (!event.shiftKey && index === focusable.length - 1) || (event.shiftKey && index === 0)) {
       event.preventDefault();
-      buttons[event.shiftKey ? buttons.length - 1 : 0]?.focus();
+      focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
     }
   };
 
   const rows = (entries: MenuEntry[], primary = false) => entries.map((item, index) => {
     if (item === "divider") return <hr key={index} className="mobile-book-menu-divider" />;
-    if (!("label" in item)) return <div key={index} className="mobile-book-menu-group-title">{item.heading}</div>;
+    if (!("label" in item)) return <div key={index} className="mobile-book-menu-custom-row">{item.heading}</div>;
     const removeDownload = item.label.startsWith("Remove download");
-    const label = removeDownload ? "Remove download" : item.label;
+    const label = item.label;
     const description = removeDownload ? undefined : item.description;
     // Keep any unavailable-state reason accessible, without adding flavor text to the row.
-    const reason = removeDownload && !item.disabled ? undefined : item.hint;
+    const reason = removeDownload && (!item.disabled || item.hint === "Keeps the cloud copy") ? undefined : item.hint;
     const submenu = !!item.submenu?.length;
     return (
       <button
@@ -109,10 +114,10 @@ export function MobileBookMenu({ title, book, library, file, footer, onClose }: 
     <div className="mobile-book-menu-backdrop" onClick={(event) => {
       if (event.target === event.currentTarget) onClose();
     }} onContextMenu={(event) => event.preventDefault()}>
-      <section ref={panel} className="mobile-book-menu" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} onKeyDown={keys}>
+      <section ref={panel} className="mobile-book-menu" role="dialog" aria-modal="true" aria-labelledby={id} aria-describedby={scope ? `${id}-scope` : undefined} tabIndex={-1} onKeyDown={keys}>
         <span className="mobile-book-menu-grab" aria-hidden="true" />
         <header className="mobile-book-menu-header">
-          <h2 id={id} title={title}>{title}</h2>
+          <div className="mobile-book-menu-heading"><h2 id={id} title={title}>{title}</h2>{scope && <p id={`${id}-scope`} className="mobile-book-menu-scope">{scope}</p>}</div>
           <button type="button" className="mobile-book-menu-close" aria-label="Close book menu" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
@@ -128,7 +133,7 @@ export function MobileBookMenu({ title, book, library, file, footer, onClose }: 
             </>
           ) : (
             <>
-              {book.length > 0 && section("Book", rows(book, true))}
+              {book.length > 0 && section(primarySection, rows(book, true))}
               {library.length > 0 && section("Library", rows(library))}
             </>
           )}

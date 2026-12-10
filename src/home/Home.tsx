@@ -1,12 +1,11 @@
 import { libraryReadTicket } from "../lib/libraryRevision";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { CollectionRef, HomeViewModel, SmartKind } from "../api/types";
 import { startupStep } from "../splash/startup";
 import { useToast } from "../components/Toast";
 import { Icon } from "../components/Icon";
-import { SectionFold } from "./Section";
 import { greeting } from "../lib/format";
 import type { LibraryView } from "../library/libraryView";
 import type { Route } from "../shell/routes";
@@ -22,9 +21,6 @@ import { RandomReading } from "./RandomReading";
 import { RecentlyAdded } from "./RecentlyAdded";
 import { QuickLinks } from "./QuickLinks";
 import { ResumeHero } from "./ResumeHero";
-import { SuggestedReading } from "./SuggestedReading";
-import { SeriesNewsRow } from "./SeriesNewsRow";
-import { useLiveSeriesNews } from "../library/seriesCheck";
 import { openInDiscover } from "../browse/discoverQueue";
 import { useAppSettings } from "../settings/appSettings";
 
@@ -43,7 +39,6 @@ export function Home({
   onOpenBook,
   backupSwap,
   onOpenCompendium,
-  onOpenSeriesNews,
   onOpenWatchNews,
   onOpenCollection,
 }: {
@@ -71,8 +66,6 @@ export function Home({
   const activityHidden = useAppSettings().settings.privacy.hideActivity;
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [reload, setReload] = useState(0);
-  // For the folded rows' bars: how many books each half holds.
-  const missingCount = useLiveSeriesNews().shown.length;
   const toast = useToast();
   // A phone's top bar holds the reading goal in the search box's place.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -150,22 +143,19 @@ export function Home({
     );
   }
 
-  const activity = !activityHidden && (
-    <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} foldable={narrow} />
+  const activity = narrow && !activityHidden && (
+    <PersonalActivity archive={home.archiveCounts} resonance={home.resonanceCounts} refreshKey={refreshKey} />
   );
   const goal = !activityHidden && (
     <ReadingGoalControl goal={home.readingGoal ?? null} finishedDates={home.finishedDates ?? []} compact={narrow} popover={!narrow} onChanged={() => setReload((n) => n + 1)} />
   );
-  const seriesNews = <SeriesNewsRow onOpenSeries={onOpenSeries ?? ((name) => onOpenLibrary({ tab: "all", series: [name], sort: "series" }))} onViewAll={onOpenSeriesNews} />;
-  const recent = <RecentlyAdded books={home.recentlyAdded} limit={5} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
+  const recent = <RecentlyAdded books={home.recentlyAdded} limit={narrow ? 4 : 5} actions={actions} onOpenSeries={onOpenSeries ?? openLibrary} onViewAll={() => onOpenCompendium("recently_added")} menus={!narrow} />;
   const inProgress = !activityHidden && <InProgress books={replaceBackupSlot(home.inProgress, backupSwap).slice(0, narrow ? 4 : 3)} actions={actions} onViewAll={() => onOpenCompendium("in_progress")} list />;
   const hero = !activityHidden && <ResumeHero readingRoom subheading={!narrow} book={home.resumeBook} actions={actions} onOpenLibrary={openLibrary} refresh={refreshKey + reload} />;
-  const sigils = <QuickLinks compact mobile={narrow} refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
+  const sigils = <QuickLinks compact refreshKey={refreshKey} onNavigate={onNavigate} onOpenBook={onOpenBook} onOpenCollection={onOpenCollection} />;
   const discover = (
     <SanctumDiscover
-      mobileSigils={narrow ? sigils : undefined}
-      random={(toolbar) => <RandomReading desktop inDiscover toolbar={toolbar} refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />}
-      suggested={narrow ? <SuggestedReading inDiscover limit={5} shelves={home.suggested ?? []} readAuthors={home.readAuthors ?? []} actions={actions} onNavigate={onNavigate} /> : undefined}
+      random={(toolbar) => <RandomReading desktop limit={narrow ? 4 : 5} inDiscover toolbar={toolbar} refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />}
       onOpenLink={openLink}
       onViewAll={onOpenWatchNews}
     />
@@ -180,41 +170,7 @@ export function Home({
         recent={recent}
         discover={discover}
         activity={activity}
-        missing={missingCount > 0 && <SanctumFold id="phone-missing">{seriesNews}</SanctumFold>}
       />
     </>
-  );
-}
-
-const FOLDS_KEY = "tbv.sanctum.folds";
-
-function foldsOpen(): Record<string, boolean> {
-  try {
-    return JSON.parse(localStorage.getItem(FOLDS_KEY) ?? "{}") as Record<string, boolean>;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * One of Sanctum's rows that folds (embre, 5 December: no bar
- * above it): the cards' own titles fold it, and the cards in the row fold and
- * open together. Open or closed is remembered on this device; closed at first.
- */
-function SanctumFold({ id, children }: { id: string; children: ReactNode }) {
-  const [open, setOpen] = useState(() => foldsOpen()[id] ?? false);
-  const toggle = () => {
-    const next = !open;
-    setOpen(next);
-    try {
-      localStorage.setItem(FOLDS_KEY, JSON.stringify({ ...foldsOpen(), [id]: next }));
-    } catch {
-      // Not kept: it opens closed next time.
-    }
-  };
-  return (
-    <SectionFold.Provider value={{ open, toggle }}>
-      <div className={`home-fold-body home-fold-${id}${open ? " is-open" : " is-folded"}`}>{children}</div>
-    </SectionFold.Provider>
   );
 }

@@ -55,8 +55,8 @@ function pick() {
   );
 }
 
-export function RandomReading({ desktop, ...props }: { desktop?: boolean; inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
-  return desktop ? <DesktopRandomReading {...props} /> : <MobileRandomReading {...props} />;
+export function RandomReading({ desktop, ...props }: { desktop?: boolean; limit?: 4 | 5; inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
+  return desktop ? <DesktopRandomReading key={props.limit ?? 5} {...props} /> : <MobileRandomReading {...props} />;
 }
 
 function MobileRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; onOpenBook: (id: string) => void }) {
@@ -90,9 +90,9 @@ function MobileRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; o
 }
 
 /** Five distinct Archive pages, with no repeats from the previous draw when possible. */
-export async function drawDesktopBooks(fetchPage: FetchPage, previous: Draw[], random = Math.random): Promise<Draw[]> {
+export async function drawDesktopBooks(fetchPage: FetchPage, previous: Draw[], random = Math.random, limit = 5): Promise<Draw[]> {
   const first = await fetchPage(archive);
-  const count = Math.min(first.total, 5);
+  const count = Math.min(first.total, limit);
   const oldPages = new Set(previous.map(({ page }) => page).filter((page) => page < first.total));
   // Pick uniformly from available indexes. Keep the small exclusion list sorted
   // so we can skip previously seen pages without allocating an array of the library.
@@ -113,35 +113,42 @@ export async function drawDesktopBooks(fetchPage: FetchPage, previous: Draw[], r
   return [...unique.values()];
 }
 
-let desktopDraw: Draw[] = [];
-let pendingDraw: Promise<Draw[]> | null = null;
-function desktopPick() {
-  return pendingDraw ??= drawDesktopBooks((query) => api.getLibrary(query), desktopDraw)
-    .then((draw) => (desktopDraw = draw))
-    .finally(() => { pendingDraw = null; });
+type Shelf = { draw: Draw[]; pending: Promise<Draw[]> | null };
+const shelves: Record<4 | 5, Shelf> = { 4: { draw: [], pending: null }, 5: { draw: [], pending: null } };
+function pickShelf(limit: 4 | 5) {
+  const shelf = shelves[limit];
+  return shelf.pending ??= drawDesktopBooks((query) => api.getLibrary(query), shelf.draw, Math.random, limit)
+    .then((draw) => (shelf.draw = draw))
+    .finally(() => { shelf.pending = null; });
 }
 
-function DesktopRandomReading({ inDiscover, toolbar, refreshKey, onOpenBook }: { inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
-  const [draw, setDraw] = useState(desktopDraw);
+function DesktopRandomReading({ limit = 5, inDiscover, toolbar, refreshKey, onOpenBook }: { limit?: 4 | 5; inDiscover?: boolean; toolbar?: HTMLElement | null; refreshKey: number; onOpenBook: (id: string) => void }) {
+  const [draw, setDraw] = useState(shelves[limit].draw);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (desktopDraw.length) return;
+    const stored = shelves[limit].draw;
+    setDraw(stored);
+    if (stored.length) {
+      setBusy(false);
+      setFailed(false);
+      return;
+    }
     let current = true;
     setBusy(true);
-    void desktopPick().then((next) => { if (current) setDraw(next); }, () => { if (current) setFailed(true); })
+    void pickShelf(limit).then((next) => { if (current) setDraw(next); }, () => { if (current) setFailed(true); })
       .finally(() => { if (current) setBusy(false); });
     return () => { current = false; };
-  }, [refreshKey]);
+  }, [refreshKey, limit]);
 
   const reroll = () => {
     setBusy(true);
     setFailed(false);
-    void desktopPick().then(setDraw, () => setFailed(true)).finally(() => setBusy(false));
+    void pickShelf(limit).then(setDraw, () => setFailed(true)).finally(() => setBusy(false));
   };
   return (
     <Section embedded={inDiscover} title="Random" className="random-reading" titleAction={{
-      label: "Random: pick five different books", onClick: reroll, disabled: busy,
+      label: `Random: pick ${limit === 4 ? "four" : "five"} different books`, onClick: reroll, disabled: busy,
     }}>
       {inDiscover && toolbar && createPortal(
         <button type="button" className="room-shuffle" onClick={reroll} disabled={busy || (draw.length > 0 && draw[0].total < 2)}>Shuffle</button>, toolbar,
