@@ -9,12 +9,15 @@ limit and signing stops.
     ios_ci_certificate.py create <out-dir>   prints the certificate's id
     ios_ci_certificate.py revoke <id>
     ios_ci_certificate.py clear-old          revokes every Development certificate
+    ios_ci_certificate.py sweep              revokes certificates earlier builds left
+                                             behind (made through the API, over 4 hours old)
 
 Reads APPLE_API_KEY_ID, APPLE_API_ISSUER and the key at
 ~/private_keys/AuthKey_<id>.p8. Uses only the standard library and openssl.
 """
 
 import base64
+import datetime
 import json
 import os
 import subprocess
@@ -113,6 +116,36 @@ def clear_old() -> None:
     print(f"Revoked {len(found)} old Development certificates", file=sys.stderr)
 
 
+# A build that was cut off (its machine lost, or GitHub stopping it hard) never
+# reaches its clean-up step. The next build tidies up after it: only
+# certificates this script made (Apple names them "Created via API"), and only
+# ones old enough that no build could still be using them (builds stop after
+# two hours). Development certificates last one year from when they're made.
+STALE_AFTER = datetime.timedelta(hours=4)
+LIFETIME = datetime.timedelta(days=365)
+
+
+def sweep() -> None:
+    found = call("GET", "/certificates?filter[certificateType]=DEVELOPMENT,IOS_DEVELOPMENT&limit=200")["data"]
+    now = datetime.datetime.now(datetime.timezone.utc)
+    left = 0
+    for certificate in found:
+        attributes = certificate.get("attributes") or {}
+        names = f"{attributes.get('name') or ''} {attributes.get('displayName') or ''}"
+        expires = attributes.get("expirationDate")
+        if "Created via API" not in names or not expires:
+            continue
+        try:
+            made = datetime.datetime.fromisoformat(expires.replace("Z", "+00:00")) - LIFETIME
+        except ValueError:
+            continue
+        if now - made < STALE_AFTER:
+            continue
+        revoke(certificate["id"])
+        left += 1
+    print(f"Revoked {left} certificate(s) earlier builds left behind ({len(found)} Development certificates on the account)", file=sys.stderr)
+
+
 if __name__ == "__main__":
     command, *rest = sys.argv[1:] or ["help"]
     if command == "create" and len(rest) == 1:
@@ -121,5 +154,7 @@ if __name__ == "__main__":
         revoke(rest[0])
     elif command == "clear-old" and not rest:
         clear_old()
+    elif command == "sweep" and not rest:
+        sweep()
     else:
         raise SystemExit(__doc__)

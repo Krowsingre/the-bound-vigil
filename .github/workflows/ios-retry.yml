@@ -1,0 +1,110 @@
+name: iPhone app retry
+
+# GitHub is short of Apple-chip Macs (December 2026): an "iPhone app" run on
+# main can wait 15 minutes for a Mac, get none, and stop without building.
+# This watches for exactly that and tries again, so merged updates still
+# reach TestFlight:
+#   - only runs on main (pull requests are never retried);
+#   - only when the build job never got a Mac (no steps ran), so a run that
+#     built, failed for a real reason, or uploaded is never tried again;
+#   - not when a newer main run exists, since that one carries this code too;
+#   - waits longer each time (5, then 15 minutes) and asks for an Apple-chip
+#     Mac twice more, then once for an Intel Mac, then gives up with an error.
+on:
+  workflow_run:
+    workflows: ["iPhone app"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ios-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Try the iPhone build again when no Mac came
+    # Runs this workflow started itself are followed by the loop below.
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.triggering_actor.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Retry while GitHub has no Mac
+        run: |
+          set -euo pipefail
+          api() { gh api "$@"; }
+          run_id=$RUN_ID
+          intel_tried=false
+          # Apple-chip Mac retries before the Intel fallback, and the wait before each.
+          waits=(300 900)
+
+          never_got_a_mac() {
+            # The job of the run's latest attempt: cancelled with no steps and no runner.
+            api "repos/$REPO/actions/runs/$1/jobs" --jq \
+              '[.jobs[] | select(.name == "iPhone app for TestFlight")][0]
+               | (.conclusion == "cancelled" and (.steps | length) == 0 and (.runner_id // 0) == 0)'
+          }
+          newer_main_run() {
+            # Any later iPhone run on main (push or started by hand) carries this code too.
+            local created
+            created=$(api "repos/$REPO/actions/runs/$1" --jq .created_at)
+            api "repos/$REPO/actions/workflows/ios.yml/runs?branch=main&per_page=20" --jq \
+              "[.workflow_runs[] | select(.event != \"pull_request\" and .id != $1 and .created_at > \"$created\")] | length"
+          }
+          wait_for() {
+            # Until the run finishes (a Mac that never comes gives up after ~15 minutes).
+            for _ in $(seq 1 120); do
+              sleep 60
+              [ "$(api "repos/$REPO/actions/runs/$1" --jq .status)" = completed ] && return 0
+            done
+            echo "::error::Run $1 didn't finish within two hours."; exit 1
+          }
+
+          while true; do
+            conclusion=$(api "repos/$REPO/actions/runs/$run_id" --jq .conclusion)
+            if [ "$conclusion" = success ]; then echo "Run $run_id built and uploaded."; exit 0; fi
+            if [ "$(never_got_a_mac "$run_id")" != true ]; then
+              echo "Run $run_id got a Mac and stopped for another reason; not retrying."; exit 0
+            fi
+            if [ "$(newer_main_run "$run_id")" != 0 ]; then
+              echo "A newer iPhone run on main carries this code; leaving it to that one."; exit 0
+            fi
+            attempt=$(api "repos/$REPO/actions/runs/$run_id" --jq .run_attempt)
+            if [ "$intel_tried" = false ] && [ "$attempt" -le "${#waits[@]}" ]; then
+              wait=${waits[$((attempt - 1))]}
+              echo "No Mac for run $run_id (attempt $attempt). Trying again in $((wait / 60)) minutes."
+              sleep "$wait"
+              [ "$(newer_main_run "$run_id")" = 0 ] || { echo "A newer run started meanwhile."; exit 0; }
+              api -X POST "repos/$REPO/actions/runs/$run_id/rerun-failed-jobs" >/dev/null
+              sleep 20
+              wait_for "$run_id"
+            elif [ "$intel_tried" = false ]; then
+              echo "Still no Apple-chip Mac after $attempt tries. Trying an Intel Mac."
+              intel_tried=true
+              before=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+              api -X POST "repos/$REPO/actions/workflows/ios.yml/dispatches" -f ref=main -f 'inputs[runner]=macos-26-intel' >/dev/null
+              run_id=""
+              for _ in $(seq 1 20); do
+                sleep 15
+                run_id=$(api "repos/$REPO/actions/workflows/ios.yml/runs?branch=main&event=workflow_dispatch&per_page=5" --jq \
+                  "[.workflow_runs[] | select(.created_at >= \"$before\")][0].id // empty")
+                [ -n "$run_id" ] && break
+              done
+              [ -n "$run_id" ] || { echo "::error::The Intel run didn't start."; exit 1; }
+              echo "Intel run: $run_id"
+              wait_for "$run_id"
+            else
+              echo "::error::GitHub gave no Mac after every retry. Start the iPhone app workflow by hand later."
+              exit 1
+            fi
+          done
