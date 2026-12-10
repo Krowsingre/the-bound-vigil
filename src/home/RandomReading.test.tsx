@@ -22,6 +22,14 @@ test("draws from the entire ungrouped Archive, not from suggested or recently ad
   ]);
 });
 
+test("finished books never come up: every draw asks the Archive to leave them out", async () => {
+  const load = pages([alpha, beta, gamma]);
+  await drawArchiveBook(load, null, () => .5);
+  await drawDesktopBooks(load, [], () => 0);
+  expect(load.mock.calls.length).toBeGreaterThan(2);
+  expect(load.mock.calls.every(([q]) => q.hideRead === true)).toBe(true);
+});
+
 test("returns a different book even if its old index has changed", async () => {
   expect((await drawArchiveBook(pages([alpha, gamma, beta]), { book: beta, page: 0, total: 3 }, () => .99))?.book).toBe(alpha);
   expect(await drawArchiveBook(pages([]), null, () => .99)).toBeNull();

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ToastProvider } from "../components/Toast";
-import { SanctumDiscover } from "./SanctumDiscover";
+import { SANCTUM_DISCOVER_NAME, SanctumDiscover } from "./SanctumDiscover";
 
 const fixture = vi.hoisted(() => ({ news: [] as { kind: string; title: string; key: string; authors: string[]; date: string | null; link: string | null }[] }));
 vi.mock("../library/watchList", async (real) => ({ ...(await real<object>()), useWatch: () => fixture }));
@@ -19,7 +19,7 @@ test("Discover has three keyboard-navigable tabs and Sigils stay outside the cha
   ];
   render(<ToastProvider><SanctumDiscover random={() => <p>Random picks</p>} suggested={<p>Recommendations</p>}
     mobileSigils={<button type="button">Sigil shortcut</button>} onOpenLink={open} onViewAll={viewAll} /></ToastProvider>);
-  const discover = screen.getByRole("region", { name: "Discover" });
+  const discover = screen.getByRole("region", { name: SANCTUM_DISCOVER_NAME });
   const random = within(discover).getByRole("tab", { name: "Random" });
   expect(random).toHaveAttribute("aria-selected", "true");
   fireEvent.keyDown(random, { key: "ArrowRight" });

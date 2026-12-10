@@ -7,6 +7,9 @@ import { watchNewsMenu } from "./WatchNewsRow";
 import { EmptyNote } from "./Section";
 import "../styles/sanctum-discover.css";
 
+/** The Sanctum row's name, kept apart from Discover in the sidebar (embre, 10 December). */
+export const SANCTUM_DISCOVER_NAME = "Bookshelf";
+
 const TABS = [["random", "Random"], ["suggested", "Suggested Reading"], ["coming", "Coming Soon"]] as const;
 type Tab = typeof TABS[number][0];
 
@@ -34,9 +37,9 @@ export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, o
   return (
     <section className="section room-discover" aria-labelledby={`${id}-discover`}>
       <div className="section-head room-discover-head">
-        <h2 id={`${id}-discover`} className="section-title">Discover</h2>
+        <h2 id={`${id}-discover`} className="section-title">{SANCTUM_DISCOVER_NAME}</h2>
         {mobileSigils}
-        <div className="room-discover-tabs" role="tablist" aria-label="Discover">
+        <div className="room-discover-tabs" role="tablist" aria-label={SANCTUM_DISCOVER_NAME}>
           {tabs.map(([tab, label], index) => (
             <button key={tab} id={`${id}-${tab}`} type="button" role="tab" tabIndex={active === tab ? 0 : -1}
               aria-controls={`${id}-panel-${tab}`} aria-selected={active === tab} onClick={() => setActive(tab)}
