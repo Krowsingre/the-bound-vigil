@@ -1,6 +1,6 @@
 [package]
 name = "tbv-core"
-version = "0.250.10"
+version = "0.250.11"
 edition.workspace = true
 license.workspace = true
 description = "UI-independent library, identity and storage core for The Bound Vigil"

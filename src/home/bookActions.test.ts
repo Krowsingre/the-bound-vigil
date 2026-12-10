@@ -15,7 +15,7 @@ const actions: BookActions = {
   open: vi.fn(), setStatus: vi.fn(), setFavorite: vi.fn(), setWantToRead: vi.fn(), setRating: vi.fn(), hide: vi.fn(),
 };
 
-test("the restored computer list keeps its original ordering without changing the mobile sheet", () => {
+test("the approved desktop tabs keep their own action groups without changing the mobile sheet", () => {
   const menu = bookMenu(book, actions);
   expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info"]);
   expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark as", "Add to"]);
@@ -23,6 +23,8 @@ test("the restored computer list keeps its original ordering without changing th
   expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
+  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Pair with audiobook…", "Share"]);
+  expect(items(menu.library).map(item => item.label)).toEqual(["Mark as", "Add to", "Go to", "Watch", "Hide", "Ignore author"]);
   const desktop = items(desktopBookMenu(book, actions));
   expect(desktop.map(item => item.label)).toEqual(["Read", "View info", "Mark as", "Add to", "Share", "More", "Delete…"]);
   const more = items(desktop.find(item => item.label === "More")?.submenu ?? []);
@@ -53,6 +55,9 @@ test("download action keeps local-only items protected and has no removable-copy
   const item = downloadItem(stored, handler);
   expect(item).toMatchObject({ label: "Remove download", disabled: false });
   expect(item.hint).toBeUndefined();
+  const menu = bookMenu(stored, handler);
+  expect(menu.footer[0].hint).toBeUndefined();
+  expect(menu.desktopFooter[0].description).toBe("Keeps the cloud copy");
   item.onSelect?.();
   expect(removeDownload).toHaveBeenCalledWith(stored);
   expect(downloadItem(book, handler).disabled).toBe(true);
