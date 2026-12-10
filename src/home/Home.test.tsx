@@ -4,6 +4,7 @@ import type { Route } from "../shell/routes";
 import { dayOf } from "../lib/timeSpent";
 import { ToastProvider } from "../components/Toast";
 import { Home } from "./Home";
+import { SANCTUM_DISCOVER_NAME } from "./SanctumDiscover";
 
 const getHome = vi.fn<() => Promise<HomeViewModel>>();
 const getLibrary = vi.fn();
@@ -195,7 +196,7 @@ test("mobile Sanctum keeps both shelves at four and opens the compact activity w
     expect(within(activity).getByText("1h 0m")).toBeVisible();
     expect(within(countRow).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["6", "1", "4", "1"]);
 
-    const discover = screen.getByRole("region", { name: "Discover" });
+    const discover = screen.getByRole("region", { name: SANCTUM_DISCOVER_NAME });
     expect(within(discover).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Random", "Coming Soon"]);
     expect(screen.queryByRole("region", { name: "Sigils" })).not.toBeInTheDocument();
     await waitFor(() => expect(discover.querySelectorAll(".random-shelf > li")).toHaveLength(4));

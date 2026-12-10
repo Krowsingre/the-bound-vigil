@@ -9,6 +9,8 @@ import { EmptyNote, Section } from "./Section";
 const archive: LibraryQuery = {
   kind: "books", shelf: "all", sort: "title", search: null,
   formats: [], location: null, omitFacets: true, page: 0, pageSize: 1,
+  // A finished book never comes up in Random (embre, 10 December).
+  hideRead: true,
 };
 
 type Draw = { book: BookPreview; page: number; total: number };
@@ -83,7 +85,7 @@ function MobileRandomReading({ refreshKey, onOpenBook }: { refreshKey: number; o
       ) : failed ? (
         <button type="button" className="view-all random-pick" onClick={pick}>Try again</button>
       ) : (
-        <EmptyNote>{busy ? "Picking a book…" : "No books in the Archive yet."}</EmptyNote>
+        <EmptyNote>{busy ? "Picking a book…" : "No unfinished books in the Archive."}</EmptyNote>
       )}
     </Section>
   );
@@ -165,7 +167,7 @@ function DesktopRandomReading({ limit = 5, inDiscover, toolbar, refreshKey, onOp
             </li>
           ))}
         </ul>
-      ) : <EmptyNote>{busy ? "Picking books…" : "No books in the Archive yet."}</EmptyNote>}
+      ) : <EmptyNote>{busy ? "Picking books…" : "No unfinished books in the Archive."}</EmptyNote>}
       {inDiscover && !toolbar && <div className="room-tab-foot"><button type="button" className="view-all" onClick={reroll} disabled={busy || (draw.length > 0 && draw[0].total < 2)}>Shuffle</button></div>}
       {failed && <span className="muted" role="status">Couldn't pick more books.</span>}
     </Section>
