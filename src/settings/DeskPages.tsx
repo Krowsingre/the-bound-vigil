@@ -8,7 +8,7 @@ import { SuggestionsSection } from "./Suggestions";
 import { useState } from "react";
 import { api, isApp } from "../api";
 import { useToast } from "../components/Toast";
-import { Icon } from "../components/Icon";
+import { Icon, type IconName } from "../components/Icon";
 import type { AuthorStyle } from "../lib/authorNames";
 import { relativeTime } from "../lib/format";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
@@ -23,10 +23,10 @@ import { thisDevice } from "./thisDevice";
 import { formatBytes, Select } from "./controls";
 import { BlockedAuthorsSection } from "./BlockedAuthors";
 import { BookFilesList, BookFormatsList, DeletedBooksList, DeskReadAlong, ShowButton, TagChips, useLibraryInfo } from "./OtherTabs";
-import { DuplicatesDialog } from "./DuplicatesDialog";
+import { DuplicateReview } from "./DuplicatesDialog";
 import { ReadingHistorySection } from "./ReadingHistory";
 import { OffloadSection } from "./OffloadSection";
-import type { DuplicateGroup } from "../api/types";
+import type { SettingsTab } from "./settingsIndex";
 
 const SCALE_STEPS: InterfaceScale[] = ["small", "medium", "large"];
 
@@ -401,7 +401,7 @@ function Discovery() {
   );
 }
 
-/** Library: Presentation | Compendium, Privacy mode | Discovery, Watching, Read-along. */
+/** Library: Presentation | Compendium, Privacy mode | Discovery, Read-along (Watching moved under Management, 10 December). */
 export function DeskLibrary() {
   const { settings, change, togglePrivacy } = useAppSettings();
   const privacy = settings.privacy;
@@ -442,7 +442,6 @@ export function DeskLibrary() {
         </AtSection>
         <Discovery />
       </AtPair>
-      <Watching />
       <DeskReadAlong />
     </AtPage>
   );
@@ -500,39 +499,18 @@ function ScribeExport() {
   );
 }
 
-function Duplicates() {
-  const toast = useToast();
-  const phone = usePhone();
-  const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const find = async () => {
-    setBusy(true);
-    try {
-      const found = await api.findDuplicates();
-      if (found.length) setGroups(found);
-      else toast("No duplicates found. Every book in your library looks different.");
-    } catch (e) {
-      toast(`That didn't work: ${String(e)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <AtSection id="duplicates" title="Duplicates">
-      <AtRows>
-        <AtRow label="Find duplicates" hint={phone ? undefined : "Compare them side by side and pick which to keep."}>
-          <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void find()}>
-            Compare
-          </button>
-        </AtRow>
-      </AtRows>
-      {groups && <DuplicatesDialog groups={groups} onClose={() => setGroups(null)} />}
-    </AtSection>
-  );
-}
+/** Management's own pages, which a phone reaches from rows at the top of Management (embre, 10 December). */
+const MANAGEMENT_LINKS: { tab: SettingsTab; label: string; icon: IconName; color: string }[] = [
+  { tab: "duplicates", label: "Duplicates", icon: "copy", color: "#7a6a9a" },
+  { tab: "watching", label: "Watched", icon: "eye", color: "#3f8f8f" },
+  { tab: "ignored", label: "Ignored", icon: "eyeOff", color: "#8a8f98" },
+];
 
-/** Management: Archive folder, Tags, Duplicates | Scribe, Deleted books, Ignored authors, Reading history. */
-export function DeskManagement() {
+/**
+ * Management: Archive folder, Tags, Suggestions, Scribe, Deleted books, Reading history.
+ * Duplicates, Watched and Ignored are pages of their own under it (embre, 10 December).
+ */
+export function DeskManagement({ onPart }: { /** A phone: opens one of Management's own pages. */ onPart?: (tab: SettingsTab) => void }) {
   const info = useLibraryInfo();
   const { settings, change } = useAppSettings();
   const phone = usePhone();
@@ -548,6 +526,21 @@ export function DeskManagement() {
   if (phone)
     return (
       <AtPage>
+        {onPart && (
+          <ul className="at-ios-card at-ios-links">
+            {MANAGEMENT_LINKS.map((t) => (
+              <li key={t.tab}>
+                <button type="button" className="at-ios-link" onClick={() => onPart(t.tab)}>
+                  <span className="at-ios-icon" style={{ background: t.color }} aria-hidden>
+                    <Icon name={t.icon} size={18} />
+                  </span>
+                  <span className="at-ios-link-label">{t.label}</span>
+                  <Icon name="chevronRight" size={16} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <AtSection id="folder" title="Archive" also={["files", "formats", "where"]}>
           <AtRows>
             <AtRow label={`On this ${thisDevice()}`}>
@@ -569,11 +562,9 @@ export function DeskManagement() {
         <AtSection id="tags" title="Tags">
           <TagChips />
         </AtSection>
-        <Duplicates />
         <SuggestionsSection />
         <ScribeExport />
         {deleted}
-        <BlockedAuthorsSection />
         <ReadingHistorySection />
       </AtPage>
     );
@@ -603,14 +594,38 @@ export function DeskManagement() {
       <AtSection id="tags" title="Tags">
         <TagChips after={<span className="at-row-hint">Add them from any book's menu, right-click a book, or filter the Archive by them.</span>} />
       </AtSection>
-      <AtPair>
-        <Duplicates />
-        <SuggestionsSection />
-      </AtPair>
+      <SuggestionsSection />
       <ScribeExport />
       {deleted}
-      <BlockedAuthorsSection />
       <ReadingHistorySection />
+    </AtPage>
+  );
+}
+
+/** Management › Duplicates: the review of copies of the same book (embre's picture, 10 December). */
+export function DeskDuplicates({ onDone }: { onDone: () => void }) {
+  return (
+    <AtPage className="at-duplicates">
+      <span id="settings-duplicates" className="at-anchor" aria-hidden />
+      <DuplicateReview onDone={onDone} />
+    </AtPage>
+  );
+}
+
+/** Management › Watched: the authors, series and books you watch, moved from Library (embre, 10 December). */
+export function DeskWatched() {
+  return (
+    <AtPage>
+      <Watching />
+    </AtPage>
+  );
+}
+
+/** Management › Ignored: authors whose new books imports leave out (embre, 10 December). */
+export function DeskIgnored() {
+  return (
+    <AtPage>
+      <BlockedAuthorsSection />
     </AtPage>
   );
 }

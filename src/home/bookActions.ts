@@ -176,9 +176,13 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   const p = bookMenuParts(book, actions, around);
   const compact = [p.open, p.info, ...extras];
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
+  // Translate and Pair sit together under Reading tools, opened like Share (embre, 10 December).
+  const tools = present<MenuEntry>([p.translate, p.pair]);
+  const more: MenuItem | null = tools.length ? { label: "Reading tools", icon: "translate", submenu: tools } : null;
   return {
     title: book.title,
-    book: present<MenuEntry>([...compact, p.split, p.translate, p.pair, p.sharing]),
+    // Edit info right below View info (embre, 10 December). The phone sheet keeps its own list.
+    book: present<MenuEntry>([p.open, p.info, p.edit, ...extras, p.split, more, p.sharing]),
     library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
     desktopFooter: [
       p.download.label === "Remove download" && !p.download.hint && book.inCloud

@@ -48,3 +48,23 @@ it("switches tabs and inline choices without replacing the shared file controls"
   expect(onDelete).toHaveBeenCalledOnce();
   expect(onClose).toHaveBeenCalledTimes(2);
 });
+
+it("puts a long hint on its own line under the label (Watch book, embre 10 December)", () => {
+  render(<DesktopBookMenu
+    title="More for Firewall"
+    book={[{ label: "Read" }]}
+    library={[{ label: "Watch", submenu: [
+      { label: "Watch book", hint: "News when it's announced and when it's out" },
+      { label: "Favourites", hint: "Take out" },
+    ] }]}
+    footer={[{ label: "Delete…" }]}
+    onClose={() => {}}
+  />);
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Watch" }));
+  const watch = screen.getByRole("menuitem", { name: /Watch book/ });
+  expect(watch.classList.contains("has-description")).toBe(true);
+  expect(watch.querySelector(".menu-description")?.textContent).toBe("News when it's announced and when it's out");
+  expect(watch.querySelector(".menu-hint")).toBeNull();
+  expect(screen.getByRole("menuitem", { name: /Favourites/ }).querySelector(".menu-hint")?.textContent).toBe("Take out");
+});

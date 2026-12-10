@@ -23,7 +23,8 @@ test("the approved desktop tabs keep their own action groups without changing th
   expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
-  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Pair with audiobook…", "Share"]);
+  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Edit info", "Reading tools", "Share"]);
+  expect(items(items(menu.book).find(item => item.label === "Reading tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with audiobook…"]);
   expect(items(menu.library).map(item => item.label)).toEqual(["Mark as", "Add to", "Go to", "Watch", "Hide", "Ignore author"]);
   const desktop = items(desktopBookMenu(book, actions));
   expect(desktop.map(item => item.label)).toEqual(["Read", "View info", "Mark as", "Add to", "Share", "More", "Delete…"]);

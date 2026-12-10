@@ -3,8 +3,31 @@ name: iPhone app
 on:
   push:
     branches: [main]
+  # GitHub has too few Macs (December 2026), so a pull request asks for one
+  # only when it changes what the iPhone build itself compiles. Screen-only
+  # changes are checked on Linux by CI and still reach TestFlight on main.
   pull_request:
+    paths:
+      - 'src-tauri/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'ios-share-extension/**'
+      - 'ios-widgets/**'
+      - 'scripts/integrate_ios_share_extension.py'
+      - 'scripts/ios_ci_certificate.py'
+      - '.github/workflows/ios.yml'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Which kind of Mac builds it (Intel is the fallback when Apple-chip Macs are short)
+        type: choice
+        default: macos-26
+        options:
+          - macos-26
+          - macos-26-intel
 
 concurrency:
   group: ios-${{ github.ref }}
@@ -14,7 +37,12 @@ jobs:
   testflight:
     name: iPhone app for TestFlight
     # App Store Connect only takes apps built with Xcode 26 or later.
-    runs-on: macos-26
+    # Apple-chip Mac unless a run was started on the Intel fallback. Either
+    # one builds the same arm64 iPhone app.
+    runs-on: ${{ inputs.runner || 'macos-26' }}
+    # A normal build takes well under an hour; a stuck one stops here, which
+    # also lets the next build tidy up any certificate it left (see sweep).
+    timeout-minutes: 120
     env:
       APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
       TBV_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -75,6 +103,8 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/signing"
           if [ "$CLEAR_OLD" = "true" ]; then python3 scripts/ios_ci_certificate.py clear-old; fi
+          # Certificates from builds that were cut off before their clean-up.
+          python3 scripts/ios_ci_certificate.py sweep || echo "::warning::Couldn't tidy old build certificates; carrying on."
           id=$(python3 scripts/ios_ci_certificate.py create "$work")
           echo "SIGNING_CERTIFICATE_ID=$id" >> "$GITHUB_ENV"
           password=$(openssl rand -hex 16)
@@ -197,10 +227,11 @@ jobs:
           name: the-bound-vigil-iphone
           path: src-tauri/gen/apple/build/arm64/*.ipa
           if-no-files-found: error
-      # Only the merged update goes to TestFlight; a pull request's run just
-      # checks the app builds, so each update is one build (embre, 20 November).
+      # Only the merged update goes to TestFlight; a pull request's run (or a
+      # hand-started run on another branch) just checks the app builds, so each
+      # update is one build (embre, 20 November).
       - name: Send to TestFlight
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
