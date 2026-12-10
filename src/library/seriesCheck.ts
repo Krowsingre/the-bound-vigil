@@ -363,6 +363,8 @@ export const matchId = (series: string, bookId: string) => `${series.trim().toLo
 export const matchCount = (all: SeriesSuggestion[]) => new Set(all.flatMap((s) => s.matches.map((m) => m.book.id))).size;
 
 let looking: Promise<number> | null = null;
+/** Counts Approve and Deny decisions, so a look started before one is never kept. */
+let decisions = 0;
 /**
  * Looks through the library for books that may be in a series their details
  * don't name. Returns how many weren't offered before. `quiet`: asked for on
@@ -373,7 +375,14 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
   if (!find || !canCheckSeries) return Promise.resolve(0);
   looking ??= (async () => {
     try {
-      const found = await find();
+      // An Approve or Deny made while looking would be undone by the older
+      // answer, so it looks again until no decision came in between.
+      let found: SeriesSuggestion[];
+      let at: number;
+      do {
+        at = decisions;
+        found = await find();
+      } while (at !== decisions);
       write(MATCHES_KEY, found);
       const ids = found.flatMap((s) => s.matches.map((m) => matchId(s.series, m.book.id)));
       const seen = new Set(read<string[]>(MATCHES_SEEN_KEY, []));
@@ -398,6 +407,7 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
 
 /** Takes books off Might be in your series at once, before the next look. */
 function dropMatches(series: string, matches: SeriesMatch[]) {
+  decisions += 1;
   const gone = new Set(matches.map((m) => matchId(series, m.book.id)));
   write(
     MATCHES_KEY,

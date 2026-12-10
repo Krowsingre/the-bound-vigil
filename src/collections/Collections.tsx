@@ -525,7 +525,16 @@ export function Collections({
     );
 
   if (open?.kind === "series_news")
-    return <SeriesNewsView onBack={() => onOpen(null)} onOpenSeries={(name) => onOpen({ kind: "series", name })} />;
+    return (
+      <SeriesNewsView
+        onBack={() => onOpen(null)}
+        onOpenSeries={(name) => onOpen({ kind: "series", name })}
+        onChanged={() => {
+          setReload((n) => n + 1);
+          onChanged();
+        }}
+      />
+    );
 
   if (open?.kind === "watch_news")
     return (

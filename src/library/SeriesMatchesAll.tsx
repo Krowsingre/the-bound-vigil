@@ -41,9 +41,10 @@ function useMatchActions(onDone?: () => void) {
   return { busy, setBusy, act, approve, deny };
 }
 
-export function SeriesMatchesAll({ onOpenSeries, actions }: { onOpenSeries: (name: string) => void; actions?: BookActions }) {
+export function SeriesMatchesAll({ onOpenSeries, onChanged, actions }: { onOpenSeries: (name: string) => void; onChanged?: () => void; actions?: BookActions }) {
   const all = useSeriesMatches();
-  const { busy, act, approve, deny } = useMatchActions();
+  // Approving changes books' series, so the Compendium's series and counts load again.
+  const { busy, act, approve, deny } = useMatchActions(onChanged);
   const [looking, setLooking] = useState(false);
   const look = () => {
     setLooking(true);

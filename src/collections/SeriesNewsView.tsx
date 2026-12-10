@@ -21,7 +21,7 @@ export const SERIES_NEWS_INFO = {
   description: "Books found online in your series that aren't in your library yet.",
 };
 
-export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; onOpenSeries: (name: string) => void }) {
+export function SeriesNewsView({ onBack, onOpenSeries, onChanged }: { onBack: () => void; onOpenSeries: (name: string) => void; onChanged?: () => void }) {
   const toast = useToast();
   const { shown, ignored } = useLiveSeriesNews();
   const [showIgnored, setShowIgnored] = useState(false);
@@ -137,7 +137,7 @@ export function SeriesNewsView({ onBack, onOpenSeries }: { onBack: () => void; o
       )}
 
       {/* Books already here that may belong to one of the series, to approve in one place (embre, 10 December). */}
-      {!showIgnored && !chosen && <SeriesMatchesAll onOpenSeries={onOpenSeries} />}
+      {!showIgnored && !chosen && <SeriesMatchesAll onOpenSeries={onOpenSeries} onChanged={onChanged} />}
 
       {list.length === 0 ? (
         <div className="library-empty">
