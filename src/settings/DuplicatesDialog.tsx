@@ -108,6 +108,8 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
   const [confirming, setConfirming] = useState(false);
   const [bulkFormat, setBulkFormat] = useState<string | null>(null);
   const [work, setWork] = useState<Work | null>(null);
+  /** One set's removal, keeping or dismissing is under way: nothing else starts meanwhile. */
+  const [acting, setActing] = useState(false);
   const stop = useRef(false);
   const list = groups ?? [];
 
@@ -163,7 +165,7 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
   }, [phone, phoneSet, set?.key, setIndex, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => setSub(null), [setSub]);
 
-  const busy = work !== null;
+  const busy = work !== null || acting;
   /** Runs `steps` one at a time with progress; the library stays usable meanwhile. */
   const run = async (label: string, steps: (() => Promise<unknown>)[]) => {
     stop.current = false;
@@ -222,7 +224,8 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
 
   const keepOne = async (g: DuplicateGroup) => {
     const main = keeperAfter(g, [], order);
-    if (!main) return;
+    if (!main || busy) return;
+    setActing(true);
     try {
       await api.keepTogether(main.id, g.books.filter((b) => b.id !== main.id).map((b) => b.id));
       const fresh = list.filter((x) => x.key !== g.key);
@@ -231,6 +234,8 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       toast("Kept together as one book. Its formats are listed in its details.");
     } catch (e) {
       toast(`That didn't work: ${String(e)}`);
+    } finally {
+      setActing(false);
     }
   };
 
@@ -249,26 +254,30 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
     setConfirming(false);
     const going = g.books.filter((b) => ticked(g).includes(b.id));
     const keeper = keeperAfter(g, going, order);
-    if (!keeper || !going.length) return;
-    let gone = 0;
+    if (!keeper || !going.length || busy) return;
+    setActing(true);
+    // Only copies really removed leave the queue; one that failed stays to try again.
+    const goneIds = new Set<string>();
     for (const b of going) {
       try {
         await api.mergeReading(keeper.id, b.id);
         await api.deleteBook(b.id);
-        gone++;
+        goneIds.add(b.id);
       } catch (e) {
         toast(`Couldn't remove the ${b.format.toUpperCase()} copy: ${String(e)}`);
       }
     }
-    const goneIds = new Set(going.map((b) => b.id));
+    setActing(false);
+    const gone = goneIds.size;
     const fresh = list
       .map((x) => (x.key === g.key ? { ...x, books: x.books.filter((b) => !goneIds.has(b.id)) } : x))
       .filter((x) => x.books.length > 1);
     if (!fresh.some((x) => x.key === g.key)) pickAfter(g.key, fresh);
-    setTicks((all) => {
-      const { [g.key]: _, ...rest } = all;
-      return rest;
-    });
+    if (gone === going.length)
+      setTicks((all) => {
+        const { [g.key]: _, ...rest } = all;
+        return rest;
+      });
     setGroups(fresh);
     if (gone) toast(`Removed ${copies(gone)} of “${g.books[0].title}”. The ${copyName(keeper, g.books)} stays.`);
   };
@@ -329,7 +338,11 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
     },
   ];
   const filtering = filter.kind !== "all";
-  const batch = (
+  const batch = busy ? (
+    <button type="button" className="btn btn-quiet dup-batch" disabled>
+      <Icon name="layers" size={15} /> Batch actions <Icon name="chevronDown" size={14} />
+    </button>
+  ) : (
     <Menu
       label="Batch actions"
       className="btn btn-quiet dup-batch"
@@ -475,6 +488,7 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       onNotDuplicates={() => dismiss(set)}
       onKeepTogether={() => void keepOne(set)}
       onReview={() => setConfirming(true)}
+      busy={busy}
     />
   ) : (
     <section className="dup-card dup-compare">
@@ -488,7 +502,7 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
   return (
     <div className={`dup-review${phone ? " is-phone" : ""}`}>
       {!phone && <div className="dup-toolbar">{batch}</div>}
-      {phone ? (phoneSet && set ? compare : queue) : (
+      {phone ? ((phoneSet && set) || work ? compare : queue) : (
         <div className="dup-columns">
           {queue}
           {compare}
@@ -549,6 +563,7 @@ function SetComparison({
   onNotDuplicates,
   onKeepTogether,
   onReview,
+  busy,
 }: {
   set: DuplicateGroup;
   index: number;
@@ -560,6 +575,8 @@ function SetComparison({
   onNotDuplicates: () => void;
   onKeepTogether: () => void;
   onReview: () => void;
+  /** Something is under way: the buttons wait. */
+  busy: boolean;
 }) {
   const books = set.books;
   const authors = books.map((b) => authorLine(b.authors));
@@ -644,7 +661,7 @@ function SetComparison({
             <span>{canShareCover(set) ? `Use the larger cover on ${books.length === 2 ? "both" : "all"} copies. No files are removed.` : "Every copy already has the sharpest cover."}</span>
           </span>
           {canShareCover(set) && (
-            <button type="button" className="btn btn-quiet" onClick={onCover}>
+            <button type="button" className="btn btn-quiet" disabled={busy} onClick={onCover}>
               Use sharpest cover
             </button>
           )}
@@ -664,19 +681,19 @@ function SetComparison({
         </p>
       </div>
       <footer className="dup-actions">
-        <button type="button" className="btn btn-quiet" onClick={onNotDuplicates}>
+        <button type="button" className="btn btn-quiet" disabled={busy} onClick={onNotDuplicates}>
           Not duplicates
         </button>
         <button
           type="button"
           className="btn btn-quiet"
-          disabled={!canKeepTogether(set)}
+          disabled={busy || !canKeepTogether(set)}
           title={canKeepTogether(set) ? "One book with a file per format, sharing its notes, highlights and place" : "Only copies in different formats can be kept together"}
           onClick={onKeepTogether}
         >
           <Icon name="link" size={14} /> Keep together
         </button>
-        <button type="button" className="btn btn-danger dup-remove" disabled={!going.length || all} onClick={onReview}>
+        <button type="button" className="btn btn-danger dup-remove" disabled={busy || !going.length || all} onClick={onReview}>
           <Icon name="trash" size={14} /> Review removal ({going.length})
         </button>
       </footer>
