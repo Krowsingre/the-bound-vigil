@@ -2,7 +2,7 @@ import { advanceLibraryRevision } from "./lib/libraryRevision";
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
+import { SERIES_MATCHES_FOUND, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { BookPreview, CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, ReaderLocator, SmartKind, SyncStatus } from "./api/types";
@@ -525,11 +525,11 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       if (wasRunning.current && !running) {
         toast(importSummary(view));
         refresh();
-        // A huge batch may outrun even the snapshot window. Reconcile only
-        // after the per-book matches had a chance to preserve discovered art.
-        if (!api.onBookImported || view.added > settled.size) {
-          void Promise.all(settled.values()).then(() => settleSeriesNews());
-        }
+        // After the per-book matches had a chance to keep discovered art, every
+        // series on Missing from your library is looked at again: a book added
+        // under other details, or in a batch too big for the per-book look,
+        // comes off too (embre, 10 December: the list didn't follow new books).
+        void Promise.all(settled.values()).then(() => settleSeriesNews()).then(() => lookForSeriesMatches());
       }
       wasRunning.current = running;
     };
@@ -755,6 +755,35 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection({ kind: "series_news" });
     setRoute("collections");
   }, []);
+  // Books arriving by sync (added on another device), and the library as it
+  // is when TBV opens, are matched against Missing from your library and the
+  // series too; anything new to approve is offered, never applied on its own
+  // (embre, 10 December).
+  useEffect(() => {
+    if (workspaceFrame) return;
+    let timer = 0;
+    const look = () => void settleSeriesNews().then(() => lookForSeriesMatches());
+    const soon = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(look, 15_000);
+    };
+    const first = window.setTimeout(look, 20_000);
+    const off = api.onSync({ libraryChanged: soon });
+    return () => {
+      window.clearTimeout(first);
+      window.clearTimeout(timer);
+      off();
+    };
+  }, []);
+  useEffect(() => {
+    if (workspaceFrame) return;
+    const found = (e: Event) => {
+      const n = (e as CustomEvent<number>).detail;
+      toast(`${n === 1 ? "A book" : `${n} books`} in your library might be in a series`, { label: "Review", run: openSeriesNews });
+    };
+    window.addEventListener(SERIES_MATCHES_FOUND, found);
+    return () => window.removeEventListener(SERIES_MATCHES_FOUND, found);
+  }, [toast, openSeriesNews]);
   const openWatchNews = useCallback(() => {
     setOpenCollection({ kind: "watch_news" });
     setRoute("collections");

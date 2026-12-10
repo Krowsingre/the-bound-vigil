@@ -28,7 +28,7 @@ import { openInDiscover } from "../browse/discoverQueue";
 import { SERIES_NEWS_INFO, SeriesNewsView } from "./SeriesNewsView";
 import { WATCH_NEWS_INFO, WatchNewsView } from "./WatchNewsView";
 import { useWatch } from "../library/watchList";
-import { useLiveSeriesNews } from "../library/seriesCheck";
+import { matchCount, useLiveSeriesNews, useSeriesMatches } from "../library/seriesCheck";
 import { KindleCard, KindleView, KINDLE_NAME } from "./KindleList";
 import { KoboCard, KoboView, KOBO_NAME, useKoboLocked } from "./KoboList";
 import { AdobeCard, AdobeView, ADOBE_NAME, useAdobeLocked } from "./AdobeList";
@@ -159,6 +159,8 @@ export function Collections({
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<CollectionRef | null>(null);
   const { shown: seriesNews } = useLiveSeriesNews(refreshKey);
+  // Books to approve into a series are shown on Missing from your library too.
+  const toApprove = matchCount(useSeriesMatches());
   const { news: watchNews } = useWatch();
   const [tab, setTab] = useState<Tab>("all");
   const [side, setSide] = useState<Side>(() => (readStored(SIDE_KEY) === "series" ? "series" : "compendiums"));
@@ -523,7 +525,16 @@ export function Collections({
     );
 
   if (open?.kind === "series_news")
-    return <SeriesNewsView onBack={() => onOpen(null)} onOpenSeries={(name) => onOpen({ kind: "series", name })} />;
+    return (
+      <SeriesNewsView
+        onBack={() => onOpen(null)}
+        onOpenSeries={(name) => onOpen({ kind: "series", name })}
+        onChanged={() => {
+          setReload((n) => n + 1);
+          onChanged();
+        }}
+      />
+    );
 
   if (open?.kind === "watch_news")
     return (
@@ -718,13 +729,13 @@ export function Collections({
                   );
                 })}
                 {/* Only while it holds books (embre, 2 December); it opens on one click. */}
-                {seriesNews.length > 0 && (
+                {(seriesNews.length > 0 || toApprove > 0) && (
                   <li>
                     <button type="button" className="smart-card" onClick={() => onOpen({ kind: "series_news" })} title={SERIES_NEWS_INFO.description}>
                       <Badge name={SERIES_NEWS_INFO.badge} size={20} />
                       <span className="smart-text">
                         <span className="smart-name">{SERIES_NEWS_INFO.name}</span>
-                        <span className="smart-count">{bookCount(seriesNews.length)}</span>
+                        <span className="smart-count">{[bookCount(seriesNews.length), toApprove ? `${toApprove} to approve` : ""].filter(Boolean).join(" · ")}</span>
                       </span>
                     </button>
                   </li>

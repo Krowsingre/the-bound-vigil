@@ -23,7 +23,7 @@ import { bookContextMenu, clickBook, type BookActions } from "../home/bookAction
 import { isAudio, kindOf } from "../lib/queryBooks";
 import { NO_FILTERS } from "../library/libraryView";
 import { missingMenu } from "../library/missingMenu";
-import { useSeriesNews } from "../library/seriesCheck";
+import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, useSeriesNews } from "../library/seriesCheck";
 import { showBookDetails, showInLibrary } from "./openDetails";
 
 type Item = { owned: OwnedBook } | { missing: MissingBook };
@@ -78,10 +78,9 @@ export function SeriesRow({
       .then(setReview, (e: unknown) => toast(String(e).replace(/^Error: /, "")))
       .finally(() => setBusy(false));
   };
-  const find = () => run(() => api.findSeriesBooks(name, author));
-  const approve = (matches: SeriesMatch[]) =>
-    run(() => api.approveSeriesMatches(name, matches.map((m) => ({ bookId: m.book.id, position: m.position }))));
-  const deny = (matches: SeriesMatch[]) => run(() => api.denySeriesMatches(name, matches.map((m) => m.book.id)));
+  const find = () => run(() => api.findSeriesBooks(name, author).then((r) => (void lookForSeriesMatches({ quiet: true }), r)));
+  const approve = (matches: SeriesMatch[]) => run(() => approveSeriesMatches(name, matches));
+  const deny = (matches: SeriesMatch[]) => run(() => denySeriesMatches(name, matches));
   const newsFor = new Map(news.filter((n) => n.series === name).map((n) => [n.key, n]));
   // The series page, in Archive or Resonance as this book is.
   const thisBook = review.ownedBooks.find((o) => o.book.id === bookId)?.book;

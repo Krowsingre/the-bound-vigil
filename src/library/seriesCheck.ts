@@ -11,7 +11,7 @@
 
 import { useEffect, useState } from "react";
 import { api, isApp, isHome, isWeb } from "../api";
-import type { MissingBook, SeriesReview, SourceLink } from "../api/types";
+import type { MissingBook, SeriesMatch, SeriesReview, SeriesSuggestion, SourceLink } from "../api/types";
 import type { AppSettings } from "../settings/appSettings";
 import { checkWatched } from "./watchList";
 import { savedOnlineCover } from "../lib/onlineCover";
@@ -204,6 +204,8 @@ export function checkAllSeries(only?: string[]): Promise<void> {
         window.dispatchEvent(new Event(SERIES_NEWS));
         await new Promise((r) => setTimeout(r, REST_MS));
       }
+      // New lists can mean books in the library that belong to them.
+      void lookForSeriesMatches();
       if (only) return;
       // Watched authors and books are looked up on the same schedule.
       await checkWatched().catch(() => 0);
@@ -341,4 +343,112 @@ export function useSeriesNews() {
     };
   }, []);
   return state;
+}
+
+// Might be in your series (embre, 10 December): "TBV can tell when a book
+// belongs to a series, so why doesn't it offer that at will?" Every series'
+// books to approve are looked for across the whole library (on this device,
+// no internet) after imports, syncs and series checks, and whenever asked;
+// they're kept here so Missing from your library and a book's page show them
+// at once.
+
+const MATCHES_KEY = "tbv.series.matches";
+const MATCHES_SEEN_KEY = "tbv.series.matchesSeen";
+/** Sent with the number of books not offered before, after a look that wasn't asked for on the page. */
+export const SERIES_MATCHES_FOUND = "tbv:series-matches-found";
+
+export const seriesMatches = (): SeriesSuggestion[] => read<SeriesSuggestion[]>(MATCHES_KEY, []);
+export const matchId = (series: string, bookId: string) => `${series.trim().toLowerCase()}|${bookId}`;
+/** How many books there are to approve (a book offered for two series counts once). */
+export const matchCount = (all: SeriesSuggestion[]) => new Set(all.flatMap((s) => s.matches.map((m) => m.book.id))).size;
+
+let looking: Promise<number> | null = null;
+/** Counts Approve and Deny decisions, so a look started before one is never kept. */
+let decisions = 0;
+/**
+ * Looks through the library for books that may be in a series their details
+ * don't name. Returns how many weren't offered before. `quiet`: asked for on
+ * the page that shows them, so no "found" notice.
+ */
+export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}): Promise<number> {
+  const find = api.seriesSuggestions;
+  if (!find || !canCheckSeries) return Promise.resolve(0);
+  looking ??= (async () => {
+    try {
+      // An Approve or Deny made while looking would be undone by the older
+      // answer, so it looks again until no decision came in between.
+      let found: SeriesSuggestion[];
+      let at: number;
+      do {
+        at = decisions;
+        found = await find();
+      } while (at !== decisions);
+      write(MATCHES_KEY, found);
+      const ids = found.flatMap((s) => s.matches.map((m) => matchId(s.series, m.book.id)));
+      const seen = new Set(read<string[]>(MATCHES_SEEN_KEY, []));
+      const fresh = new Set(ids.filter((id) => !seen.has(id)).map((id) => id.slice(id.lastIndexOf("|") + 1))).size;
+      try {
+        localStorage.setItem(MATCHES_SEEN_KEY, JSON.stringify([...new Set([...ids, ...seen])].slice(0, 5000)));
+      } catch {
+        // Offered again next time, then.
+      }
+      return fresh;
+    } catch {
+      return 0;
+    } finally {
+      looking = null;
+    }
+  })();
+  return looking.then((fresh) => {
+    if (fresh > 0 && !quiet) window.dispatchEvent(new CustomEvent(SERIES_MATCHES_FOUND, { detail: fresh }));
+    return fresh;
+  });
+}
+
+/** Takes books off Might be in your series at once, before the next look. */
+function dropMatches(series: string, matches: SeriesMatch[]) {
+  decisions += 1;
+  const gone = new Set(matches.map((m) => matchId(series, m.book.id)));
+  write(
+    MATCHES_KEY,
+    seriesMatches()
+      .map((s) => ({ ...s, matches: s.matches.filter((m) => !gone.has(matchId(s.series, m.book.id))) }))
+      .filter((s) => s.matches.length),
+  );
+}
+
+/**
+ * Approve: the books go into the series (with their numbers), come off
+ * Missing from your library, and the rest is looked at again. The same
+ * everywhere it's offered: a series' page, a book's page, Missing from your
+ * library.
+ */
+export async function approveSeriesMatches(series: string, matches: SeriesMatch[]): Promise<SeriesReview> {
+  const review = await api.approveSeriesMatches(series, matches.map((m) => ({ bookId: m.book.id, position: m.position })));
+  dropMatches(series, matches);
+  await Promise.all(matches.map((m) => settleImportedSeriesNews(m.book.id)));
+  void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: true }));
+  return review;
+}
+
+/** Deny: never offered for that series again. */
+export async function denySeriesMatches(series: string, matches: SeriesMatch[]): Promise<SeriesReview> {
+  const review = await api.denySeriesMatches(series, matches.map((m) => m.book.id));
+  dropMatches(series, matches);
+  return review;
+}
+
+/** Might be in your series, kept up to date. */
+export function useSeriesMatches(): SeriesSuggestion[] {
+  const [all, setAll] = useState(seriesMatches);
+  useEffect(() => {
+    const changed = () => setAll(seriesMatches());
+    window.addEventListener(SERIES_NEWS, changed);
+    window.addEventListener("storage", changed);
+    return () => {
+      window.removeEventListener(SERIES_NEWS, changed);
+      window.removeEventListener("storage", changed);
+    };
+  }, []);
+  return all;
 }

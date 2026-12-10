@@ -734,6 +734,11 @@ export function previewApi(): Api {
       return seriesReviewOf(name);
     },
     seriesReview: async (name) => seriesReviewOf(name),
+    seriesSuggestions: async () =>
+      [...seriesLists.keys()]
+        .map((id) => seriesReviewOf(library().find((b) => b.series?.toLowerCase() === id)?.series ?? id))
+        .filter((r) => r.matches.length)
+        .map((r) => ({ series: r.name, matches: r.matches })),
     hideSeriesBook: async (name, key, hidden) => {
       const saved = seriesLists.get(name.toLowerCase());
       if (saved) hidden ? saved.hidden.add(key) : saved.hidden.delete(key);
@@ -1252,7 +1257,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.11", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.12", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

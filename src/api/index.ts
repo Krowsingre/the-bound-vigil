@@ -657,6 +657,8 @@ export interface Api {
   seriesReview(name: string): Promise<SeriesReview>;
   /** Which listed books are still missing, for several series at once, each reading only its own books (New in your series). */
   seriesNewsReview?(names: string[]): Promise<(SeriesReview | null)[]>;
+  /** Every series' books in the library that may belong to it, though their details don't say so (Might be in your series). */
+  seriesSuggestions?(): Promise<import("./types").SeriesSuggestion[]>;
   hideSeriesBook(name: string, key: string, hidden: boolean): Promise<SeriesReview>;
   /** Says a missing book isn't in the series at all (a wrong match online), or puts it back. */
   removeListedSeriesBook(name: string, key: string, removed: boolean): Promise<SeriesReview>;
@@ -1668,6 +1670,7 @@ function appApi(): Api {
     matchImportedSeriesListings: async (bookId, candidates) =>
       (await core).invoke<number[]>("match_imported_series_listings", { bookId, candidates }),
     seriesNewsReview: async (names) => (await core).invoke<(SeriesReview | null)[]>("series_news_review", { names }),
+    seriesSuggestions: async () => (await core).invoke<import("./types").SeriesSuggestion[]>("series_suggestions"),
     hideSeriesBook: async (name, key, hidden) => (await core).invoke<SeriesReview>("hide_series_book", { name, key, hidden }),
     removeListedSeriesBook: async (name, key, removed) => (await core).invoke<SeriesReview>("remove_listed_series_book", { name, key, removed }),
     markSeriesBookRead: async (name, key, read) => (await core).invoke<SeriesReview>("mark_series_book_read", { name, key, read }),
