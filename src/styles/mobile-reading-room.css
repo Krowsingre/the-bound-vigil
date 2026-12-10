@@ -1,84 +1,82 @@
-/* Reading Room is mounted only by the existing mobile Sanctum breakpoint. */
+/* The phone keeps the desktop panel surfaces and adaptive accent, with stacked cards. */
 .home.home-reading-room {
-  --room-line: #cabda9;
-  --room-gold: #76502e;
-  --room-progress: #8f613f;
-  --room-feed-start: #f9f4ea;
-  --room-feed-end: #f3eddf;
-  --room-text: #292921;
-  --text-muted: #57534c;
-  gap: 18px;
+  --room-line: var(--border);
+  --room-progress: var(--accent);
+  --room-frame: color-mix(in srgb, var(--surface) 68%, var(--bg));
+  --room-hero-soft: color-mix(in srgb, var(--accent) 15%, var(--bg));
+  --room-hero-rich: color-mix(in srgb, var(--accent) 42%, var(--bg));
+  --room-serif: "Crimson Pro", var(--font-serif);
+  gap: 12px;
   align-content: start;
   min-width: 0;
-  padding: 16px clamp(12px, 4.35vw, 24px) 24px;
-  background: linear-gradient(130deg, var(--room-feed-start), var(--room-feed-end) 58%);
-  color: var(--room-text);
+  padding: 12px 12px 24px;
+  color: var(--text);
+  background: var(--bg);
 }
-/* Follow the app's resolved theme, including older supported iOS WebKit. */
-:root[data-theme="dark"] .home.home-reading-room {
+:root[data-theme="dark"]:not([data-high-contrast]) .home.home-reading-room {
   --room-line: #41454d;
-  --room-gold: #d2b18a;
-  --room-progress: #c8a27b;
-  --room-feed-start: #242b36;
-  --room-feed-end: #1b2028;
-  --room-text: #f2eadc;
-  --text-muted: #adb3bd;
+  background: radial-gradient(ellipse at 15% 0%, #222934, transparent 50%), #1b2028;
 }
 .home-reading-room :is(.reading-room-band, .reading-room-utility) {
   min-width: 0;
-  border-top: 1px solid var(--room-line);
+  padding: 12px;
+  border: 1px solid var(--room-line);
+  border-radius: 10px;
+  background: var(--surface);
+  background: var(--room-frame);
 }
-.home-reading-room .reading-room-band { padding-top: 12px; }
-.home-reading-room .reading-room-band > .section { gap: 8px; }
-.home-reading-room .reading-room-band .section-head { align-items: center; min-height: 37px; }
+.home-reading-room .reading-room-band > .section { gap: 8px; margin: 0; padding: 0; }
+.home-reading-room .reading-room-band .section-head { align-items: center; min-height: 32px; }
 .home-reading-room .reading-room-band .section-title {
-  font: 500 clamp(22px, 6vw, 26px)/1.08 var(--font-serif);
+  font: 500 24px/1 var(--room-serif);
   letter-spacing: normal;
   text-transform: none;
 }
 .home-reading-room :is(.reading-room-recent, .reading-room-progress) .section-title { text-transform: capitalize; }
 .home-reading-room .reading-room-band .view-all {
-  color: var(--room-gold);
-  min-height: 38px;
+  color: var(--text);
+  min-height: 32px;
   flex: none;
-  font-size: 11px;
+  font: 650 12px/1.25 var(--font-sans);
+  letter-spacing: normal;
 }
 
-/* One warm paper hero on both themes, with the original reading/listening carousel. */
+/* Continue Reading mirrors the desktop accent blend, including the quiet arcs. */
 .home.home-reading-room > .hero {
-  color: #292928;
-  background: linear-gradient(113deg, #eddec4, #c9b08b);
-  border: 0;
-  border-radius: 8px;
+  color: var(--text);
+  background: var(--bg);
+  background: linear-gradient(115deg, var(--room-hero-soft), var(--room-hero-rich));
+  border: 1px solid var(--room-line);
+  border-radius: 10px;
   box-shadow: none;
   min-width: 0;
-  min-height: 216px;
-  padding: 16px;
+  min-height: 168px;
+  padding: 15px 14px;
   isolation: isolate;
 }
-.home.home-reading-room > .hero.is-turning { padding: 13px 16px 44px; }
+.home.home-reading-room > .hero.is-turning { padding: 14px 14px 42px; }
 .home-reading-room > .hero::before,
 .home-reading-room > .hero::after {
   content: "";
   position: absolute;
   z-index: -1;
-  width: 250px;
-  height: 350px;
-  right: -62px;
-  top: -59px;
-  border: 1px solid #76573255;
+  width: 180px;
+  height: 255px;
+  right: -46px;
+  top: -44px;
+  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
   border-radius: 50%;
-  transform: rotate(23deg);
+  transform: rotate(21deg);
   pointer-events: none;
 }
-.home-reading-room > .hero::after { right: -75px; top: -68px; width: 265px; height: 365px; }
+.home-reading-room > .hero::after { right: -68px; top: -54px; width: 202px; height: 280px; }
 .home-reading-room .hero-backdrop { display: none; }
 .home-reading-room .hero-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(64px, 21vw, 105px);
+  grid-template-columns: minmax(0, 1fr) clamp(66px, 22vw, 86px);
   align-items: center;
   gap: 10px;
-  min-height: 184px;
+  min-height: 138px;
 }
 .home-reading-room .hero-empty .hero-inner { grid-template-columns: minmax(0, 1fr); }
 .home-reading-room .hero-cover {
@@ -87,57 +85,59 @@
   transform: rotate(-4deg);
 }
 .home-reading-room .hero-cover .cover-l { width: 100%; max-width: none; }
+.home-reading-room .hero-cover .cover-l:not(.cover-audio) img { object-fit: contain; }
 .home-reading-room .hero-cover .cover-generated { font-size: 11px; }
-.home-reading-room .hero-body { grid-column: 1; grid-row: 1; gap: 6px; color: inherit; }
+.home-reading-room .hero-body { grid-column: 1; grid-row: 1; gap: 5px; color: inherit; }
 .home-reading-room .hero .eyebrow {
-  color: #684c34;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
   font: 750 9px/1.2 var(--font-sans);
-  letter-spacing: .16em;
+  letter-spacing: .13em;
 }
+.home-reading-room .hero .eyebrow::before { content: ""; width: 13px; height: 1px; background: currentColor; }
 .home-reading-room .hero .hero-title {
-  font: 600 clamp(25px, 7.4vw, 34px)/1.05 var(--font-serif);
-  letter-spacing: -.035em;
-  margin: 3px 0;
+  font: 500 clamp(27px, 8vw, 33px)/.98 var(--room-serif);
+  letter-spacing: -.02em;
+  margin: 1px 0;
 }
 .home-reading-room .hero :is(.hero-author, .hero-where, .hero-percent) {
-  color: #594e43;
+  color: inherit;
   margin: 0;
   font: 400 11px/1.25 var(--font-sans);
 }
-.home-reading-room .hero-where { order: 5; }
-.home-reading-room .hero-progress { display: none; }
+.home-reading-room .hero-where { display: none; order: 5; }
+.home-reading-room .hero-where:has(.hero-chapter) { display: block; }
+.home-reading-room .hero-where > :first-child, .home-reading-room .hero-where > :nth-child(2) > [aria-hidden] { display: none; }
+.home-reading-room .hero .hero-progress { display: flex; order: 4; max-width: 154px; margin-top: 2px; }
+.home-reading-room .hero .hero-progress .hero-percent { display: inline; }
+.home-reading-room .hero-progress .progress { --accent: var(--text); height: 3px; background: color-mix(in srgb, var(--text) 22%, transparent); }
 .home-reading-room .hero-actions { gap: 6px; flex-wrap: wrap; margin: 3px 0 0; }
 .home-reading-room .hero-actions .btn-primary {
-  background: #2b2d30;
-  color: #fbf1df;
-  border-radius: 4px;
-  padding: 0 8px;
-  min-height: 40px;
+  background: var(--text);
+  color: var(--bg);
+  border-color: transparent;
+  border-radius: 5px;
+  padding: 0 9px;
+  min-height: 38px;
   max-width: 100%;
-  gap: 3px;
+  gap: 5px;
   font-size: 11px;
-  white-space: nowrap;
-}
-.home-reading-room .hero-actions .hero-info {
-  color: inherit;
-  font-size: 11px;
-  min-height: 34px;
-  text-decoration: underline;
-  text-underline-offset: 3px;
   white-space: nowrap;
 }
 .home-reading-room .hero-actions .icon-btn-round {
-  width: 31px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   color: inherit;
-  border-color: #76573255;
+  border-color: color-mix(in srgb, var(--text) 24%, transparent);
 }
 .home-reading-room .hero .hero-turn {
   inset-block: auto 4px;
   translate: 0;
-  background: transparent;
-  color: #292928;
-  border-color: #76573255;
+  background: color-mix(in srgb, var(--bg) 58%, transparent);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--text) 24%, transparent);
   opacity: 1;
   width: 37px;
   height: 37px;
@@ -145,8 +145,6 @@
 .home-reading-room .hero-turn-back { left: 12px; }
 .home-reading-room .hero-turn-next { right: 12px; }
 .home-reading-room .hero.is-turning .hero-dots { bottom: 11px; }
-.home-reading-room .hero-dot::after { background: #594e4360; }
-.home-reading-room .hero-dot.is-on::after { background: #292928; }
 
 /* Four real reading rows use their existing open/book menu actions. */
 .home-reading-room .reading-room-progress .progress-list {
@@ -154,7 +152,7 @@
   gap: 0;
 }
 .home-reading-room .reading-room-progress .progress-row {
-  min-height: 53px;
+  min-height: 49px;
   align-items: center;
   gap: 3px;
   border-bottom: 1px solid var(--room-line);
@@ -164,7 +162,7 @@
   position: relative;
   align-items: center;
   gap: 9px;
-  min-height: 52px;
+  min-height: 48px;
   padding: 4px 34px 4px 0;
 }
 .home-reading-room .reading-room-progress .cover { width: 24px; box-shadow: none; }
@@ -179,7 +177,7 @@
   top: 50%;
   right: 1px;
   translate: 0 -50%;
-  color: var(--room-gold);
+  color: var(--text-muted);
   font-size: 11px;
 }
 .home-reading-room .reading-room-progress .book-more {
@@ -202,56 +200,116 @@
   white-space: nowrap;
 }
 
-/* The existing shelf's covers retain real assets, navigation and download badges. */
-.home-reading-room .reading-room-recent .shelf {
-  display: flex;
-  gap: 10px;
+/* Identical four-column shelves; oversized cover images stay inside a 2:3 frame. */
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
   min-width: 0;
-  padding-bottom: 3px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  scrollbar-color: var(--room-line) transparent;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
 }
-.home-reading-room .reading-room-recent .shelf > li:nth-child(n) {
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf > li:nth-child(n) {
   display: block;
   min-width: 0;
-  flex: 0 0 clamp(67px, 22.6vw, 94px);
-  scroll-snap-align: start;
+  width: auto;
 }
-.home-reading-room .reading-room-recent :is(.shelf-book, .shelf-book .cover) { width: 100%; max-width: none; }
-.home-reading-room .reading-room-recent .cover { margin-bottom: 1px; }
-.home-reading-room .reading-room-recent .shelf-book { gap: 3px; }
-
-.home-reading-room .reading-room-utility > *,
-.home-reading-room .reading-room-utility .home-fold-body > .section {
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf-book {
+  width: 100%;
+  max-width: none;
+  align-items: stretch;
+  gap: 3px;
+  text-align: left;
+}
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf-book .cover {
+  width: 100%;
+  max-width: none;
+  height: auto;
+  aspect-ratio: 2 / 3;
+  margin-bottom: 1px;
+}
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf-book .cover img { object-fit: contain; }
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf-book .book-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   min-width: 0;
-  margin: 0;
+  font: 500 14px/1.05 var(--room-serif);
+  white-space: normal;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
-.home-reading-room .reading-room-utility .section {
-  padding: 0 0 4px;
-  background: none;
+.home.home-reading-room :is(.reading-room-recent, .reading-room-discover) .shelf-book .book-author {
+  display: block;
+  color: var(--text-muted);
+  font: 400 10px/1.2 var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home.home-reading-room .room-discover-head {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 9px;
+  border-bottom: 1px solid var(--room-line);
+}
+.home.home-reading-room .room-discover-head > .section-title { grid-column: 1 / -1; }
+.home.home-reading-room .room-discover-tabs {
+  grid-column: 1;
+  grid-row: 2;
+  justify-content: flex-start;
   border: 0;
-  border-radius: 0;
-  box-shadow: none;
+  gap: clamp(6px, 3vw, 14px);
 }
-.home-reading-room .reading-room-utility > :is(.section, .home-fold-body) { border-bottom: 1px solid var(--room-line); }
-.home-reading-room .reading-room-utility .section-head { min-height: 42px; margin: 0; align-items: center; }
-.home-reading-room .reading-room-utility .section-fold { min-height: 42px; text-align: left; }
-.home-reading-room .reading-room-utility .section-fold svg { color: var(--room-gold); }
-.home-reading-room .reading-room-utility .section-title {
-  font: 500 clamp(17px, 4.7vw, 20px)/1.1 var(--font-serif);
-  text-transform: none;
-  letter-spacing: normal;
+.home.home-reading-room .room-discover-tabs button { min-height: 44px; font-size: 12px; padding: 0; }
+.home.home-reading-room .room-discover-tabs [aria-selected="true"] { border-color: var(--text); font-weight: 650; }
+.home.home-reading-room .room-discover-action { grid-column: 2; grid-row: 2; min-width: 0; }
+.home.home-reading-room .room-shuffle {
+  padding: 0;
+  border: 0;
+  min-height: 44px;
+  color: var(--text);
+  font: 650 12px/1.2 var(--font-sans);
 }
-.home-reading-room .reading-room-utility .section.is-folded .view-all { display: none; }
-.home-reading-room .reading-room-utility .personal-activity .section-title { text-transform: capitalize; }
+.home.home-reading-room .room-discover-panel:not([hidden]) { height: auto; overflow: visible; }
+.home.home-reading-room .room-release-list { border-top: 0; }
+.home.home-reading-room .room-release { grid-template-columns: 3.8em minmax(0, 1fr) auto; gap: 7px; min-height: 45px; }
+.home.home-reading-room .room-release-date, .home.home-reading-room .room-release-format { color: var(--text-muted); }
+.home.home-reading-room .room-release-date b { font: inherit; }
+.home.home-reading-room .room-release-format { padding: 0; border: 0; }
+.home.home-reading-room .room-release-meta .book-title { font: 500 15px/1.05 var(--room-serif); }
 
+/* Compact summary always shows time. Expanding reveals the period and counts. */
+.home-reading-room .reading-room-utility { padding-block: 8px; }
+.home-reading-room .activity-summary h2 { margin: 0; }
+.home-reading-room .activity-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  width: 100%;
+  text-align: left;
+  font: 500 23px/1 var(--room-serif);
+}
+.home-reading-room .activity-toggle svg { flex: none; }
+.home-reading-room .activity-current-period { margin-left: auto; color: var(--text-muted); font: 400 10px/1.2 var(--font-sans); }
+.home-reading-room .activity-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 4px 0; }
+.home-reading-room .activity-totals > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; column-gap: 4px; min-width: 0; }
+.home-reading-room .activity-totals > div + div { border-inline-start: 1px solid var(--room-line); padding-inline-start: 8px; }
+.home-reading-room .activity-totals dt { color: var(--text-muted); font-size: 11px; }
+.home-reading-room .activity-totals dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 700; font-size: 12px; }
+.home-reading-room .activity-counts { border-top: 1px solid var(--room-line); margin-top: 9px; padding-top: 7px; }
+.home-reading-room .activity-period-row { display: flex; justify-content: space-between; gap: 8px; align-items: center; color: var(--text-muted); font-size: 11px; }
+.home-reading-room .activity-period-row select { min-height: 32px; }
+.home-reading-room .activity-counts table { width: 100%; border-collapse: collapse; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+.home-reading-room .activity-counts :is(th, td) { padding: 7px 2px; border-bottom: 1px solid var(--room-line); }
+.home-reading-room .activity-counts th:first-child { text-align: left; }
+.home-reading-room .activity-counts thead th { color: var(--text-muted); font-size: 10px; font-weight: 550; }
+.home-reading-room .activity-counts tbody th { font: 500 15px/1 var(--room-serif); }
+.home-reading-room .activity-counts tbody tr:last-child > * { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .home-reading-room .hero-title-text {
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  .home-reading-room .hero-title-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }

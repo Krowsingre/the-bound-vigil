@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BookPreview, HomeViewModel } from "../api/types";
 import type { Route } from "../shell/routes";
+import { dayOf } from "../lib/timeSpent";
 import { ToastProvider } from "../components/Toast";
 import { Home } from "./Home";
 
@@ -20,7 +21,7 @@ vi.mock("../api", () => ({
     kind: "app",
     getHome: () => getHome(),
     getLibrary: (q: unknown) => getLibrary(q),
-    timeSpent: async () => [],
+    timeSpent: async () => [{ day: "2000-01-01", read: 3600, listen: 720 }, { day: dayOf(), read: 12000, listen: 2880 }],
     sanctumLinks: () => getSigils(),
     getSetting: async () => null,
     getCollectionsOverview: async () => ({ pinned: [], smart: [], collections: [], series: [] }),
@@ -145,7 +146,7 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   vi.useRealTimers();
 });
 
-test("mobile Sanctum integrates Sigils into Discover and retains mobile-only disclosures", async () => {
+test("mobile Sanctum keeps both shelves at four and opens the compact activity without old modules", async () => {
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width: 760px"), addEventListener: () => {}, removeEventListener: () => {},
   }));
@@ -154,12 +155,13 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
   localStorage.setItem("tbv.series.news", JSON.stringify([missing]));
   localStorage.setItem("tbv.watch.news", JSON.stringify([next]));
   const reading = { ...dracula, status: "in_progress" as const, totalProgression: 0.42 };
-  const inProgress = Array.from({ length: 5 }, (_, i) => ({ ...reading, id: `sha256:mobile-${i}` as const }));
+  const inProgress = Array.from({ length: 6 }, (_, i) => ({ ...reading, id: `sha256:mobile-${i}` as const, title: `Book ${i}` }));
   getHome.mockResolvedValue({
-    ...emptyHome, resumeBook: reading, recentlyAdded: [dracula], inProgress,
-    libraryCounts: { total: 5, unread: 0, inProgress: 5, read: 0 },
+    ...emptyHome, resumeBook: reading, recentlyAdded: inProgress, inProgress,
+    libraryCounts: { total: 6, unread: 0, inProgress: 6, read: 0 },
+    archiveCounts: { all: 6, read: 1, inProgress: 4, unread: 1, favorites: 0, wantToRead: 0, sendToDevice: 0, collections: 0 },
   });
-  getLibrary.mockResolvedValue({ books: [dracula], page: 0, total: 1 });
+  getLibrary.mockImplementation(async (query) => ({ books: [inProgress[query.page]], page: query.page, total: inProgress.length }));
   getSigils.mockResolvedValue(["One", "Two", "Three"].map(title => ({ id: title, title, target: "page:library", icon: "", picture: "" })));
   try {
     const viewAllNews = vi.fn();
@@ -169,23 +171,35 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
     expect(container.querySelector(".home-reading-room")?.firstElementChild).toHaveClass("hero--reading-room");
     expect(container.querySelector(".reading-room-progress")?.nextElementSibling).toHaveClass("reading-room-recent");
     expect(container.querySelectorAll(".reading-room-progress .progress-row")).toHaveLength(4);
-    const missingToggle = screen.getByRole("button", { name: "Missing from your library" });
-    const activityToggle = screen.getByRole("button", { name: "Personal activity" });
-    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Missing from your library" })).not.toBeInTheDocument();
+    const hero = container.querySelector(".home-reading-room > .hero") as HTMLElement;
+    expect(within(hero).queryByRole("button", { name: "Book info" })).not.toBeInTheDocument();
+    expect(within(hero).getByRole("button", { name: "More for Dracula" })).toBeInTheDocument();
+    fireEvent.click(within(hero).getByRole("button", { name: "Details of Dracula" }));
+    expect(details.showBookDetails).toHaveBeenCalledWith(reading.id);
+    expect(container.querySelectorAll(".reading-room-recent .shelf > li")).toHaveLength(4);
+    const activityToggle = screen.getByRole("button", { name: "Personal Activity" });
     expect(activityToggle).toHaveAttribute("aria-expanded", "false");
     expect(activityToggle.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+    const activity = screen.getByRole("region", { name: "Personal Activity" });
+    expect(await within(activity).findByText("3h 20m")).toBeVisible();
+    expect(within(activity).getByText("48m")).toBeVisible();
+    expect(within(activity).queryByRole("table", { name: "All-time library counts" })).not.toBeInTheDocument();
     fireEvent.click(activityToggle);
     expect(activityToggle).toHaveAttribute("aria-expanded", "true");
-    expect(missingToggle).toHaveAttribute("aria-expanded", "false");
+    const countRow = within(activity).getByRole("row", { name: /^Archive/ });
+    expect(within(countRow).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["6", "1", "4", "1"]);
+    fireEvent.change(within(activity).getByRole("combobox", { name: "Time period" }), { target: { value: "all" } });
+    expect(localStorage.getItem("tbv.home.activityPeriod")).toBe("all");
+    expect(within(activity).getByText("4h 20m")).toBeVisible();
+    expect(within(activity).getByText("1h 0m")).toBeVisible();
+    expect(within(countRow).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["6", "1", "4", "1"]);
 
     const discover = screen.getByRole("region", { name: "Discover" });
-    expect(within(discover).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Random", "Suggested Reading", "Coming Soon"]);
-    const sigils = within(discover).getByRole("region", { name: "Sigils" });
-    await within(sigils).findByRole("button", { name: "Two" });
-    expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(2);
-    expect(within(sigils).queryByRole("button", { name: "Three" })).not.toBeInTheDocument();
-    fireEvent.click(within(sigils).getByRole("button", { name: "Edit" }));
-    expect(within(screen.getByRole("dialog", { name: "Edit Sigils" })).getByText("Three")).toBeInTheDocument();
+    expect(within(discover).getAllByRole("tab").map(tab => tab.textContent)).toEqual(["Random", "Coming Soon"]);
+    expect(screen.queryByRole("region", { name: "Sigils" })).not.toBeInTheDocument();
+    await waitFor(() => expect(discover.querySelectorAll(".random-shelf > li")).toHaveLength(4));
+    expect(within(discover).getByRole("button", { name: /^Shuffle$/ })).toBeEnabled();
     fireEvent.click(within(discover).getByRole("tab", { name: "Coming Soon" }));
     const coming = within(discover).getByRole("tabpanel", { name: "Coming Soon" });
     expect(within(coming).getByText("Next book")).toBeInTheDocument();
@@ -198,7 +212,8 @@ test("mobile Sanctum integrates Sigils into Discover and retains mobile-only dis
   } finally {
     localStorage.removeItem("tbv.series.news");
     localStorage.removeItem("tbv.watch.news");
-    localStorage.removeItem("tbv.sanctum.folds");
+    localStorage.removeItem("tbv.home.activityOpen");
+    localStorage.removeItem("tbv.home.activityPeriod");
     getSigils.mockResolvedValue([]);
     vi.unstubAllGlobals();
   }

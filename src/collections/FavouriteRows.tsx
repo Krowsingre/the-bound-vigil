@@ -1,6 +1,7 @@
 import type { BookPreview, SeriesSummary } from "../api/types";
 import { BookCover } from "../components/BookCover";
-import { holdForMenu } from "../components/ContextMenu";
+import { holdForStack } from "../components/StackMore";
+import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { bookContextMenu, clickBook, type BookActions } from "../home/bookActions";
@@ -51,6 +52,14 @@ export function FavouriteRows({
       : { label: "Add to Top five", icon: "star", onSelect: () => void setTopFive(seriesTopKey(name), name, true).catch(fail) },
     { label: "Remove series from favourites", icon: "heart", onSelect: () => void setSeriesFavourite(name, false).catch(fail) },
   ];
+  const seriesSheet = (name: string): MobileBookMenuContent => ({
+    title: name,
+    primarySection: "Series",
+    book: seriesMenu(name).filter((item) => typeof item === "object" && "label" in item && item.label === "Open series"),
+    library: seriesMenu(name).filter((item) => typeof item === "object" && "label" in item && item.label !== "Open series"),
+    file: [],
+    footer: [],
+  });
   if (!top.length && !favourites.series.length) return null;
 
   return (
@@ -60,7 +69,7 @@ export function FavouriteRows({
         {top.length ? (
           <ol className="top-five-row">
             {top.map((t, i) => (
-              <li key={t.key} className="top-five-card" {...("book" in t && t.book ? bookContextMenu(t.book, actions, top.flatMap((x) => "book" in x && x.book ? [x.book] : [])) : holdForMenu(`More for ${t.series!.name}`, () => seriesMenu(t.series!.name)))}>
+              <li key={t.key} className="top-five-card" {...("book" in t && t.book ? bookContextMenu(t.book, actions, top.flatMap((x) => "book" in x && x.book ? [x.book] : [])) : holdForStack(t.series!.name, seriesMenu, seriesSheet))}>
                 <span className="top-five-rank" aria-label={`Number ${i + 1}`}>
                   {i + 1}
                 </span>
@@ -101,7 +110,7 @@ export function FavouriteRows({
                 selected={false}
                 onSelect={() => onOpenSeries?.(name)}
                 onOpen={() => onOpenSeries?.(name)}
-                hold={holdForMenu(`More for ${name}`, () => seriesMenu(name))}
+                hold={holdForStack(name, seriesMenu, seriesSheet)}
               />
             ))}
           </ul>

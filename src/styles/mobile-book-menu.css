@@ -6,12 +6,15 @@
   justify-content: center;
   background: rgb(26 28 30 / .32);
   z-index: 62;
+  overflow: hidden;
   overscroll-behavior: contain;
 }
 
 .mobile-book-menu {
   display: flex;
   flex-direction: column;
+  --sheet-divider: color-mix(in srgb, var(--border) 78%, var(--text));
+  animation: mobile-book-menu-rise 210ms cubic-bezier(.2, .7, .25, 1) both;
   width: min(100%, 34rem);
   min-width: 0;
   max-height: calc(100vh - max(29px, env(safe-area-inset-top)));
@@ -26,6 +29,25 @@
   outline: none;
   overflow: hidden;
 }
+
+@keyframes mobile-book-menu-rise {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-book-menu { animation: none; }
+}
+
+.mobile-book-menu-heading { min-width: 0; }
+.mobile-book-menu .mobile-book-menu-scope {
+  color: var(--text-muted);
+  font: 400 .6875rem / 1.25 var(--font-sans);
+  margin: 3px 0 5px;
+}
+
+.mobile-book-menu-custom-row { padding: 4px 7px; }
+.mobile-book-menu-custom-row .menu-rating { min-height: 38px; flex-wrap: wrap; }
 
 .mobile-book-menu-grab {
   flex: none;
@@ -64,15 +86,18 @@
 }
 
 .mobile-book-menu-files {
-  flex: 0 1 auto;
-  max-height: 55%;
+  /* Keep all File rows in view on an ordinary phone; scroll only this
+     section too when the available viewport or large type requires it. */
+  flex: 0 0 auto;
+  max-height: 55vh;
+  max-height: 55dvh;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sheet-divider, var(--border));
 }
 
 .mobile-book-menu .mobile-book-menu-group + .mobile-book-menu-group {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sheet-divider, var(--border));
 }
 
 .mobile-book-menu .mobile-book-menu-group-title {
@@ -119,7 +144,7 @@
 
 .mobile-book-menu .mobile-book-menu-row.is-danger,
 .mobile-book-menu .mobile-book-menu-back {
-  border-block-start: 1px solid var(--border);
+  border-block-start: 1px solid var(--sheet-divider, var(--border));
   border-radius: 0;
 }
 
@@ -166,6 +191,6 @@
 
 .mobile-book-menu-divider {
   border: 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sheet-divider, var(--border));
   margin: 0 7px;
 }

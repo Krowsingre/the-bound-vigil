@@ -15,6 +15,7 @@ import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWit
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
+import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
 import { favouritesChanged, isFavouriteSeries, isTopFive, SeriesHeart, seriesTopKey, setSeriesFavourite, setTopFive, useFavourites } from "./favourites";
 import { useToast } from "../components/Toast";
@@ -277,7 +278,7 @@ export function Library({
       },
     );
   };
-  const seriesMenu = (name: string): import("../components/Menu").MenuEntry[] => {
+  const seriesActions = (name: string, mobile: boolean) => {
     const key = name.trim().toLowerCase();
     const favourite = isFavouriteSeries(name, favourites.series);
     const pinned = pinnedSeries.some((value) => value.trim().toLowerCase() === key);
@@ -292,7 +293,7 @@ export function Library({
       "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
       "Mark as unread": "Unread", "Mark as unplayed": "Unplayed", "Mark as dropped": "Dropped",
     };
-    const stackActions = withSubmenus(groupActions
+    const stackEntries = groupActions
       .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags" && a.label !== "Remove from library"))
       .map((a) => (a === "divider" ? a : {
         ...a,
@@ -302,15 +303,15 @@ export function Library({
       .map((a) => {
         if (a === "divider") return a;
         // A stack's downloads cover its matching books with a search or filter on, else the whole series.
-        if (a.label === "Download") return { label: a.label, icon: a.icon, disabled: !!busy || !canGetSeries(name),
+        if (a.label === "Download") return { label: a.label, icon: a.icon, sheetGroup: a.sheetGroup, disabled: !!busy || !canGetSeries(name),
           onSelect: () => void (filteredStack ? downloads.download(() => seriesShown(name)) : downloadSeries(name)) };
-        if (a.label === "Remove download") return { label: a.label, icon: a.icon, disabled: !!busy || !hasSeriesHere(name),
+        if (a.label === "Remove download") return { label: a.label, icon: a.icon, sheetGroup: a.sheetGroup, disabled: !!busy || !hasSeriesHere(name),
           onSelect: () => void askRemoveSeriesDownloads(name, filteredStack ? seriesShown : seriesBooks) };
         return {
-          label: a.label, icon: a.icon, hint: a.hint, danger: a.danger, disabled: !!busy, group: a.group,
+          label: a.label, icon: a.icon, hint: a.hint, danger: a.danger, disabled: !!busy, group: a.group, sheetGroup: a.sheetGroup,
           onSelect: withBooks((books) => (a.can && !a.can(books) ? toast(`Nothing in “${name}” for that.`) : a.run(books, name))),
         };
-      }));
+      });
     // Albums aren't series, so they're never favourite series (embre, 20 November).
     const favouriteItems: MenuEntry[] = albums
       ? []
@@ -328,22 +329,54 @@ export function Library({
     const rating: MenuEntry = {
       heading: (
         <span className="menu-rating">
-          Rate every {albums ? "song" : "book"}
+          {mobile && filteredStack ? `Rate matching ${albums ? "songs" : "books"}` : `Rate every ${albums ? "song" : "book"}`}
           <StarRating value={null} size={18} onChange={(r) => withBooks((books) => void rateAll(r)(books))()} />
         </span>
       ),
     };
-    return [
-      // On a computer a click fans the stack out; the series page is a menu choice away (embre, 27 November).
-      ...(!narrow ? [{ label: albums ? "Open album page" : "Open series page", icon: "chevronRight" as const, onSelect: () => goToSeries(name) }] : []),
-      ...favouriteItems,
-      rating,
-      ...stackActions,
-      "divider",
+    const stackOptions: MenuItem[] = [
       { label: "Choose stack cover", onSelect: () => setCoverPicker(name) },
       ...(coverChoices[key] ? [{ label: "Reset to automatic", onSelect: () => changeCover(name) }] : []),
       ...(kind === "books" ? [{ label: pinned ? "Unpin series" : "Pin series", onSelect: () => toggleSeriesPin(name, !pinned) }] : []),
     ];
+    return { filteredStack, stackEntries, favouriteItems, rating, stackOptions };
+  };
+  const seriesMenu = (name: string): MenuEntry[] => {
+    const { stackEntries, favouriteItems, rating, stackOptions } = seriesActions(name, false);
+    return [
+      // Desktop preserves its existing anchored menu and action order.
+      ...(!narrow ? [{ label: albums ? "Open album page" : "Open series page", icon: "chevronRight" as const, onSelect: () => goToSeries(name) }] : []),
+      ...favouriteItems,
+      rating,
+      ...withSubmenus(stackEntries.map((entry) => {
+        if (entry === "divider") return entry;
+        const { sheetGroup: _, ...item } = entry;
+        return item;
+      })),
+      "divider",
+      ...stackOptions,
+    ];
+  };
+  const seriesSheet = (name: string): MobileBookMenuContent => {
+    const { filteredStack, stackEntries, favouriteItems, rating, stackOptions } = seriesActions(name, true);
+    const entries = stackEntries.flatMap((entry) => entry === "divider" ? [] : [entry]);
+    const share = entries.filter((i) => i.sheetGroup === "share");
+    const file = entries.filter((i) => i.sheetGroup === "file");
+    const countNoun = albums ? "songs" : "books";
+    const groupNoun = albums ? "album" : "series";
+    // These are the same callbacks as desktop, including filter-aware members
+    // and confirmation for batch Delete/Remove download.
+    return {
+      title: name,
+      primarySection: albums ? "Album" : "Series",
+      scope: filteredStack
+        ? `Batch actions apply to matching ${countNoun}.`
+        : `Batch actions apply to all ${countNoun} in this ${groupNoun}.`,
+      book: [rating, ...entries.filter((i) => i.sheetGroup === "series"), ...stackOptions],
+      library: withSubmenus([...entries.filter((i) => !i.sheetGroup), ...favouriteItems]),
+      file: share.length ? [{ label: "Share", icon: "share", submenu: share }] : [],
+      footer: file.map((i) => i.danger ? { ...i, label: `Delete ${countNoun}…` } : i),
+    };
   };
   // Pinned books and series open as their own stack, the first card in the list (embre, 20 November).
   const [showPinned, setShowPinned] = useState(false);
@@ -997,6 +1030,8 @@ export function Library({
     group?: { label: string; icon: MenuItem["icon"] };
     /** Left out of a series' or album's own menu (a series has its own favourite). */
     bookOnly?: boolean;
+    /** Uncategorized stack entries belong to Library; bulk selection ignores this. */
+    sheetGroup?: "series" | "share" | "file";
     can?: (books: BookPreview[]) => boolean;
     run: (books: BookPreview[], stack?: string) => void;
   };
@@ -1085,39 +1120,40 @@ export function Library({
     else setAsking(what);
   };
   const groupActions: (GroupAction | "divider")[] = [
-    { label: "Edit details", icon: "edit", run: (books) => askEditDetails(books, finishChosen) },
-    { label: "Find details online", icon: "search", run: (books) => askFetchManyDetails(books, finishChosen) },
+    { label: "Edit details", icon: "edit", sheetGroup: "series", run: (books) => askEditDetails(books, finishChosen) },
+    { label: "Find details online", icon: "search", sheetGroup: "series", run: (books) => askFetchManyDetails(books, finishChosen) },
     ...bookOptions,
     // Music albums: songs kept together, each still its own item (embre, 19 November).
     ...(kind === "audiobooks"
       ? [
           { label: "Group as album", icon: "layers", can: (books) => books.length > 1, run: (books) => askAlbum(books, false, finishChosen) } as GroupAction,
-          { label: "Ungroup", icon: "close", can: (books) => books.some((b) => b.series), run: (books) => askAlbum(books.filter((b) => b.series), true, finishChosen) } as GroupAction,
+          { label: "Ungroup", icon: "close", sheetGroup: "series", can: (books) => books.some((b) => b.series), run: (books) => askAlbum(books.filter((b) => b.series), true, finishChosen) } as GroupAction,
         ]
       : []),
     { label: "Tags", icon: "tag", run: (books, stack) => { setSeriesRemoval(stack ? { name: stack, books } : null); setTagging(true); } },
     { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books, finishChosen) },
-    ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", run: (books) => askSendToEreader(books, finishChosen) } as GroupAction] : []),
-    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
-    ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", run: (books) => askOathkin(books, undefined, finishChosen) } as GroupAction] : []),
+    ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", sheetGroup: "share", run: (books) => askSendToEreader(books, finishChosen) } as GroupAction] : []),
+    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", sheetGroup: "share", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
+    ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", sheetGroup: "share", run: (books) => askOathkin(books, undefined, finishChosen) } as GroupAction] : []),
     ...(!isWeb && phoneChoiceShown()
       ? [
-          { label: "Share to device", icon: "upload", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
-          { label: "Stop sharing to device", icon: "cloudOff", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
+          { label: "Share to device", icon: "upload", sheetGroup: "share", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
+          { label: "Stop sharing to device", icon: "cloudOff", sheetGroup: "share", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
         ]
       : []),
-    { label: "Download", icon: "download", can: (books) => books.some(downloadable),
+    { label: "Download", icon: "download", sheetGroup: "file", can: (books) => books.some(downloadable),
       run: (books) => void downloads.download(async () => books).then((failed) => failed && finishChosen(failed)) },
     {
       label: "Remove download",
       icon: "cloudOff",
+      sheetGroup: "file",
       hint: "Keeps the cloud copy",
       can: (books) => books.some((b) => b.availability === "local" && b.inCloud),
       run: ask("download"),
     },
     { label: "Hide", icon: "eyeOff", run: (books) => askHide(books, () => { finishChosen(); setReload((n) => n + 1); }) },
     "divider",
-    { label: "Delete", icon: "trash", danger: true, run: ask("delete") },
+    { label: "Delete", icon: "trash", sheetGroup: "file", danger: true, run: ask("delete") },
   ];
   const chosenActions: MenuEntry[] = [
     ...(none ? [] : [{
@@ -1275,7 +1311,7 @@ export function Library({
         <Layout books={pins} actions={actions} selection={selection} />
         {pinnedStacks && pinnedStacks.books.length > 0 && (
           <Layout books={pinnedStacks.books} actions={actions} selection={selection} seriesCounts={pinnedStacks.seriesCounts}
-            seriesCovers={pinnedStacks.seriesCovers} seriesPublished={pinnedStacks.seriesPublished} seriesAuthors={pinnedStacks.seriesAuthors} onOpenSeries={narrow ? onOpenSeries && ((name) => openStack(name, onOpenSeries)) : toggleFan} fan={narrow ? undefined : fanOf} seriesMenu={seriesMenu} />
+            seriesCovers={pinnedStacks.seriesCovers} seriesPublished={pinnedStacks.seriesPublished} seriesAuthors={pinnedStacks.seriesAuthors} onOpenSeries={narrow ? onOpenSeries && ((name) => openStack(name, onOpenSeries)) : toggleFan} fan={narrow ? undefined : fanOf} seriesMenu={seriesMenu} seriesSheet={seriesSheet} />
         )}
       </>
     );
@@ -1329,7 +1365,7 @@ export function Library({
     );
   } else {
     const noun: [string, string] = groupSeries ? ["item", "items"] : [words.one, words.many];
-    const items = <Layout books={shownBooks} pinnedCard={pinnedCard} lead={leadCard} actions={actions} selection={selection} seriesCounts={groupSeries ? page.seriesCounts : undefined} seriesCovers={page.seriesCovers} seriesPublished={page.seriesPublished} seriesAuthors={page.seriesAuthors} seriesMenu={seriesMenu} showStatus={inSeries} inSeries={seriesName} onOpenSeries={narrow ? (name) => openStack(name, goToSeries) : toggleFan} fan={narrow ? undefined : fanOf} />;
+    const items = <Layout books={shownBooks} pinnedCard={pinnedCard} lead={leadCard} actions={actions} selection={selection} seriesCounts={groupSeries ? page.seriesCounts : undefined} seriesCovers={page.seriesCovers} seriesPublished={page.seriesPublished} seriesAuthors={page.seriesAuthors} seriesMenu={seriesMenu} seriesSheet={seriesSheet} showStatus={inSeries} inSeries={seriesName} onOpenSeries={narrow ? (name) => openStack(name, goToSeries) : toggleFan} fan={narrow ? undefined : fanOf} />;
     body = endless ? (
       <>
         {items}

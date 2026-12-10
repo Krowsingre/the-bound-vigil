@@ -39,24 +39,3 @@
 .room-sigils .link-slot-empty button { border-style: dashed; width: 29px; padding: 0; color: var(--text-muted); }
 .room-sigils .link-tile-edit { display: none; }
 .room-sigils .view-all { min-height: 34px; flex: none; font: 400 11px/1 system-ui, sans-serif; color: inherit; }
-.home-reading-room .room-discover-head { display: grid; align-items: center; grid-template-columns: auto 1fr; gap: 3px 9px; }
-.home-reading-room .room-discover-tabs { grid-column: 1/-1; width: 100%; justify-content: space-between; border-bottom: 1px solid var(--discover-line); }
-.home-reading-room .room-discover-tabs button { min-height: 44px; font-size: 12px; gap: 4px; }
-.home-reading-room .room-discover-head > .room-sigils { justify-self: end; }
-.home-reading-room .room-sigils .link-tile, .home-reading-room .room-sigils .view-all { min-height: 44px; }
-.home-reading-room .room-sigils .link-tile { height: 44px; max-width: 74px; font-size: 10px; padding-inline: 6px; }
-.home-reading-room .room-release { grid-template-columns: 3.8em minmax(0, 1fr) auto; min-height: 52px; gap: 8px; }
-.home-reading-room .room-release-date b { font-size: 20px; }
-.home-reading-room .room-discover-panel .shelf { display: flex; overflow-x: auto; scrollbar-width: none; gap: 10px; min-height: 153px; }
-.home-reading-room .room-discover-panel .shelf > li { width: 76px; flex: 0 0 76px; min-width: 0; }
-.home-reading-room .room-discover-panel .shelf .cover { width: 76px; height: auto; aspect-ratio: 2/3; }
-.home-reading-room .room-discover-panel .shelf .book-title,
-.home-reading-room .room-discover-panel .shelf .book-author { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-@media (max-width: 375px) {
-  .home-reading-room .room-sigils-title { font-size: 9px; }
-  .home-reading-room .room-discover-tabs button { font-size: 11px; }
-}
-/* A short release list on a phone should not reserve a blank shelf below it. */
-.home-reading-room .room-discover-panel:not([hidden]) { height: auto; overflow-y: visible; }
-.home-reading-room .room-sigils .link-tile span { min-width: 0; }
-.home-reading-room .room-discover-panel .shelf > li:nth-child(n) { display: block; }

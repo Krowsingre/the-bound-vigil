@@ -11,11 +11,10 @@ describe("mobile Reading Room", () => {
       recent={<section aria-label="Recently Added" />}
       discover={<section aria-label="Discover" />}
       activity={<section aria-label="Personal Activity" />}
-      missing={<section aria-label="Missing from Your Library" />}
     />);
     const room = container.querySelector(".home-reading-room")!;
     expect(within(room as HTMLElement).getAllByRole("region").map(section => section.getAttribute("aria-label")))
-      .toEqual(["Continue reading", "In Progress", "Recently Added", "Discover", "Personal Activity", "Missing from Your Library"]);
+      .toEqual(["Continue reading", "In Progress", "Recently Added", "Discover", "Personal Activity"]);
     fireEvent.click(screen.getByRole("button", { name: "Resume reading" }));
     expect(openBook).toHaveBeenCalledOnce();
     expect(screen.queryByRole("heading", { name: "Sanctum" })).not.toBeInTheDocument();
@@ -23,7 +22,7 @@ describe("mobile Reading Room", () => {
 
   it("does not create blank progress or utility bands when the caller hides them", () => {
     const { container } = render(<MobileReadingRoom hero={false} progress={null} recent={<p>Recent</p>}
-      discover={<p>Discover</p>} activity={false} missing={null} />);
+      discover={<p>Discover</p>} activity={false} />);
     expect(container.querySelector(".reading-room-progress")).toBeNull();
     expect(container.querySelector(".reading-room-utility")).toBeNull();
   });

@@ -9,7 +9,7 @@ import { menusFloat, openMenuPopup } from "./menuPopups";
 import { isIOS, isAndroid } from "../api";
 import { useDownloadsChanging } from "../library/cloudDownloads";
 import { DesktopBookMenu } from "./DesktopBookMenu";
-import { MobileBookMenu } from "./MobileBookMenu";
+import { MobileBookMenu, type MobileBookMenuContent } from "./MobileBookMenu";
 import { noteMenuClosed, onLeftApp, scrolledByPerson } from "./userScroll";
 
 export interface BookMenuContent {
@@ -22,6 +22,7 @@ export interface BookMenuContent {
   footer: MenuItem[];
 }
 type BuildBookMenu = () => BookMenuContent;
+type BuildMobileSheet = () => MobileBookMenuContent;
 
 export const compactBookMenu = () => isIOS || isAndroid ||
   (typeof matchMedia === "function" && matchMedia("(pointer: coarse) and (max-width: 760px)").matches);
@@ -32,6 +33,7 @@ interface Request {
   label: string;
   items: MenuEntry[];
   book?: BuildBookMenu;
+  sheet?: BuildMobileSheet;
   opener?: HTMLElement;
   serial?: number;
 }
@@ -56,6 +58,11 @@ export function openContextMenuAt(x: number, y: number, label: string, items: Me
   else listener?.({ x, y, label, items, book, opener });
 }
 
+/** An Archive stack has desktop actions of its own, but shares the mobile book sheet. */
+export function openMobileBookSheet(label: string, sheet: BuildMobileSheet, opener?: HTMLElement) {
+  listener?.({ x: 0, y: 0, label, items: [], sheet, opener });
+}
+
 let held: { timer: number; x: number; y: number } | null = null;
 /** A press that opened a menu doesn't also click what was under the finger. */
 let swallowClickUntil = 0;
@@ -67,7 +74,7 @@ const letGo = () => {
 
 /** Holding a finger on something opens its menu, as a right-click does
  *  (iPhone has no right-click). Spread onto the element. */
-export function holdForMenu(label: string, items: () => MenuEntry[], book?: BuildBookMenu) {
+export function holdForMenu(label: string, items: () => MenuEntry[], book?: BuildBookMenu, sheet?: BuildMobileSheet) {
   return {
     "data-hold": "",
     onTouchStart: (e: React.TouchEvent) => {
@@ -82,7 +89,8 @@ export function holdForMenu(label: string, items: () => MenuEntry[], book?: Buil
           held = null;
           swallowClickUntil = Date.now() + 800;
           navigator.vibrate?.(10);
-          listener?.({ x, y, label, items: items(), book, opener });
+          if (sheet && compactBookMenu()) openMobileBookSheet(label, sheet, opener);
+          else listener?.({ x, y, label, items: items(), book, opener });
         }, 500),
       };
     },
@@ -102,7 +110,11 @@ export function holdForMenu(label: string, items: () => MenuEntry[], book?: Buil
     onContextMenu: (e: React.MouseEvent) => {
       // A phone that has its own long-press menu event: one menu, not two.
       letGo();
-      openContextMenu(e, label, items(), book);
+      if (sheet && compactBookMenu()) {
+        e.preventDefault();
+        e.stopPropagation();
+        openMobileBookSheet(label, sheet, e.currentTarget instanceof HTMLElement ? e.currentTarget : undefined);
+      } else openContextMenu(e, label, items(), book);
     },
   };
 }
@@ -114,6 +126,7 @@ export function ContextMenuHost() {
   const menu = useRef<HTMLDivElement>(null);
   const sizedRequest = useRef<Request | null>(null);
   const compact = compactBookMenu();
+  const isSheet = !!request && (!!request.sheet || (compact && !!request.book));
   useDownloadsChanging();
 
   useEffect(() => {
@@ -152,7 +165,7 @@ export function ContextMenuHost() {
 
   useLayoutEffect(() => {
     const element = menu.current;
-    if (!request || !element || (request.book && compact)) return;
+    if (!request || !element || isSheet) return;
     if (sizedRequest.current === request) {
       element.scrollTop = 0;
       return;
@@ -164,14 +177,14 @@ export function ContextMenuHost() {
     const stable = request.items.some((item) => typeof item === "object" && "submenu" in item && item.submenu?.length);
     sizedRequest.current = stable ? request : null;
     setPlace({ top, left, ...(stable ? { width: box.width, height: box.height } : {}) });
-  }, [request, section, compact]);
+  }, [request, section, isSheet]);
 
   useEffect(() => {
     if (!request) return;
     const shut = () => setRequest(null);
     const escape = () => {
       shut();
-      if (request.book && request.opener?.isConnected) request.opener.focus({ preventScroll: true });
+      if ((request.book || request.sheet) && request.opener?.isConnected) request.opener.focus({ preventScroll: true });
     };
     const away = (e: Event) => {
       if (!menu.current?.contains(e.target as Node)) {
@@ -187,7 +200,7 @@ export function ContextMenuHost() {
       shut();
     };
     const resized = () => {
-      if (request.book && compact) return;
+      if (isSheet) return;
       noteMenuClosed("the window changed size");
       shut();
     };
@@ -197,8 +210,8 @@ export function ContextMenuHost() {
     document.addEventListener("keydown", key);
     window.addEventListener("resize", resized);
     const leftApp = onLeftApp(shut);
-    if (!request.book) menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
-    else if (!compact) menu.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    if (!request.book && !isSheet) menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
+    else if (!isSheet) menu.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("scroll", scrolled, true);
@@ -206,17 +219,19 @@ export function ContextMenuHost() {
       window.removeEventListener("resize", resized);
       leftApp();
     };
-  }, [request, section, compact]);
+  }, [request, section, isSheet]);
 
   if (!request) return null;
-  if (request.book) {
-    const { title, book, library, mobileBook, mobileLibrary, file, footer } = request.book();
+  if (request.book || request.sheet) {
+    const content = request.book?.();
+    const sheet = request.sheet?.() ?? (compact && content
+      ? { title: content.title, book: content.mobileBook, library: content.mobileLibrary, file: content.file, footer: content.footer }
+      : undefined);
     const onClose = () => setRequest(null);
     return createPortal(
-      <div key={request.serial} ref={menu} style={compact ? undefined : { position: "fixed", zIndex: 220, ...place }}>
-        {compact
-          ? <MobileBookMenu title={title} book={mobileBook} library={mobileLibrary} file={file} footer={footer} onClose={onClose} />
-          : <DesktopBookMenu title={title} book={book} library={library} footer={footer} onClose={onClose} />}
+      <div key={request.serial} ref={menu} style={sheet ? undefined : { position: "fixed", zIndex: 220, ...place }}>
+        {sheet ? <MobileBookMenu {...sheet} onClose={onClose} />
+          : content && <DesktopBookMenu title={content.title} book={content.book} library={content.library} footer={content.footer} onClose={onClose} />}
       </div>,
       document.body,
     );

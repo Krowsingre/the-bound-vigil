@@ -335,7 +335,6 @@ function Slide({
                 <Icon name="play" size={16} /> Continue
               </button>
             )}
-            {readingRoom && !subheading && <button type="button" className="hero-info" onClick={() => showBookDetails(book.id)}>Book info</button>}
             <BookMore book={book} actions={actions} className="icon-btn icon-btn-round" align="start" />
           </div>
         </div>
