@@ -97,15 +97,32 @@
   line-height: 1.12;
 }
 
-.book-desktop-footer .menu-item.has-description .menu-label {
+/* A second line (the cloud note, a long hint such as Watch book's) keeps the row's
+   own size, icon and typeface, in the action list as in the footer. */
+.book-desktop-menu .book-desktop-list.menu:has(> .menu-item.has-description) {
+  width: 100%;
+}
+
+.book-desktop-menu .menu-item.has-description {
+  gap: 10px;
+  min-height: 34px;
+  padding: 5px 9px;
+}
+
+.book-desktop-menu .menu-item.has-description + .menu-item.has-description::before {
+  display: none;
+}
+
+.book-desktop-menu .menu-item.has-description .menu-label {
   font: inherit;
 }
 
-.book-desktop-footer .menu-description {
+.book-desktop-menu .menu-description {
   font: 11px/1.2 system-ui, sans-serif;
+  overflow-wrap: normal;
 }
 
-.book-desktop-footer .menu-item.has-description > svg {
+.book-desktop-menu .menu-item.has-description > svg {
   width: 16px;
   height: 16px;
 }
