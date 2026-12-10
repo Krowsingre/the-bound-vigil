@@ -525,7 +525,8 @@ function WatchedNameRow({ item, books, onEdit }: { item: WatchedAuthor | Watched
           {item.kind === "series" && item.author && <span className="wt-sub">{item.author}</span>}
         </span>
         <span className="wt-status">
-          {status.coming > 0 ? (
+          {/* Books found earlier stay reachable even when the latest check failed. */}
+          {books.length > 0 ? (
             <button type="button" className="wt-chip" aria-expanded={open} onClick={() => setOpen(!open)}>
               {status.text} <Icon name={open ? "chevronUp" : "chevronDown"} size={12} />
             </button>
