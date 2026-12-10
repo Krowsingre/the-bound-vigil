@@ -12,6 +12,18 @@ interface Props {
   onClose: () => void;
 }
 
+/**
+ * A long hint goes on a second line under its label, as the footer's cloud note does:
+ * beside the label it squeezed "Watch book" to a letter a line (embre, 10 December).
+ */
+const LONG_HINT = 12;
+function hintsBelow(entries: MenuEntry[]): MenuEntry[] {
+  return entries.map((entry) =>
+    typeof entry === "object" && "label" in entry && !entry.description && entry.hint && entry.hint.length > LONG_HINT
+      ? { ...entry, description: entry.hint, hint: undefined }
+      : entry);
+}
+
 /** Both views share a single sized panel and the same file controls. */
 export function DesktopBookMenu({ title, book, library, footer, onClose }: Props) {
   const [view, setView] = useState<View>("Book");
@@ -95,9 +107,9 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
         <MenuList
           className="book-desktop-list"
           label={submenu && item && typeof item === "object" && "label" in item ? item.label : view}
-          items={submenu
+          items={hintsBelow(submenu
             ? [{ label: "Back", icon: "arrowLeft", onSelect: back }, ...submenu]
-            : entries}
+            : entries)}
           style={{}}
           onClose={onClose}
           onSubmenu={submenu ? undefined : (index) => {
