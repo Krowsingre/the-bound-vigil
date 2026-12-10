@@ -178,6 +178,13 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
   return {
     title: book.title,
+    book: present<MenuEntry>([...compact, p.split, p.translate, p.pair, p.sharing]),
+    library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
+    desktopFooter: [
+      p.download.label === "Remove download" && !p.download.hint && book.inCloud
+        ? { ...p.download, description: "Keeps the cloud copy" } : p.download,
+      p.remove,
+    ],
     mobileBook: compact,
     mobileLibrary: [...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])],
     file: present([p.sharing]),
@@ -185,7 +192,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   };
 }
 
-/** Restore the 0.250.7 computer dropdown. Keep the mobile sheet's actions separate. */
+/** Book Details keeps its own More options menu. */
 export function desktopBookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[])): MenuEntry[] {
   const p = bookMenuParts(book, actions, around);
   const grouped = (entry: MenuEntry | null): MenuEntry[] => {
@@ -253,7 +260,7 @@ const onAudiobooksPage = () => !!document.querySelector(".audiobooks:not(.is-fil
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
 export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {
-  return holdForMenu(`More for ${book.title}`, () => desktopBookMenu(book, actions, around), () => bookMenu(book, actions, around));
+  return holdForMenu(`More for ${book.title}`, () => [], () => bookMenu(book, actions, around));
 }
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */
