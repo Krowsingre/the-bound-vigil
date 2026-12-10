@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use suppaftp::rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use suppaftp::rustls::client::WebPkiServerVerifier;
 use suppaftp::rustls::pki_types::{CertificateDer, ServerName, UnixTime};
-use suppaftp::rustls::{ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme};
+use suppaftp::rustls::{CertificateError, ClientConfig, DigitallySignedStruct, Error as TlsError, RootCertStore, SignatureScheme};
 use suppaftp::types::FileType;
 use suppaftp::{FtpError, RustlsConnector, RustlsFtpStream, Status};
 
@@ -22,6 +22,8 @@ use crate::error::{Error, Result};
 pub(crate) struct FtpConnection {
     stream: RustlsFtpStream,
     server: Server,
+    /// A renewed certificate's fingerprint, to remember in place of the old.
+    renewed: Option<String>,
 }
 
 /// Checks the server's certificate against the usual public authorities,
@@ -29,11 +31,19 @@ pub(crate) struct FtpConnection {
 /// is accepted only once the person has trusted that certificate's
 /// fingerprint, and from then on only that certificate; until then the
 /// fingerprint is kept in `seen` to show them.
+///
+/// Certificates are renewed every few months. A renewed one that a public
+/// authority vouches for, for this server's address, is accepted without
+/// asking, and its fingerprint is put in `renewed` so TBV remembers it in
+/// place of the old one. Only a changed certificate that no authority
+/// vouches for (one the server made itself, or one for another address)
+/// still stops TBV.
 #[derive(Debug)]
 struct CertCheck {
     public: Arc<WebPkiServerVerifier>,
     trusted: Option<String>,
     seen: Arc<Mutex<Option<String>>>,
+    renewed: Arc<Mutex<Option<String>>>,
 }
 
 /// A certificate's SHA-256 fingerprint, written the way FileZilla shows it.
@@ -41,6 +51,120 @@ fn fingerprint(cert: &CertificateDer<'_>) -> String {
     let digest = Sha256::digest(cert.as_ref());
     let hex: Vec<String> = digest.iter().map(|b| format!("{b:02X}")).collect();
     format!("SHA256:{}", hex.join(":"))
+}
+
+impl CertCheck {
+    /// Whether a public authority vouches for the certificate, for this
+    /// address. Some servers send their certificate without the in-between
+    /// authority's (Let's Encrypt's, say); a browser then fetches it from the
+    /// address the certificate names, and so does TBV.
+    fn vouched_for(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, TlsError> {
+        let first = self.public.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now);
+        if !matches!(first, Err(TlsError::InvalidCertificate(CertificateError::UnknownIssuer))) {
+            return first;
+        }
+        let mut chain = intermediates.to_vec();
+        let mut last = end_entity.clone().into_owned();
+        // Rarely more than one in-between authority; never chase far.
+        for _ in 0..3 {
+            let Some(fetched) = issuer_from(&last) else { break };
+            chain.push(fetched.clone());
+            match self.public.verify_server_cert(end_entity, &chain, server_name, ocsp_response, now) {
+                Err(TlsError::InvalidCertificate(CertificateError::UnknownIssuer)) => last = fetched,
+                other => return other,
+            }
+        }
+        first
+    }
+}
+
+/// The certificate of the authority that issued `cert`, from the web
+/// address written in it ("CA Issuers"), as browsers fetch it.
+fn issuer_from(cert: &CertificateDer<'_>) -> Option<CertificateDer<'static>> {
+    use x509_parser::extensions::{GeneralName, ParsedExtension};
+    use x509_parser::oid_registry::OID_PKIX_ACCESS_DESCRIPTOR_CA_ISSUERS;
+    use x509_parser::prelude::{FromDer, X509Certificate};
+    let (_, parsed) = X509Certificate::from_der(cert.as_ref()).ok()?;
+    let url = parsed.extensions().iter().find_map(|ext| match ext.parsed_extension() {
+        ParsedExtension::AuthorityInfoAccess(aia) => aia.accessdescs.iter().find_map(|d| match &d.access_location {
+            GeneralName::URI(u) if d.access_method == OID_PKIX_ACCESS_DESCRIPTOR_CA_ISSUERS && (u.starts_with("http://") || u.starts_with("https://")) => {
+                Some(u.to_string())
+            }
+            _ => None,
+        }),
+        _ => None,
+    })?;
+    // The address comes from a certificate not yet trusted: only ever ask
+    // the open internet, never this device or the home network, and don't
+    // follow redirects anywhere else.
+    if !public_address(&url) {
+        return None;
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .max_redirects(0)
+        .build()
+        .into();
+    let mut response = agent.get(&url).call().ok()?;
+    let bytes = response.body_mut().with_config().limit(64 * 1024).read_to_vec().ok()?;
+    // Usually the certificate's raw bytes; sometimes written out as PEM.
+    let der = match std::str::from_utf8(&bytes).ok().and_then(|text| text.split("-----BEGIN CERTIFICATE-----").nth(1)) {
+        Some(pem) => {
+            use base64::Engine;
+            let body: String = pem.split("-----END CERTIFICATE-----").next()?.chars().filter(|c| !c.is_whitespace()).collect();
+            base64::engine::general_purpose::STANDARD.decode(body).ok()?
+        }
+        None => bytes,
+    };
+    X509Certificate::from_der(&der).ok()?;
+    Some(CertificateDer::from(der))
+}
+
+/// Whether every address a web address's host name leads to is on the open
+/// internet (not this device, the local network or a reserved range).
+fn public_address(url: &str) -> bool {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let Some(rest) = url.split_once("://").map(|(_, r)| r) else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let default = if url.starts_with("https://") { 443 } else { 80 };
+    let target = if authority.starts_with('[') || authority.matches(':').count() == 1 { authority.to_string() } else { format!("{authority}:{default}") };
+    let Ok(found) = target.to_socket_addrs() else { return false };
+    let found: Vec<IpAddr> = found.map(|a| a.ip()).collect();
+    !found.is_empty()
+        && found.iter().all(|ip| match ip {
+            IpAddr::V4(v4) => public_v4(*v4),
+            IpAddr::V6(v6) => {
+                let first = v6.segments()[0];
+                match v6.to_ipv4_mapped() {
+                    Some(v4) => public_v4(v4),
+                    None => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80),
+                }
+            }
+        })
+}
+
+fn public_v4(v4: std::net::Ipv4Addr) -> bool {
+    let [a, b, ..] = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || a == 0
+        || (a == 100 && (64..128).contains(&b))
+        || a >= 240)
 }
 
 impl ServerCertVerifier for CertCheck {
@@ -52,16 +176,25 @@ impl ServerCertVerifier for CertCheck {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> std::result::Result<ServerCertVerified, TlsError> {
-        let remember = |seen: String| *self.seen.lock().unwrap_or_else(|p| p.into_inner()) = Some(seen);
-        // A trusted certificate is pinned: any other is refused, even one a
-        // public authority vouches for.
-        if let Some(trusted) = &self.trusted {
-            let seen = fingerprint(end_entity);
-            let same = *trusted == seen;
-            remember(seen);
-            return if same { Ok(ServerCertVerified::assertion()) } else { Err(TlsError::General("the server's certificate changed".into())) };
+        let put = |slot: &Mutex<Option<String>>, value: String| *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
+        let seen = fingerprint(end_entity);
+        // The certificate the person trusted is accepted as it is.
+        if self.trusted.as_deref() == Some(seen.as_str()) {
+            return Ok(ServerCertVerified::assertion());
         }
-        self.public.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now).inspect_err(|_| remember(fingerprint(end_entity)))
+        match self.vouched_for(end_entity, intermediates, server_name, ocsp_response, now) {
+            Ok(verified) => {
+                // A renewal of a trusted certificate: remember the new one.
+                if self.trusted.is_some() {
+                    put(&self.renewed, seen);
+                }
+                Ok(verified)
+            }
+            Err(e) => {
+                put(&self.seen, seen);
+                Err(e)
+            }
+        }
     }
 
     fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> std::result::Result<HandshakeSignatureValid, TlsError> {
@@ -78,12 +211,12 @@ impl ServerCertVerifier for CertCheck {
 }
 
 /// TLS with the same crypto (ring) the rest of TBV uses.
-fn tls_config(server: &Server, seen: Arc<Mutex<Option<String>>>) -> Result<Arc<ClientConfig>> {
+fn tls_config(server: &Server, seen: Arc<Mutex<Option<String>>>, renewed: Arc<Mutex<Option<String>>>) -> Result<Arc<ClientConfig>> {
     let unsuitable = |e: &dyn std::fmt::Display| Error::Unsuitable(format!("A secure connection couldn't be set up: {e}"));
     let provider = Arc::new(suppaftp::rustls::crypto::ring::default_provider());
     let roots = Arc::new(RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() });
     let public = WebPkiServerVerifier::builder_with_provider(roots, provider.clone()).build().map_err(|e| unsuitable(&e))?;
-    let check = CertCheck { public, trusted: server.host_key.clone(), seen };
+    let check = CertCheck { public, trusted: server.host_key.clone(), seen, renewed };
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|e| unsuitable(&e))?
@@ -126,9 +259,10 @@ impl FtpConnection {
         // Servers behind a router often name their private address for
         // downloads; the one TBV reached them on works instead.
         stream.set_passive_nat_workaround(true);
+        let renewed = Arc::new(Mutex::new(None));
         if server.protocol == Protocol::Ftps {
             let seen = Arc::new(Mutex::new(None));
-            stream = stream.into_secure(RustlsConnector::from(tls_config(server, seen.clone())?), &server.host).map_err(|e| match e {
+            stream = stream.into_secure(RustlsConnector::from(tls_config(server, seen.clone(), renewed.clone())?), &server.host).map_err(|e| match e {
                 FtpError::UnexpectedResponse(_) => Error::Unsuitable(format!(
                     "{} doesn't offer FTPS (FTP with TLS). Choose SFTP if your server has it, or plain FTP.",
                     server.host
@@ -148,7 +282,8 @@ impl FtpConnection {
         })?;
         // Books are binary: text mode would change their bytes.
         stream.transfer_type(FileType::Binary).map_err(explain)?;
-        Ok(Self { stream, server: server.clone() })
+        let renewed = renewed.lock().unwrap_or_else(|p| p.into_inner()).take();
+        Ok(Self { stream, server: server.clone(), renewed })
     }
 }
 
@@ -199,6 +334,10 @@ fn parse_line(line: &str, mlsd: bool) -> Option<RemoteEntry> {
 }
 
 impl Connection for FtpConnection {
+    fn renewed_key(&self) -> Option<String> {
+        self.renewed.clone()
+    }
+
     fn home(&mut self) -> Result<String> {
         let server = &self.server;
         self.stream.pwd().map_err(|e| explain(e, server, ""))
@@ -435,6 +574,111 @@ mod tests {
             Err(other) => panic!("{other:?}"),
             Ok(_) => panic!("connected"),
         }
+    }
+
+    /// A pretend public authority, and certificates it signs for an address.
+    struct Authority {
+        cert: rcgen::Certificate,
+        key: rcgen::KeyPair,
+    }
+
+    impl Authority {
+        fn new() -> Self {
+            let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+            params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+            let key = rcgen::KeyPair::generate().unwrap();
+            Self { cert: params.self_signed(&key).unwrap(), key }
+        }
+
+        fn sign(&self, host: &str) -> CertificateDer<'static> {
+            let key = rcgen::KeyPair::generate().unwrap();
+            rcgen::CertificateParams::new(vec![host.to_string()]).unwrap().signed_by(&key, &self.cert, &self.key).unwrap().der().clone()
+        }
+
+        fn check(&self, trusted: Option<String>) -> CertCheck {
+            let provider = Arc::new(suppaftp::rustls::crypto::ring::default_provider());
+            let mut roots = RootCertStore::empty();
+            roots.add(self.cert.der().clone()).unwrap();
+            let public = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider).build().unwrap();
+            CertCheck { public, trusted, seen: Arc::default(), renewed: Arc::default() }
+        }
+    }
+
+    fn verify(check: &CertCheck, cert: &CertificateDer<'_>, host: &str) -> bool {
+        let name = ServerName::try_from(host.to_string()).unwrap();
+        check.verify_server_cert(cert, &[], &name, &[], UnixTime::now()).is_ok()
+    }
+
+    fn slot(s: &Arc<Mutex<Option<String>>>) -> Option<String> {
+        s.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_renewed_certificate_an_authority_vouches_for_is_accepted_and_remembered() {
+        let authority = Authority::new();
+        let (old, renewed) = (authority.sign("seedbox.test"), authority.sign("seedbox.test"));
+        let check = authority.check(Some(fingerprint(&old)));
+
+        // The trusted certificate still works and nothing changes.
+        assert!(verify(&check, &old, "seedbox.test"));
+        assert_eq!(slot(&check.renewed), None);
+
+        // The renewal is accepted without asking, and its fingerprint kept.
+        assert!(verify(&check, &renewed, "seedbox.test"));
+        assert_eq!(slot(&check.renewed), Some(fingerprint(&renewed)));
+        assert_eq!(slot(&check.seen), None);
+    }
+
+    #[test]
+    fn a_changed_certificate_no_authority_vouches_for_still_stops_tbv() {
+        let authority = Authority::new();
+        let old = authority.sign("seedbox.test");
+
+        // Made for another address.
+        let check = authority.check(Some(fingerprint(&old)));
+        let elsewhere = authority.sign("elsewhere.test");
+        assert!(!verify(&check, &elsewhere, "seedbox.test"));
+        assert_eq!(slot(&check.seen), Some(fingerprint(&elsewhere)));
+        assert_eq!(slot(&check.renewed), None);
+
+        // Made by the server itself.
+        let check = authority.check(Some(fingerprint(&old)));
+        let own = Authority::new().sign("seedbox.test");
+        assert!(!verify(&check, &own, "seedbox.test"));
+        assert_eq!(slot(&check.seen), Some(fingerprint(&own)));
+        assert_eq!(slot(&check.renewed), None);
+
+        // Once the person trusts that one, it's accepted, as before.
+        let check = authority.check(Some(fingerprint(&own)));
+        assert!(verify(&check, &own, "seedbox.test"));
+        assert_eq!(slot(&check.renewed), None);
+    }
+
+    #[test]
+    fn a_server_never_trusted_by_fingerprint_is_not_given_one() {
+        let authority = Authority::new();
+        let check = authority.check(None);
+        assert!(verify(&check, &authority.sign("seedbox.test"), "seedbox.test"));
+        assert_eq!(slot(&check.renewed), None);
+    }
+
+    #[test]
+    fn certificate_addresses_on_this_device_or_network_are_never_asked() {
+        for url in [
+            "http://127.0.0.1:8080/ca.der",
+            "http://localhost/ca.der",
+            "http://192.168.1.1/ca.der",
+            "http://10.0.0.5/ca.der",
+            "http://169.254.169.254/latest",
+            "http://[::1]/ca.der",
+            "http://[fd00::1]/ca.der",
+            "http://user@8.8.8.8/ca.der",
+            "nonsense",
+        ] {
+            assert!(!public_address(url), "{url}");
+        }
+        assert!(public_address("http://8.8.8.8/ca.der"));
+        assert!(public_address("http://[2001:4860:4860::8888]:80/ca.der"));
     }
 
     #[test]

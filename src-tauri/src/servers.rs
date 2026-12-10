@@ -80,6 +80,19 @@ pub fn saved(library: &Mutex<Library>, id: &str) -> tbv_core::Result<Server> {
     library.lock().map_err(|_| Error::Unsuitable("the library is unavailable".into()))?.server(id)
 }
 
+/// Connects to a server. When an FTPS server has renewed its certificate
+/// (and a public authority vouches for the new one), the new fingerprint is
+/// saved in place of the old, quietly.
+pub fn connect(library: &Mutex<Library>, server: &Server) -> tbv_core::Result<Box<dyn Connection>> {
+    let connection = servers::connect(server)?;
+    if let Some(fingerprint) = connection.renewed_key() {
+        if let Ok(library) = library.lock() {
+            let _ = library.trust_server_key(&server.id, &fingerprint);
+        }
+    }
+    Ok(connection)
+}
+
 /// How many files come down at once, from the device setting.
 pub fn connections(library: &Mutex<Library>) -> usize {
     library
@@ -148,7 +161,7 @@ impl ServerImports {
     }
 
     /// A folder on a server, over a connection kept open between folders.
-    pub fn browse(&self, server: &Server, path: Option<String>) -> tbv_core::Result<Listing> {
+    pub fn browse(&self, library: &Mutex<Library>, server: &Server, path: Option<String>) -> tbv_core::Result<Listing> {
         let mut browsing = self.browsing.lock().map_err(|_| Error::Unsuitable("TBV is busy. Try again.".into()))?;
         browsing.retain(|_, (_, used)| used.elapsed() < BROWSE_IDLE);
         let mut kept = browsing.remove(&server.id).map(|(c, _)| c);
@@ -156,7 +169,7 @@ impl ServerImports {
         for attempt in 0..2 {
             let mut connection = match kept.take() {
                 Some(c) => c,
-                None => servers::connect(server)?,
+                None => connect(library, server)?,
             };
             let listed = (|| {
                 let path = match path.as_deref().filter(|p| !p.trim().is_empty()) {
@@ -193,7 +206,7 @@ impl ServerImports {
         let me = self.clone();
         thread::spawn(move || {
             let found = (|| {
-                let mut connection = servers::connect(&server)?;
+                let mut connection = connect(&library, &server)?;
                 let (_, planned) = servers::plan(connection.as_mut(), &chosen, &AtomicBool::new(false))?;
                 if planned.is_empty() {
                     return Err(Error::Unsuitable("There were no books, documents or audiobooks TBV can import in what you chose.".into()));
@@ -337,7 +350,7 @@ impl ServerImports {
             }
             let connection = match open.remove(&server.id) {
                 Some(c) => c,
-                None => match servers::connect(&server) {
+                None => match connect(library, &server) {
                     Ok(c) => c,
                     Err(e) if !last && !matches!(e, Error::NewHostKey(_)) => continue,
                     Err(e) => return Err(problem(e)),

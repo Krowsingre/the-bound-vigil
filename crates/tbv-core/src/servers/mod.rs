@@ -283,6 +283,12 @@ pub trait Connection: Send {
     /// `progress` with each piece's size. `progress` returning false stops
     /// the download. Gives how many bytes were written.
     fn fetch(&mut self, path: &str, from: u64, out: &mut dyn Write, progress: &mut dyn FnMut(u64) -> bool) -> Result<u64>;
+    /// An FTPS server's renewed certificate (one a public authority vouches
+    /// for), when it differs from the trusted one: save it with
+    /// `Library::trust_server_key` so TBV remembers it.
+    fn renewed_key(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Connects and signs in. A server TBV hasn't met before (SFTP, or FTPS
@@ -299,9 +305,13 @@ pub fn connect(server: &Server) -> Result<Box<dyn Connection>> {
 /// What a server looks like from a quick test: where it starts, and how
 /// many things are there.
 pub fn test(server: &Server) -> Result<String> {
-    let mut connection = connect(server)?;
-    let start = start_folder(connection.as_mut(), server)?;
-    let found = list_importable(connection.as_mut(), &start)?;
+    test_on(connect(server)?.as_mut(), server)
+}
+
+/// The same, over a connection already made.
+pub fn test_on(connection: &mut dyn Connection, server: &Server) -> Result<String> {
+    let start = start_folder(connection, server)?;
+    let found = list_importable(connection, &start)?;
     let folders = found.entries.iter().filter(|e| e.is_dir).count();
     let books = found.entries.len() - folders;
     Ok(format!(
