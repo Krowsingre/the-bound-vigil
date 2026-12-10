@@ -1257,7 +1257,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.13", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.14", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1531,10 +1531,41 @@ export function previewApi(): Api {
         "The Return of Sherlock Holmes", "The Valley of Fear", "His Last Bow", "The Case-Book of Sherlock Holmes"];
       return titles.map((title, i) => ({ title, position: i + 1, authors: ["Arthur Conan Doyle"], coverUrl: null, source: "Sample" }));
     },
-    findDuplicates: async () =>
-      duplicateGroups(library())
-        .filter((g) => !dismissed.has(g.key))
-        .map((g) => ({ ...g, books: g.books.map((b, i) => ({ ...b, fileSize: 412_000 + i * 2_300_000, notes: i ? 0 : 3, collections: 0, coverSize: (i ? [300, 450] : [600, 900]) as [number, number] })) })),
+    findDuplicates: async () => {
+      const found = duplicateGroups(library()).map((g) => ({
+        ...g,
+        books: g.books.map((b, i) => ({ ...b, fileSize: 412_000 + i * 2_300_000, notes: i ? 0 : 3, collections: 0, coverSize: (i ? [300, 450] : [600, 900]) as [number, number] })),
+      }));
+      // Sample sets, so the review has a queue to page through: a second copy of some books in
+      // another format, now and then credited differently or a third copy.
+      const others = ["mobi", "pdf", "azw3", "epub"];
+      const samples = library()
+        .filter((b) => !isAudio(b.format) && !isDocument(b.format) && !found.some((g) => g.books.some((x) => x.id === b.id)))
+        .slice(0, 14)
+        .map((b, n) => {
+          const twin = others.find((f) => f !== b.format.toLowerCase())!;
+          const first = { ...b, fileSize: 320_000 + n * 41_000, notes: n % 3 === 0 ? 2 : 0, collections: 0, coverSize: [316, 486] as [number, number], totalProgression: n % 3 === 0 ? 0.42 : b.totalProgression };
+          const second = {
+            ...b,
+            id: `${b.id}~${twin}` as typeof b.id,
+            format: twin,
+            authors: n % 4 === 0 && b.authors.length ? [`${b.authors[0]} & Maxine Paetro`] : b.authors,
+            fileSize: 352_000 + n * 37_000,
+            notes: 0,
+            collections: 0,
+            status: "unread" as typeof b.status,
+            totalProgression: null,
+            rating: null,
+            favorite: false,
+            tags: [],
+            coverSize: (n % 2 === 0 ? [323, 500] : [316, 486]) as [number, number],
+          };
+          const third = n % 5 === 2 ? [{ ...second, id: `${b.id}~pdf` as typeof b.id, format: "pdf", fileSize: 1_840_000, coverSize: null }] : [];
+          const books = [first, second, ...third];
+          return { key: books.map((x) => x.id).sort().join("+"), reason: "Same title and lead author", books };
+        });
+      return [...found, ...samples].filter((g) => !dismissed.has(g.key));
+    },
     dismissDuplicates: async (key) => void dismissed.add(key),
     shareBestCover: async (bookIds) => {
       // Sample covers are drawn, so the first copy's stands in for the largest.

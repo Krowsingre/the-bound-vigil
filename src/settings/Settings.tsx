@@ -7,7 +7,7 @@ import { ProfileSection } from "./ProfileSection";
 import { AccountPage } from "./AccountPage";
 import { BrowserTab } from "./BrowserTab";
 import { AboutTab, AccessibilityTab, PlanTab, AdvancedTab, CollectionsTab, FilesTab, LibraryTab, NotesTab, ReadingTab, ShortcutsTab } from "./OtherTabs";
-import { DeskAppearance, DeskLibrary, DeskManagement, DeskReading } from "./DeskPages";
+import { DeskAppearance, DeskDuplicates, DeskIgnored, DeskLibrary, DeskManagement, DeskReading, DeskWatched } from "./DeskPages";
 import { DeskConnections } from "./DeskConnections";
 import { DeskNexus, DeskWebSecurity } from "./DeskNexus";
 import { DeskActivity, DeskStorage, DeskSync } from "./DeskSync";
@@ -80,7 +80,14 @@ const DESK_GROUPS: DeskPage[][] = [
   ],
   [{ tab: "accessibility", label: "Accessibility", icon: "accessibility", holds: ["accessibility", "shortcuts"] }],
 ];
-const DESK_PAGES = DESK_GROUPS.flat();
+/**
+ * Management's own pages, under it in the list as Activity's are under Activity
+ * (embre, 10 December): Duplicates, Watched and Ignored.
+ */
+const MANAGEMENT_OPEN_KEY = "tbv.attune.managementOpen";
+const MANAGEMENT_PARTS: DeskPage[] = [own("duplicates"), own("watching"), own("ignored")];
+const MANAGEMENT_TABS = new Set<SettingsTab>(MANAGEMENT_PARTS.map((p) => p.tab));
+const DESK_PAGES = [...DESK_GROUPS.flat(), ...MANAGEMENT_PARTS];
 /** Activity's pages on a computer, in embre's order (1 December). */
 const ACTIVITY_OPEN_KEY = "tbv.attune.activityOpen";
 
@@ -129,7 +136,7 @@ export function deskPageOf(tab: SettingsTab, section?: string): DeskPage {
 }
 
 /** The computer pages built to the Attunement framework: no page title, sections that fold. */
-const ATTUNE_PAGES = new Set<SettingsTab>(["account", "appearance", "reading", "collections", "library", "ereaders", "browser", "security", "sync", "storage", "activity", "accessibility", "about"]);
+const ATTUNE_PAGES = new Set<SettingsTab>(["duplicates", "watching", "ignored", "account", "appearance", "reading", "collections", "library", "ereaders", "browser", "security", "sync", "storage", "activity", "accessibility", "about"]);
 
 /** Settings: its own menu of pages on the left, the chosen page on the right.
  * A phone opens on a landing page of cards instead; a computer opens on Appearance. */
@@ -223,6 +230,21 @@ export function Settings({
       }
       return !open;
     });
+  const [managementOpen, setManagementOpen] = useState(() => {
+    try {
+      return localStorage.getItem(MANAGEMENT_OPEN_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  });
+  const showManagement = (open: boolean) => {
+    setManagementOpen(open);
+    try {
+      localStorage.setItem(MANAGEMENT_OPEN_KEY, open ? "1" : "0");
+    } catch {
+      /* it just won't be remembered */
+    }
+  };
   // A page within a phone's page, like a friend on Account.
   const [sub, setSub] = useState<PhoneSub | null>(null);
   useEffect(() => setSub(null), [tab]);
@@ -272,7 +294,13 @@ export function Settings({
       case "collections":
         return <DeskLibrary />;
       case "library":
-        return <DeskManagement />;
+        return <DeskManagement onPart={phone ? onTab : undefined} />;
+      case "duplicates":
+        return <DeskDuplicates onDone={() => onTab("library")} />;
+      case "watching":
+        return <DeskWatched />;
+      case "ignored":
+        return <DeskIgnored />;
       case "ereaders":
         return <DeskConnections />;
       case "browser":
@@ -391,9 +419,9 @@ export function Settings({
               {sub.back}
             </button>
           ) : tab ? (
-            <button type="button" className="at-ios-back" onClick={() => onTab(tab === "plan" ? "about" : null)}>
+            <button type="button" className="at-ios-back" onClick={() => onTab(tab === "plan" ? "about" : MANAGEMENT_TABS.has(tab) ? "library" : null)}>
               <Icon name="chevronLeft" size={20} />
-              {tab === "plan" ? "About" : "Attunement"}
+              {tab === "plan" ? "About" : MANAGEMENT_TABS.has(tab) ? "Management" : "Attunement"}
             </button>
           ) : (
             <span />
@@ -469,15 +497,45 @@ export function Settings({
                 <li key={t.tab}>
                   <button
                     type="button"
-                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab && !(desk && t.tab === "activity" && activityOpen) ? " is-active" : ""}${desk && t.tab === "activity" ? " settings-menu-parent" : ""}`}
+                    className={`settings-menu-item${(deskPage?.tab ?? tab) === t.tab && !(desk && t.tab === "activity" && activityOpen) ? " is-active" : ""}${desk && (t.tab === "activity" || t.tab === "library") ? " settings-menu-parent" : ""}`}
                     aria-current={(deskPage?.tab ?? tab) === t.tab ? "page" : undefined}
-                    aria-expanded={desk && t.tab === "activity" ? activityOpen : undefined}
-                    onClick={() => (desk && t.tab === "activity" ? toggleActivity() : onTab(t.tab))}
+                    aria-expanded={desk && t.tab === "activity" ? activityOpen : desk && t.tab === "library" ? managementOpen : undefined}
+                    onClick={() => {
+                      if (desk && t.tab === "activity") return toggleActivity();
+                      // Management opens its page, and a second click folds its own pages away.
+                      if (desk && t.tab === "library") {
+                        if ((deskPage?.tab ?? tab) === "library") return showManagement(!managementOpen);
+                        showManagement(true);
+                      }
+                      onTab(t.tab);
+                    }}
                   >
                     <Icon name={t.icon} size={20} />
                     {t.label}
                     {desk && t.tab === "activity" && <Icon name={activityOpen ? "chevronUp" : "chevronDown"} size={15} className="settings-menu-chevron" />}
+                    {desk && t.tab === "library" && <Icon name={managementOpen ? "chevronUp" : "chevronDown"} size={15} className="settings-menu-chevron" />}
                   </button>
+                  {/* Management's own pages, the same way (embre, 10 December). */}
+                  {desk && t.tab === "library" && (managementOpen || MANAGEMENT_TABS.has(deskPage?.tab ?? "library")) && (
+                    <ul className="settings-submenu">
+                      {MANAGEMENT_PARTS.map((p) => {
+                        const on = (deskPage?.tab ?? tab) === p.tab;
+                        return (
+                          <li key={p.tab}>
+                            <button
+                              type="button"
+                              className={`settings-menu-item settings-submenu-item${on ? " is-active" : ""}`}
+                              aria-current={on ? "page" : undefined}
+                              onClick={() => onTab(p.tab)}
+                            >
+                              <Icon name={p.icon} size={18} />
+                              {p.label}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                   {/* Activity's own pages, under it like Discover's in the sidebar (embre, 1 December). */}
                   {desk && t.tab === "activity" && activityOpen && (
                     <ul className="settings-submenu">
