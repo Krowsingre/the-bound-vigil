@@ -967,6 +967,12 @@ export interface SeriesMatch {
   forKey?: string | null;
 }
 
+/** One series' books in the library that may belong to it, for approving them all in one place. */
+export interface SeriesSuggestion {
+  series: string;
+  matches: SeriesMatch[];
+}
+
 export interface SeriesReview {
   name: string;
   /** When the list was last looked up online. Null: never. */

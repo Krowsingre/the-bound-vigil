@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { MissingBook, SeriesReview } from "../api/types";
-import { checkDue, checkEveryDays, ignoreSeriesNews, newlyListed, newsAgainst, newsId, recoveredSeriesArt, seriesNews, settleImportedSeriesNews, type SeriesNews } from "./seriesCheck";
+import { SERIES_MATCHES_FOUND, canCheckSeries, lookForSeriesMatches, matchCount, seriesMatches, checkDue, checkEveryDays, ignoreSeriesNews, newlyListed, newsAgainst, newsId, recoveredSeriesArt, seriesNews, settleImportedSeriesNews, type SeriesNews } from "./seriesCheck";
 
 const DAY = 24 * 60 * 60_000;
 const book = (key: string, hidden = false): MissingBook => ({ key, title: key, position: Number(key), authors: [], coverUrl: null, source: "audible", hidden, read: false });
@@ -69,6 +69,30 @@ describe("rechecking cached missing books as imports commit", () => {
       api.matchImportedSeriesListings = prior;
       localStorage.removeItem("tbv.series.news");
       localStorage.removeItem("tbv.series.recoveredArt");
+    }
+  });
+
+  it("offers every series' books to approve once, and tells only of ones not offered before", async () => {
+    if (!canCheckSeries) return;
+    const prior = api.seriesSuggestions;
+    const match = (id: string) => ({ book: { id, title: id } as never, position: 3, reason: "The same title", forKey: "3" });
+    api.seriesSuggestions = vi.fn(async () => [
+      { series: "Discworld", matches: [match("a"), match("b")] },
+      { series: "Witches", matches: [match("a")] },
+    ]);
+    const told: number[] = [];
+    const tell = (e: Event) => told.push((e as CustomEvent<number>).detail);
+    window.addEventListener(SERIES_MATCHES_FOUND, tell);
+    try {
+      expect(await lookForSeriesMatches()).toBe(2);
+      expect(matchCount(seriesMatches())).toBe(2);
+      // Looked again: nothing new, so nothing said.
+      expect(await lookForSeriesMatches()).toBe(0);
+      // Asked for on the page: shown there, never announced.
+      expect(told).toEqual([2]);
+    } finally {
+      window.removeEventListener(SERIES_MATCHES_FOUND, tell);
+      api.seriesSuggestions = prior;
     }
   });
 });

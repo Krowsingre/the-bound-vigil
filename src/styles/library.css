@@ -1322,6 +1322,49 @@ button.tag-chip-add:hover {
   align-self: center;
 }
 
+/* Might be in your series, on Missing from your library: every series' books to approve. */
+.series-matches-all .section-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.series-matches-all .section-head h2 {
+  margin: 0;
+}
+
+.series-matches-all .section-head .series-sub-actions {
+  margin-left: auto;
+  align-self: center;
+}
+
+.series-matches-all .series-matches {
+  margin-top: 14px;
+}
+
+.series-matches-empty {
+  margin: 8px 0 0;
+}
+
+.series-matches-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.series-matches-name:hover {
+  text-decoration: underline;
+}
+
+.book-series-matches .series-matches + .series-matches {
+  margin-top: 12px;
+}
+
 .series-news-shelf {
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   margin-top: 10px;
