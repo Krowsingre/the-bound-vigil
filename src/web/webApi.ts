@@ -1476,6 +1476,9 @@ export async function webApi(): Promise<Api> {
     chooseBookCover: async () => {},
     renameBookCover: async () => {},
     removeBookCover: async () => {},
+    keepCoverFrom: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
     setOmnibusPartDone: async () => {
       throw new Error(DESKTOP_ONLY);
     },

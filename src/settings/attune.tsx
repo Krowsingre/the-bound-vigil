@@ -65,6 +65,20 @@ export function AtPage({ className = "", children }: { className?: string; child
   );
 }
 
+/**
+ * A page's own title with its tools on the right (embre's Duplicates, Watched and Ignored
+ * pictures, 10 December). A phone already names the page in its top bar, so only the tools show.
+ */
+export function AtPageHead({ title, children }: { title: string; children?: React.ReactNode }) {
+  if (usePhone()) return children ? <div className="at-page-head is-phone">{children}</div> : null;
+  return (
+    <header className="at-page-head">
+      <h1>{title}</h1>
+      {children && <div className="at-page-head-tools">{children}</div>}
+    </header>
+  );
+}
+
 /** Two short sections side by side, the same height, one above the other when narrow. */
 export function AtPair({ children }: { children: React.ReactNode }) {
   if (usePhone()) return <>{children}</>;

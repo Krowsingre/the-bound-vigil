@@ -31,7 +31,8 @@ import {
   type WatchedSeries,
   type WatchedTitle,
 } from "../library/watchList";
-import { AtRow, AtRows, AtSection, usePhone } from "./attune";
+import { SearchBox } from "../components/SearchBox";
+import { AtPageHead, AtRow, AtRows, AtSection, usePhone } from "./attune";
 
 /** An author's (or series') line: when it was last looked up and how many books are coming. */
 export function authorLine(a: WatchedAuthor | WatchedSeries, list: Watched[]): string {
@@ -487,5 +488,181 @@ export function Watching() {
       </AtRows>
       {edit}
     </AtSection>
+  );
+}
+
+type WatchTab = "author" | "book" | "series";
+const TAB_NAMES: Record<WatchTab, string> = { author: "Authors", book: "Books", series: "Series" };
+const ADD_NAMES: Record<WatchTab, string> = { author: "Watch author", book: "Watch book", series: "Watch series" };
+const EMPTY: Record<WatchTab, string> = {
+  author: "No authors yet. You can also watch one from a book's menu, under Watch.",
+  book: "No books yet. You can also watch one from its series' missing books.",
+  series: "No series yet. You can also watch one from a book's menu, under Watch.",
+};
+
+/** An author's or series' release status: how many books are coming, or why none are listed. */
+function releaseStatus(a: WatchedAuthor | WatchedSeries, books: WatchedTitle[]): { coming: number; text: string } {
+  const coming = books.filter((b) => !b.released).length;
+  if (a.failed) return { coming: 0, text: "Couldn't check" };
+  if (!a.primed) return { coming: 0, text: "Not checked yet" };
+  return { coming, text: coming ? `${coming} coming` : "No date found" };
+}
+
+const checkedWhen = (w: { checkedAt?: string | null; failed?: boolean }) => (w.checkedAt ? relativeTime(w.checkedAt) : "Not yet");
+
+/** An author or series as a table row; its coming books open under it. */
+function WatchedNameRow({ item, books, onEdit }: { item: WatchedAuthor | WatchedSeries; books: WatchedTitle[]; onEdit: (item: Watched) => void }) {
+  const [open, setOpen] = useState(false);
+  const status = releaseStatus(item, books);
+  return (
+    <li className="wt-item">
+      <div className="wt-row">
+        <span className="wt-name">
+          <span className="watch-initial" aria-hidden>
+            {item.name.trim().charAt(0).toUpperCase()}
+          </span>
+          <span className="wt-title">{item.name}</span>
+          {item.kind === "series" && item.author && <span className="wt-sub">{item.author}</span>}
+        </span>
+        <span className="wt-status">
+          {/* Books found earlier stay reachable even when the latest check failed. */}
+          {books.length > 0 ? (
+            <button type="button" className="wt-chip" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {status.text} <Icon name={open ? "chevronUp" : "chevronDown"} size={12} />
+            </button>
+          ) : (
+            status.text
+          )}
+        </span>
+        <span className="wt-when">{item.failed ? "Couldn't check" : checkedWhen(item)}</span>
+        <Menu trigger={<Icon name="more" size={18} />} label={`${item.name}: more`} items={watchedMenu(item, () => onEdit(item))} />
+      </div>
+      {open && (
+        <ul className="watch-rows is-nested wt-nested">
+          {books.map((b) => (
+            <WatchedBookRow key={b.key} book={b} followed onEdit={onEdit} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/** A watched book as a table row. */
+function WatchedTitleRow({ book, onEdit }: { book: WatchedTitle; onEdit: (item: Watched) => void }) {
+  const place = seriesPlace(book);
+  return (
+    <li className="wt-item">
+      <div className="wt-row">
+        <span className="wt-name">
+          <WatchCover url={book.coverUrl} />
+          <span className="wt-text">
+            <span className="wt-title">{book.title}</span>
+            <span className="wt-sub">{[book.author, place].filter(Boolean).join(" · ")}</span>
+          </span>
+        </span>
+        <span className="wt-status">{watchStatus(book)}</span>
+        <span className="wt-when">{book.failed ? "Couldn't check" : checkedWhen(book)}</span>
+        <Menu trigger={<Icon name="more" size={18} />} label={`${book.title}: more`} items={watchedBookMenu(book, false, () => onEdit(book))} />
+      </div>
+    </li>
+  );
+}
+
+/**
+ * Management › Watched on a computer (embre's picture, 10 December): a search beside the
+ * page title, then one card with Authors | Books | Series, each a table with its release
+ * status and when it was last checked, and Recently out and Ignored release results below.
+ */
+export function WatchedPage() {
+  const phone = usePhone();
+  const { list, ignored, recentDays } = useWatch();
+  const s = useWatchSuggestions();
+  const [tab, setTab] = useState<WatchTab>("author");
+  const [adding, setAdding] = useHeldDraft<WatchTab | null>("watch.adding", null);
+  const [editing, setEditing] = useState<Watched | null>(null);
+  const [query, setQuery] = useState("");
+  const [showIgnored, setShowIgnored] = useState(false);
+  if (phone) return <Watching />;
+  if (!canWatch()) return null;
+  const term = query.trim().toLowerCase();
+  const has = (...texts: (string | null | undefined)[]) => !term || texts.some((t) => t?.toLowerCase().includes(term));
+  const authors = list.flatMap((w) => (w.kind === "author" ? [w] : []));
+  const books = list.flatMap((w) => (w.kind === "book" && !w.auto ? [w] : []));
+  const series = list.flatMap((w) => (w.kind === "series" ? [w] : []));
+  const followedFor = (name: string) => list.flatMap((w) => (w.kind === "book" && w.auto && w.series?.toLowerCase() === name.toLowerCase() ? [w] : []));
+  const followedBy = (name: string) => list.flatMap((w) => (w.kind === "book" && w.auto && !w.series && w.author.toLowerCase() === name.toLowerCase() ? [w] : []));
+  const counts: Record<WatchTab, number> = { author: authors.length, book: books.length, series: series.length };
+  const rows =
+    tab === "author"
+      ? authors.filter((a) => has(a.name)).map((a) => <WatchedNameRow key={a.name} item={a} books={followedBy(a.name)} onEdit={setEditing} />)
+      : tab === "series"
+        ? series.filter((w) => has(w.name, w.author)).map((w) => <WatchedNameRow key={w.name} item={w} books={followedFor(w.name)} onEdit={setEditing} />)
+        : books.filter((b) => has(b.title, b.author, b.inSeries)).map((b) => <WatchedTitleRow key={b.key} book={b} onEdit={setEditing} />);
+  return (
+    <>
+      <AtPageHead title="Watched">
+        <span className="dup-search at-page-search">
+          <Icon name="search" size={14} />
+          <SearchBox className="input" value={query} onValue={setQuery} placeholder="Find in Watched…" aria-label="Find in Watched" />
+        </span>
+      </AtPageHead>
+      <section className="wt-card" id="watching">
+        <header className="wt-bar">
+          <div className="wt-tabs" role="tablist" aria-label="Watched">
+            {(Object.keys(TAB_NAMES) as WatchTab[]).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={`wt-tab${tab === t ? " is-on" : ""}`} onClick={() => setTab(t)}>
+                {TAB_NAMES[t]}
+                {tab === t && <span className="wt-count">{counts[t]}</span>}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="btn btn-primary wt-add-btn" onClick={() => setAdding(adding === tab ? null : tab)}>
+            <Icon name="plus" size={14} /> {ADD_NAMES[tab]}
+          </button>
+        </header>
+        {adding === tab && (
+          <div className="wt-adding">
+            <AddForm kind={tab} phone={false} s={s} onDone={() => setAdding(null)} />
+          </div>
+        )}
+        <div className="wt-head" aria-hidden>
+          <span>{tab === "author" ? "Author" : tab === "book" ? "Book" : "Series"}</span>
+          <span>Release status</span>
+          <span>Last checked</span>
+          <span />
+        </div>
+        {rows.length ? <ul className="wt-rows">{rows}</ul> : <p className="wt-empty muted">{term ? "Nothing matches." : EMPTY[tab]}</p>}
+        <footer className="wt-foot">
+          <span className="wt-recent" title={RECENT_HINT}>
+            <strong>Recently out</strong>
+            <RecentDays days={recentDays} />
+            <span className="muted">back for newly watched authors and series</span>
+          </span>
+          {ignored.length > 0 && (
+            <button type="button" className="wt-link" onClick={() => setShowIgnored(true)}>
+              Ignored release results <Icon name="chevronRight" size={12} />
+            </button>
+          )}
+        </footer>
+      </section>
+      {showIgnored && (
+        <Dialog className="dialog watch-ignored-dialog" aria-label="Ignored release results" onClose={() => setShowIgnored(false)}>
+          <h2>Ignored release results</h2>
+          <p className="muted dialog-lede">Taken off for good. They won't show again unless you show them again here.</p>
+          <ul className="watch-rows">
+            {ignored.map((b) => (
+              <IgnoredRow key={b.key} book={b} />
+            ))}
+          </ul>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setShowIgnored(false)}>
+              Close
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {editing && <EditWatched key={editing.kind === "book" ? editing.key : `${editing.kind}:${editing.name}`} item={editing} onClose={() => setEditing(null)} />}
+    </>
   );
 }
