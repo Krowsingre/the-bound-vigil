@@ -1,0 +1,111 @@
+.book-desktop-menu {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(300px, calc(100vw - 16px));
+  min-width: 0;
+  max-height: calc(100dvh - 16px);
+  padding: 6px;
+  overflow: hidden;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.book-desktop-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0 2px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.book-desktop-tabs > button {
+  padding: 9px 2px 8px;
+  text-align: center;
+  color: var(--text-muted);
+  border-bottom: 2px solid transparent;
+}
+
+.book-desktop-tabs > button[aria-selected="true"] {
+  color: var(--text);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.book-desktop-tabs > button:hover {
+  background: var(--surface-sunk);
+}
+
+.book-desktop-tabs > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.book-desktop-actions {
+  flex: 0 1 204px;
+  min-height: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.book-desktop-footer {
+  flex: none;
+  padding-top: 4px;
+  margin-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.book-desktop-menu .book-desktop-list.menu {
+  position: static;
+  inset: auto;
+  width: 100%;
+  min-width: 0;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.book-desktop-list .menu-item {
+  gap: 10px;
+  height: auto;
+  min-height: 34px;
+  padding: 5px 9px;
+}
+
+.book-desktop-list .menu-item svg {
+  flex: none;
+}
+
+.book-desktop-list .menu-label,
+.book-desktop-list .menu-hint {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Use the app's chosen typeface and keep the cloud note under the action. */
+.book-desktop-menu .book-desktop-tabs > button,
+.book-desktop-menu .book-desktop-list .menu-item {
+  font-size: 16px;
+  line-height: 1.12;
+}
+
+.book-desktop-footer .menu-item.has-description .menu-label {
+  font: inherit;
+}
+
+.book-desktop-footer .menu-description {
+  font: 11px/1.2 system-ui, sans-serif;
+}
+
+.book-desktop-footer .menu-item.has-description > svg {
+  width: 16px;
+  height: 16px;
+}

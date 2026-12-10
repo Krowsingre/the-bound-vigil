@@ -11,7 +11,8 @@ const content = (): BookMenuContent => {
   const read = { label: "Read", onSelect: vi.fn() };
   const mark = { label: "Mark as", submenu: [{ label: "Finished", onSelect: vi.fn() }] };
   return {
-    title: "Sample Book", mobileBook: [read], mobileLibrary: [mark],
+    title: "Sample Book", book: [read], library: [mark], mobileBook: [read], mobileLibrary: [mark],
+    desktopFooter: [{ label: "Remove download", disabled: true }, { label: "Delete…", danger: true }],
     file: [], footer: [{ label: "Remove download", disabled: true }, { label: "Delete…", danger: true }],
   };
 };
@@ -33,14 +34,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("a touch-capable native desktop keeps the old popup, then Escape closes it and returns focus", () => {
+test("a touch-capable native desktop gets the approved two-tab popup, then Escape closes it and returns focus", () => {
   const { cover } = setup(true, true);
   expect(compactBookMenu()).toBe(false);
   fireEvent.contextMenu(cover);
-  expect(screen.getByRole("menu")).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
+  expect(screen.getByRole("tablist")).toBeVisible();
   expect(screen.getByRole("menuitem", { name: "Remove download" })).toBeDisabled();
+  const footer = screen.getByRole("menu", { name: "File actions" });
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
+  expect(screen.getByRole("menu", { name: "File actions" })).toBe(footer);
+  expect(within(footer).getByRole("menuitem", { name: "Delete…" })).toBeVisible();
   fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
   expect(screen.getByRole("menuitem", { name: "Finished" })).toBeInTheDocument();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
