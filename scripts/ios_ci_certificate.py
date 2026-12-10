@@ -82,17 +82,30 @@ def call(method: str, path: str, body=None):
         raise AppleError(error.code, f"App Store Connect said {error.code} to {method} {path}: {error.read().decode(errors='replace')}")
 
 
+WAIT_FOR_SLOT = 45 * 60
+
+
 def create(out_dir: str) -> None:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     key, csr = out / "key.pem", out / "request.csr"
     subprocess.run([OPENSSL, "genrsa", "-out", str(key), "2048"], check=True, capture_output=True)
     subprocess.run([OPENSSL, "req", "-new", "-key", str(key), "-subj", "/CN=The Bound Vigil build", "-out", str(csr)], check=True)
-    made = call(
-        "POST",
-        "/certificates",
-        {"data": {"type": "certificates", "attributes": {"certificateType": "DEVELOPMENT", "csrContent": csr.read_text()}}},
-    )["data"]
+    body = {"data": {"type": "certificates", "attributes": {"certificateType": "DEVELOPMENT", "csrContent": csr.read_text()}}}
+    # Apple allows only so many Development certificates at once. When
+    # another build (main and a pull request, or the iPhone and Mac builds)
+    # holds them, wait for it to finish and revoke its certificate.
+    deadline = time.time() + WAIT_FOR_SLOT
+    while True:
+        try:
+            made = call("POST", "/certificates", body)["data"]
+            break
+        except AppleError as error:
+            busy = error.status == 409 and "already have a current" in error.message
+            if not busy or time.time() > deadline:
+                raise
+            print("Another build holds the Development certificate; trying again in a minute.", file=sys.stderr)
+            time.sleep(60)
     (out / "certificate.cer").write_bytes(base64.b64decode(made["attributes"]["certificateContent"]))
     print(made["id"])
 
@@ -133,13 +146,13 @@ def sweep() -> None:
         attributes = certificate.get("attributes") or {}
         names = f"{attributes.get('name') or ''} {attributes.get('displayName') or ''}"
         expires = attributes.get("expirationDate")
-        if "Created via API" not in names or not expires:
-            continue
         try:
             made = datetime.datetime.fromisoformat(expires.replace("Z", "+00:00")) - LIFETIME
-        except ValueError:
-            continue
-        if now - made < STALE_AFTER:
+        except (AttributeError, ValueError):
+            made = None
+        age = f"{(now - made).total_seconds() / 3600:.1f} h old" if made else "age unknown"
+        print(f"Found {names.strip() or 'an unnamed certificate'} ({age})", file=sys.stderr)
+        if "Created via API" not in names or made is None or now - made < STALE_AFTER:
             continue
         revoke(certificate["id"])
         left += 1
