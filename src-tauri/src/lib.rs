@@ -2174,7 +2174,8 @@ where
 /// Connects to a saved server and says what's there.
 #[tauri::command]
 async fn test_server(state: State<'_, AppLibrary>, id: String) -> CommandResult<String> {
-    on_server(state, id, tbv_core::servers::test).await
+    let library = state.0.clone();
+    on_server(state, id, move |server| tbv_core::servers::test_on(servers::connect(&library, server)?.as_mut(), server)).await
 }
 
 /// A folder on a server: its folders and the files TBV can import. No path
@@ -2187,7 +2188,8 @@ async fn browse_server(
     path: Option<String>,
 ) -> CommandResult<tbv_core::servers::Listing> {
     let queue = queue.inner().clone();
-    on_server(state, id, move |server| queue.browse(server, path)).await
+    let library = state.0.clone();
+    on_server(state, id, move |server| queue.browse(&library, server, path)).await
 }
 
 /// Lists every file in what was ticked and starts bringing them down; each
