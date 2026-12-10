@@ -8,7 +8,7 @@ import { EmptyNote } from "./Section";
 import "../styles/sanctum-discover.css";
 
 /** The Sanctum row's name, kept apart from Discover in the sidebar (embre, 10 December). */
-export const SANCTUM_DISCOVER_NAME = "Discover";
+export const SANCTUM_DISCOVER_NAME = "Bookshelf";
 
 const TABS = [["random", "Random"], ["suggested", "Suggested Reading"], ["coming", "Coming Soon"]] as const;
 type Tab = typeof TABS[number][0];
