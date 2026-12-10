@@ -71,9 +71,20 @@ impl SeriesEntry {
         }
     }
 
-    /// Whether a list of keys (hidden, read, removed) holds this book.
-    fn marked_in(&self, keys: &[String]) -> bool {
-        keys.iter().any(|k| *k == self.key()) || (self.position.is_none() && keys.iter().any(|k| *k == self.legacy_key()))
+    /// Its key in its list: when sources keep two different books at one
+    /// number, each gets its number and title, so saying one isn't in the
+    /// series (or hiding it) leaves the other alone.
+    pub fn key_among(&self, books: &[SeriesEntry]) -> String {
+        match self.position {
+            Some(p) if books.iter().filter(|b| b.position == Some(p)).count() > 1 => format!("{}:t:{}", number_text(p), whole_title_key(&self.title)),
+            _ => self.key(),
+        }
+    }
+
+    /// Whether a list of keys (hidden, read, removed) holds this book, in its list.
+    pub(crate) fn marked_in(&self, keys: &[String], books: &[SeriesEntry]) -> bool {
+        let own = self.key_among(books);
+        keys.iter().any(|k| *k == own || *k == self.legacy_key())
     }
 }
 
@@ -806,7 +817,7 @@ fn toggle(list: &mut Vec<String>, key: &str, on: bool) {
 /// key an older TBV kept for it (its title before the subtitle).
 fn toggle_entry(books: &[SeriesEntry], list: &mut Vec<String>, key: &str, on: bool) {
     if !on {
-        for entry in books.iter().filter(|b| b.key() == key && b.position.is_none()) {
+        for entry in books.iter().filter(|b| b.key_among(books) == key) {
             let legacy = entry.legacy_key();
             list.retain(|k| *k != legacy);
         }
@@ -924,7 +935,7 @@ impl Library {
         let entry = SeriesEntry { title: title.to_string(), position, authors, cover_url: None, source: BY_HAND.into(), published: None, links: Vec::new() };
         // Takes the place of a listed book with the same number.
         let key = entry.key();
-        saved.books.retain(|b| b.key() != key);
+        saved.books.retain(|b| b.key() != key && !(entry.position.is_some() && b.position == entry.position));
         saved.books.push(entry);
         saved.books = merge(vec![std::mem::take(&mut saved.books)]);
         self.save_series(&saved)?;
@@ -934,7 +945,12 @@ impl Library {
     /// Takes a book added by hand off the series' list.
     pub fn remove_series_book(&self, name: &str, key: &str) -> Result<SeriesReview> {
         let mut saved = self.saved_series(name)?.ok_or_else(|| Error::Unsuitable(format!("TBV hasn't looked up {name} yet")))?;
-        saved.books.retain(|b| !(b.source == BY_HAND && b.key() == key));
+        let keys: Vec<String> = saved.books.iter().map(|b| b.key_among(&saved.books)).collect();
+        let mut at = 0;
+        saved.books.retain(|b| {
+            at += 1;
+            !(b.source == BY_HAND && keys[at - 1] == key)
+        });
         self.save_series(&saved)?;
         self.series_review(name)
     }
@@ -1207,7 +1223,7 @@ impl Library {
         for label in labels_of(&book) {
             let Some(saved) = self.saved_series(&label)? else { continue };
             let number = places_in(&book, &label).iter().find_map(|p| p.number);
-            let entries: Vec<&SeriesEntry> = saved.books.iter().filter(|e| !e.marked_in(&saved.removed)).collect();
+            let entries: Vec<&SeriesEntry> = saved.books.iter().filter(|e| !e.marked_in(&saved.removed, &saved.books)).collect();
             let by_title = entries
                 .iter()
                 .filter_map(|e| title_fit(&book.title, &e.title, e.position).filter(|f| *f >= TitleFit::Shorter).map(|f| (f, *e)))
@@ -1232,7 +1248,8 @@ impl Library {
             let (id, books, removed) = row?;
             let books: Vec<SeriesEntry> = serde_json::from_str(&books).unwrap_or_default();
             let removed: Vec<String> = serde_json::from_str(&removed).unwrap_or_default();
-            lists.insert(id, books.into_iter().filter(|b| !b.marked_in(&removed)).collect());
+            let kept = books.iter().filter(|b| !b.marked_in(&removed, &books)).cloned().collect();
+            lists.insert(id, kept);
         }
         Ok(lists)
     }
@@ -1506,17 +1523,17 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
             }
             continue;
         }
-        let key = entry.key();
-        let hidden = entry.marked_in(&saved.hidden);
-        let read = entry.marked_in(&saved.read);
-        let removed = entry.marked_in(&saved.removed);
+        let key = entry.key_among(&saved.books);
+        let hidden = entry.marked_in(&saved.hidden, &saved.books);
+        let read = entry.marked_in(&saved.read, &saved.books);
+        let removed = entry.marked_in(&saved.removed, &saved.books);
         if !removed {
             // The same work already in the library may have no series
             // metadata yet. Represent its ownership, not a metadata edit.
             let found: Vec<_> = outside.iter().filter(|b| !denied.contains(b.id.as_str()) &&
                 !used.contains(b.id.as_str()) && !offered.contains(b.id.as_str()) && !place_conflicts(b, &id, entry.position) &&
                 !looks_like_omnibus(&b.title) && same_work(&entry.title, &entry.authors, b) &&
-                saved.books.iter().filter(|e| !e.marked_in(&saved.removed) && same_work(&e.title, &e.authors, b)).take(2).count() == 1).collect();
+                saved.books.iter().filter(|e| !e.marked_in(&saved.removed, &saved.books) && same_work(&e.title, &e.authors, b)).take(2).count() == 1).collect();
             if !found.is_empty() {
                 for book in found {
                     used.insert(book.id.as_str());
@@ -1560,7 +1577,7 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
     SeriesReview {
         name: saved.name.clone(),
         checked_at: saved.checked_at.clone(),
-        listed: saved.books.iter().filter(|b| !b.marked_in(&saved.removed)).count(),
+        listed: saved.books.iter().filter(|b| !b.marked_in(&saved.removed, &saved.books)).count(),
         owned: owned_books.len(),
         missing,
         matches,
@@ -2088,5 +2105,18 @@ mod tests {
         assert_eq!(found[0].series, "Villain for Hire");
         assert_eq!(found[0].entry.position, Some(6.0));
         assert!(library.series_listings_of("no such book").unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_books_at_one_number_are_dismissed_apart() {
+        let (_dir, library) = open_temp_library();
+        library.save_series_found("Green Bone", vec![by("Jade War", Some(2.0), "Fonda Lee"), by("Blade War", Some(2.0), "Someone Else")]).unwrap();
+        let review = library.series_review("Green Bone").unwrap();
+        assert_eq!(review.missing.len(), 2);
+        assert_ne!(review.missing[0].key, review.missing[1].key);
+        let blade = review.missing.iter().find(|m| m.entry.title == "Blade War").unwrap().key.clone();
+        let review = library.remove_listed_series_book("Green Bone", &blade, true).unwrap();
+        let shown: Vec<_> = review.missing.iter().filter(|m| !m.removed).map(|m| m.entry.title.as_str()).collect();
+        assert_eq!(shown, ["Jade War"]);
     }
 }
