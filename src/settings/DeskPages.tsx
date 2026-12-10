@@ -12,7 +12,7 @@ import { Icon, type IconName } from "../components/Icon";
 import type { AuthorStyle } from "../lib/authorNames";
 import { relativeTime } from "../lib/format";
 import { canCheckSeries, checkAllSeries, useSeriesNews } from "../library/seriesCheck";
-import { Watching } from "./Watching";
+import { WatchedPage } from "./Watching";
 import { PAGE_THEME_OPTIONS, widthShown } from "../reader/ReaderPopovers";
 import { FADE_RANGE, fadeShown, FONTS, LINE_HEIGHT_RANGE, PAGE_COLORS, resolveTheme, SIZE_RANGE, WIDTH_RANGE, type ReadingTheme, type TextSpread } from "../reader/settings";
 import { AppearanceTab, useReaderSettings } from "./AppearanceTab";
@@ -21,7 +21,7 @@ import { AtChoice, AtMore, AtPage, AtPair, AtRow, AtRows, AtSection, AtSlider, A
 import { useShortcuts } from "../lib/shortcuts";
 import { thisDevice } from "./thisDevice";
 import { formatBytes, Select } from "./controls";
-import { BlockedAuthorsSection } from "./BlockedAuthors";
+import { IgnoredPage } from "./BlockedAuthors";
 import { BookFilesList, BookFormatsList, DeletedBooksList, DeskReadAlong, ShowButton, TagChips, useLibraryInfo } from "./OtherTabs";
 import { DuplicateReview } from "./DuplicatesDialog";
 import { ReadingHistorySection } from "./ReadingHistory";
@@ -615,8 +615,8 @@ export function DeskDuplicates({ onDone }: { onDone: () => void }) {
 /** Management › Watched: the authors, series and books you watch, moved from Library (embre, 10 December). */
 export function DeskWatched() {
   return (
-    <AtPage>
-      <Watching />
+    <AtPage className="at-table-page">
+      <WatchedPage />
     </AtPage>
   );
 }
@@ -624,8 +624,8 @@ export function DeskWatched() {
 /** Management › Ignored: authors whose new books imports leave out (embre, 10 December). */
 export function DeskIgnored() {
   return (
-    <AtPage>
-      <BlockedAuthorsSection />
+    <AtPage className="at-table-page">
+      <IgnoredPage />
     </AtPage>
   );
 }

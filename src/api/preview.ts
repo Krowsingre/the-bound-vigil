@@ -655,8 +655,11 @@ export function previewApi(): Api {
   /** The read-along queue: left out, or a place in line (Infinity = no place given yet). */
   const queue = new Map<string, { queued: boolean; place: number }>();
   const sounds = new Map<string, string>();
+  /** The sample duplicate copies (ids with "~"), and those removed in the review. */
+  const sampleCopies = new Map<string, BookPreview>();
+  const goneCopies = new Set<string>();
   const find = (bookId: string) => {
-    const b = books.find((x) => x.id === bookId);
+    const b = books.find((x) => x.id === bookId) ?? (goneCopies.has(bookId) ? undefined : sampleCopies.get(bookId));
     if (!b) throw new Error("This book is no longer in your library.");
     return b;
   };
@@ -1257,7 +1260,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.16", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.250.17", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1376,6 +1379,7 @@ export function previewApi(): Api {
     deleteBook: async (bookId) => {
       find(bookId);
       books = books.filter((b) => b.id !== bookId);
+      goneCopies.add(bookId);
     },
     saveCopies: async (bookIds) => ({ saved: bookIds.length, folder: "C:\\Users\\you\\Documents" }),
     removeFromLibrary: async (bookId) => {
@@ -1561,9 +1565,14 @@ export function previewApi(): Api {
             coverSize: (n % 2 === 0 ? [323, 500] : [316, 486]) as [number, number],
           };
           const third = n % 5 === 2 ? [{ ...second, id: `${b.id}~pdf` as typeof b.id, format: "pdf", fileSize: 1_840_000, coverSize: null }] : [];
-          const books = [first, second, ...third];
+          // Each copy has artwork of its own, so the covers can be told apart and kept.
+          first.coverPath = first.coverPath ?? drawnCover(b.title.slice(0, 22), b.format.toUpperCase(), 210);
+          second.coverPath = drawnCover(b.title.slice(0, 22), twin.toUpperCase(), 20 + n * 23);
+          const books = [first, second, ...third].filter((x) => !goneCopies.has(x.id));
+          for (const x of books) sampleCopies.set(x.id, x);
           return { key: books.map((x) => x.id).sort().join("+"), reason: "Same title and lead author", books };
-        });
+        })
+        .filter((g) => g.books.length > 1);
       return [...found, ...samples].filter((g) => !dismissed.has(g.key));
     },
     dismissDuplicates: async (key) => void dismissed.add(key),
@@ -1627,6 +1636,14 @@ export function previewApi(): Api {
     },
     renameBookCover: async (coverId, label) => {
       for (const kept of coverStore.values()) kept.rows.filter((r) => r.id === coverId).forEach((r) => (r.label = label));
+    },
+    keepCoverFrom: async (toId, fromId, label) => {
+      find(toId);
+      const from = find(fromId);
+      const kept = previewCovers(toId);
+      const id = `c${kept.rows.length + 1}`;
+      kept.rows.push({ id, part: "", label, path: from.coverPath ?? drawnCover(from.title.slice(0, 22), label, 300), chosenAt: 0 });
+      return id;
     },
     removeBookCover: async (bookId, coverId) => {
       const kept = previewCovers(bookId);

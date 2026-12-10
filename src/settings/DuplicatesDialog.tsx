@@ -1,14 +1,16 @@
-// Looking over duplicate books (Attunement › Management › Duplicates): a queue of sets and
+// Looking over duplicate books (Attunement › Management › Duplicates): a set picker and
 // one set's copies side by side, plus filters by format, the sharpest cover for every copy,
 // deleting every copy of one format, and cleaning up by rule.
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { DuplicateGroup } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { previewCover } from "../components/CoverPreview";
+import { Dialog } from "../components/Dialog";
 import { Icon } from "../components/Icon";
-import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
+import { Menu, type MenuEntry } from "../components/Menu";
 import { SearchBox } from "../components/SearchBox";
 import { useToast } from "../components/Toast";
 import {
@@ -26,7 +28,7 @@ import {
 import { authorLine } from "../lib/format";
 import { readLocal, writeLocal } from "./appSettings";
 import { formatBytes } from "./controls";
-import { PhoneSubPage, usePhone } from "./attune";
+import { usePhone } from "./attune";
 
 const SAVED = "tbv.duplicates";
 const PAGE = 100;
@@ -45,10 +47,6 @@ function canShareCover(g: DuplicateGroup) {
 }
 
 type Work = { label: string; done: number; total: number };
-
-/** Sets in the queue's list at a time: a computer shows a page of them, a phone a longer one. */
-const QUEUE_PAGE = 7;
-const PHONE_QUEUE_PAGE = 25;
 
 /** Each set's ticked copies, set by the rule until changed: every copy but the one the rule keeps. */
 type Ticks = Record<string, string[]>;
@@ -80,30 +78,36 @@ export function DuplicatesDialog({ groups, onClose }: { groups: DuplicateGroup[]
   return (
     <div className="dialog-backdrop">
       <div className="dialog duplicates-dialog is-review" role="dialog" aria-label="Duplicate books" onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <DuplicateReview start={groups} onDone={onClose} />
+        <DuplicateReview start={groups} onDone={onClose} inWindow />
       </div>
     </div>
   );
 }
 
+/** A copy has artwork of its own to keep. */
+const hasCover = (b: DuplicateBook) => !!(b.coverSize || b.coverPath);
+
+/** Where each removed copy's cover goes: the copy it's kept on, or null when it goes with the copy. */
+type CoverPlan = Map<string, DuplicateBook | null>;
+
 /**
- * Management › Duplicates (embre's picture, 10 December): the review queue on the left,
- * the set picked side by side on the right, copy by copy. Every earlier tool stays:
- * the format filters are in Formats, the whole-list ones in Batch actions.
+ * Management › Duplicates (embre's pictures, 10 December): one set at a time with its copies
+ * side by side, a set picker with Previous and Next in the header, and Batch actions and Done
+ * beside it. Every earlier tool stays: the format filters are in the picker, the whole-list
+ * ones in Batch actions. A removed copy's cover can be kept on a copy that stays.
  */
-export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; onDone: () => void }) {
+export function DuplicateReview({ start, onDone, inWindow = false }: { start?: DuplicateGroup[]; onDone: () => void; inWindow?: boolean }) {
   const toast = useToast();
   const phone = usePhone();
-  const setSub = useContext(PhoneSubPage);
   const [groups, setGroups] = useState<DuplicateGroup[] | null>(start ?? null);
   const [failed, setFailed] = useState<string | null>(null);
   const [filter, setFilter] = useState<FormatFilter>({ kind: "all" });
   const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
   const [picked, setPicked] = useState<string | null>(null);
-  /** A phone shows the queue, then one set on a page of its own. */
-  const [phoneSet, setPhoneSet] = useState(false);
   const [ticks, setTicks] = useState<Ticks>({});
+  /** Removed copies whose cover is NOT kept (kept is the default), and where a kept one goes. */
+  const [dropArt, setDropArt] = useState<Set<string>>(new Set());
+  const [artTo, setArtTo] = useState<Record<string, string>>({});
   const [view, setView] = useState<"review" | "cleanup">("review");
   const [confirming, setConfirming] = useState(false);
   const [bulkFormat, setBulkFormat] = useState<string | null>(null);
@@ -134,11 +138,7 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
     [list, filter, term],
   );
   const shownFormats = useMemo(() => [...new Set(shown.flatMap(setFormats))].sort(), [shown]);
-  const size_ = phone ? PHONE_QUEUE_PAGE : QUEUE_PAGE;
-  const pages = Math.max(1, Math.ceil(shown.length / size_));
-  const pageNow = Math.min(page, pages - 1);
-  const onPage = shown.slice(pageNow * size_, pageNow * size_ + size_);
-  const set = shown.find((g) => g.key === picked) ?? (phone ? undefined : shown[0]);
+  const set = shown.find((g) => g.key === picked) ?? shown[0];
   const setIndex = set ? shown.indexOf(set) : -1;
 
   // The rule's choice until changed: every copy goes but the one it keeps.
@@ -149,21 +149,25 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       return { ...all, [g.key]: on ? [...now.filter((x) => x !== id), id] : now.filter((x) => x !== id) };
     });
 
-  /** After a set leaves the queue, the next one (or the one before, at the end) is shown. */
+  /** Where each ticked copy's cover goes, as chosen (the copy that stays, until changed). */
+  const coverPlan = (g: DuplicateGroup): CoverPlan => {
+    const going = g.books.filter((b) => ticked(g).includes(b.id));
+    const staying = g.books.filter((b) => !ticked(g).includes(b.id));
+    const keeper = keeperAfter(g, going, order);
+    const plan: CoverPlan = new Map();
+    for (const b of going) {
+      if (!hasCover(b) || dropArt.has(b.id) || !staying.length) plan.set(b.id, null);
+      else plan.set(b.id, staying.find((s) => s.id === artTo[b.id]) ?? (keeper && staying.includes(keeper) ? keeper : staying[0]));
+    }
+    return plan;
+  };
+
+  /** After a set leaves the list, the next one (or the one before, at the end) is shown. */
   const pickAfter = (key: string, fresh: DuplicateGroup[]) => {
     const i = shown.findIndex((g) => g.key === key);
     const rest = shown.filter((g) => g.key !== key && fresh.some((f) => f.key === g.key));
-    const next = rest[Math.min(i, rest.length - 1)];
-    setPicked(next?.key ?? null);
-    if (next) setPage(Math.floor(rest.indexOf(next) / size_));
-    if (phone) setPhoneSet(false);
+    setPicked(rest[Math.min(i, rest.length - 1)]?.key ?? null);
   };
-
-  useEffect(() => {
-    if (!phone) return;
-    setSub(phoneSet && set ? { title: `Set ${setIndex + 1} of ${shown.length}`, back: "Duplicates", onBack: () => setPhoneSet(false) } : null);
-  }, [phone, phoneSet, set?.key, setIndex, shown.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => setSub(null), [setSub]);
 
   const busy = work !== null || acting;
   /** Runs `steps` one at a time with progress; the library stays usable meanwhile. */
@@ -249,22 +253,38 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       (e: unknown) => toast(String(e)),
     );
 
-  /** Removes the ticked copies of a set; their notes, highlights and place move to the copy that stays first. */
+  /**
+   * Removes the ticked copies of a set. A cover being kept is saved to the copy that gets it
+   * and looked for under its Covers first; if that fails, the copy stays. Then its notes,
+   * highlights and place move to the copy that stays, and only then is it removed.
+   */
   const removeTicked = async (g: DuplicateGroup) => {
     setConfirming(false);
     const going = g.books.filter((b) => ticked(g).includes(b.id));
     const keeper = keeperAfter(g, going, order);
+    const art = coverPlan(g);
     if (!keeper || !going.length || busy) return;
     setActing(true);
-    // Only copies really removed leave the queue; one that failed stays to try again.
+    // Only copies really removed leave the list; one that failed stays to try again.
     const goneIds = new Set<string>();
     for (const b of going) {
+      const to = art.get(b.id);
+      if (to) {
+        try {
+          const id = await api.keepCoverFrom(to.id, b.id, `${copyName(b, g.books)} cover`);
+          const covers = await api.bookCovers(to.id);
+          if (!covers.groups.some((x) => x.covers.some((c) => c.id === id))) throw new Error("it isn't under Covers");
+        } catch (e) {
+          toast(`Couldn't keep the ${copyName(b, g.books)} cover, so that copy stays: ${String(e)}`);
+          continue;
+        }
+      }
       try {
         await api.mergeReading(keeper.id, b.id);
         await api.deleteBook(b.id);
         goneIds.add(b.id);
       } catch (e) {
-        toast(`Couldn't remove the ${b.format.toUpperCase()} copy: ${String(e)}`);
+        toast(`Couldn't remove the ${copyName(b, g.books)} copy: ${String(e)}`);
       }
     }
     setActing(false);
@@ -279,7 +299,11 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
         return rest;
       });
     setGroups(fresh);
-    if (gone) toast(`Removed ${copies(gone)} of “${g.books[0].title}”. The ${copyName(keeper, g.books)} stays.`);
+    const keptArt = going.filter((b) => goneIds.has(b.id) && art.get(b.id)).length;
+    if (gone)
+      toast(
+        `Removed ${copies(gone)} of “${g.books[0].title}”. The ${copyName(keeper, g.books)} stays${keptArt ? `, and ${keptArt === 1 ? "the cover is" : "the covers are"} under its Covers` : ""}.`,
+      );
   };
 
   const bulk = bulkFormat ? copiesOfFormat(shown, bulkFormat, order) : null;
@@ -303,22 +327,6 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
     writeLocal(SAVED, { order: next });
   };
 
-  const exactly = filter.kind === "exactly" ? filter.formats : [];
-  const refilter = (next: FormatFilter) => {
-    setPage(0);
-    setFilter(next);
-  };
-  const formatItems = (): MenuEntry[] => [
-    { heading: "Show" },
-    { label: "All sets", checked: filter.kind === "all", onSelect: () => refilter({ kind: "all" }) },
-    { label: "One format", hint: "Every copy in the same format", checked: filter.kind === "same", onSelect: () => refilter({ kind: "same" }) },
-    "divider",
-    { heading: "Made of exactly these formats" },
-    ...allFormats.map((f): MenuItem => {
-      const on = exactly.includes(f);
-      return { label: f.toUpperCase(), checked: on, onSelect: () => refilter({ kind: "exactly", formats: on ? exactly.filter((x) => x !== f) : [...exactly, f] }) };
-    }),
-  ];
   const batchItems = (): MenuEntry[] => [
     { label: "Clean up by rule…", icon: "sliders", disabled: !shown.length, onSelect: () => setView("cleanup") },
     {
@@ -337,27 +345,66 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       submenu: shownFormats.map((f) => ({ label: `${f.toUpperCase()} in the sets shown`, onSelect: () => setBulkFormat(f) })),
     },
   ];
-  const filtering = filter.kind !== "all";
+  const batchLabel = (
+    <>
+      Batch actions <Icon name="chevronDown" size={14} />
+    </>
+  );
   const batch = busy ? (
     <button type="button" className="btn btn-quiet dup-batch" disabled>
-      <Icon name="layers" size={15} /> Batch actions <Icon name="chevronDown" size={14} />
+      {batchLabel}
     </button>
   ) : (
-    <Menu
-      label="Batch actions"
-      className="btn btn-quiet dup-batch"
-      items={batchItems}
-      trigger={
-        <>
-          <Icon name="layers" size={15} /> Batch actions <Icon name="chevronDown" size={14} />
-        </>
-      }
-    />
+    <Menu label="Batch actions" className="btn btn-quiet dup-batch" items={batchItems} trigger={batchLabel} />
+  );
+  const move = (by: number) => {
+    const next = shown[setIndex + by];
+    if (next) setPicked(next.key);
+  };
+  const tools = (
+    <div className="dup-tools">
+      <span className="dup-nav">
+        <button type="button" className="btn btn-quiet dup-step" aria-label="Previous set" disabled={busy || setIndex <= 0} onClick={() => move(-1)}>
+          <Icon name="chevronLeft" size={16} />
+        </button>
+        <SetPicker
+          sets={shown}
+          all={list.length}
+          index={setIndex}
+          disabled={busy || !groups}
+          query={query}
+          onQuery={setQuery}
+          filter={filter}
+          onFilter={setFilter}
+          formats={allFormats}
+          onPick={setPicked}
+        />
+        <button type="button" className="btn btn-quiet dup-step" aria-label="Next set" disabled={busy || setIndex < 0 || setIndex >= shown.length - 1} onClick={() => move(1)}>
+          <Icon name="chevronRight" size={16} />
+        </button>
+      </span>
+      {!phone && <span className="dup-rule" aria-hidden />}
+      {batch}
+      {!phone && (
+        <button type="button" className="btn btn-quiet dup-done" disabled={busy} onClick={onDone}>
+          Done
+        </button>
+      )}
+    </div>
+  );
+  const head = phone ? (
+    tools
+  ) : (
+    <header className="dup-head">
+      {inWindow ? <h2 className="dup-page-title">Duplicates</h2> : <h1 className="dup-page-title">Duplicates</h1>}
+      {tools}
+    </header>
   );
 
   if (!groups)
     return (
       <div className="dup-review">
+        {head}
         <p className="muted dup-empty">{failed ? `That didn't work: ${failed}` : "Looking for copies of the same book…"}</p>
       </div>
     );
@@ -397,135 +444,53 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
       </div>
     );
 
-  const queue = (
-    <section className="dup-card dup-queue" aria-label="Review queue">
-      <header className="dup-queue-head">
-        <h2>Review queue</h2>
-        <span className="dup-badge">{shown.length.toLocaleString()}</span>
-      </header>
-      <div className="dup-queue-tools">
-        <span className="dup-search">
-          <Icon name="search" size={14} />
-          <SearchBox className="input" value={query} onValue={(q) => { setQuery(q); setPage(0); }} placeholder="Find a set…" aria-label="Find a set" />
-        </span>
-        <Menu
-          label="Formats"
-          align="start"
-          className={`btn btn-quiet dup-formats${filtering ? " is-on" : ""}`}
-          items={formatItems}
-          trigger={
-            <>
-              Formats <Icon name="chevronDown" size={14} />
-            </>
-          }
-        />
-        {phone && batch}
-      </div>
-      {filter.kind === "exactly" && exactly.length === 0 ? (
-        <p className="muted dup-empty">Pick the formats a set should be made of.</p>
-      ) : !shown.length ? (
-        <p className="muted dup-empty">{list.length ? "No sets match." : "All sorted. No more duplicates to look at."}</p>
-      ) : (
-        <ul className="dup-queue-list">
-          {onPage.map((g) => {
-            const on = set?.key === g.key;
-            return (
-              <li key={g.key}>
-                <button
-                  type="button"
-                  className={`dup-queue-item${on ? " is-on" : ""}`}
-                  aria-current={on ? "true" : undefined}
-                  onClick={() => {
-                    setPicked(g.key);
-                    if (phone) setPhoneSet(true);
-                  }}
-                >
-                  <span className="dup-queue-text">
-                    <span className="dup-queue-title">{g.books[0].title}</span>
-                    <span className="dup-queue-facts">
-                      {copies(g.books.length)} · {setFormats(g).map((f) => f.toUpperCase()).join(", ")}
-                    </span>
-                  </span>
-                  <Icon name="chevronRight" size={16} />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {shown.length > 0 && (
-        <footer className="dup-queue-foot">
-          <span>
-            {(pageNow * size_ + 1).toLocaleString()}–{Math.min(shown.length, (pageNow + 1) * size_).toLocaleString()} of {sets(shown.length)}
-          </span>
-          <span className="dup-pager">
-            <button type="button" className="icon-btn" aria-label="Previous sets" disabled={pageNow === 0} onClick={() => setPage(pageNow - 1)}>
-              <Icon name="chevronLeft" size={16} />
-            </button>
-            <button type="button" className="icon-btn" aria-label="Next sets" disabled={pageNow >= pages - 1} onClick={() => setPage(pageNow + 1)}>
-              <Icon name="chevronRight" size={16} />
-            </button>
-          </span>
-        </footer>
-      )}
-    </section>
-  );
-
-  const compare = work ? (
-    <section className="dup-card dup-compare">
-      <WorkProgress work={work} onStop={() => (stop.current = true)} />
-    </section>
-  ) : set ? (
-    <SetComparison
-      key={set.key}
-      set={set}
-      index={setIndex}
-      total={shown.length}
-      ticked={ticked(set)}
-      order={order}
-      onTick={(id, on) => tick(set, id, on)}
-      onCover={() => void shareOne(set)}
-      onNotDuplicates={() => dismiss(set)}
-      onKeepTogether={() => void keepOne(set)}
-      onReview={() => setConfirming(true)}
-      busy={busy}
-    />
-  ) : (
-    <section className="dup-card dup-compare">
-      <p className="muted dup-empty">{list.length ? "Pick a set in the queue to compare its copies." : "All sorted. No more duplicates to look at."}</p>
-    </section>
-  );
-
   const going = set ? set.books.filter((b) => ticked(set).includes(b.id)) : [];
   const keeper = set ? keeperAfter(set, going, order) : null;
+  const exactlyNone = filter.kind === "exactly" && filter.formats.length === 0;
 
   return (
     <div className={`dup-review${phone ? " is-phone" : ""}`}>
-      {!phone && <div className="dup-toolbar">{batch}</div>}
-      {phone ? ((phoneSet && set) || work ? compare : queue) : (
-        <div className="dup-columns">
-          {queue}
-          {compare}
-        </div>
-      )}
-      {(!phone || !phoneSet) && (
-        <div className="dup-done">
-          <button type="button" className="btn btn-quiet" disabled={busy} onClick={onDone}>
-            Done
-          </button>
-        </div>
+      {head}
+      {work ? (
+        <section className="dup-card">
+          <WorkProgress work={work} onStop={() => (stop.current = true)} />
+        </section>
+      ) : set ? (
+        <SetComparison
+          key={set.key}
+          set={set}
+          ticked={ticked(set)}
+          order={order}
+          art={coverPlan(set)}
+          onTick={(id, on) => tick(set, id, on)}
+          onKeepArt={(id, on) =>
+            setDropArt((all) => {
+              const next = new Set(all);
+              if (on) next.delete(id);
+              else next.add(id);
+              return next;
+            })
+          }
+          onArtTo={(id, to) => setArtTo((all) => ({ ...all, [id]: to }))}
+          onCover={() => void shareOne(set)}
+          onNotDuplicates={() => dismiss(set)}
+          onKeepTogether={() => void keepOne(set)}
+          onReview={() => setConfirming(true)}
+          busy={busy}
+        />
+      ) : (
+        <section className="dup-card">
+          <p className="muted dup-empty">
+            {exactlyNone ? "Pick the formats a set should be made of." : list.length ? "No sets match." : "All sorted. No more duplicates to look at."}
+          </p>
+        </section>
       )}
       {confirming && set && keeper && (
-        <ConfirmDialog
-          title={`Remove ${going.length === 1 ? `the ${copyName(going[0], set.books)} copy` : copies(going.length)} of “${set.books[0].title}”?`}
-          body={[
-            `The ${andList(going.map((b) => copyName(b, set.books)))} ${going.length === 1 ? "copy leaves" : "copies leave"} your library on every device (${size(going)}). The ${copyName(keeper, set.books)} stays.`,
-            going.some(hasYourReading) ? `Your notes, highlights, place, rating, tags and collections on ${going.length === 1 ? "it" : "them"} move to the ${copyName(keeper, set.books)} first.` : "",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          confirm={going.length === 1 ? "Remove copy" : "Remove copies"}
-          danger
+        <RemovalReview
+          set={set}
+          going={going}
+          keeper={keeper}
+          art={coverPlan(set)}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void removeTicked(set)}
         />
@@ -551,14 +516,115 @@ export function DuplicateReview({ start, onDone }: { start?: DuplicateGroup[]; o
   );
 }
 
+/** The header's "Set 8 of 9" button: a list of the sets to jump to, with search and the format filters. */
+function SetPicker({
+  sets: list,
+  all,
+  index,
+  disabled,
+  query,
+  onQuery,
+  filter,
+  onFilter,
+  formats,
+  onPick,
+}: {
+  sets: DuplicateGroup[];
+  all: number;
+  index: number;
+  disabled: boolean;
+  query: string;
+  onQuery: (q: string) => void;
+  filter: FormatFilter;
+  onFilter: (f: FormatFilter) => void;
+  formats: string[];
+  onPick: (key: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const exactly = filter.kind === "exactly" ? filter.formats : [];
+  const chip = (label: string, on: boolean, pick: () => void) => (
+    <button key={label} type="button" className={`dup-chip${on ? " is-on" : ""}`} aria-pressed={on} onClick={pick}>
+      {label}
+    </button>
+  );
+  const label = list.length ? `Set ${index + 1} of ${list.length}` : all ? "No sets match" : "No sets";
+  return (
+    <span className="dup-picker" ref={box} onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+      <button type="button" className={`btn btn-quiet dup-picker-btn${filter.kind !== "all" || query ? " is-on" : ""}`} aria-expanded={open} aria-haspopup="dialog" disabled={disabled} onClick={() => setOpen(!open)}>
+        {label} <Icon name="chevronDown" size={14} />
+      </button>
+      {open && (
+        <div className="dup-picker-pop" role="dialog" aria-label="Pick a set">
+          <span className="dup-search">
+            <Icon name="search" size={14} />
+            <SearchBox className="input" value={query} onValue={onQuery} placeholder="Find a set…" aria-label="Find a set" autoFocus />
+          </span>
+          <div className="dup-chips" role="group" aria-label="Formats">
+            {chip("All sets", filter.kind === "all", () => onFilter({ kind: "all" }))}
+            {chip("One format", filter.kind === "same", () => onFilter({ kind: "same" }))}
+            {formats.map((f) => {
+              const on = exactly.includes(f);
+              return chip(f.toUpperCase(), on, () => onFilter({ kind: "exactly", formats: on ? exactly.filter((x) => x !== f) : [...exactly, f] }));
+            })}
+          </div>
+          {filter.kind === "exactly" && <p className="dup-picker-note">Sets made of exactly the formats picked.</p>}
+          {list.length ? (
+            <ul className="dup-picker-list">
+              {list.map((g, i) => (
+                <li key={g.key}>
+                  <button
+                    type="button"
+                    className={`dup-picker-item${i === index ? " is-on" : ""}`}
+                    aria-current={i === index ? "true" : undefined}
+                    onClick={() => {
+                      onPick(g.key);
+                      setOpen(false);
+                    }}
+                  >
+                    <span className="dup-picker-title">{g.books[0].title}</span>
+                    <span className="dup-picker-facts">
+                      {copies(g.books.length)} · {setFormats(g).map((f) => f.toUpperCase()).join(", ")}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted dup-empty">{filter.kind === "exactly" && !exactly.length ? "Pick the formats a set should be made of." : "No sets match."}</p>
+          )}
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** A copy's cover, larger, opening TBV's full-size cover viewer when clicked. */
+function CopyCover({ book, size: s = "l" }: { book: DuplicateBook; size?: "s" | "l" }) {
+  return (
+    <span className={`dup-cover is-${s}`}>
+      <BookCover book={book} size={s === "s" ? "s" : "m"} onExpand={(src) => previewCover(src, `${book.title} (${book.format.toUpperCase()})`)} />
+    </span>
+  );
+}
+
 /** One set, its copies side by side: what tells them apart, and which to remove. */
 function SetComparison({
   set,
-  index,
-  total,
   ticked,
   order,
+  art,
   onTick,
+  onKeepArt,
+  onArtTo,
   onCover,
   onNotDuplicates,
   onKeepTogether,
@@ -566,11 +632,12 @@ function SetComparison({
   busy,
 }: {
   set: DuplicateGroup;
-  index: number;
-  total: number;
   ticked: string[];
   order: string[];
+  art: CoverPlan;
   onTick: (id: string, on: boolean) => void;
+  onKeepArt: (id: string, on: boolean) => void;
+  onArtTo: (id: string, to: string) => void;
   onCover: () => void;
   onNotDuplicates: () => void;
   onKeepTogether: () => void;
@@ -584,102 +651,122 @@ function SetComparison({
   const largest = Math.max(...books.map(area));
   const sizesDiffer = books.some((b) => area(b) !== largest);
   const going = books.filter((b) => ticked.includes(b.id));
+  const staying = books.filter((b) => !ticked.includes(b.id));
   const all = going.length === books.length;
   const keeper = keeperAfter(set, going, order);
-  const reason = [set.reason.replace(/\.?$/, "."), !sameText(authors) ? "The author credits differ." : "", !sameText(titles) ? "The titles differ." : ""]
-    .filter(Boolean)
-    .join(" ");
-  /** A cell that differs from the first copy's is tinted, as in embre's picture. */
-  const differs = (values: string[], i: number) => !sameText(values) && values[i] !== values[0];
+  const differ = [!sameText(authors) ? "The author credits differ." : "", !sameText(titles) ? "The titles differ." : ""].filter(Boolean).join(" ");
   const cols = { "--copies": books.length } as React.CSSProperties;
-  const row = (label: string, cell: (b: DuplicateBook, i: number) => React.ReactNode, tint?: (i: number) => string) => (
-    <div className="dup-row" role="row">
-      <div className="dup-label" role="rowheader">{label}</div>
-      {books.map((b, i) => (
-        <div key={b.id} role="cell" className={`dup-cell ${tint?.(i) ?? ""}`.trim()}>
-          {cell(b, i)}
-        </div>
-      ))}
-    </div>
-  );
   return (
-    <section className="dup-card dup-compare" aria-label={`Set ${index + 1} of ${total}`}>
-      <header className="dup-compare-head">
-        <div>
-          <p className="dup-eyebrow">Set comparison</p>
-          <h2 className="dup-title">{books[0].title}</h2>
-          <p className="dup-reason">{reason}</p>
-        </div>
-        <span className="dup-count">
-          Set {index + 1} of {total}
-        </span>
+    <section className="dup-card dup-set" aria-label={books[0].title}>
+      <header className="dup-set-head">
+        <p className="dup-eyebrow">{copies(books.length)}</p>
+        <h2 className="dup-title">{books[0].title}</h2>
+        {sameText(authors) && authors[0] && <p className="dup-author">{authors[0]}</p>}
+        {differ && <p className="dup-reason">{differ}</p>}
       </header>
-      <div className="dup-body">
-        <div className="dup-table" role="table" aria-label="Copies side by side" style={cols}>
-          {row("Copies", (b) => (
-            <div className="dup-copy">
-              <BookCover book={b} size="s" />
-              <span className="dup-copy-text">
-                <strong className="dup-format">{b.format.toUpperCase()}</strong>
-                <span>{b.fileSize ? formatBytes(b.fileSize) : "Size unknown"}</span>
-                {b.availability === "cloud" && <span className="dup-small">In the cloud</span>}
-              </span>
-            </div>
-          ))}
-          {!sameText(titles) && row("Title", (b) => b.title, (i) => (differs(titles, i) ? "is-different" : ""))}
-          {row("Author credit", (_, i) => authors[i] || "No author", (i) => (differs(authors, i) ? "is-different" : ""))}
-          {row("Cover size", (b) =>
-            b.coverSize ? (
-              <>
-                {b.coverSize[0]} × {b.coverSize[1]}
-                {sizesDiffer && area(b) === largest && <span className="dup-small">Larger</span>}
-              </>
-            ) : (
-              "No cover"
-            ),
-          )}
-          {row("Reading", (b) => readingOf(b))}
-          {row("Added", (b) => new Date(b.addedAt).toLocaleDateString())}
-          {row(
-            "Remove copy",
-            (b) => {
-              const on = ticked.includes(b.id);
-              return (
+      <div className="dup-copies" style={cols}>
+        {books.map((b, i) => {
+          const on = ticked.includes(b.id);
+          const name = copyName(b, books);
+          return (
+            <article key={b.id} className={`dup-copy-card${on ? " is-going" : " is-staying"}`} aria-label={`${name} copy`}>
+              <CopyCover book={b} />
+              <div className="dup-copy-info">
+                <div className="dup-copy-top">
+                  <strong className="dup-format">{name}</strong>
+                  <span className={`dup-pill${on ? " is-going" : ""}`}>{on ? "To remove" : "Stays"}</span>
+                </div>
+                <dl className="dup-facts">
+                  <dt>File</dt>
+                  <dd>
+                    {b.fileSize ? formatBytes(b.fileSize) : "Size unknown"} · {b.availability === "cloud" ? "In the cloud" : "On this device"}
+                  </dd>
+                  {!sameText(titles) && (
+                    <>
+                      <dt>Title</dt>
+                      <dd className={titles[i] !== titles[0] ? "is-different" : undefined}>{b.title}</dd>
+                    </>
+                  )}
+                  {!sameText(authors) && (
+                    <>
+                      <dt>Author</dt>
+                      <dd className={authors[i] !== authors[0] ? "is-different" : undefined}>{authors[i] || "No author"}</dd>
+                    </>
+                  )}
+                  <dt>Cover</dt>
+                  <dd>
+                    {b.coverSize ? `${b.coverSize[0]} × ${b.coverSize[1]}` : "No cover"}
+                    {sizesDiffer && b.coverSize && area(b) === largest && <span className="dup-small"> · Larger</span>}
+                  </dd>
+                  <dt>Reading</dt>
+                  <dd>{readingOf(b)}</dd>
+                  <dt>Added</dt>
+                  <dd>{new Date(b.addedAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</dd>
+                </dl>
                 <label className="dup-tick">
-                  <input type="checkbox" checked={on} onChange={(e) => onTick(b.id, e.target.checked)} aria-label={`Remove the ${copyName(b, books)} copy`} />
-                  <span>{on ? "Selected" : "Not selected"}</span>
+                  <input type="checkbox" checked={on} disabled={busy} onChange={(e) => onTick(b.id, e.target.checked)} aria-label={`Remove the ${name} copy`} />
+                  <span>Remove this copy</span>
                 </label>
-              );
-            },
-            (i) => (ticked.includes(books[i].id) ? "is-going" : ""),
-          )}
-        </div>
-        <div className="dup-cover-art">
-          <Icon name="image" size={20} />
-          <span className="dup-cover-text">
-            <strong>Cover artwork</strong>
-            <span>{canShareCover(set) ? `Use the larger cover on ${books.length === 2 ? "both" : "all"} copies. No files are removed.` : "Every copy already has the sharpest cover."}</span>
-          </span>
-          {canShareCover(set) && (
-            <button type="button" className="btn btn-quiet" disabled={busy} onClick={onCover}>
-              Use sharpest cover
-            </button>
-          )}
-        </div>
-        <p className={`dup-status${all ? " is-warning" : ""}`} aria-live="polite">
-          <Icon name={all ? "warning" : "info"} size={15} />
-          {all ? (
-            <span>Every copy is ticked. Leave one unticked: a set always keeps a copy.</span>
-          ) : going.length && keeper ? (
-            <span>
-              <strong>{andList(going.map((b) => copyName(b, books)))} selected.</strong> The {copyName(keeper, books)} stays.
-              {going.some(hasYourReading) ? " Your notes and place move to it." : ""} Nothing is removed until you confirm.
-            </span>
-          ) : (
-            <span>Tick the copies to remove. Nothing is removed until you confirm.</span>
-          )}
-        </p>
+              </div>
+            </article>
+          );
+        })}
       </div>
+      {!all &&
+        going
+          .filter(hasCover)
+          .map((b) => {
+            const to = art.get(b.id) ?? null;
+            const name = copyName(b, books);
+            const dest = to ?? staying[0];
+            return (
+              <div key={b.id} className="dup-keep-art">
+                <label className="dup-keep-check">
+                  <input type="checkbox" checked={!!to} disabled={busy} onChange={(e) => onKeepArt(b.id, e.target.checked)} />
+                  <span className="dup-keep-text">
+                    <strong>Keep the {name} cover as an alternate</strong>
+                    <span>
+                      {to
+                        ? `The ${copyName(to, books)} keeps its current cover.`
+                        : `The ${name} cover goes with the copy.`}
+                    </span>
+                  </span>
+                </label>
+                {to && dest && (
+                  <span className="dup-keep-to">
+                    {staying.length > 1 ? (
+                      <label className="dup-keep-select">
+                        <span>Save to</span>
+                        <select className="input" value={to.id} disabled={busy} onChange={(e) => onArtTo(b.id, e.target.value)} aria-label={`Copy to keep the ${name} cover on`}>
+                          {staying.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {copyName(s, books)}
+                            </option>
+                          ))}
+                        </select>
+                        <span>› Covers</span>
+                      </label>
+                    ) : (
+                      <span>
+                        Save to {copyName(to, books)} › Covers
+                      </span>
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+      {all ? (
+        <p className="dup-status is-warning" aria-live="polite">
+          <Icon name="warning" size={15} />
+          <span>Every copy is ticked. Leave one unticked: a set always keeps a copy.</span>
+        </p>
+      ) : going.length && keeper && going.some(hasYourReading) ? (
+        <p className="dup-status" aria-live="polite">
+          <Icon name="info" size={15} />
+          <span>Your notes and place move to the {copyName(keeper, books)}. Nothing is removed until you confirm.</span>
+        </p>
+      ) : null}
       <footer className="dup-actions">
         <button type="button" className="btn btn-quiet" disabled={busy} onClick={onNotDuplicates}>
           Not duplicates
@@ -691,15 +778,95 @@ function SetComparison({
           title={canKeepTogether(set) ? "One book with a file per format, sharing its notes, highlights and place" : "Only copies in different formats can be kept together"}
           onClick={onKeepTogether}
         >
-          <Icon name="link" size={14} /> Keep together
+          Keep together
+        </button>
+        <button
+          type="button"
+          className="btn-link dup-sharpest"
+          disabled={busy || !canShareCover(set)}
+          title={canShareCover(set) ? "Use the largest cover on every copy. No files are removed." : "Every copy already has the sharpest cover."}
+          onClick={onCover}
+        >
+          Use sharpest cover
         </button>
         <button type="button" className="btn btn-danger dup-remove" disabled={busy || !going.length || all} onClick={onReview}>
-          <Icon name="trash" size={14} /> Review removal ({going.length})
+          Review removal ({going.length})
         </button>
       </footer>
     </section>
   );
 }
+
+/** The last look before copies go: which copy goes, which stays, and where each cover ends up. */
+function RemovalReview({
+  set,
+  going,
+  keeper,
+  art,
+  onCancel,
+  onConfirm,
+}: {
+  set: DuplicateGroup;
+  going: DuplicateBook[];
+  keeper: DuplicateBook;
+  art: CoverPlan;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const books = set.books;
+  const staying = books.filter((b) => !going.includes(b));
+  const title = `Remove ${going.length === 1 ? `the ${copyName(going[0], books)} copy` : copies(going.length)} of “${books[0].title}”?`;
+  return (
+    <Dialog className="dialog dup-confirm" role="alertdialog" aria-label={title} onClose={onCancel}>
+      <h2>{title}</h2>
+      <ul className="dup-confirm-list">
+        {going.map((b) => {
+          const to = art.get(b.id);
+          return (
+            <li key={b.id} className="is-going">
+              <CopyCover book={b} size="s" />
+              <span className="dup-confirm-text">
+                <strong>
+                  {copyName(b, books)} · {b.fileSize ? formatBytes(b.fileSize) : "Size unknown"}
+                </strong>
+                <span>Removed from your library on every device.</span>
+                <span>{to ? `Its cover is saved to the ${copyName(to, books)} › Covers first.` : hasCover(b) ? "Its cover goes with it." : "It has no cover."}</span>
+              </span>
+              <span className="dup-pill is-going">To remove</span>
+            </li>
+          );
+        })}
+        {staying.map((b) => {
+          const gets = going.filter((g) => art.get(g.id)?.id === b.id);
+          return (
+            <li key={b.id}>
+              <CopyCover book={b} size="s" />
+              <span className="dup-confirm-text">
+                <strong>
+                  {copyName(b, books)} · {b.fileSize ? formatBytes(b.fileSize) : "Size unknown"}
+                </strong>
+                <span>Keeps its current cover.</span>
+                {gets.length > 0 && <span>Gets the {andList(gets.map((g) => copyName(g, books)))} {gets.length === 1 ? "cover" : "covers"} under Covers.</span>}
+                {b.id === keeper.id && going.some(hasYourReading) && <span>Your notes, highlights, place, rating, tags and collections move here.</span>}
+              </span>
+              <span className="dup-pill">Stays</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted dup-confirm-note">If a cover can't be saved, that copy stays where it is.</p>
+      <div className="dialog-actions">
+        <button type="button" className="btn btn-quiet" onClick={onCancel}>
+          Cancel
+        </button>
+        <button type="button" className="btn btn-danger" onClick={onConfirm}>
+          {going.length === 1 ? "Remove copy" : "Remove copies"}
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
 
 function WorkProgress({ work, onStop }: { work: Work; onStop: () => void }) {
   return (

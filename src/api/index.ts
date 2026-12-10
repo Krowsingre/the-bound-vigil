@@ -631,6 +631,8 @@ export interface Api {
   chooseBookCover(bookId: string, coverId: string): Promise<void>;
   renameBookCover(coverId: string, label: string): Promise<void>;
   removeBookCover(bookId: string, coverId: string): Promise<void>;
+  /** Keeps another copy's cover among a book's covers, without showing it: the new cover's id. */
+  keepCoverFrom(toId: string, fromId: string, label: string): Promise<string>;
   /** Ticks a book inside an omnibus as read, or takes the tick off. */
   setOmnibusPartDone(bookId: string, part: string, done: boolean): Promise<void>;
   /** Rates a book inside an omnibus independently of the parent book. */
@@ -1628,6 +1630,7 @@ function appApi(): Api {
     chooseBookCover: async (bookId, coverId) => (await core).invoke("choose_book_cover", { bookId, coverId }),
     renameBookCover: async (coverId, label) => (await core).invoke("rename_book_cover", { coverId, label }),
     removeBookCover: async (bookId, coverId) => (await core).invoke("remove_book_cover", { bookId, coverId }),
+    keepCoverFrom: async (toId, fromId, label) => (await core).invoke<string>("keep_cover_from", { toId, fromId, label }),
     setOmnibusPartDone: async (bookId, part, done) => (await core).invoke("set_omnibus_part_done", { bookId, part, done }),
     setOmnibusPartRating: async (bookId, part, rating) => (await core).invoke("set_omnibus_part_rating", { bookId, part, rating }),
     setOmnibusPartStart: async (bookId, part, start, label) => (await core).invoke("set_omnibus_part_start", { bookId, part, start, label }),

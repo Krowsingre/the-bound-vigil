@@ -705,6 +705,12 @@ async fn rename_book_cover(state: State<'_, AppLibrary>, cover_id: String, label
     with_library(state, move |library| library.rename_book_cover(&cover_id, &label)).await
 }
 
+/// Duplicates: one copy's cover kept as another copy's alternate cover, not shown.
+#[tauri::command]
+async fn keep_cover_from(state: State<'_, AppLibrary>, to_id: String, from_id: String, label: String) -> CommandResult<String> {
+    with_library(state, move |library| library.keep_cover_from(&to_id, &from_id, &label)).await
+}
+
 #[tauri::command]
 async fn remove_book_cover(state: State<'_, AppLibrary>, book_id: String, cover_id: String) -> CommandResult<()> {
     with_library(state, move |library| library.remove_book_cover(&book_id, &cover_id)).await
@@ -3235,6 +3241,7 @@ pub fn run() {
             choose_book_cover,
             rename_book_cover,
             remove_book_cover,
+            keep_cover_from,
             set_omnibus_part_done,
             set_omnibus_part_rating,
             set_omnibus_part_start,

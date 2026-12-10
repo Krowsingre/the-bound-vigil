@@ -428,6 +428,28 @@ impl Library {
         self.add_cover_named(book_id, part, label, &picture, choose)
     }
 
+    /// Keeps the cover showing on `from` as one more cover of `to`, without
+    /// showing it: the duplicates review saves a copy's artwork before the
+    /// copy goes (embre, 10 December). Gives the new cover's id only once it
+    /// is listed among `to`'s covers with its picture on this device, so the
+    /// copy is never removed while its artwork isn't safely kept.
+    pub fn keep_cover_from(&self, to: &str, from: &str, label: &str) -> Result<String> {
+        let Some(file) = self.cover_of(&from.to_string())? else {
+            return Err(Error::Unsuitable("That copy has no cover to keep.".into()));
+        };
+        let bytes = fs::read(&file)?;
+        let id = self.add_book_cover(to, "", label, &bytes, false)?;
+        let kept = self
+            .cover_rows(to)?
+            .into_iter()
+            .find(|r| r.id == id)
+            .and_then(|r| self.cover_picture_file(&r.picture));
+        if kept.is_none() {
+            return Err(Error::Unsuitable("The cover couldn't be saved, so the copy was left in place.".into()));
+        }
+        Ok(id)
+    }
+
     /// Adds a picture already among TBV's pictures as one of a book's covers.
     fn add_cover_named(
         &self,
@@ -1277,6 +1299,42 @@ mod tests {
         assert_eq!(parts[1].rating, Some(0.25));
         assert_eq!(library.book(&id).unwrap().unwrap().rating, Some(2.0));
         assert_eq!(library.book(&own).unwrap().unwrap().rating, Some(3.0));
+    }
+
+    #[test]
+    fn a_removed_copys_cover_is_kept_as_an_alternate() {
+        let (dir, mut library) = open_temp_library();
+        let keep = add(&mut library, dir.path(), "Survivors", true, "");
+        let going = add(&mut library, dir.path(), "Survivors Mobi", true, "");
+        library
+            .add_book_cover(&going, "", "Its own art", &picture(90), true)
+            .unwrap();
+        let own = fs::read(library.cover_of(&keep).unwrap().unwrap()).unwrap();
+        let theirs = fs::read(library.cover_of(&going).unwrap().unwrap()).unwrap();
+
+        let id = library.keep_cover_from(&keep, &going, "MOBI cover").unwrap();
+        // The kept copy still shows its own cover.
+        assert_eq!(
+            fs::read(library.cover_of(&keep).unwrap().unwrap()).unwrap(),
+            own
+        );
+        let covers = library.book_covers(&keep).unwrap();
+        let kept = covers.groups[0]
+            .covers
+            .iter()
+            .find(|c| c.id == id)
+            .expect("the alternate is listed under Covers");
+        assert_eq!(kept.label, "MOBI cover");
+        assert!(!kept.chosen);
+        // Choosing it shows the removed copy's artwork.
+        library.choose_book_cover(&keep, &id).unwrap();
+        assert_eq!(
+            fs::read(library.cover_of(&keep).unwrap().unwrap()).unwrap(),
+            theirs
+        );
+
+        let bare = add(&mut library, dir.path(), "No Art", false, "");
+        assert!(library.keep_cover_from(&keep, &bare, "EPUB cover").is_err());
     }
 
     #[test]
