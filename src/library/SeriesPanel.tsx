@@ -523,8 +523,11 @@ export function SeriesMatches({
               { label: "Approve", icon: "check", hint: "It's in this series", disabled: busy, onSelect: () => onApprove([m]) },
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
               "divider",
-              ...(actions ? bookMenu(m.book, actions, matches.map((x) => x.book)) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
-            ])}
+              { label: "View info", icon: "info", onSelect: () => showBookDetails(m.book.id) },
+            ], actions ? () => bookMenu(m.book, actions, matches.map((x) => x.book), [
+              { label: "Approve", icon: "check", disabled: busy, onSelect: () => onApprove([m]) },
+              { label: "Deny", icon: "close", disabled: busy, onSelect: () => onDeny([m]) },
+            ]) : undefined)}
           >
             <BookCover book={m.book} size="s" />
             <span className="duplicate-text">

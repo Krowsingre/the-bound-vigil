@@ -1,0 +1,171 @@
+.mobile-book-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(26 28 30 / .32);
+  z-index: 62;
+  overscroll-behavior: contain;
+}
+
+.mobile-book-menu {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 34rem);
+  min-width: 0;
+  max-height: calc(100vh - max(29px, env(safe-area-inset-top)));
+  max-height: calc(100dvh - max(29px, env(safe-area-inset-top)));
+  padding: 0 max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 22px 22px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 -9px 28px #0002;
+  outline: none;
+  overflow: hidden;
+}
+
+.mobile-book-menu-grab {
+  flex: none;
+  width: 32px;
+  height: 4px;
+  margin: 5px auto 0;
+  border-radius: 3px;
+  background: var(--text-muted);
+  opacity: .55;
+}
+
+.mobile-book-menu-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding-inline-start: 4px;
+  min-height: 44px;
+}
+
+.mobile-book-menu-header h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font: 400 1.2rem / 1.15 var(--font-serif);
+}
+
+.mobile-book-menu-body {
+  min-height: 44px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-book-menu-files {
+  flex: 0 1 auto;
+  max-height: 55%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--border);
+}
+
+.mobile-book-menu .mobile-book-menu-group + .mobile-book-menu-group {
+  border-top: 1px solid var(--border);
+}
+
+.mobile-book-menu .mobile-book-menu-group-title {
+  margin: 4px 7px 0;
+  font: 680 .625rem / 1.2 var(--font-sans);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.mobile-book-menu .mobile-book-menu-close,
+.mobile-book-menu .mobile-book-menu-row {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mobile-book-menu .mobile-book-menu-close {
+  flex: 0 0 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.mobile-book-menu .mobile-book-menu-row {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 7px;
+  font: 400 .9375rem / 1.2 var(--font-sans);
+}
+
+.mobile-book-menu .mobile-book-menu-row.is-primary,
+.mobile-book-menu .mobile-book-menu-back {
+  font-weight: 650;
+}
+
+.mobile-book-menu .mobile-book-menu-row.is-danger,
+.mobile-book-menu .mobile-book-menu-back {
+  border-block-start: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.mobile-book-menu .mobile-book-menu-back {
+  border-block-start: 0;
+  border-block-end: 1px solid var(--border);
+}
+
+.mobile-book-menu .mobile-book-menu-row.is-danger {
+  color: var(--danger);
+}
+
+.mobile-book-menu .mobile-book-menu-row:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.mobile-book-menu .mobile-book-menu-row:focus-visible,
+.mobile-book-menu .mobile-book-menu-close:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.mobile-book-menu-row svg {
+  flex: none;
+}
+
+.mobile-book-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mobile-book-menu-label small {
+  display: block;
+  font: 400 .75rem / 1.2 var(--font-sans);
+  color: var(--text-muted);
+}
+
+.mobile-book-menu-next {
+  margin-inline-end: 1px;
+  color: var(--text-muted);
+}
+
+.mobile-book-menu-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 0 7px;
+}

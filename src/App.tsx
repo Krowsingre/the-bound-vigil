@@ -18,7 +18,7 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
+import { type AroundList, onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
 import { Browse } from "./browse/Browse";
@@ -139,7 +139,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [audiobooksView, setAudiobooksView] = useState<LibraryView>(() => initialView("audiobooks"));
   const player = usePlayer();
   // The book the details page shows, and the page to go back to.
-  const [details, setDetails] = useState<{ bookId: string; from: Route; canonical?: true } | null>(null);
+  const [details, setDetails] = useState<{ bookId: string; from: Route; canonical?: true; around?: AroundList } | null>(null);
   // Each page keeps its own search, and Attunement's never touches the others (embre, 4 December).
   const [searches, setSearches] = useState<Record<SearchArea, string>>(NO_SEARCHES);
   const area = searchAreaOf(route === "book" ? details?.from ?? "library" : route);
@@ -348,8 +348,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const detailsRequest = useRef(0);
   const activePlace = useRef({ route, details, seriesPlace, reading });
   activePlace.current = { route, details, seriesPlace, reading };
-  const openDetailsNow = useRef<(bookId: string, external?: boolean) => void>(() => {});
-  openDetailsNow.current = (bookId, external = false) => {
+  const openDetailsNow = useRef<(bookId: string, external?: boolean, around?: AroundList) => void>(() => {});
+  openDetailsNow.current = (bookId, external = false, around) => {
     const request = ++detailsRequest.current;
     const place = activePlace.current;
     const stillHere = () => request === detailsRequest.current &&
@@ -371,22 +371,22 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         setSeriesScroll(null);
         setMenuOpen(false);
       }
-      setDetails({ bookId, from: destination, canonical: !audio && (!from || place.details?.canonical) ? true : undefined });
+      setDetails({ bookId, from: destination, ...(around ? { around } : {}), canonical: !audio && (!from || place.details?.canonical) ? true : undefined });
       setRoute("book");
     };
     if (from) show();
     else void api.bookDetails(bookId).then((data) => show(data.book.format), () => show());
   };
-  const [detailsAfterReader, setDetailsAfterReader] = useState<{ bookId: string; external: boolean } | null>(null);
-  const openDetails = useCallback((bookId: string, external = false) => {
-    if (!activePlace.current.reading) openDetailsNow.current(bookId, external);
-    else leaveReaderFor(() => setDetailsAfterReader({ bookId, external }));
+  const [detailsAfterReader, setDetailsAfterReader] = useState<{ bookId: string; external: boolean; around?: AroundList } | null>(null);
+  const openDetails = useCallback((bookId: string, external = false, around?: AroundList) => {
+    if (!activePlace.current.reading) openDetailsNow.current(bookId, external, around);
+    else leaveReaderFor(() => setDetailsAfterReader({ bookId, external, around }));
   }, [leaveReaderFor]);
-  useEffect(() => onShowBookDetails(openDetails), [openDetails]);
+  useEffect(() => onShowBookDetails((bookId, around) => openDetails(bookId, false, around)), [openDetails]);
   useEffect(() => {
     if (reading || !detailsAfterReader) return;
     setDetailsAfterReader(null);
-    openDetailsNow.current(detailsAfterReader.bookId, detailsAfterReader.external);
+    openDetailsNow.current(detailsAfterReader.bookId, detailsAfterReader.external, detailsAfterReader.around);
   }, [reading, detailsAfterReader]);
 
   // Split screen from a book menu: its details in the other pane.
@@ -1154,6 +1154,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
           ) : route === "book" && details ? (
             <BookDetailsPage
               bookId={details.bookId}
+              around={details.around}
               refreshKey={refreshKey}
               onBack={closeDetails}
               onOpenBook={openBook}

@@ -4,32 +4,56 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { itemMenus, MenuList, type MenuEntry } from "./Menu";
+import { itemMenus, MenuList, type MenuEntry, type MenuItem } from "./Menu";
 import { menusFloat, openMenuPopup } from "./menuPopups";
+import { isIOS, isAndroid } from "../api";
+import { useDownloadsChanging } from "../library/cloudDownloads";
+import { DesktopBookMenu } from "./DesktopBookMenu";
+import { MobileBookMenu } from "./MobileBookMenu";
 import { noteMenuClosed, onLeftApp, scrolledByPerson } from "./userScroll";
+
+export interface BookMenuContent {
+  title: string;
+  book: MenuEntry[];
+  library: MenuEntry[];
+  mobileBook: MenuEntry[];
+  mobileLibrary: MenuEntry[];
+  file: MenuEntry[];
+  footer: MenuItem[];
+}
+type BuildBookMenu = () => BookMenuContent;
+
+export const compactBookMenu = () => isIOS || isAndroid ||
+  (typeof matchMedia === "function" && matchMedia("(pointer: coarse) and (max-width: 760px)").matches);
 
 interface Request {
   x: number;
   y: number;
   label: string;
   items: MenuEntry[];
+  book?: BuildBookMenu;
+  opener?: HTMLElement;
+  serial?: number;
 }
 
+let menuSerial = 0;
 let listener: ((request: Request) => void) | null = null;
 
 /** Opens a menu at the pointer instead of the browser's own. */
-export function openContextMenu(e: React.MouseEvent, label: string, items: MenuEntry[]) {
+export function openContextMenu(e: React.MouseEvent, label: string, items: MenuEntry[], book?: BuildBookMenu) {
   if (!listener) return;
   e.preventDefault();
   e.stopPropagation();
-  openContextMenuAt(e.clientX, e.clientY, label, items);
+  const opener = e.currentTarget instanceof HTMLElement ? e.currentTarget : undefined;
+  const rect = opener?.getBoundingClientRect();
+  openContextMenuAt(e.clientX || rect?.left || 0, e.clientY || rect?.bottom || 0, label, items, book, opener);
 }
 
 /** Opens a menu at a point, for one whose items arrive after the click (the browser's Back list). */
-export function openContextMenuAt(x: number, y: number, label: string, items: MenuEntry[]) {
+export function openContextMenuAt(x: number, y: number, label: string, items: MenuEntry[], book?: BuildBookMenu, opener?: HTMLElement) {
   // Over a website in Nexus, in a window of its own (see menuPopups).
-  if (menusFloat()) void openMenuPopup(label, items, { x, y, width: 0, height: 0 }, "point");
-  else listener?.({ x, y, label, items });
+  if (menusFloat() && !book) void openMenuPopup(label, items, { x, y, width: 0, height: 0 }, "point");
+  else listener?.({ x, y, label, items, book, opener });
 }
 
 let held: { timer: number; x: number; y: number } | null = null;
@@ -43,13 +67,14 @@ const letGo = () => {
 
 /** Holding a finger on something opens its menu, as a right-click does
  *  (iPhone has no right-click). Spread onto the element. */
-export function holdForMenu(label: string, items: () => MenuEntry[]) {
+export function holdForMenu(label: string, items: () => MenuEntry[], book?: BuildBookMenu) {
   return {
     "data-hold": "",
     onTouchStart: (e: React.TouchEvent) => {
       letGo();
       if (e.touches.length !== 1) return;
       const { clientX: x, clientY: y } = e.touches[0];
+      const opener = e.currentTarget instanceof HTMLElement ? e.currentTarget : undefined;
       held = {
         x,
         y,
@@ -57,7 +82,7 @@ export function holdForMenu(label: string, items: () => MenuEntry[]) {
           held = null;
           swallowClickUntil = Date.now() + 800;
           navigator.vibrate?.(10);
-          listener?.({ x, y, label, items: items() });
+          listener?.({ x, y, label, items: items(), book, opener });
         }, 500),
       };
     },
@@ -77,7 +102,7 @@ export function holdForMenu(label: string, items: () => MenuEntry[]) {
     onContextMenu: (e: React.MouseEvent) => {
       // A phone that has its own long-press menu event: one menu, not two.
       letGo();
-      openContextMenu(e, label, items());
+      openContextMenu(e, label, items(), book);
     },
   };
 }
@@ -88,12 +113,14 @@ export function ContextMenuHost() {
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
   const menu = useRef<HTMLDivElement>(null);
   const sizedRequest = useRef<Request | null>(null);
+  const compact = compactBookMenu();
+  useDownloadsChanging();
 
   useEffect(() => {
     listener = (r) => {
       setPlace({ visibility: "hidden" });
       setSection(null);
-      setRequest(r);
+      setRequest({ ...r, serial: ++menuSerial });
     };
     return () => {
       listener = null;
@@ -111,13 +138,13 @@ export function ContextMenuHost() {
       const target = event.target.closest(".menu-root");
       const root = target && roots.includes(target) ? target : roots.length === 1 ? roots[0] : null;
       const found = root && itemMenus.get(root);
-      const request = found && { label: found.label, items: found.items() };
-      if (!request?.items.length) return;
+      const request = found && { label: found.label, items: found.items(), book: found.book };
+      if (!request?.items.length && !request?.book) return;
       event.preventDefault();
       letGo();
       const bounds = owner.getBoundingClientRect();
       const keyboard = event.clientX === 0 && event.clientY === 0;
-      openContextMenuAt(keyboard ? bounds.left : event.clientX, keyboard ? bounds.bottom : event.clientY, request.label, request.items);
+      openContextMenuAt(keyboard ? bounds.left : event.clientX, keyboard ? bounds.bottom : event.clientY, request.label, request.items, request.book, owner instanceof HTMLElement ? owner : undefined);
     };
     document.addEventListener("contextmenu", fromItem);
     return () => document.removeEventListener("contextmenu", fromItem);
@@ -125,23 +152,27 @@ export function ContextMenuHost() {
 
   useLayoutEffect(() => {
     const element = menu.current;
-    if (!request || !element) return;
+    if (!request || !element || (request.book && compact)) return;
     if (sizedRequest.current === request) {
       element.scrollTop = 0;
       return;
     }
     const box = element.getBoundingClientRect();
     const margin = 8;
-    const left = request.x + box.width > window.innerWidth - margin ? Math.max(margin, request.x - box.width) : request.x;
-    const top = request.y + box.height > window.innerHeight - margin ? Math.max(margin, window.innerHeight - margin - box.height) : request.y;
+    const left = Math.max(margin, Math.min(request.x + box.width > window.innerWidth - margin ? request.x - box.width : request.x, window.innerWidth - box.width - margin));
+    const top = Math.max(margin, Math.min(request.y, window.innerHeight - margin - box.height));
     const stable = request.items.some((item) => typeof item === "object" && "submenu" in item && item.submenu?.length);
     sizedRequest.current = stable ? request : null;
     setPlace({ top, left, ...(stable ? { width: box.width, height: box.height } : {}) });
-  }, [request, section]);
+  }, [request, section, compact]);
 
   useEffect(() => {
     if (!request) return;
     const shut = () => setRequest(null);
+    const escape = () => {
+      shut();
+      if (request.book && request.opener?.isConnected) request.opener.focus({ preventScroll: true });
+    };
     const away = (e: Event) => {
       if (!menu.current?.contains(e.target as Node)) {
         noteMenuClosed("a click elsewhere");
@@ -156,16 +187,18 @@ export function ContextMenuHost() {
       shut();
     };
     const resized = () => {
+      if (request.book && compact) return;
       noteMenuClosed("the window changed size");
       shut();
     };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && shut();
+    const key = (e: KeyboardEvent) => { if (!e.defaultPrevented && e.key === "Escape") escape(); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("scroll", scrolled, true);
     document.addEventListener("keydown", key);
     window.addEventListener("resize", resized);
     const leftApp = onLeftApp(shut);
-    menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
+    if (!request.book) menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
+    else if (!compact) menu.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("scroll", scrolled, true);
@@ -173,9 +206,21 @@ export function ContextMenuHost() {
       window.removeEventListener("resize", resized);
       leftApp();
     };
-  }, [request, section]);
+  }, [request, section, compact]);
 
   if (!request) return null;
+  if (request.book) {
+    const { title, book, library, mobileBook, mobileLibrary, file, footer } = request.book();
+    const onClose = () => setRequest(null);
+    return createPortal(
+      <div key={request.serial} ref={menu} style={compact ? undefined : { position: "fixed", zIndex: 220, ...place }}>
+        {compact
+          ? <MobileBookMenu title={title} book={mobileBook} library={mobileLibrary} file={file} footer={footer} onClose={onClose} />
+          : <DesktopBookMenu title={title} book={book} library={library} footer={footer} onClose={onClose} />}
+      </div>,
+      document.body,
+    );
+  }
   const group = section === null ? undefined : request.items[section];
   const submenu = group && typeof group === "object" && "label" in group ? group.submenu : undefined;
   const items: MenuEntry[] = submenu

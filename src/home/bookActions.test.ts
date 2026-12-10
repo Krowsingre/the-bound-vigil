@@ -1,6 +1,6 @@
 import type { BookPreview } from "../api/types";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { bookMenu, type BookActions } from "./bookActions";
+import { bookMenu, bookMenuParts, downloadItem, type BookActions } from "./bookActions";
 
 const items = (entries: MenuEntry[]) => entries.filter((entry): entry is MenuItem => typeof entry === "object" && "label" in entry);
 
@@ -15,26 +15,45 @@ const actions: BookActions = {
   open: vi.fn(), setStatus: vi.fn(), setFavorite: vi.fn(), setWantToRead: vi.fn(), setRating: vi.fn(), hide: vi.fn(),
 };
 
-test("the main book menu stays short and doesn't expose a backup designation", () => {
-  const main = items(bookMenu(book, actions));
-  expect(main.map(item => item.label)).toEqual(["Read", "View info", "Mark as", "Add to", "Share", "More", "Delete…"]);
-  main[0].onSelect?.();
+test("both approved layouts share file actions without exposing a private setting", () => {
+  const menu = bookMenu(book, actions);
+  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info"]);
+  expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark as", "Add to"]);
+  expect(items(menu.file).map(item => item.label)).toEqual(["Share"]);
+  expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
+  expect(menu.footer[0].disabled).toBe(true);
+  expect(menu.footer[1].danger).toBe(true);
+  expect(items(menu.book).map(item => item.label)).toEqual(expect.arrayContaining(["Read", "View info", "Pair with audiobook…", "Share"]));
+  expect(items(menu.library).map(item => item.label)).toEqual(expect.arrayContaining(["Mark as", "Add to", "Go to", "Hide"]));
+  expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
+  items(menu.book)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
-  expect(main.find(item => item.label === "Delete…")?.danger).toBe(true);
-  const more = items(main.find(item => item.label === "More")?.submenu ?? []);
-  expect(more.map(item => item.label)).toEqual(expect.arrayContaining(["Edit info", "Find info online…", "Pair with audiobook…", "Hide", "Series"]));
-  expect(more.some(item => item.submenu || /backup/i.test(item.label))).toBe(false);
-  more.find(item => item.label === "Hide")?.onSelect?.();
+  items(menu.library).find(item => item.label === "Hide")?.onSelect?.();
   expect(actions.hide).toHaveBeenCalledWith(book);
 });
 
 test("audio-specific actions remain usable after consolidation", () => {
   const setAudioType = vi.fn();
   const audio = { ...book, format: "m4b", audioType: "music" } as const;
-  const main = items(bookMenu(audio, { ...actions, setAudioType }));
-  expect(main[0].label).toBe("Listen");
-  const more = items(main.find(item => item.label === "More")?.submenu ?? []);
-  expect(more.find(item => item.label === "Music")?.icon).toBe("check");
-  more.find(item => item.label === "Audiobook")?.onSelect?.();
+  const menu = bookMenu(audio, { ...actions, setAudioType });
+  expect(items(menu.book)[0].label).toBe("Listen");
+  const types = items(bookMenuParts(audio, { ...actions, setAudioType }).audioType?.submenu ?? []);
+  expect(types.find(item => item.label === "Music")?.icon).toBe("check");
+  types.find(item => item.label === "Audiobook")?.onSelect?.();
   expect(setAudioType).toHaveBeenCalledWith(audio, "audiobook");
+});
+
+test("download action keeps local-only items protected and has no removable-copy subtitle", () => {
+  const removeDownload = vi.fn();
+  const download = vi.fn();
+  const handler = { ...actions, download, removeDownload };
+  const stored = { ...book, inCloud: true };
+  const item = downloadItem(stored, handler);
+  expect(item).toMatchObject({ label: "Remove download", disabled: false });
+  expect(item.hint).toBeUndefined();
+  item.onSelect?.();
+  expect(removeDownload).toHaveBeenCalledWith(stored);
+  expect(downloadItem(book, handler).disabled).toBe(true);
+  expect(downloadItem({ ...stored, availability: "cloud" }, handler).label).toBe("Download");
+  expect(downloadItem({ ...stored, availability: "missing" }, handler).label).toBe("Download again");
 });

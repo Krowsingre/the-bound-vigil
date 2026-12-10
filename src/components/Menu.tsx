@@ -41,7 +41,10 @@ export interface MenuItem {
 
 export type MenuEntry = MenuItem | "divider" | { heading: ReactNode };
 
-export const itemMenus = new WeakMap<Element, { label: string; items: () => MenuEntry[] }>();
+export const itemMenus = new WeakMap<Element, {
+  label: string; items: () => MenuEntry[];
+  book?: () => import("./ContextMenu").BookMenuContent;
+}>();
 
 /**
  * A button that opens a small dropdown. Closes on outside click or Escape.
