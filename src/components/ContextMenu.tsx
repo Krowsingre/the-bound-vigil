@@ -6,16 +6,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { itemMenus, MenuList, type MenuEntry, type MenuItem } from "./Menu";
 import { menusFloat, openMenuPopup } from "./menuPopups";
-import { isIOS, isAndroid } from "../api";
+import { isApp, isIOS, isAndroid } from "../api";
 import { useDownloadsChanging } from "../library/cloudDownloads";
-import { DesktopBookMenu } from "./DesktopBookMenu";
 import { MobileBookMenu, type MobileBookMenuContent } from "./MobileBookMenu";
 import { noteMenuClosed, onLeftApp, scrolledByPerson } from "./userScroll";
 
 export interface BookMenuContent {
   title: string;
-  book: MenuEntry[];
-  library: MenuEntry[];
   mobileBook: MenuEntry[];
   mobileLibrary: MenuEntry[];
   file: MenuEntry[];
@@ -24,8 +21,8 @@ export interface BookMenuContent {
 type BuildBookMenu = () => BookMenuContent;
 type BuildMobileSheet = () => MobileBookMenuContent;
 
-export const compactBookMenu = () => isIOS || isAndroid ||
-  (typeof matchMedia === "function" && matchMedia("(pointer: coarse) and (max-width: 760px)").matches);
+export const compactBookMenu = () => isApp ? isIOS || isAndroid
+  : typeof matchMedia === "function" && matchMedia("(pointer: coarse) and (max-width: 760px)").matches;
 
 interface Request {
   x: number;
@@ -54,7 +51,7 @@ export function openContextMenu(e: React.MouseEvent, label: string, items: MenuE
 /** Opens a menu at a point, for one whose items arrive after the click (the browser's Back list). */
 export function openContextMenuAt(x: number, y: number, label: string, items: MenuEntry[], book?: BuildBookMenu, opener?: HTMLElement) {
   // Over a website in Nexus, in a window of its own (see menuPopups).
-  if (menusFloat() && !book) void openMenuPopup(label, items, { x, y, width: 0, height: 0 }, "point");
+  if (menusFloat() && !(book && compactBookMenu())) void openMenuPopup(label, items, { x, y, width: 0, height: 0 }, "point");
   else listener?.({ x, y, label, items, book, opener });
 }
 
@@ -210,8 +207,7 @@ export function ContextMenuHost() {
     document.addEventListener("keydown", key);
     window.addEventListener("resize", resized);
     const leftApp = onLeftApp(shut);
-    if (!request.book && !isSheet) menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
-    else if (!isSheet) menu.current?.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
+    if (!isSheet) menu.current?.querySelector<HTMLButtonElement>(".menu-item:not(:disabled)")?.focus({ preventScroll: true });
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("scroll", scrolled, true);
@@ -222,16 +218,14 @@ export function ContextMenuHost() {
   }, [request, section, isSheet]);
 
   if (!request) return null;
-  if (request.book || request.sheet) {
+  if (isSheet) {
     const content = request.book?.();
-    const sheet = request.sheet?.() ?? (compact && content
-      ? { title: content.title, book: content.mobileBook, library: content.mobileLibrary, file: content.file, footer: content.footer }
-      : undefined);
-    const onClose = () => setRequest(null);
-    return createPortal(
-      <div key={request.serial} ref={menu} style={sheet ? undefined : { position: "fixed", zIndex: 220, ...place }}>
-        {sheet ? <MobileBookMenu {...sheet} onClose={onClose} />
-          : content && <DesktopBookMenu title={content.title} book={content.book} library={content.library} footer={content.footer} onClose={onClose} />}
+    const sheet = request.sheet?.() ?? (content && {
+      title: content.title, book: content.mobileBook, library: content.mobileLibrary, file: content.file, footer: content.footer,
+    });
+    if (sheet) return createPortal(
+      <div key={request.serial} ref={menu}>
+        <MobileBookMenu {...sheet} onClose={() => setRequest(null)} />
       </div>,
       document.body,
     );

@@ -4,7 +4,7 @@ import type { AudioType, BookPreview } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu, type BookMenuContent } from "../components/ContextMenu";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { askAlbum, askEditDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
+import { askAlbum, askEditDetails, askFetchDetails, canShowBeside, showBookDetails, showBookDetailsBeside, showInLibrary } from "../details/openDetails";
 import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askOathkin } from "../library/SendToOathkin";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
@@ -168,7 +168,8 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   const go: MenuItem | null = goTo.length ? { label: "Go to", icon: "arrowRight", submenu: goTo } : null;
   const download = downloadItem(book, actions);
   const remove: MenuItem = { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) };
-  return { edit, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, download, remove };
+  const fetch: MenuItem = { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) };
+  return { edit, fetch, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, download, remove };
 }
 
 export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[], extras: MenuEntry[] = []): BookMenuContent {
@@ -177,13 +178,30 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
   return {
     title: book.title,
-    book: present<MenuEntry>([...compact, p.split, p.translate, p.pair, p.sharing]),
-    library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
     mobileBook: compact,
     mobileLibrary: [...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])],
     file: present([p.sharing]),
     footer: [p.download, p.remove],
   };
+}
+
+/** Restore the 0.250.7 computer dropdown. Keep the mobile sheet's actions separate. */
+export function desktopBookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[])): MenuEntry[] {
+  const p = bookMenuParts(book, actions, around);
+  const grouped = (entry: MenuEntry | null): MenuEntry[] => {
+    if (!entry) return [];
+    return typeof entry === "object" && "label" in entry && entry.submenu
+      ? [{ heading: entry.label }, ...entry.submenu]
+      : [entry];
+  };
+  const download = p.download.label === "Remove download" && book.inCloud
+    ? { ...p.download, label: "Remove download (keep in cloud)" } : p.download;
+  const more = [
+    p.edit, p.fetch, p.pair, p.split, p.translate, p.ungroup, download, p.hide,
+    ...grouped(p.go), ...grouped(p.watch), ...grouped(p.ignore), ...grouped(p.audioType),
+  ].filter((entry): entry is MenuEntry => entry !== null);
+  return [p.open, p.info, ...p.organize, ...(p.sharing ? [p.sharing] : []),
+    { label: "More", icon: "more", submenu: more }, "divider", p.remove];
 }
 
 /** "Mark as" (embre, 3 December): the statuses; the one it has now is greyed. */
@@ -235,7 +253,7 @@ const onAudiobooksPage = () => !!document.querySelector(".audiobooks:not(.is-fil
 
 /** Right-clicking a book, or holding a finger on it, opens its menu. Spread onto the book's card or row. */
 export function bookContextMenu(book: BookPreview, actions: BookActions, around?: BookPreview[]) {
-  return holdForMenu(`More for ${book.title}`, () => [], () => bookMenu(book, actions, around));
+  return holdForMenu(`More for ${book.title}`, () => desktopBookMenu(book, actions, around), () => bookMenu(book, actions, around));
 }
 
 /** Download, Stop download or Remove download, as the book is now. Also View info's button. */

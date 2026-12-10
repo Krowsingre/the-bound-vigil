@@ -1,6 +1,6 @@
 import type { BookPreview } from "../api/types";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { bookMenu, bookMenuParts, downloadItem, type BookActions } from "./bookActions";
+import { bookMenu, bookMenuParts, desktopBookMenu, downloadItem, type BookActions } from "./bookActions";
 
 const items = (entries: MenuEntry[]) => entries.filter((entry): entry is MenuItem => typeof entry === "object" && "label" in entry);
 
@@ -15,7 +15,7 @@ const actions: BookActions = {
   open: vi.fn(), setStatus: vi.fn(), setFavorite: vi.fn(), setWantToRead: vi.fn(), setRating: vi.fn(), hide: vi.fn(),
 };
 
-test("both approved layouts share file actions without exposing a private setting", () => {
+test("the restored computer list keeps its original ordering without changing the mobile sheet", () => {
   const menu = bookMenu(book, actions);
   expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info"]);
   expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark as", "Add to"]);
@@ -23,12 +23,14 @@ test("both approved layouts share file actions without exposing a private settin
   expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
-  expect(items(menu.book).map(item => item.label)).toEqual(expect.arrayContaining(["Read", "View info", "Pair with audiobook…", "Share"]));
-  expect(items(menu.library).map(item => item.label)).toEqual(expect.arrayContaining(["Mark as", "Add to", "Go to", "Hide"]));
+  const desktop = items(desktopBookMenu(book, actions));
+  expect(desktop.map(item => item.label)).toEqual(["Read", "View info", "Mark as", "Add to", "Share", "More", "Delete…"]);
+  const more = items(desktop.find(item => item.label === "More")?.submenu ?? []);
+  expect(more.map(item => item.label)).toEqual(expect.arrayContaining(["Edit info", "Find info online…", "Pair with audiobook…", "Hide", "Series"]));
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
-  items(menu.book)[0].onSelect?.();
+  items(menu.mobileBook)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
-  items(menu.library).find(item => item.label === "Hide")?.onSelect?.();
+  more.find(item => item.label === "Hide")?.onSelect?.();
   expect(actions.hide).toHaveBeenCalledWith(book);
 });
 
@@ -36,7 +38,7 @@ test("audio-specific actions remain usable after consolidation", () => {
   const setAudioType = vi.fn();
   const audio = { ...book, format: "m4b", audioType: "music" } as const;
   const menu = bookMenu(audio, { ...actions, setAudioType });
-  expect(items(menu.book)[0].label).toBe("Listen");
+  expect(items(menu.mobileBook)[0].label).toBe("Listen");
   const types = items(bookMenuParts(audio, { ...actions, setAudioType }).audioType?.submenu ?? []);
   expect(types.find(item => item.label === "Music")?.icon).toBe("check");
   types.find(item => item.label === "Audiobook")?.onSelect?.();
