@@ -9,7 +9,7 @@ import { authorLine } from "../lib/format";
 import { holdForMenu } from "../components/ContextMenu";
 import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
-import { bookMenu, type BookActions } from "../home/bookActions";
+import { bookMenu, desktopBookMenu, type BookActions } from "../home/bookActions";
 import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
 import { settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
@@ -523,7 +523,7 @@ export function SeriesMatches({
               { label: "Approve", icon: "check", hint: "It's in this series", disabled: busy, onSelect: () => onApprove([m]) },
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
               "divider",
-              { label: "View info", icon: "info", onSelect: () => showBookDetails(m.book.id) },
+              ...(actions ? desktopBookMenu(m.book, actions, matches.map((x) => x.book)) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
             ], actions ? () => bookMenu(m.book, actions, matches.map((x) => x.book), [
               { label: "Approve", icon: "check", disabled: busy, onSelect: () => onApprove([m]) },
               { label: "Deny", icon: "close", disabled: busy, onSelect: () => onDeny([m]) },

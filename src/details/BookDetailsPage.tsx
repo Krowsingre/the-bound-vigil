@@ -8,13 +8,14 @@ import { api, isAndroid, isApp, isIOS } from "../api";
 import type { BookCovers, BookDetails, BookFile, DetailField, DetailFieldName } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { useAppSettings } from "../settings/appSettings";
+import { compactBookMenu } from "../components/ContextMenu";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
-import { bookMenuParts, makeBookActions } from "../home/bookActions";
+import { bookMenuParts, desktopBookMenu, makeBookActions } from "../home/bookActions";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
@@ -188,6 +189,7 @@ export function BookDetailsPage({
           ? "On this device and in the cloud"
           : "On this device";
 
+  const useMobileActions = compactBookMenu();
   const menu = bookMenuParts(book, actions, around);
   const download = menu.download;
   const option = (entry: MenuEntry | null, reloadAfter = false) => {
@@ -207,6 +209,11 @@ export function BookDetailsPage({
     );
   };
   const fileMenu: MenuEntry[] = [...(menu.sharing ? [menu.sharing] : []), ...findItems];
+  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", download.label]);
+  const desktopOptions: MenuEntry[] = useMobileActions ? [] : [
+    ...desktopBookMenu(book, actions, around).filter(e => typeof e === "string" || ("label" in e && !onPage.has(e.label))),
+    ...(findItems.length ? ["divider" as const, ...findItems] : []),
+  ].filter((e, n, all) => e !== "divider" || (n > 0 && all[n - 1] !== "divider"));
   return (
     <div className="book-details">
       {back}
@@ -252,9 +259,10 @@ export function BookDetailsPage({
             <button type="button" className="btn btn-quiet" disabled={download.disabled} title={download.hint} onClick={download.onSelect}>
               {download.icon && <Icon name={download.icon} size={16} />} {download.label}
             </button>
-            {option(menu.translate)}
-            {fileMenu.map((entry) => option(entry))}
-            {option(menu.remove)}
+            {useMobileActions ? <>{option(menu.translate)}{fileMenu.map((entry) => option(entry))}{option(menu.remove)}</> : (
+              <Menu label={`More options for ${book.title}`} className="btn btn-quiet details-more"
+                trigger={<><Icon name="more" size={16} /> More options</>} items={desktopOptions} />
+            )}
           </div>
         </aside>
 
@@ -285,13 +293,13 @@ export function BookDetailsPage({
                   ))}
                 </EditableSeries>
               )}
-              <div className="details-chips">
+              {useMobileActions && <div className="details-chips">
                 {option(menu.edit)}
                 {menu.go?.submenu?.map((entry) => {
                   if (typeof entry !== "object" || !("label" in entry)) return null;
                   return option({ ...entry, label: `Go to ${entry.label.toLowerCase()}`, icon: "arrowRight" });
                 })}
-              </div>
+              </div>}
             </div>
           </header>
 
@@ -380,7 +388,7 @@ export function BookDetailsPage({
               <LocationsRow bookId={book.id} refreshKey={refreshKey + reload} fallback={where} />
               {files.length > 1 && <FormatsRow bookId={book.id} files={files} onOpen={(fileId) => onOpenBook(book.id, undefined, fileId)} onChanged={refresh} />}
               {kind !== "music" && <PairRow book={book} refreshKey={refreshKey + reload} />}
-              {menu.audioType && <div><dt>Audio format</dt><dd>{option(menu.audioType)}{option(menu.ungroup)}</dd></div>}
+              {useMobileActions && menu.audioType && <div><dt>Audio format</dt><dd>{option(menu.audioType)}{option(menu.ungroup)}</dd></div>}
               <FindAlikeRow bookId={book.id} refreshKey={refreshKey + reload} />
             </dl>
           </section>
@@ -406,12 +414,12 @@ export function BookDetailsPage({
                 Add to a collection
               </button>
             </div>
-            <div className="details-chips">
+            {useMobileActions && <div className="details-chips">
               {menu.organize.map((entry) => option(entry))}
               {option(menu.watch, true)}
               {option(menu.hide)}
               {option(menu.ignore, true)}
-            </div>
+            </div>}
             <p className="muted">
               {annotations
                 ? `${annotations} ${annotations === 1 ? "highlight or note" : "highlights and notes"}`
