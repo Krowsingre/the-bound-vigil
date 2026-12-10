@@ -101,8 +101,15 @@ fn issuer_from(cert: &CertificateDer<'_>) -> Option<CertificateDer<'static>> {
         }),
         _ => None,
     })?;
+    // The address comes from a certificate not yet trusted: only ever ask
+    // the open internet, never this device or the home network, and don't
+    // follow redirects anywhere else.
+    if !public_address(&url) {
+        return None;
+    }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
+        .max_redirects(0)
         .build()
         .into();
     let mut response = agent.get(&url).call().ok()?;
@@ -118,6 +125,46 @@ fn issuer_from(cert: &CertificateDer<'_>) -> Option<CertificateDer<'static>> {
     };
     X509Certificate::from_der(&der).ok()?;
     Some(CertificateDer::from(der))
+}
+
+/// Whether every address a web address's host name leads to is on the open
+/// internet (not this device, the local network or a reserved range).
+fn public_address(url: &str) -> bool {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let Some(rest) = url.split_once("://").map(|(_, r)| r) else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let default = if url.starts_with("https://") { 443 } else { 80 };
+    let target = if authority.starts_with('[') || authority.matches(':').count() == 1 { authority.to_string() } else { format!("{authority}:{default}") };
+    let Ok(found) = target.to_socket_addrs() else { return false };
+    let found: Vec<IpAddr> = found.map(|a| a.ip()).collect();
+    !found.is_empty()
+        && found.iter().all(|ip| match ip {
+            IpAddr::V4(v4) => public_v4(*v4),
+            IpAddr::V6(v6) => {
+                let first = v6.segments()[0];
+                match v6.to_ipv4_mapped() {
+                    Some(v4) => public_v4(v4),
+                    None => !(v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80),
+                }
+            }
+        })
+}
+
+fn public_v4(v4: std::net::Ipv4Addr) -> bool {
+    let [a, b, ..] = v4.octets();
+    !(v4.is_loopback()
+        || v4.is_private()
+        || v4.is_link_local()
+        || v4.is_unspecified()
+        || v4.is_broadcast()
+        || v4.is_multicast()
+        || v4.is_documentation()
+        || a == 0
+        || (a == 100 && (64..128).contains(&b))
+        || a >= 240)
 }
 
 impl ServerCertVerifier for CertCheck {
@@ -613,6 +660,25 @@ mod tests {
         let check = authority.check(None);
         assert!(verify(&check, &authority.sign("seedbox.test"), "seedbox.test"));
         assert_eq!(slot(&check.renewed), None);
+    }
+
+    #[test]
+    fn certificate_addresses_on_this_device_or_network_are_never_asked() {
+        for url in [
+            "http://127.0.0.1:8080/ca.der",
+            "http://localhost/ca.der",
+            "http://192.168.1.1/ca.der",
+            "http://10.0.0.5/ca.der",
+            "http://169.254.169.254/latest",
+            "http://[::1]/ca.der",
+            "http://[fd00::1]/ca.der",
+            "http://user@8.8.8.8/ca.der",
+            "nonsense",
+        ] {
+            assert!(!public_address(url), "{url}");
+        }
+        assert!(public_address("http://8.8.8.8/ca.der"));
+        assert!(public_address("http://[2001:4860:4860::8888]:80/ca.der"));
     }
 
     #[test]
