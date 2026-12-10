@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BookPreview, SeriesPlace } from "../api/types";
 import { BookCover } from "../components/BookCover";
+import { CoverZoom } from "../components/CoverZoom";
 import { Dialog } from "../components/Dialog";
 import { SearchBox } from "../components/SearchBox";
 import { useToast } from "../components/Toast";
@@ -103,7 +104,8 @@ export function ExistingSeriesBook({ listing, action, onClose }: { listing: Seri
     <ul className="add-books-list book-picker-list">
       {books === null ? <li className="library-loading" aria-busy="true" />
         : !books.length ? <li className="muted">No copies found. Try another title or the author’s name.</li>
-        : books.map((b) => <li key={b.id}>
+        : books.map((b) => <li key={b.id} className="has-cover-zoom">
+          <CoverZoom book={b} />
           <button type="button" className="add-book" aria-pressed={selected?.id === b.id} aria-label={`Choose ${b.title} (${b.format.toUpperCase()})`}
             disabled={busy} onClick={() => { select(b); setError(""); }}>
             <BookCover book={b} size="s" />

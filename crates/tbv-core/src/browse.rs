@@ -332,6 +332,36 @@ fn shelf_condition(shelf: Shelf) -> Option<std::borrow::Cow<'static, str>> {
 }
 
 impl Library {
+    /// A few unfinished Archive books at random, for Sanctum's Random shelf
+    /// (embre, 10 December: Shuffle was slow). One quick read picks them;
+    /// books just shown (`exclude`) come back only when there aren't enough
+    /// others to fill the shelf.
+    pub fn random_books(&self, count: usize, exclude: &[String]) -> Result<Vec<BookPreview>> {
+        let count = count.clamp(1, 20);
+        let sql = format!(
+            "SELECT b.id {BOOK_FROM} AND {} AND b.status NOT IN ('read', 'dropped') ORDER BY random() LIMIT {}",
+            kind_condition(ItemKind::Books),
+            count + exclude.len().min(40),
+        );
+        let drawn: Vec<String> = self.conn.prepare(&sql)?.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
+        let mut chosen: Vec<String> = drawn.iter().filter(|id| !exclude.contains(id)).take(count).cloned().collect();
+        for id in &drawn {
+            if chosen.len() >= count {
+                break;
+            }
+            if !chosen.contains(id) {
+                chosen.push(id.clone());
+            }
+        }
+        if chosen.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = LibraryQuery { ids: Some(chosen.clone()), page_size: count as u32, omit_facets: true, ..Default::default() };
+        let mut books = self.library_page(&query)?.books;
+        books.sort_by_key(|b| chosen.iter().position(|id| id == b.id.as_str()));
+        Ok(books)
+    }
+
     pub fn library_page(&self, query: &LibraryQuery) -> Result<LibraryPage> {
         // The Hidden collection shows only hidden books; every other list leaves them out.
         let book_from = if query.hidden { crate::home::book_from_hidden() } else { BOOK_FROM.to_string() };
@@ -1152,6 +1182,23 @@ mod tests {
 
     fn add(library: &mut Library, dir: &Path, title: &str, author: &str) -> String {
         add_with(library, dir, title, author, "")
+    }
+
+    #[test]
+    fn random_books_skip_finished_books_and_the_last_draw() {
+        let (dir, mut library) = open_temp_library();
+        let ids: Vec<String> = ["Carmilla", "Emma", "Dracula", "Persuasion"].iter().map(|t| add(&mut library, dir.path(), t, "Someone")).collect();
+        library.set_status(&ids[3], crate::model::ReadStatus::Read).unwrap();
+        for _ in 0..10 {
+            let books = library.random_books(5, &[]).unwrap();
+            assert_eq!(books.len(), 3);
+            assert!(!books.iter().any(|b| b.id.as_str() == ids[3]));
+        }
+        // Books just shown come back only to fill the shelf.
+        let books = library.random_books(2, &[ids[0].clone()]).unwrap();
+        assert_eq!(books.len(), 2);
+        assert!(!books.iter().any(|b| b.id.as_str() == ids[0]));
+        assert_eq!(library.random_books(5, &ids).unwrap().len(), 3);
     }
 
     fn add_with(

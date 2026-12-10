@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { BookPreview } from "../api/types";
 import { BookCover } from "../components/BookCover";
+import { CoverZoom } from "../components/CoverZoom";
 import { useToast } from "../components/Toast";
 import { isAudio, isDocument } from "../lib/queryBooks";
 import { lookForPairs } from "../readAlong/lineUp";
@@ -109,13 +110,16 @@ export function PairDialog({ book, onClose }: { book: BookPreview; onClose: (oth
           </p>
         ) : (
           books.map((b) => (
-            <button key={b.id} type="button" className="fetch-result" onClick={() => void link(b)}>
+            <div key={b.id} className="has-cover-zoom">
+            <CoverZoom book={b} />
+            <button type="button" className="fetch-result" onClick={() => void link(b)}>
               <BookCover book={b} size="s" />
               <span className="fetch-result-text">
                 <strong>{b.title}</strong>
                 <span className="muted">{[b.authors.map((a) => authorName(a, b.audioType)).join(", "), b.format.toUpperCase()].filter(Boolean).join(" · ")}</span>
               </span>
             </button>
+            </div>
           ))
         )}
       </div>

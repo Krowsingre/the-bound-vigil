@@ -3,10 +3,13 @@ import { api } from "../api";
 import type { BookPreview, MissingBook, SeriesMatch, SeriesReview } from "../api/types";
 import { bulkPlaces, placeChanges } from "../details/SeriesEditor";
 import { BookCover } from "../components/BookCover";
+import { CoverZoom } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
-import { holdForMenu } from "../components/ContextMenu";
+import { holdForMenu, openContextMenuAt } from "../components/ContextMenu";
+import { useExpandCover } from "../components/CoverZoom";
+import { OmnibusDialog } from "./OmnibusDialog";
 import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
 import { bookMenu, desktopBookMenu, type BookActions } from "../home/bookActions";
@@ -120,6 +123,7 @@ export function SeriesPanel({
   const [showRemoved, setShowRemoved] = useState(false);
   // Adding a book: one the list is missing, or one already in the Archive (embre, 2 December).
   const [adding, setAdding] = useState<null | "missing" | { title: string; position: number | null }>(null);
+  const [omnibus, setOmnibus] = useState<SeriesMatch | null>(null);
   const addFromArchive = (book: BookPreview, position: number | null) =>
     void run(async () => {
       await api.editDetails([book.id], placeChanges(bulkPlaces(book, name, position, true)));
@@ -144,7 +148,7 @@ export function SeriesPanel({
   const removedCount = review.missing.filter((m) => m.removed).length;
   const readCount = review.missing.filter((m) => m.read && !m.hidden && !m.removed).length;
   const stillMissing = review.missing.filter((m) => !m.removed).length;
-  const approve = (matches: SeriesMatch[]) => void run(() => approveSeriesMatches(name, matches), true);
+  const approve = (matches: SeriesMatch[], replace?: string | null) => void run(() => approveSeriesMatches(name, matches, replace), true);
   const deny = (matches: SeriesMatch[]) => void run(() => denySeriesMatches(name, matches));
 
   return (
@@ -163,7 +167,18 @@ export function SeriesPanel({
         {withFind && <FindMissingButton state={given ?? own} />}
       </header>
 
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
+      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} onMarkOmnibus={setOmnibus} actions={actions} />
+      {omnibus && (
+        <OmnibusDialog
+          series={name}
+          match={omnibus}
+          onClose={() => setOmnibus(null)}
+          onSave={(start, end, replace) => {
+            approve([{ ...omnibus, position: start, end, omnibus: false }], replace);
+            setOmnibus(null);
+          }}
+        />
+      )}
 
       {review.checkedAt && stillMissing === 0 && <p className="muted series-done">You have every book in the list.</p>}
       {(review.missing.length > 0 || review.checkedAt) && (
@@ -276,7 +291,8 @@ function AddFromArchive({
           <li className="muted">No books match.</li>
         ) : (
           books.map((b) => (
-            <li key={b.id}>
+            <li key={b.id} className="has-cover-zoom">
+              <CoverZoom book={b} />
               <button
                 type="button"
                 className="add-book"
@@ -472,19 +488,44 @@ export function SeriesMatches({
   busy,
   onApprove,
   onDeny,
+  onMarkOmnibus,
   actions,
   title = "Might be in this series",
+  focusId,
 }: {
   matches: SeriesMatch[];
   busy: boolean;
-  onApprove: (matches: SeriesMatch[]) => void;
+  /** `replace`: the series in its details this one replaces (the others stay). */
+  onApprove: (matches: SeriesMatch[], replace?: string | null) => void;
   onDeny: (matches: SeriesMatch[]) => void;
+  /** Mark a book as an omnibus of this series, choosing which books it holds. */
+  onMarkOmnibus?: (match: SeriesMatch) => void;
   /** The page's book actions, for each book's usual menu. */
   actions?: BookActions;
   /** The heading: the series' name where several series are listed. */
   title?: ReactNode;
+  /** A book to show first: highlighted (Review in a notice). */
+  focusId?: string;
 }) {
+  const expand = useExpandCover();
   if (!matches.length) return null;
+  // A book whose details name other series, none of which has it: Approve asks
+  // which of them this one replaces (embre, 10 December).
+  const approve = (m: SeriesMatch, at?: HTMLElement | null) => {
+    if (!m.replace?.length) return onApprove([m]);
+    const where = at?.getBoundingClientRect();
+    openContextMenuAt(
+      where ? where.left : 0,
+      where ? where.bottom + 4 : 0,
+      "Replace which series?",
+      m.replace.map((label): MenuEntry => ({ label: `Instead of ${label}`, hint: "Its other series stay", onSelect: () => onApprove([m], label) })),
+      undefined,
+      at ?? undefined,
+    );
+  };
+  // Approve all takes only the books that need no choice.
+  const plain = matches.filter((m) => !m.replace?.length && !(m.omnibus && m.position === null));
+  const canApprove = (m: SeriesMatch) => !(m.omnibus && m.position === null);
   return (
     <div className="series-matches">
       <div className="series-sub">
@@ -497,8 +538,14 @@ export function SeriesMatches({
             <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onDeny(matches)}>
               Deny all
             </button>
-            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => onApprove(matches)}>
-              Approve all
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={busy || !plain.length}
+              title={plain.length < matches.length ? "Books that need a choice (which series to replace, or which books an omnibus holds) are left for you" : undefined}
+              onClick={() => onApprove(plain)}
+            >
+              Approve all{plain.length < matches.length ? ` ${plain.length}` : ""}
             </button>
           </span>
         )}
@@ -508,29 +555,47 @@ export function SeriesMatches({
           // Right-click: Approve or Deny, then the book's usual menu (embre, 3 December).
           <li
             key={m.book.id}
-            className="duplicate-book"
+            data-match={m.book.id}
+            className={`duplicate-book${focusId === m.book.id ? " is-focus" : ""}`}
             {...holdForMenu(m.book.title, (): MenuEntry[] => [
-              { label: "Approve", icon: "check", hint: "It's in this series", disabled: busy, onSelect: () => onApprove([m]) },
+              ...(canApprove(m) ? [{ label: m.replace?.length ? "Approve…" : "Approve", icon: "check" as const, hint: "It's in this series", disabled: busy, onSelect: () => approve(m) }] : []),
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
+              ...(onMarkOmnibus ? [{ label: "Mark as omnibus…", icon: "layers" as const, hint: "Choose which books it holds", disabled: busy, onSelect: () => onMarkOmnibus(m) }] : []),
               "divider",
               ...(actions ? desktopBookMenu(m.book, actions, matches.map((x) => x.book)) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
             ], actions ? () => bookMenu(m.book, actions, matches.map((x) => x.book), [
-              { label: "Approve", icon: "check", disabled: busy, onSelect: () => onApprove([m]) },
+              ...(canApprove(m) ? [{ label: "Approve", icon: "check" as const, disabled: busy, onSelect: () => approve(m) }] : []),
               { label: "Deny", icon: "close", disabled: busy, onSelect: () => onDeny([m]) },
             ]) : undefined)}
           >
-            <BookCover book={m.book} size="s" />
+            <BookCover book={m.book} size="s" onExpand={expand && ((src) => expand(src, m.book.title))} />
             <span className="duplicate-text">
               <strong>{m.book.title}</strong>
               <span className="muted">{authorLine(m.book.authors)}</span>
-              <span className="muted duplicate-facts">{[number(m.position), m.reason].filter(Boolean).join(" · ")}</span>
+              <span className="muted duplicate-facts">
+                {[m.end != null && m.position !== null ? `Books ${m.position}–${m.end}` : number(m.position), m.reason].filter(Boolean).join(" · ")}
+              </span>
             </span>
+            {onMarkOmnibus && (m.omnibus || m.end != null) && (
+              <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onMarkOmnibus(m)}>
+                Mark as omnibus…
+              </button>
+            )}
             <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onDeny([m])}>
               Deny
             </button>
-            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => onApprove([m])}>
-              Approve
-            </button>
+            {canApprove(m) && (
+              <button
+                type="button"
+                className="btn btn-primary btn-small"
+                disabled={busy}
+                aria-haspopup={m.replace?.length ? "menu" : undefined}
+                title={m.replace?.length ? `Its details say ${m.replace.join(" and ")}: choose which this replaces` : undefined}
+                onClick={(e) => approve(m, e.currentTarget)}
+              >
+                {m.replace?.length ? "Approve…" : "Approve"}
+              </button>
+            )}
           </li>
         ))}
       </ul>

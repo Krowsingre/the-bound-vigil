@@ -527,6 +527,9 @@ export function Collections({
   if (open?.kind === "series_news")
     return (
       <SeriesNewsView
+        key={open.focus ? `${open.focus.series}|${open.focus.bookId}` : open.tab ?? ""}
+        tab={open.tab}
+        focus={open.focus}
         onBack={() => onOpen(null)}
         onOpenSeries={(name) => onOpen({ kind: "series", name })}
         onChanged={() => {
@@ -731,7 +734,7 @@ export function Collections({
                 {/* Only while it holds books (embre, 2 December); it opens on one click. */}
                 {(seriesNews.length > 0 || toApprove > 0) && (
                   <li>
-                    <button type="button" className="smart-card" onClick={() => onOpen({ kind: "series_news" })} title={SERIES_NEWS_INFO.description}>
+                    <button type="button" className="smart-card" onClick={() => onOpen(seriesNews.length ? { kind: "series_news" } : { kind: "series_news", tab: "approve" })} title={SERIES_NEWS_INFO.description}>
                       <Badge name={SERIES_NEWS_INFO.badge} size={20} />
                       <span className="smart-text">
                         <span className="smart-name">{SERIES_NEWS_INFO.name}</span>

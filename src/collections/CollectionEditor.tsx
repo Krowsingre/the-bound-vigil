@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, isApp } from "../api";
 import type { CollectionKind, CollectionRules, CollectionSummary, CoverRef } from "../api/types";
 import { BookCover } from "../components/BookCover";
+import { CoverZoom } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { Badge, BADGE_NAMES } from "./badges";
 import { CollectionPicture } from "./CollectionCards";
@@ -248,8 +249,9 @@ export function CollectionEditor({
                 {books.map((b) => {
                   const value = `cover:${b.id}`;
                   return (
+                    <span key={b.id} className="has-cover-zoom">
+                    <CoverZoom book={b} />
                     <button
-                      key={b.id}
                       type="button"
                       aria-pressed={current === value}
                       title={b.title}
@@ -257,6 +259,7 @@ export function CollectionEditor({
                     >
                       <BookCover book={b} size="m" />
                     </button>
+                    </span>
                   );
                 })}
               </div>

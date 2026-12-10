@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import type { AlikeBook, AlikeField, AlikeGroup, AlikeIgnored, AlikeOptions, BookPreview, DetailChange, ItemKind, SeriesEntry } from "../api/types";
 import { BookCover } from "../components/BookCover";
+import { ZoomCover } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { Menu } from "../components/Menu";
 import { useToast } from "../components/Toast";
@@ -308,7 +309,7 @@ function KeptOut({ books: list, onBack, onLetIn }: { books: BookPreview[]; onBac
         <ul className="alike-books">
           {list.map((book) => (
             <li key={book.id} className="duplicate-book">
-              <BookCover book={book} size="s" />
+              <ZoomCover book={book} size="s" />
               <span className="duplicate-text">
                 <strong>{book.title}</strong>
                 <span className="muted">{book.authors.join(", ")}</span>
@@ -664,7 +665,7 @@ function BookRow({ item, titleOf, chosen, onChoose, number, onNumber, online, on
       {onChoose && (
         <input type="checkbox" aria-label={`Choose ${book.title}`} checked={!!chosen} onChange={(e) => onChoose(withShift(e))} />
       )}
-      <BookCover book={book} size="s" />
+      <ZoomCover book={book} size="s" />
       <span className="duplicate-text">
         <strong>
           {book.title}

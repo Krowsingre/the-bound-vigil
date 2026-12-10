@@ -560,10 +560,12 @@ fn alike_group(rows: &[Row], stems: &[String], members: Vec<usize>, keys: Vec<St
             let book = &rows[i].book;
             let number = title_number(&book.title);
             let guess = number.tagged.or(number.main);
-            let same_as = match seen.get(&(title_key(&book.title), guess)) {
+            // The same whole title is the same book; one before the colon isn't (embre, 10 December).
+            let whole = crate::manage::whole_title_key(&book.title);
+            let same_as = match seen.get(&(whole.clone(), guess)) {
                 Some(id) => Some(id.clone()),
                 None => {
-                    seen.insert((title_key(&book.title), guess), book.id.to_string());
+                    seen.insert((whole, guess), book.id.to_string());
                     None
                 }
             };

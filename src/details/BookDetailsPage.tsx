@@ -31,7 +31,7 @@ import { BooksInside, CoverWithArrows, CoversSection } from "./BookCovers";
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: BookDetails };
 
-const SOURCE = { google: "Google Books", openlibrary: "Open Library", audible: "Audible", apple: "Apple Books", hardcover: "Hardcover", musicbrainz: "MusicBrainz", applemusic: "Apple Music", file: "the file" } as const;
+const SOURCE = { google: "Google Books", openlibrary: "Open Library", audible: "Audible", apple: "Apple Books", hardcover: "Hardcover", musicbrainz: "MusicBrainz", applemusic: "Apple Music", series: "your series list", file: "the file" } as const;
 
 /** Where a detail's value comes from, when it isn't the book's own. */
 function origin(f: DetailField | undefined): string | null {

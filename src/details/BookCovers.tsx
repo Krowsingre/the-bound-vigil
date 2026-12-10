@@ -14,6 +14,7 @@ import { StarRating } from "../components/StarRating";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { holdForMenu } from "../components/ContextMenu";
 import { previewCover } from "../components/CoverPreview";
+import { CoverZoom } from "../components/CoverZoom";
 import { useToast } from "../components/Toast";
 import { OnlineCovers } from "./OnlineCovers";
 
@@ -118,6 +119,8 @@ function CoverTile({ bookId, cover, alone, onChanged, onRename }: { bookId: stri
           </span>
         )}
       </button>
+      {/* View large in sight, not only on right-click (embre, 10 December). */}
+      {cover.path && <CoverZoom book={{ title: cover.label || "Cover", coverPath: cover.path }} />}
       <div className="cover-tile-foot">
         <span className="cover-tile-label" title={cover.label}>
           {cover.label || "Cover"}

@@ -79,7 +79,7 @@ export function SeriesRow({
       .finally(() => setBusy(false));
   };
   const find = () => run(() => api.findSeriesBooks(name, author).then((r) => (void lookForSeriesMatches({ quiet: true }), r)));
-  const approve = (matches: SeriesMatch[]) => run(() => approveSeriesMatches(name, matches));
+  const approve = (matches: SeriesMatch[], replace?: string | null) => run(() => approveSeriesMatches(name, matches, replace));
   const deny = (matches: SeriesMatch[]) => run(() => denySeriesMatches(name, matches));
   const newsFor = new Map(news.filter((n) => n.series === name).map((n) => [n.key, n]));
   // The series page, in Archive or Resonance as this book is.

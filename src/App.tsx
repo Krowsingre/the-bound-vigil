@@ -751,8 +751,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection({ kind: "smart", smart });
     setRoute("collections");
   }, []);
-  const openSeriesNews = useCallback(() => {
-    setOpenCollection({ kind: "series_news" });
+  const openSeriesNews = useCallback((focus?: { series: string; bookId: string } | null) => {
+    setOpenCollection(focus ? { kind: "series_news", tab: "approve", focus } : { kind: "series_news" });
     setRoute("collections");
   }, []);
   // Books arriving by sync (added on another device), and the library as it
@@ -778,8 +778,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     if (workspaceFrame) return;
     const found = (e: Event) => {
-      const n = (e as CustomEvent<number>).detail;
-      toast(`${n === 1 ? "A book" : `${n} books`} in your library might be in a series`, { label: "Review", run: openSeriesNews });
+      // Review goes straight to the book on To approve (embre, 10 December).
+      const { count: n, first } = (e as CustomEvent<{ count: number; first: { series: string; bookId: string } | null }>).detail;
+      toast(`${n === 1 ? "A book" : `${n} books`} in your library might be in a series`, { label: "Review", run: () => openSeriesNews(first) });
     };
     window.addEventListener(SERIES_MATCHES_FOUND, found);
     return () => window.removeEventListener(SERIES_MATCHES_FOUND, found);
@@ -1135,7 +1136,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               onOpenBook={openBook}
               backupSwap={backupSwap}
               onOpenCompendium={openCompendium}
-              onOpenSeriesNews={openSeriesNews}
+              onOpenSeriesNews={() => openSeriesNews()}
               onOpenRef={(ref) => {
                 setOpenCollection(ref);
                 setRoute("collections");

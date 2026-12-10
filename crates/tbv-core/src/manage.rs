@@ -113,8 +113,13 @@ pub(crate) struct TitleNumber {
 
 pub(crate) fn title_number(title: &str) -> TitleNumber {
     let lower = title.to_lowercase();
-    let main_part = lower.split([':', '(', '[']).next().unwrap_or(&lower);
-    let main = main_part.split(|c: char| !c.is_alphanumeric()).rfind(|w| !w.is_empty()).and_then(|w| w.parse().ok());
+    // The last word of the first part (before a colon or bracket) that ends
+    // in a number: "Dark City Girls 3", or "Hero of Another World: Summoner
+    // of Legend 3" when the first part has none (embre, 10 December).
+    let unbracketed = strip_bracket_tags(&lower);
+    let main = unbracketed
+        .split(':')
+        .find_map(|part| part.split(|c: char| !c.is_alphanumeric()).rfind(|w| !w.is_empty()).and_then(|w| w.parse().ok()));
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && c != '#').filter(|w| !w.is_empty()).collect();
     let mut tagged = None;
     for (i, word) in words.iter().enumerate() {
@@ -127,6 +132,109 @@ pub(crate) fn title_number(title: &str) -> TitleNumber {
         }
     }
     TitleNumber { main, tagged: tagged.or(main) }
+}
+
+/// A title without the bracketed tags at its end: "Mort (Discworld #4)",
+/// "Dune [eBook]", "Saga (The Second Son Saga) (Unabridged)".
+pub(crate) fn strip_bracket_tags(title: &str) -> String {
+    let mut out = title.trim().to_string();
+    loop {
+        let trimmed = out.trim_end();
+        let (open, close) = match trimmed.chars().last() {
+            Some(')') => ('(', ')'),
+            Some(']') => ('[', ']'),
+            _ => break,
+        };
+        // The matching opening bracket of the last group.
+        let mut depth = 0;
+        let mut start = None;
+        for (i, c) in trimmed.char_indices().rev() {
+            if c == close {
+                depth += 1;
+            } else if c == open {
+                depth -= 1;
+                if depth == 0 {
+                    start = Some(i);
+                    break;
+                }
+            }
+        }
+        match start {
+            // A title that is only a bracket keeps it.
+            Some(0) | None => break,
+            Some(i) => out = trimmed[..i].trim_end().to_string(),
+        }
+    }
+    out
+}
+
+/// Words at the end of a title that don't change which book it is.
+const TITLE_NOISE: &[&[&str]] = &[
+    &["a", "novel"],
+    &["unabridged"],
+    &["abridged"],
+    &["audiobook"],
+    &["ebook"],
+    &["deluxe", "edition"],
+    &["special", "edition"],
+    &["anniversary", "edition"],
+    &["collector", "s", "edition"],
+    &["collectors", "edition"],
+    &["illustrated", "edition"],
+    &["revised", "edition"],
+    &["expanded", "edition"],
+];
+
+/// The whole title as it compares with others (embre, 10 December: "compare
+/// the whole title"): lowercase, letters and digits only, without a leading
+/// article, bracketed tags at its end ("(Discworld #4)", "(Unabridged)") or
+/// edition words ("A Novel", "Deluxe Edition"). The subtitle counts.
+pub(crate) fn whole_title_key(title: &str) -> String {
+    let base = strip_bracket_tags(&title.to_lowercase());
+    let mut words: Vec<&str> = base.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    loop {
+        let before = words.len();
+        for noise in TITLE_NOISE {
+            if words.len() > noise.len() && words.ends_with(noise) {
+                words.truncate(words.len() - noise.len());
+                break;
+            }
+        }
+        if words.len() == before {
+            break;
+        }
+    }
+    let skip = usize::from(words.len() > 1 && matches!(words[0], "the" | "a" | "an"));
+    words[skip..].join(" ")
+}
+
+/// The whole-title keys of each colon-separated beginning of a title:
+/// "Born to Rule: Rise of a Second Son 4: A Kingdom…" gives "born to rule",
+/// "born to rule rise of a second son 4", and the whole. Lets a listing that
+/// leaves off a marketing subtitle still find the book, as a weaker match.
+pub(crate) fn title_beginnings(title: &str) -> Vec<String> {
+    let base = strip_bracket_tags(title);
+    let mut out: Vec<String> = Vec::new();
+    for (i, c) in base.char_indices() {
+        if c == ':' {
+            let key = whole_title_key(&base[..i]);
+            if !key.is_empty() && out.last() != Some(&key) {
+                out.push(key);
+            }
+        }
+    }
+    let whole = whole_title_key(&base);
+    if !whole.is_empty() && out.last() != Some(&whole) {
+        out.push(whole);
+    }
+    out
+}
+
+/// The number a title gives its book, when it gives one: marked ("Book 4",
+/// "#4", "Vol. 4") or ending a part ("Summoner of Legend 3").
+pub(crate) fn number_of_title(title: &str) -> Option<u64> {
+    let n = title_number(title);
+    n.tagged.or(n.main)
 }
 
 /// Whether two titles name different books of a series by their numbers:
@@ -595,7 +703,9 @@ impl Library {
             {
                 by_isbn.entry(format!("{kind}|{isbn}")).or_default().push(i);
             }
-            let title = title_key(&book.title);
+            // The whole title, subtitle included: "Hero of Another World:
+            // Summoner of Legend 2" and "… 3" aren't copies (embre, 10 December).
+            let title = whole_title_key(&book.title);
             if !title.is_empty() {
                 by_title
                     .entry(format!("{kind}|{title}|{}", author_key(&book.authors)))
@@ -1276,6 +1386,21 @@ mod tests {
     }
 
     #[test]
+    fn books_of_a_series_with_one_title_before_the_colon_are_not_duplicates() {
+        // embre, 10 December: the title was cut at the colon, so books 2 and
+        // 3 of a series came up as copies of each other.
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "a", "Hero of Another World: Summoner of Legend 2", "Dante King", "");
+        add(&mut library, dir.path(), "b", "Hero of Another World: Summoner of Legend 3", "Dante King", "");
+        add(&mut library, dir.path(), "c", "Isle of the Amazonian Elves: A Fateforged Breeder Adventure", "Adam Lance", "");
+        add(&mut library, dir.path(), "d", "Isle of the Amazonian Elves: The Second Voyage", "Adam Lance", "");
+        assert!(library.find_duplicates().unwrap().is_empty());
+        // The same whole title still is.
+        add(&mut library, dir.path(), "e", "Hero of Another World: Summoner of Legend 2", "Dante King", "<meta name=\"x\" content=\"y\"/>");
+        assert_eq!(library.find_duplicates().unwrap().len(), 1);
+    }
+
+    #[test]
     fn an_audiobook_and_its_ebook_are_not_duplicates() {
         let (dir, mut library) = open_temp_library();
         add(&mut library, dir.path(), "a", "The Moonstone", "Wilkie Collins", "");
@@ -1303,6 +1428,28 @@ mod tests {
         assert!(!numbered_apart("The Colour of Magic", "The Colour of Magic (Discworld #1)"));
         assert!(!numbered_apart("Dracula", "Dracula (1897)"));
         assert!(!numbered_apart("Catch-22", "Catch-22: A Novel"));
+        // A number after the colon counts too (embre, 10 December).
+        assert!(numbered_apart("Hero of Another World: Summoner of Legend", "Hero of Another World: Summoner of Legend 3"));
+        assert!(numbered_apart("Hero of Another World: Summoner of Legend 2", "Hero of Another World: Summoner of Legend 3"));
+        assert_eq!(number_of_title("Exile: De'Vas Chronicles Book 1"), Some(1));
+        assert_eq!(number_of_title("Born to Rule: Rise of a Second Son 4: A Kingdom Building Progression Fantasy Adventure (The Second Son Saga)"), Some(4));
+        assert_eq!(number_of_title("Mort (Discworld #4)"), Some(4));
+        assert_eq!(number_of_title("Mort"), None);
+    }
+
+    #[test]
+    fn whole_titles_keep_their_subtitles() {
+        assert_eq!(whole_title_key("The Count of Monte-Cristo: Volume 1"), "count of monte cristo volume 1");
+        assert_ne!(whole_title_key("Born to Rule: Rise of a Second Son 4"), whole_title_key("Born to Rule: Rise of a Second Son 6"));
+        assert_eq!(whole_title_key("Mort (Discworld #4)"), whole_title_key("Mort"));
+        assert_eq!(whole_title_key("Dune: Deluxe Edition"), whole_title_key("Dune"));
+        assert_eq!(whole_title_key("Catch-22: A Novel"), whole_title_key("Catch-22"));
+        assert_eq!(whole_title_key("Equal Rites (Unabridged)"), whole_title_key("Equal Rites"));
+        assert_eq!(whole_title_key("(Untitled)"), "untitled");
+        assert_eq!(
+            title_beginnings("Born to Rule: Rise of a Second Son 4: A Kingdom Building Adventure (The Second Son Saga)"),
+            ["born to rule", "born to rule rise of a second son 4", "born to rule rise of a second son 4 a kingdom building adventure"]
+        );
     }
 
     #[test]

@@ -719,7 +719,7 @@ export interface DetailField {
   own: string | null;
   /** Fetched online, or read from the file beyond the basics. */
   fetched: string | null;
-  fetchedFrom: "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "file" | null;
+  fetchedFrom: "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "file" | null;
   /** Your own edit. */
   edited: string | null;
 }
@@ -905,6 +905,12 @@ export interface SeriesEntry {
   links?: SourceLink[];
 }
 
+/** A saved series list's entry for one book (Find details). */
+export interface BookListing {
+  series: string;
+  entry: SeriesEntry;
+}
+
 /** A page a source has for a book. */
 export interface SourceLink {
   /** The source's name in words ("Audible"). */
@@ -965,12 +971,29 @@ export interface SeriesMatch {
   reason: string;
   /** The missing book of the list it stands for, when matched by title. */
   forKey?: string | null;
+  /** The last number it holds, when it's an omnibus ("Books 1–3"). */
+  end?: number | null;
+  /** Its title says it holds several books without saying which: Mark as omnibus. */
+  omnibus?: boolean;
+  /** The series its details name, none of whose lists have it: approving asks which it replaces. */
+  replace?: string[];
+}
+
+/** An approved match: the book, its number, and (for an omnibus) the last number it holds. */
+export interface SeriesApproval {
+  bookId: string;
+  position: number | null;
+  end?: number | null;
+  /** The series in its details this one takes the place of; the others stay. */
+  replace?: string | null;
 }
 
 /** One series' books in the library that may belong to it, for approving them all in one place. */
 export interface SeriesSuggestion {
   series: string;
   matches: SeriesMatch[];
+  /** Series named in books' details that must be looked up before more can be offered here. */
+  unchecked?: string[];
 }
 
 export interface SeriesReview {
@@ -1323,7 +1346,11 @@ export type CollectionRef =
 
 /** What the Compendium page can open: a collection, or New in your series (books
  *  found online that aren't in the library, seriesCheck.ts), which lives in the app. */
-export type CompendiumRef = CollectionRef | { kind: "series_news" } | { kind: "watch_news" };
+export type CompendiumRef =
+  | CollectionRef
+  // Missing from your library: which half, and a book to go straight to (embre, 10 December).
+  | { kind: "series_news"; tab?: "missing" | "approve"; focus?: { series: string; bookId: string } }
+  | { kind: "watch_news" };
 
 export interface CollectionDetail {
   collection: CollectionSummary | null;

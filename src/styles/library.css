@@ -2967,3 +2967,89 @@ button.missing-cover:disabled {
 .online-cover-list li > div { display: grid; justify-items: start; gap: 0.2rem; min-width: 0; }
 .online-cover-preview { width: 3.25rem; min-height: 3.25rem; flex: none; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
 .online-cover-preview img { display: block; width: 100%; max-height: 5rem; object-fit: contain; }
+
+/* Series review, 10 December (embre): Missing | To approve, the book a notice points to, covers to
+   see large, and text that can be copied. */
+.series-news-switch {
+  margin: 4px 0 14px;
+}
+
+.series-news-shelf .shelf-book-cover {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+.series-news-shelf .shelf-book :is(.book-title, .book-author) {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+}
+
+.duplicate-book {
+  position: relative;
+}
+
+.duplicate-book.is-focus {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 8px;
+  transition: background 0.6s ease;
+}
+
+.duplicate-book .duplicate-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cover-zoom {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg, #000) 70%, transparent);
+  color: var(--text);
+  cursor: zoom-in;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+:is(:hover, :focus-within) > .cover-zoom,
+.cover-zoom:focus-visible {
+  opacity: 1;
+}
+
+.omnibus-dialog .omnibus-range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.has-cover-zoom,
+.cover-tile {
+  position: relative;
+}
+
+.has-cover-zoom > .cover-zoom {
+  top: 8px;
+  left: 8px;
+}
+
+.picture-grid > .has-cover-zoom {
+  display: block;
+}
+
+:is(.picture-grid, .fetch-results) > .has-cover-zoom > button:not(.cover-zoom) {
+  width: 100%;
+}

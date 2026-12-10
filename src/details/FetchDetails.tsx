@@ -8,8 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
 import { api, isApp } from "../api";
-import type { BookDetails, BookPreview, DetailFieldName } from "../api/types";
-import { BookCover } from "../components/BookCover";
+import type { BookDetails, BookListing, BookPreview, DetailFieldName } from "../api/types";
+import { CoverZoom, ZoomCover } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { useShortcuts } from "../lib/shortcuts";
@@ -43,6 +43,48 @@ export interface FetchStep {
   onMove?: (dir: 1 | -1, changed: boolean) => void;
 }
 
+/** A saved series list's entry as a result to choose, like one found online. */
+function listingResult({ series, entry }: BookListing): Found {
+  return {
+    id: `series:${series}:${entry.position ?? entry.title}`,
+    source: "series",
+    title: entry.title,
+    authors: entry.authors,
+    series,
+    seriesIndex: entry.position === null ? null : String(entry.position),
+    synopsis: null,
+    genres: [],
+    publisher: null,
+    published: entry.published ?? null,
+    language: null,
+    isbn: null,
+    coverUrl: entry.coverUrl,
+  };
+}
+
+const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Whether a search found this very book: its whole title, or the same series
+ * and number. When it didn't, a second, shorter search looks for more to
+ * choose from (embre, 10 December: Villain for Hire 6 found other volumes).
+ */
+export function foundTheBook(book: Pick<BookPreview, "title" | "series" | "seriesIndex">, found: Found[]): boolean {
+  const title = plain(book.title);
+  return found.some((f) =>
+    plain(f.title) === title ||
+    (!!book.series && book.seriesIndex != null && !!f.series && plain(f.series) === plain(book.series) && Number(f.seriesIndex) === book.seriesIndex));
+}
+
+/** Shorter searches to try: the title before its subtitle, then the series and number. */
+export function shorterLookups(book: Pick<BookPreview, "title" | "series" | "seriesIndex">, q: { title: string; author: string; isbn: string }) {
+  const out: { title: string; author: string; isbn: string }[] = [];
+  const before = q.title.split(/[:(]/)[0].trim();
+  if (before && before !== q.title.trim()) out.push({ ...q, title: before, isbn: "" });
+  if (book.series && book.seriesIndex != null) out.push({ ...q, title: `${book.series} ${book.seriesIndex}`, isbn: "" });
+  return out;
+}
+
 export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep }) {
   const toast = useToast();
   // A song is looked up in MusicBrainz and Apple Music instead (embre, 19 November).
@@ -63,9 +105,16 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   // The series found, as rows to change before keeping (not for songs: an album stays plain).
   const [seriesRows, setSeriesRows] = useState<PlaceRow[]>([]);
   const seriesNames = useSuggestions("series");
+  // The book's own saved series listing, shown first (embre, 10 December).
+  const [listed, setListed] = useState<Found[]>([]);
+  useEffect(() => {
+    let current = true;
+    if (!music) api.seriesListingsOf?.(book.id).then((l) => current && setListed(l.map(listingResult)), () => undefined);
+    return () => { current = false; };
+  }, [book.id, music]);
   const running = useRef<AbortController | null>(null);
 
-  const search = useCallback((q: typeof query) => {
+  const search = useCallback((q: typeof query, retry = false) => {
     running.current?.abort();
     const stop = new AbortController();
     running.current = stop;
@@ -75,7 +124,22 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     const searching = music
       ? more ? searchMusic(q, more) : Promise.reject(new Error("Songs are looked up in the TBV app."))
       : searchOnline(q, stop.signal, more);
-    searching.then(
+    // The first search, when it misses the book: shorter searches add more to choose from.
+    // Choosing stays yours; a shorter search never picks anything by itself.
+    const widened = retry && !music
+      ? searching.then(async (found) => {
+          if (foundTheBook(book, found)) return found;
+          const all = [...found];
+          for (const lookup of shorterLookups(book, q)) {
+            if (stop.signal.aborted) break;
+            const more = await searchOnline(lookup, stop.signal, isApp ? (source, l) => api.searchDetailsMore(source, l.title, l.author) : undefined).catch(() => [] as Found[]);
+            for (const f of more) if (!all.some((a) => a.id === f.id || (plain(a.title) === plain(f.title) && a.source === f.source))) all.push(f);
+            if (foundTheBook(book, more)) break;
+          }
+          return all;
+        })
+      : searching;
+    widened.then(
       (found) => {
         if (stop.signal.aborted) return;
         setResults(found);
@@ -88,7 +152,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
         setSearching(false);
       },
     );
-  }, [music]);
+  }, [music, book]);
 
   // Search straight away with what the book already says.
   useEffect(() => {
@@ -98,9 +162,9 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
         const isbn = d.fields.find((f) => f.field === "isbn");
         const q = { title: book.title, author: book.authors[0] ?? "", isbn: (isbn && effective(isbn)) ?? "" };
         setQuery(q);
-        search(q);
+        search(q, true);
       },
-      () => search({ title: book.title, author: book.authors[0] ?? "", isbn: "" }),
+      () => search({ title: book.title, author: book.authors[0] ?? "", isbn: "" }, true),
     );
     return () => running.current?.abort();
   }, [book, search]);
@@ -275,10 +339,10 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
           <div className="fetch-results" aria-busy={searching}>
             {searching ? (
               <div className="library-loading" aria-label="Searching" />
-            ) : results && results.length === 0 ? (
+            ) : results && results.length === 0 && listed.length === 0 ? (
               !error && <p className="muted">{music ? "Nothing found. Try fewer words." : "Nothing found. Try fewer words, or just the ISBN."}</p>
             ) : (
-              results?.map((r) => (
+              (results ? [...listed, ...results] : []).map((r) => (
                 <button key={r.id} type="button" className="fetch-result" onClick={() => void choose(r)}>
                   <span className="fetch-thumb">
                     {r.coverUrl ? <img className="private-picture" src={r.coverUrl} alt="" loading="lazy" /> : <Icon name="image" size={18} />}
@@ -383,10 +447,11 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
                   Cover
                 </span>
                 <span role="cell" className="fetch-now">
-                  {book.coverPath ? <BookCover book={book} size="s" /> : <em className="muted">None</em>}
+                  {book.coverPath ? <ZoomCover book={book} size="s" /> : <em className="muted">None</em>}
                 </span>
-                <span role="cell" className="fetch-found">
+                <span role="cell" className="fetch-found has-cover-zoom">
                   <img className="fetch-cover" src={chosen.coverUrl} alt="" />
+                  <CoverZoom book={{ title: chosen.title ?? book.title }} src={chosen.coverUrl} />
                 </span>
               </label>
             )}

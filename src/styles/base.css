@@ -148,11 +148,17 @@ input {
   }
 }
 
-/* Held for its menu (see holdForMenu): no text selection or iPhone callout. */
+/* Held for its menu (see holdForMenu): no iPhone callout. Text stays selectable in the computer
+   layout (iPad on its side too) so book details can be copied (embre, 10 December); only the
+   phone layout, where a hold opens the menu, keeps it from selecting. Same lines as NARROW. */
 [data-hold] {
   -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
+  [data-hold] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /* A custom or Adaptive theme's highlight colour, on selected words. */

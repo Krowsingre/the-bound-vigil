@@ -102,6 +102,8 @@ import type {
   AuthorName,
   DuplicateGroup,
   SeriesReview,
+  SeriesApproval,
+  BookListing,
   TopFavourite,
   HomeStatus,
   CopiedToEreader,
@@ -671,7 +673,15 @@ export interface Api {
   /** Takes a book added by hand off the list. */
   removeSeriesBook(name: string, key: string): Promise<SeriesReview>;
   /** Puts the books in the series with their numbers, as details edits. */
-  approveSeriesMatches(name: string, approvals: { bookId: string; position: number | null }[]): Promise<SeriesReview>;
+  approveSeriesMatches(name: string, approvals: SeriesApproval[]): Promise<SeriesReview>;
+  /** Approve with nothing read back afterwards, for a page of many books (the app). */
+  placeInSeries?(name: string, approvals: SeriesApproval[]): Promise<void>;
+  /** Deny with nothing read back afterwards (the app). */
+  denyInSeries?(name: string, bookIds: string[]): Promise<void>;
+  /** A few unfinished books at random, in one quick read (the app). */
+  randomBooks?(count: number, exclude: string[]): Promise<BookPreview[]>;
+  /** What the book's saved series lists say about it (Find details). */
+  seriesListingsOf?(bookId: string): Promise<BookListing[]>;
   /** Remembers the books aren't in the series. */
   denySeriesMatches(name: string, bookIds: string[]): Promise<SeriesReview>;
   /** Remembers that a group isn't duplicates, so it isn't shown again. */
@@ -1680,6 +1690,10 @@ function appApi(): Api {
     addSeriesBook: async (name, title, position, authors) => (await core).invoke<SeriesReview>("add_series_book", { name, title, position, authors }),
     removeSeriesBook: async (name, key) => (await core).invoke<SeriesReview>("remove_series_book", { name, key }),
     approveSeriesMatches: async (name, approvals) => (await core).invoke<SeriesReview>("approve_series_matches", { name, approvals }),
+    placeInSeries: async (name, approvals) => (await core).invoke<void>("place_in_series", { name, approvals }),
+    denyInSeries: async (name, bookIds) => (await core).invoke<void>("deny_in_series", { name, bookIds }),
+    randomBooks: async (count, exclude) => (await core).invoke<BookPreview[]>("random_books", { count, exclude }),
+    seriesListingsOf: async (bookId) => (await core).invoke<BookListing[]>("series_listings_of", { bookId }),
     denySeriesMatches: async (name, bookIds) => (await core).invoke<SeriesReview>("deny_series_matches", { name, bookIds }),
     localSendStatus: async () => (await core).invoke<LocalSendStatus>("localsend_status"),
     setLocalSend: async (on) => (await core).invoke<LocalSendStatus>("set_localsend", { on }),

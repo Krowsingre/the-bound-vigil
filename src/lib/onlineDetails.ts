@@ -4,7 +4,8 @@
 // Hardcover (when it's connected), which TBV's core reaches. Nothing here changes a book: the person picks what to keep, and
 // it's saved as fetched details.
 
-export type Source = "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic";
+/** "series": the book's entry in its own saved series list (Find details). */
+export type Source = "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series";
 
 export const SOURCE_NAME: Record<Source, string> = {
   google: "Google Books",
@@ -14,6 +15,7 @@ export const SOURCE_NAME: Record<Source, string> = {
   hardcover: "Hardcover",
   musicbrainz: "MusicBrainz",
   applemusic: "Apple Music",
+  series: "Your series list",
 };
 
 export interface Found {

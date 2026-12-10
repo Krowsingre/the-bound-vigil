@@ -119,7 +119,14 @@ type Shelf = { draw: Draw[]; pending: Promise<Draw[]> | null };
 const shelves: Record<4 | 5, Shelf> = { 4: { draw: [], pending: null }, 5: { draw: [], pending: null } };
 function pickShelf(limit: 4 | 5) {
   const shelf = shelves[limit];
-  return shelf.pending ??= drawDesktopBooks((query) => api.getLibrary(query), shelf.draw, Math.random, limit)
+  if (shelf.pending) return shelf.pending;
+  // One quick foreground read when the app has it (embre, 10 December: Shuffle was slow);
+  // otherwise one page per book as before.
+  const draw = api.randomBooks
+    ? api.randomBooks(limit, shelf.draw.map(({ book }) => book.id)).then((books) =>
+        books.map((book, page): Draw => ({ book, page, total: books.length })))
+    : drawDesktopBooks((query) => api.getLibrary(query), shelf.draw, Math.random, limit);
+  return shelf.pending = draw
     .then((draw) => (shelf.draw = draw))
     .finally(() => { shelf.pending = null; });
 }

@@ -31,6 +31,24 @@ fn number_in(s: &str) -> Option<f64> {
     digits.trim_end_matches(['.', ',']).replace(',', ".").parse().ok()
 }
 
+/// Whether two series names are the same series: the same words, leaving
+/// out case, punctuation and the words that only say it's a series ("The",
+/// "series", "saga"…). "Alex Cross" and "Alex Cross Adventures" aren't
+/// (embre, 10 December: a site answering with another series filled a list
+/// with books that weren't in it).
+pub fn same_series_name(a: &str, b: &str) -> bool {
+    const FILLER: &[&str] = &["the", "a", "an", "series", "saga", "sequence", "chronicles", "cycle", "books", "novels", "novel"];
+    let words = |s: &str| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty() && !FILLER.contains(w))
+            .map(str::to_string)
+            .collect()
+    };
+    let (a, b) = (words(a), words(b));
+    !a.is_empty() && a == b
+}
+
 /// Whether a book's authors fit the author searched for (or either is unknown).
 fn same_author(authors: &[String], author: &str) -> bool {
     let want = author_key(&[author.to_string()]);
@@ -244,9 +262,10 @@ pub fn search_isfdb_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>>
     if !here.is_empty() {
         return Ok(here);
     }
-    let want = name.trim().to_lowercase();
+    // Only a series of this name: never just the first one the search
+    // shows, which can be another series altogether (embre, 10 December).
     let links = isfdb_series_links(&page);
-    let Some((id, _)) = links.iter().find(|(_, n)| n.to_lowercase() == want).or_else(|| links.first()) else {
+    let Some((id, _)) = links.iter().find(|(_, n)| same_series_name(n, name)) else {
         return Ok(Vec::new());
     };
     Ok(isfdb_series_from(&isfdb_page(&agent, &format!("{ISFDB}pe.cgi?{id}"))?, author))
@@ -296,6 +315,11 @@ pub fn google_series_from(volumes: &[Value], series_id: &str, author: &str) -> V
         .collect()
 }
 
+/// A Google Books series' own name, from its `series/get` answer.
+pub fn google_series_title(data: &Value, series_id: &str) -> Option<String> {
+    data["series"].as_array()?.iter().find(|s| text(&s["seriesId"]).as_deref() == Some(series_id)).and_then(|s| text(&s["title"]))
+}
+
 pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>> {
     let agent = agent();
     let mut q = format!("\"{}\"", name.trim());
@@ -306,6 +330,19 @@ pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>
     let mut response = agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").call().map_err(offline)?;
     let data: Value = response.body_mut().read_json().map_err(|e| Error::Offline(format!("Google Books' answer couldn't be read: {e}")))?;
     let Some(id) = google_series_id(&data) else { return Ok(Vec::new()) };
+    // The series most results belong to may be another one (searching
+    // "Alex Cross Adventures" finds Alex Cross): its own name must match,
+    // or Google's answer isn't used (embre, 10 December).
+    let title = agent
+        .get("https://www.googleapis.com/books/v1/series/get")
+        .query("series_id", &id)
+        .call()
+        .ok()
+        .and_then(|mut r| r.body_mut().read_json::<Value>().ok())
+        .and_then(|v| google_series_title(&v, &id));
+    if !title.is_some_and(|t| same_series_name(&t, name)) {
+        return Ok(Vec::new());
+    }
     // The series' own list has every book; the search only some.
     let members = agent
         .get("https://www.googleapis.com/books/v1/series/membership/get")
@@ -324,6 +361,18 @@ pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn series_names_must_match() {
+        assert!(same_series_name("Discworld", "The Discworld Series"));
+        assert!(same_series_name("Alex Cross", "Alex Cross"));
+        assert!(!same_series_name("Alex Cross", "Alex Cross Adventures"));
+        assert!(!same_series_name("Ghost Academy", "De'Vas Chronicles"));
+        assert!(!same_series_name("Series", "The Saga"));
+        let answer = json!({ "series": [{ "seriesId": "S1", "title": "Alex Cross" }] });
+        assert_eq!(google_series_title(&answer, "S1").as_deref(), Some("Alex Cross"));
+        assert_eq!(google_series_title(&answer, "S2"), None);
+    }
 
     #[test]
     fn wikidata_picks_the_authors_series_and_reads_ordinals() {
