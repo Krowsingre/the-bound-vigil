@@ -390,6 +390,7 @@ test("the book menu can add a favourite", async () => {
   renderLibrary();
   await screen.findAllByText("Book 7");
   fireEvent.click(screen.getByRole("button", { name: "More for Book 7" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Favourites" }));
   expect(setFavorite).toHaveBeenCalledWith("sha256:7", true);
@@ -461,6 +462,7 @@ test("Undo restores reading status after dismissing the download prompt", async 
   setBookStatus.mockClear();
   renderLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "More for Book 4" }));
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Finished" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep on device" }));
