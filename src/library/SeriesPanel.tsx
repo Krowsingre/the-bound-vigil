@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import type { BookPreview, MissingBook, SeriesMatch, SeriesReview } from "../api/types";
 import { bulkPlaces, placeChanges } from "../details/SeriesEditor";
@@ -12,7 +12,7 @@ import { missingMenu } from "./missingMenu";
 import { bookMenu, desktopBookMenu, type BookActions } from "../home/bookActions";
 import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
-import { settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
+import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 import { SearchBox } from "../components/SearchBox";
 
@@ -72,7 +72,9 @@ export function useSeriesReview(name: string | null, author: string, refreshKey:
       current = false;
     };
   }, [name, author, review]);
-  return { review, busy, run, find: () => void (name && run(() => api.findSeriesBooks(name, author))) };
+  // A list just found may hold books already in the library under other details: Might be in your series follows.
+  const find = () => void (name && run(() => api.findSeriesBooks(name, author)).then(() => lookForSeriesMatches({ quiet: true })));
+  return { review, busy, run, find };
 }
 
 /** The series' Find missing books button. */
@@ -125,7 +127,7 @@ export function SeriesPanel({
     }, true).then(() => {
       setAdding(null);
       // It's in the library now: off New in your series.
-      void settleImportedSeriesNews(book.id).then(() => settleSeriesNews());
+      void settleImportedSeriesNews(book.id).then(() => settleSeriesNews()).then(() => lookForSeriesMatches({ quiet: true }));
     });
   // Books the series check found (New in your series), marked New here until
   // they're in the library or ignored (embre, 2 December).
@@ -142,25 +144,8 @@ export function SeriesPanel({
   const removedCount = review.missing.filter((m) => m.removed).length;
   const readCount = review.missing.filter((m) => m.read && !m.hidden && !m.removed).length;
   const stillMissing = review.missing.filter((m) => !m.removed).length;
-  const approve = (matches: SeriesMatch[]) =>
-    void run(
-      async () => {
-        const updated = await api.approveSeriesMatches(
-          name,
-          matches.map((m) => ({ bookId: m.book.id, position: m.position })),
-        );
-        await Promise.all(matches.map((m) => settleImportedSeriesNews(m.book.id)));
-        return updated;
-      },
-      true,
-    );
-  const deny = (matches: SeriesMatch[]) =>
-    void run(() =>
-      api.denySeriesMatches(
-        name,
-        matches.map((m) => m.book.id),
-      ),
-    );
+  const approve = (matches: SeriesMatch[]) => void run(() => approveSeriesMatches(name, matches), true);
+  const deny = (matches: SeriesMatch[]) => void run(() => denySeriesMatches(name, matches));
 
   return (
     <section className="series-panel" aria-label={`The ${name} series`}>
@@ -488,6 +473,7 @@ export function SeriesMatches({
   onApprove,
   onDeny,
   actions,
+  title = "Might be in this series",
 }: {
   matches: SeriesMatch[];
   busy: boolean;
@@ -495,23 +481,27 @@ export function SeriesMatches({
   onDeny: (matches: SeriesMatch[]) => void;
   /** The page's book actions, for each book's usual menu. */
   actions?: BookActions;
+  /** The heading: the series' name where several series are listed. */
+  title?: ReactNode;
 }) {
   if (!matches.length) return null;
   return (
     <div className="series-matches">
       <div className="series-sub">
         <span>
-          <strong>Might be in this series</strong>
+          <strong>{title}</strong>
           <span className="muted"> · their details don't say so yet</span>
         </span>
-        <span className="series-sub-actions">
-          <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onDeny(matches)}>
-            Deny all
-          </button>
-          <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => onApprove(matches)}>
-            Approve all
-          </button>
-        </span>
+        {matches.length > 1 && (
+          <span className="series-sub-actions">
+            <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onDeny(matches)}>
+              Deny all
+            </button>
+            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => onApprove(matches)}>
+              Approve all
+            </button>
+          </span>
+        )}
       </div>
       <ul>
         {matches.map((m) => (

@@ -734,6 +734,11 @@ export function previewApi(): Api {
       return seriesReviewOf(name);
     },
     seriesReview: async (name) => seriesReviewOf(name),
+    seriesSuggestions: async () =>
+      [...seriesLists.keys()]
+        .map((id) => seriesReviewOf(library().find((b) => b.series?.toLowerCase() === id)?.series ?? id))
+        .filter((r) => r.matches.length)
+        .map((r) => ({ series: r.name, matches: r.matches })),
     hideSeriesBook: async (name, key, hidden) => {
       const saved = seriesLists.get(name.toLowerCase());
       if (saved) hidden ? saved.hidden.add(key) : saved.hidden.delete(key);
