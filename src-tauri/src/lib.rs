@@ -2406,6 +2406,12 @@ async fn series_news_review(state: State<'_, AppLibrary>, names: Vec<String>) ->
     with_reader(state, move |library| Ok(library.series_news_review(&names))).await
 }
 
+/// Every series' books in the library that may belong to it, to approve in one place.
+#[tauri::command]
+async fn series_suggestions(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::series::SeriesSuggestion>> {
+    with_reader(state, |library| library.series_suggestions()).await
+}
+
 #[tauri::command]
 async fn match_imported_series_listings(state: State<'_, AppLibrary>, book_id: String, candidates: Vec<tbv_core::series::ImportListing>) -> CommandResult<Vec<usize>> {
     with_reader(state, move |library| library.match_imported_series_listings(&book_id, &candidates)).await
@@ -3160,6 +3166,7 @@ pub fn run() {
             forget_home_phones,
             series_review,
             series_news_review,
+            series_suggestions,
             match_imported_series_listings,
             hide_series_book,
             remove_listed_series_book,

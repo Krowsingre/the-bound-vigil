@@ -917,20 +917,99 @@ impl Library {
         self.review(name, false)
     }
 
-    /// For New in your series: each series' listed books still missing,
-    /// reading only that series' own books (no look through the rest of the
-    /// library for books that may belong). None for a series that failed.
+    /// For Missing from your library: each series' listed books still
+    /// missing. The library is read once for all of them, and only books by
+    /// the series' authors are looked at beyond its own, so a book added
+    /// without series details still counts as in the library when it's the
+    /// same work (embre, 10 December: the list didn't change when books were
+    /// added). None for a series that failed.
     pub fn series_news_review(&self, names: &[String]) -> Vec<Option<SeriesReview>> {
-        names.iter().map(|name| self.review(name, true).ok()).collect()
+        match self.reviews_of(names) {
+            Ok(reviews) => reviews.into_iter().map(Some).collect(),
+            Err(_) => names.iter().map(|name| self.review(name, true).ok()).collect(),
+        }
+    }
+
+    /// Every book in the library that TBV thinks belongs to a series it has
+    /// a list for, though its details don't say so (or don't give its
+    /// number): what each series page offers under "Might be in this
+    /// series", for all series at once, so they can be approved without
+    /// opening each series (embre, 10 December). One read of the library.
+    pub fn series_suggestions(&self) -> Result<Vec<SeriesSuggestion>> {
+        let names: Vec<String> = {
+            let mut statement = self.conn.prepare("SELECT name FROM series_lists ORDER BY name COLLATE NOCASE")?;
+            let rows = statement.query_map([], |r| r.get::<_, String>(0))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            rows
+        };
+        Ok(self
+            .reviews_of(&names)?
+            .into_iter()
+            .filter(|r| !r.matches.is_empty())
+            .map(|r| SeriesSuggestion { series: r.name, matches: r.matches })
+            .collect())
+    }
+
+    /// Reviews of several series from one read of the library.
+    fn reviews_of(&self, names: &[String]) -> Result<Vec<SeriesReview>> {
+        let sql = format!("{BOOK_COLUMNS} {BOOK_FROM}");
+        let mut statement = self.conn.prepare(&sql)?;
+        let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
+        // Which series each book is in, and whose books they are.
+        let mut by_series: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut by_surname: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let mut nameless: Vec<usize> = Vec::new();
+        for (i, book) in books.iter().enumerate() {
+            let mut ids: HashSet<String> = book.series_places.iter().map(|p| series_id(&p.name)).collect();
+            if book.series_places.is_empty() {
+                if let Some(main) = book.series.as_deref().filter(|s| !s.trim().is_empty()) {
+                    ids.insert(series_id(main));
+                }
+            }
+            for id in ids {
+                by_series.entry(id).or_default().push(i);
+            }
+            let names = surnames(&book.authors);
+            if names.is_empty() {
+                nameless.push(i);
+            }
+            for name in names {
+                by_surname.entry(name).or_default().push(i);
+            }
+        }
+        let mut out = Vec::with_capacity(names.len());
+        for name in names {
+            let saved = self.saved_series(name)?;
+            let id = series_id(name);
+            let inside: Vec<&BookPreview> = by_series
+                .get(&id)
+                .map(|at| at.iter().map(|&i| &books[i]).filter(|b| place_in(b, &id).is_some()).collect())
+                .unwrap_or_default();
+            let inside_ids: HashSet<&str> = inside.iter().map(|b| b.id.as_str()).collect();
+            // A list with a book of no known author could be anyone's: all books.
+            let anyone = saved.as_ref().is_some_and(|s| s.books.iter().any(|e| surnames(&e.authors).is_empty()));
+            let mut at: Vec<usize> = if anyone {
+                (0..books.len()).collect()
+            } else {
+                let mut at: Vec<usize> = nameless.clone();
+                for entry in saved.iter().flat_map(|s| s.books.iter()) {
+                    for surname in surnames(&entry.authors) {
+                        at.extend(by_surname.get(&surname).into_iter().flatten().copied());
+                    }
+                }
+                at
+            };
+            // The library's own order, as a full read gives it.
+            at.sort_unstable();
+            at.dedup();
+            let outside: Vec<&BookPreview> = at.into_iter().map(|i| &books[i]).filter(|b| !inside_ids.contains(b.id.as_str())).collect();
+            out.push(review_among(name, saved, &inside, &outside));
+        }
+        Ok(out)
     }
 
     /// `own_only`: just the series' books, so no matches from outside it.
     fn review(&self, name: &str, own_only: bool) -> Result<SeriesReview> {
-        // Lists saved before a non-book was known to be one leave it out too.
-        let saved = self.saved_series(name)?.map(|mut s| {
-            s.books.retain(|b| !not_a_book(&b.title));
-            s
-        });
+        let saved = self.saved_series(name)?;
         let id = series_id(name);
         let sql = if own_only {
             format!("{BOOK_COLUMNS} {BOOK_FROM} AND {}", in_series_sql(&quoted(name)))
@@ -939,129 +1018,149 @@ impl Library {
         };
         let mut statement = self.conn.prepare(&sql)?;
         let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
-        let (inside, outside): (Vec<BookPreview>, Vec<BookPreview>) = books.into_iter().partition(|b| place_in(b, &id).is_some());
-        let place = |b: &BookPreview| place_in(b, &id).unwrap_or_default();
-        let holds = |b: &BookPreview, n: f64| places_in(b, &id).iter().any(|p| p.holds(n));
+        let (inside, outside): (Vec<&BookPreview>, Vec<&BookPreview>) = books.iter().partition(|b| place_in(b, &id).is_some());
+        Ok(review_among(name, saved, &inside, &outside))
+    }
+}
 
-        let Some(saved) = saved else {
-            let owned_books = owned_in_order(&inside, &[], &id);
-            return Ok(SeriesReview {
-                name: name.trim().to_string(),
-                checked_at: None,
-                listed: 0,
-                owned: inside.len(),
-                missing: Vec::new(),
-                matches: Vec::new(),
-                owned_books,
-            });
+/// Several series' matches to approve, for all of them at once.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeriesSuggestion {
+    pub series: String,
+    pub matches: Vec<SeriesMatch>,
+}
+
+/// A series as TBV sees it, from its saved list and the books given: those
+/// in it, and those outside it that may belong.
+fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outside: &[&BookPreview]) -> SeriesReview {
+    // Lists saved before a non-book was known to be one leave it out too.
+    let saved = saved.map(|mut s| {
+        s.books.retain(|b| !not_a_book(&b.title));
+        s
+    });
+    let id = series_id(name);
+    let place = |b: &BookPreview| place_in(b, &id).unwrap_or_default();
+    let holds = |b: &BookPreview, n: f64| places_in(b, &id).iter().any(|p| p.holds(n));
+
+    let Some(saved) = saved else {
+        let owned_books = owned_in_order(inside, &[], &id);
+        return SeriesReview {
+            name: name.trim().to_string(),
+            checked_at: None,
+            listed: 0,
+            owned: inside.len(),
+            missing: Vec::new(),
+            matches: Vec::new(),
+            owned_books,
         };
-        let denied: HashSet<&str> = saved.denied.iter().map(String::as_str).collect();
-        let same_author = |entry: &SeriesEntry, book: &BookPreview| {
-            let (a, b) = (surnames(&entry.authors), surnames(&book.authors));
-            a.is_empty() || b.is_empty() || !a.is_disjoint(&b)
-        };
-        let mut missing = Vec::new();
-        let mut matches: Vec<SeriesMatch> = Vec::new();
-        let mut offered: HashSet<String> = HashSet::new();
-        let mut matched_owned = Vec::new();
-        // Each book here stands for one book of the list: first those whose
-        // number says which, then those whose title does.
-        let mut used: HashSet<&str> = HashSet::new();
-        // An omnibus stands for each book it holds, so it isn't used up by one.
-        let ranged: HashSet<&str> = inside.iter().filter(|b| places_in(b, &id).iter().any(|p| p.end.is_some()) || places_in(b, &id).len() > 1).map(|b| b.id.as_str()).collect();
-        // Which book of the list each book here is.
-        let mut places: Vec<(&str, Option<f64>)> = Vec::new();
-        let numbered: Vec<bool> = saved
-            .books
-            .iter()
-            .map(|entry| {
-                let by_number = entry.position.and_then(|p| inside.iter().find(|b| !used.contains(b.id.as_str()) && holds(b, p)));
-                by_number.map(|b| ranged.contains(b.id.as_str()) || used.insert(b.id.as_str())).is_some()
-            })
-            .collect();
-        for (entry, numbered) in saved.books.iter().zip(numbered) {
-            if numbered {
-                continue;
+    };
+    let denied: HashSet<&str> = saved.denied.iter().map(String::as_str).collect();
+    let same_author = |entry: &SeriesEntry, book: &BookPreview| {
+        let (a, b) = (surnames(&entry.authors), surnames(&book.authors));
+        a.is_empty() || b.is_empty() || !a.is_disjoint(&b)
+    };
+    let mut missing = Vec::new();
+    let mut matches: Vec<SeriesMatch> = Vec::new();
+    let mut offered: HashSet<String> = HashSet::new();
+    let mut matched_owned = Vec::new();
+    // Each book here stands for one book of the list: first those whose
+    // number says which, then those whose title does.
+    let mut used: HashSet<&str> = HashSet::new();
+    // An omnibus stands for each book it holds, so it isn't used up by one.
+    let ranged: HashSet<&str> = inside.iter().filter(|b| places_in(b, &id).iter().any(|p| p.end.is_some()) || places_in(b, &id).len() > 1).map(|b| b.id.as_str()).collect();
+    // Which book of the list each book here is.
+    let mut places: Vec<(&str, Option<f64>)> = Vec::new();
+    let numbered: Vec<bool> = saved
+        .books
+        .iter()
+        .map(|entry| {
+            let by_number = entry.position.and_then(|p| inside.iter().find(|b| !used.contains(b.id.as_str()) && holds(b, p)));
+            by_number.map(|b| ranged.contains(b.id.as_str()) || used.insert(b.id.as_str())).is_some()
+        })
+        .collect();
+    for (entry, numbered) in saved.books.iter().zip(numbered) {
+        if numbered {
+            continue;
+        }
+        if inside.iter().any(|b| same_named_omnibus(&entry.title, &entry.authors, &id, b)) {
+            continue;
+        }
+        let by_title = inside.iter().find(|b| !used.contains(b.id.as_str()) && alike(&b.title, &entry.title).is_some());
+        if let Some(book) = by_title {
+            used.insert(book.id.as_str());
+            places.push((book.id.as_str(), entry.position));
+            // In the series already, but without its number.
+            if place(book).order().is_none() && entry.position.is_some() && !denied.contains(book.id.as_str()) && offered.insert(book.id.to_string()) {
+                matches.push(SeriesMatch { book: (*book).clone(), position: entry.position, reason: "In the series, but without its number".into(), for_key: None });
             }
-            if inside.iter().any(|b| same_named_omnibus(&entry.title, &entry.authors, &id, b)) {
-                continue;
-            }
-            let by_title = inside.iter().find(|b| !used.contains(b.id.as_str()) && alike(&b.title, &entry.title).is_some());
-            if let Some(book) = by_title {
-                used.insert(book.id.as_str());
-                places.push((book.id.as_str(), entry.position));
-                // In the series already, but without its number.
-                if place(book).order().is_none() && entry.position.is_some() && !denied.contains(book.id.as_str()) && offered.insert(book.id.to_string()) {
-                    matches.push(SeriesMatch { book: book.clone(), position: entry.position, reason: "In the series, but without its number".into(), for_key: None });
+            continue;
+        }
+        let key = entry.key();
+        let hidden = saved.hidden.contains(&key);
+        let read = saved.read.contains(&key);
+        let removed = saved.removed.contains(&key);
+        if !removed {
+            // The same work already in the library may have no series
+            // metadata yet. Represent its ownership, not a metadata edit.
+            let found: Vec<_> = outside.iter().filter(|b| !denied.contains(b.id.as_str()) &&
+                !used.contains(b.id.as_str()) && !place_conflicts(b, &id, entry.position) &&
+                same_work(&entry.title, &entry.authors, b) &&
+                saved.books.iter().filter(|e| !saved.removed.contains(&e.key()) && same_work(&e.title, &e.authors, b)).take(2).count() == 1).collect();
+            if !found.is_empty() {
+                for book in found {
+                    used.insert(book.id.as_str());
+                    matched_owned.push(OwnedBook {
+                        book: (*book).clone(),
+                        position: entry.position,
+                        place: SeriesPlace { name: saved.name.clone(), number: entry.position, ..Default::default() },
+                    });
                 }
                 continue;
-            }
-            let key = entry.key();
-            let hidden = saved.hidden.contains(&key);
-            let read = saved.read.contains(&key);
-            let removed = saved.removed.contains(&key);
-            if !removed {
-                // The same work already in the library may have no series
-                // metadata yet. Represent its ownership, not a metadata edit.
-                let found: Vec<_> = outside.iter().filter(|b| !denied.contains(b.id.as_str()) &&
-                    !used.contains(b.id.as_str()) && !place_conflicts(b, &id, entry.position) &&
-                    same_work(&entry.title, &entry.authors, b) &&
-                    saved.books.iter().filter(|e| !saved.removed.contains(&e.key()) && same_work(&e.title, &e.authors, b)).take(2).count() == 1).collect();
-                if !found.is_empty() {
-                    for book in found {
-                        used.insert(book.id.as_str());
-                        matched_owned.push(OwnedBook {
-                            book: book.clone(),
-                            position: entry.position,
-                            place: SeriesPlace { name: saved.name.clone(), number: entry.position, ..Default::default() },
-                        });
-                    }
-                    continue;
-                }
-            }
-            missing.push(MissingBook { key: key.clone(), entry: entry.clone(), hidden, read, removed });
-            if hidden || removed {
-                continue;
-            }
-            for book in &outside {
-                if denied.contains(book.id.as_str()) || offered.contains(book.id.as_str()) || !same_author(entry, book) {
-                    continue;
-                }
-                if let Some(how) = alike(&book.title, &entry.title) {
-                    let author = if surnames(&entry.authors).is_empty() || surnames(&book.authors).is_empty() { "" } else { " and author" };
-                    let reason = match &book.series {
-                        Some(other) => format!("{how}{author}, but its details say {other}"),
-                        None => format!("{how}{author}, with no series in its details"),
-                    };
-                    offered.insert(book.id.to_string());
-                    matches.push(SeriesMatch { book: book.clone(), position: entry.position, reason, for_key: Some(key.clone()) });
-                }
             }
         }
-        let mut owned_books = owned_in_order(&inside, &places, &id);
-        owned_books.extend(matched_owned);
-        owned_books.sort_by(|a, b| a.position.unwrap_or(f64::MAX).total_cmp(&b.position.unwrap_or(f64::MAX)));
-        Ok(SeriesReview {
-            name: saved.name.clone(),
-            checked_at: saved.checked_at.clone(),
-            listed: saved.books.iter().filter(|b| !saved.removed.contains(&b.key())).count(),
-            owned: owned_books.len(),
-            missing,
-            matches,
-            owned_books,
-        })
+        missing.push(MissingBook { key: key.clone(), entry: entry.clone(), hidden, read, removed });
+        if hidden || removed {
+            continue;
+        }
+        for &book in outside {
+            if denied.contains(book.id.as_str()) || offered.contains(book.id.as_str()) || !same_author(entry, book) {
+                continue;
+            }
+            if let Some(how) = alike(&book.title, &entry.title) {
+                let author = if surnames(&entry.authors).is_empty() || surnames(&book.authors).is_empty() { "" } else { " and author" };
+                let reason = match &book.series {
+                    Some(other) => format!("{how}{author}, but its details say {other}"),
+                    None => format!("{how}{author}, with no series in its details"),
+                };
+                offered.insert(book.id.to_string());
+                matches.push(SeriesMatch { book: book.clone(), position: entry.position, reason, for_key: Some(key.clone()) });
+            }
+        }
+    }
+    let mut owned_books = owned_in_order(inside, &places, &id);
+    owned_books.extend(matched_owned);
+    owned_books.sort_by(|a, b| a.position.unwrap_or(f64::MAX).total_cmp(&b.position.unwrap_or(f64::MAX)));
+    SeriesReview {
+        name: saved.name.clone(),
+        checked_at: saved.checked_at.clone(),
+        listed: saved.books.iter().filter(|b| !saved.removed.contains(&b.key())).count(),
+        owned: owned_books.len(),
+        missing,
+        matches,
+        owned_books,
     }
 }
 
 /// The library's books of a series in order, each with its number: its own,
 /// or the one the list gives its title (`places`).
-fn owned_in_order(inside: &[BookPreview], places: &[(&str, Option<f64>)], series: &str) -> Vec<OwnedBook> {
+fn owned_in_order(inside: &[&BookPreview], places: &[(&str, Option<f64>)], series: &str) -> Vec<OwnedBook> {
     let mut owned: Vec<OwnedBook> = inside
         .iter()
         .map(|b| {
             let listed = places.iter().find(|(id, _)| *id == b.id.as_str()).and_then(|(_, p)| *p);
             let place = place_in(b, series).unwrap_or_default();
-            OwnedBook { book: b.clone(), position: place.order().or(listed), place }
+            OwnedBook { book: (*b).clone(), position: place.order().or(listed), place }
         })
         .collect();
     owned.sort_by(|a, b| a.position.unwrap_or(f64::MAX).total_cmp(&b.position.unwrap_or(f64::MAX)));
@@ -1105,12 +1204,17 @@ mod tests {
             ImportListing { series: "Discworld".into(), title: "Equal Rites".into(), authors: vec!["A Different Pratchett".into()], position: Some(4.0), key: "4".into() },
         ];
         assert_eq!(library.match_imported_series_listings(&loose, &cache).unwrap(), [0]);
-        // New in your series' lighter look: the same missing books, from the series' own books only.
+        // Missing from your library reads the library once for all its series, and
+        // a book added without series details still counts when it's the same work
+        // (embre, 10 December): just what the series page says.
         let light = library.series_news_review(&["discworld".into(), "Nowhere".into()]);
-        let light_missing: Vec<&str> = light[0].as_ref().unwrap().missing.iter().map(|m| m.entry.title.as_str()).collect();
-        assert_eq!(light_missing, ["The Light Fantastic", "Equal Rites", "Mort"]);
-        assert!(light[0].as_ref().unwrap().matches.is_empty());
+        assert_eq!(light[0].as_ref().unwrap(), &review);
         assert_eq!(light[1].as_ref().unwrap().checked_at, None);
+        // Every series' books to approve, in one go.
+        let suggestions = library.series_suggestions().unwrap();
+        assert_eq!(suggestions.len(), 1);
+        assert_eq!(suggestions[0].series, "Discworld");
+        assert_eq!(suggestions[0].matches, review.matches);
         let missing: Vec<&str> = review.missing.iter().map(|m| m.entry.title.as_str()).collect();
         assert_eq!(missing, ["The Light Fantastic", "Mort"]);
         let offered: Vec<(&str, Option<f64>)> = review.matches.iter().map(|m| (m.book.title.as_str(), m.position)).collect();

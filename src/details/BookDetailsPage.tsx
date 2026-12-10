@@ -26,6 +26,7 @@ import { LocationsRow } from "./LocationsRow";
 import { PairRow } from "./PairRow";
 import { FindAlikeRow } from "./FindAlikeRow";
 import { SeriesRow } from "./SeriesRow";
+import { BookSeriesMatches } from "../library/SeriesMatchesAll";
 import { BooksInside, CoverWithArrows, CoversSection } from "./BookCovers";
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: BookDetails };
@@ -398,6 +399,7 @@ export function BookDetailsPage({
           {kind !== "music" && groupPlaces(placesOf(book)).map(({ name }, _, all) => (
             <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled={all.length > 1} actions={actions} />
           ))}
+          {kind !== "music" && <BookSeriesMatches book={book} onChanged={refresh} actions={actions} />}
 
           {covers && !privacy.on && <CoversSection book={book} covers={covers} onChanged={refresh} />}
 
