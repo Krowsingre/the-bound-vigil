@@ -2,7 +2,9 @@
 // page, limited to the compendium's books. Its toolbar, side filter, Select
 // and layouts are the Archive's; the filter counts only these books.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { BookActions } from "../home/bookActions";
+import { coverPickOf, placeCover, useCoverPicks } from "./coverPicks";
 import type { BookPreview, CollectionRef, SortOrder } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Library, PageSwitch } from "../library/Library";
@@ -50,7 +52,10 @@ export function CompendiumPage({
   onOpenBook,
   onOpenSeries,
   onChanged,
+  removeFromCollection,
 }: {
+  /** Your own collection: Take out of it, in each book's menu. */
+  removeFromCollection?: BookActions["removeFromCollection"];
   collection: CollectionRef;
   title: string;
   /** Its books, in its own order. */
@@ -83,6 +88,19 @@ export function CompendiumPage({
       keepView(made);
       return made;
     });
+  // Each book's menu: Set as compendium cover (embre, 11 December), and Take out of a collection.
+  const picks = useCoverPicks();
+  const extraActions = useMemo((): Partial<BookActions> => {
+    const chosen = coverPickOf(collection, picks);
+    return {
+      removeFromCollection,
+      compendiumCover: {
+        place: (book, slot) => placeCover(collection, slot, book.id),
+        slotOf: (book) => (Array.isArray(chosen) && chosen.includes(book.id) ? chosen.indexOf(book.id) : null),
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, picks, removeFromCollection]);
   const switcher = (
     <div className="compendium-title-tools" data-item-menu>
       {readSwitch && (
@@ -116,6 +134,7 @@ export function CompendiumPage({
         onLibraryChanged={onChanged}
         intro={intro}
         switcher={switcher}
+        extraActions={extraActions}
         scope={{
           ids: shown.map((b) => b.id),
           title,

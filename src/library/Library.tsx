@@ -20,7 +20,7 @@ import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
 import { favouritesChanged, isFavouriteSeries, isTopFive, SeriesHeart, seriesTopKey, setSeriesFavourite, setTopFive, useFavourites } from "./favourites";
 import { useToast } from "../components/Toast";
 import { StarRating } from "../components/StarRating";
-import { makeBookActions, phoneChoiceShown } from "../home/bookActions";
+import { makeBookActions, phoneChoiceShown, type BookActions } from "../home/bookActions";
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
 import { pageScroller } from "../lib/pageScroller";
@@ -142,6 +142,7 @@ export function Library({
   onFirstShown,
   onLibraryChanged,
   scope,
+  extraActions,
 }: {
   /** Books (the Library), documents (PDF, Word and text files) or audiobooks. */
   kind?: ItemKind;
@@ -177,6 +178,8 @@ export function Library({
    * with its toolbar, side filter, Select and layouts (embre, 11 December).
    */
   scope?: LibraryScope;
+  /** More for each book's menu here: taking it out of a collection, or making it its cover. */
+  extraActions?: Partial<BookActions>;
 }) {
   const [load, setLoad] = useState<Load<LibraryPage>>({ state: "loading" });
   const loadedView = useRef("");
@@ -466,8 +469,9 @@ export function Library({
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
       editAround: (book: BookPreview) => editAround.current(book),
+      ...extraActions,
     }),
-    [toast, onOpenBook],
+    [toast, onOpenBook, extraActions],
   );
 
   // On a computer the side filter and the Downloaded / Finished buttons are the

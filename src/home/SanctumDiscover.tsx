@@ -10,17 +10,20 @@ import "../styles/sanctum-discover.css";
 /** The Sanctum row's name, kept apart from Discover in the sidebar (embre, 10 December). */
 export const SANCTUM_DISCOVER_NAME = "Bookshelf";
 
-const TABS = [["random", "Random"], ["suggested", "Suggested Reading"], ["coming", "Coming Soon"]] as const;
+// A third choice, Compendium: your five Sanctum compendiums by their first cover (embre, 11 December).
+const TABS = [["random", "Random"], ["suggested", "Suggested Reading"], ["coming", "Coming Soon"], ["compendium", "Compendium"]] as const;
 type Tab = typeof TABS[number][0];
 
-export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, onViewAll }: {
+export function SanctumDiscover({ random, suggested, compendium, mobileSigils, onOpenLink, onViewAll }: {
   random: (toolbar: HTMLElement | null) => ReactNode;
   suggested?: ReactNode;
+  /** The Compendium tab's covers; without it there's no such tab (phones, for now). */
+  compendium?: ReactNode;
   mobileSigils?: ReactNode;
   onOpenLink: (url: string) => void;
   onViewAll?: () => void;
 }) {
-  const tabs = suggested ? TABS : TABS.filter(([tab]) => tab !== "suggested");
+  const tabs = TABS.filter(([tab]) => (tab !== "suggested" || suggested) && (tab !== "compendium" || compendium));
   const [selected, setActive] = useState<Tab>("random");
   const active = tabs.some(([tab]) => tab === selected) ? selected : "random";
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
@@ -54,6 +57,7 @@ export function SanctumDiscover({ random, suggested, mobileSigils, onOpenLink, o
           {active === tab && (tab === "random"
             ? random(!mobileSigils ? toolbar : null)
             : tab === "suggested" ? suggested
+            : tab === "compendium" ? compendium
             : <ComingSoon onOpenLink={onOpenLink} onViewAll={onViewAll} />)}
         </div>
       ))}

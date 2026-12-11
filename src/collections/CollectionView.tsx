@@ -269,6 +269,7 @@ export function CollectionView({
           onOpenBook={onOpenBook}
           onOpenSeries={onOpenSeries}
           onChanged={changed}
+          removeFromCollection={actions.removeFromCollection}
         />
         {addDialog}
       </>

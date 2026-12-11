@@ -52,6 +52,8 @@ export interface BookActions {
   setPhoneWanted?: (books: BookPreview[], wanted: boolean) => void;
   /** Set when the books are shown inside one of the user's collections. */
   removeFromCollection?: { name: string; remove: (book: BookPreview) => void };
+  /** Inside a compendium (embre, 11 December): Set as compendium cover › Cover 1, 2 or 3. */
+  compendiumCover?: { place: (book: BookPreview, slot: number) => void; slotOf: (book: BookPreview) => number | null };
   /**
    * The books this one is edited among, when it's one of several chosen or in an
    * open series stack: Edit details then steps through them (embre, 2 December).
@@ -163,6 +165,18 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
         : []),
       ...(actions.setPinned ? [toggle(`Pin to ${place}`, !!book.pinnedAt, (on) => actions.setPinned?.(book, on))] : []),
     ] },
+    ...(actions.compendiumCover
+      ? [{
+          label: "Set as compendium cover",
+          icon: "image" as const,
+          // Cover 1 is the one Sanctum and the Bookshelf show.
+          submenu: [0, 1, 2].map((slot): MenuItem => ({
+            label: slot === 0 ? "Cover 1 (Sanctum)" : `Cover ${slot + 1}`,
+            checked: actions.compendiumCover?.slotOf(book) === slot,
+            onSelect: () => actions.compendiumCover?.place(book, slot),
+          })),
+        }]
+      : []),
   ];
   const sharing: MenuItem | null = share.length ? { label: "Share", icon: "share", submenu: share } : null;
   const go: MenuItem | null = goTo.length ? { label: "Go to", icon: "arrowRight", submenu: goTo } : null;
