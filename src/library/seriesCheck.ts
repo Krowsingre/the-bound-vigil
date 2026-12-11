@@ -15,6 +15,7 @@ import type { MissingBook, SeriesMatch, SeriesReview, SeriesSuggestion, SourceLi
 import type { AppSettings } from "../settings/appSettings";
 import { checkWatched } from "./watchList";
 import { savedOnlineCover } from "../lib/onlineCover";
+import { logTiming } from "../lib/timingLog";
 
 const LAST_KEY = "tbv.series.lastCheck";
 const NEWS_KEY = "tbv.series.news";
@@ -166,6 +167,9 @@ export function checkAllSeries(only?: string[]): Promise<void> {
       const all = (await api.getCollectionsOverview()).series;
       const series = only ? all.filter((s) => only.includes(s.name)) : all;
       progress = { done: 0, total: series.length };
+      const began = performance.now();
+      const secs = () => ((performance.now() - began) / 1000).toFixed(0);
+      logTiming("series check", only ? `started for ${series.length} series (${only.slice(0, 3).join(", ")}${only.length > 3 ? "…" : ""})` : `started for all ${series.length} series`);
       write(NEWS_KEY, seriesNews());
       // Only a run that reached at least one series counts as a check: offline, it's tried again later.
       let reached = series.length === 0;
@@ -201,9 +205,11 @@ export function checkAllSeries(only?: string[]): Promise<void> {
           // One series that can't be found online doesn't stop the rest.
         }
         progress = { done: progress.done + 1, total: progress.total };
+        if (progress.done % 100 === 0) logTiming("series check", `${progress.done} of ${progress.total} series after ${secs()} s`);
         window.dispatchEvent(new Event(SERIES_NEWS));
         await new Promise((r) => setTimeout(r, REST_MS));
       }
+      logTiming("series check", `looked up ${series.length} series in ${secs()} s`);
       // New lists can mean books in the library that belong to them.
       void lookForSeriesMatches();
       if (only) return;
@@ -234,6 +240,7 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
       // really list them.
       if (!running && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK) {
         localStorage.setItem(RECHECK_KEY, RECHECK);
+        logTiming("series check", `the one-time look-up of every series after ${RECHECK} is starting`);
         void checkAllSeries().then(look);
       } else look();
     }, FIRST_LOOK_MS);
@@ -408,10 +415,14 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
       // answer, so it looks again until no decision came in between.
       let found: SeriesSuggestion[];
       let at: number;
+      const began = performance.now();
+      let rounds = 0;
       do {
         at = decisions;
         found = await find();
+        rounds += 1;
       } while (at !== decisions);
+      logTiming("series check", `Might be in your series: looked through the library ${rounds === 1 ? "once" : `${rounds} times`} in ${((performance.now() - began) / 1000).toFixed(1)} s`);
       const labels = lookUpLabels(found);
       found = found.filter((s) => s.matches.length);
       write(MATCHES_KEY, found);

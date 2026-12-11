@@ -3,6 +3,7 @@
 // clearly labelled sample library so screens can be looked at without the app.
 
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
+import { timedInvoke } from "../lib/timingLog";
 import type { Found } from "../lib/onlineDetails";
 import type {
   BookCovers,
@@ -1082,7 +1083,8 @@ function onEvent<T>(name: string, listener: (payload: T) => void): () => void {
 
 function appApi(): Api {
   // Loaded lazily so the browser preview never touches Tauri internals.
-  const core = (isHome ? Promise.resolve(homeCore) : import("@tauri-apps/api/core")) as Promise<typeof import("@tauri-apps/api/core")>;
+  // Every request is timed for the error log (timingLog.ts): slow or stuck ones are noted.
+  const core = (isHome ? Promise.resolve(homeCore) : import("@tauri-apps/api/core")).then((m) => ({ ...m, invoke: timedInvoke(m.invoke) })) as Promise<typeof import("@tauri-apps/api/core")>;
   const dialog = import("@tauri-apps/plugin-dialog");
   // The Mac App Store's sandbox lets TBV into a folder the person chose only
   // until it quits, unless TBV keeps a bookmark to it.

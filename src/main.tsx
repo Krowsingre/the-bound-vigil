@@ -47,9 +47,11 @@ import { PublisherProvider } from "./license/Publisher";
 import { restorePrivacy } from "./settings/appSettings";
 import { keepKept, restoreKept } from "./lib/keptStore";
 import { logError, logScreenError, recordErrors } from "./lib/errorLog";
+import { watchScreen } from "./lib/timingLog";
 
 // What goes wrong is written to TBV's error log (embre, 2 December).
 recordErrors();
+watchScreen();
 
 // Covers stay hidden from the very first moment if privacy mode was on.
 restorePrivacy();
