@@ -10,6 +10,11 @@ use crate::{hardcover, sync};
 
 static REQUESTED: AtomicBool = AtomicBool::new(false);
 static FINISHING: AtomicBool = AtomicBool::new(false);
+/// When the close began, for the timings in the error log (embre, 11 December).
+static ASKED_AT: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+fn since_asked() -> String {
+    ASKED_AT.get().map(|at| format!("{:.1} s after closing began", at.elapsed().as_secs_f64())).unwrap_or_default()
+}
 
 fn hide(app: &AppHandle) {
     for window in app.webview_windows().values() {
@@ -24,8 +29,10 @@ pub(crate) fn ending() -> bool {
 
 pub(super) fn request(window: &Window) {
     if REQUESTED.swap(true, Ordering::AcqRel) {
+        crate::errlog::write("close", &format!("asked to close again while already closing ({})", since_asked()));
         return;
     }
+    let _ = ASKED_AT.set(std::time::Instant::now());
     let app = window.app_handle().clone();
     crate::errlog::write("close", &format!("window \"{}\" asked to close (close button, Alt+F4, the taskbar or Windows)", window.label()));
     hide(&app);
@@ -42,15 +49,19 @@ pub(super) fn finish(app: AppHandle) {
     if FINISHING.swap(true, Ordering::AcqRel) {
         return;
     }
+    let _ = ASKED_AT.set(std::time::Instant::now());
+    crate::errlog::write("close", &format!("saving and finishing sync before quitting ({})", since_asked()));
     if !REQUESTED.swap(true, Ordering::AcqRel) {
         hide(&app);
     }
     std::thread::spawn(move || {
         let sends = app.try_state::<Arc<hardcover::Sends>>().map(|s| s.inner().clone());
         let ratings = sends.map(|sends| std::thread::spawn(move || sends.finish(Duration::from_secs(5))));
+        let syncing = std::time::Instant::now();
         if let Some(worker) = app.try_state::<Arc<sync::SyncWorker>>() {
             worker.finish(Duration::from_secs(8));
         }
+        crate::errlog::write("close", &format!("sync finished in {:.1} s ({})", syncing.elapsed().as_secs_f64(), since_asked()));
         if let Some(ratings) = ratings {
             let _ = ratings.join();
         }

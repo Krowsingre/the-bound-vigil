@@ -78,17 +78,40 @@ pub(crate) struct AppLibrary(pub(crate) Arc<Mutex<Library>>, Arc<read_pool::Read
 
 type CommandResult<T> = Result<T, String>;
 
+/// The command a library closure belongs to, for the error log: "book_details".
+fn command_of<F>() -> String {
+    let name = std::any::type_name::<F>();
+    let name = name.split("::{{closure}}").next().unwrap_or(name);
+    name.rsplit("::").next().unwrap_or(name).to_string()
+}
+
+/// Waits and work this long go in the error log (embre, 11 December: a
+/// large library froze on Windows and test machines couldn't make it happen).
+const LOG_WAIT: Duration = Duration::from_millis(500);
+const LOG_WORK: Duration = Duration::from_millis(1500);
+
+/// Notes a slow library use in the error log: how long it waited for its turn, and how long it ran.
+fn note_slow(what: &str, command: &str, wait: Duration, work: Duration) {
+    if wait >= LOG_WAIT || work >= LOG_WORK {
+        errlog::write("slow", &format!("{what} {command}: waited {:.1} s, ran {:.1} s", wait.as_secs_f64(), work.as_secs_f64()));
+    }
+}
+
 async fn with_library<T, F>(state: State<'_, AppLibrary>, work: F) -> CommandResult<T>
 where
     T: Send + 'static,
     F: FnOnce(&mut Library) -> tbv_core::Result<T> + Send + 'static,
 {
     let library = state.0.clone();
+    let requested = std::time::Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = library
             .lock()
             .map_err(|_| "library is unavailable".to_string())?;
-        work(&mut guard).map_err(|e| e.to_string())
+        let acquired = std::time::Instant::now();
+        let result = work(&mut guard).map_err(|e| e.to_string());
+        note_slow("library change", &command_of::<F>(), acquired - requested, acquired.elapsed());
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -119,6 +142,7 @@ where
             let result = lease.get().read_snapshot(&work);
             let finished = std::time::Instant::now();
             drop(lease);
+            note_slow(if foreground { "front read" } else { "background read" }, &command_of::<F>(), acquired.duration_since(requested), finished.duration_since(acquired));
             if foreground && finished.duration_since(requested) >= Duration::from_millis(100) {
                 eprintln!(
                     "TBV foreground read: dispatch={:?}, wait={:?}, query={:?}",
@@ -130,8 +154,12 @@ where
                 other => return other.map_err(|e| e.to_string()),
             }
         }
+        let waiting = std::time::Instant::now();
         let guard = writer.lock().map_err(|_| "library is unavailable".to_string())?;
-        work(&guard).map_err(|e| e.to_string())
+        let acquired = std::time::Instant::now();
+        let result = work(&guard).map_err(|e| e.to_string());
+        note_slow("read on the main connection", &command_of::<F>(), acquired - waiting, acquired.elapsed());
+        result
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2363,7 +2391,12 @@ async fn find_series_books(state: State<'_, AppLibrary>, name: String, author: S
     let library = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let books = search_series_online(&library, &name, &author)?;
-        hardcover::lock(&library)?.save_series_found(&name, books)
+        let waiting = std::time::Instant::now();
+        let guard = hardcover::lock(&library)?;
+        let acquired = std::time::Instant::now();
+        let saved = guard.save_series_found(&name, books);
+        note_slow("series list save (holds the library)", "find_series_books", acquired - waiting, acquired.elapsed());
+        saved
     })
     .await
     .map_err(|e| e.to_string())?
