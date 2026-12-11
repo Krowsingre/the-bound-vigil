@@ -1423,3 +1423,14 @@
 .hero-picture-hold {
   display: contents;
 }
+
+/* 0.250.19: inside a compendium on a computer, the Archive's own page (embre, 11 December). */
+.collection-view.compendium-page {
+  height: 100%;
+  padding: 0;
+}
+.compendium-title-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

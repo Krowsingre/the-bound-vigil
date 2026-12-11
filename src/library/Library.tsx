@@ -57,6 +57,19 @@ export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string,
   ].filter(Boolean).join(" ");
 }
 
+/** A compendium shown on the Archive's own page. */
+export interface LibraryScope {
+  /** Its books, in its own order. */
+  ids: string[];
+  title: string;
+  /** The way back, above the title. */
+  back?: React.ReactNode;
+  /** What its own order is called in Sort ("Your order" for a reading list). */
+  listedLabel: string;
+  /** Said when it holds nothing. */
+  empty?: string;
+}
+
 /** The switch at the top right of the Archive and Resonance: Books or Documents, Paired or Audiobooks only. */
 export function PageSwitch<T extends string>({
   label,
@@ -66,7 +79,8 @@ export function PageSwitch<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  /** `count`: how many each side holds, shown beside its name (embre, 11 December). */
+  options: { value: T; label: string; count?: number | null }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -74,10 +88,34 @@ export function PageSwitch<T extends string>({
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>
           {o.label}
+          <SwitchCount count={o.count} />
         </button>
       ))}
     </div>
   );
+}
+
+/** The number beside a switch's name: "Books 2,345". */
+export function SwitchCount({ count }: { count?: number | null }) {
+  return count == null ? null : <span className="page-switch-count num">{count.toLocaleString()}</span>;
+}
+
+/** How many books and how many documents the library holds, for the Archive's switch. */
+export function useKindTotals(refreshKey: number): Record<"books" | "documents", number> | null {
+  const [totals, setTotals] = useState<Record<"books" | "documents", number> | null>(null);
+  useEffect(() => {
+    let current = true;
+    const total = (kind: "books" | "documents") =>
+      api.getLibrary({ kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, page: 0, pageSize: 1, omitFacets: true }).then((p) => p.total);
+    Promise.all([total("books"), total("documents")]).then(
+      ([books, documents]) => current && setTotals({ books, documents }),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [refreshKey]);
+  return totals;
 }
 
 export function Library({
@@ -103,6 +141,7 @@ export function Library({
   lead,
   onFirstShown,
   onLibraryChanged,
+  scope,
 }: {
   /** Books (the Library), documents (PDF, Word and text files) or audiobooks. */
   kind?: ItemKind;
@@ -133,6 +172,11 @@ export function Library({
   onFirstShown?: (bookId: string | null) => void;
   /** Something in the library changed here (a book's type, a delete, a download…). */
   onLibraryChanged?: () => void;
+  /**
+   * Only these books, under this title: a compendium shown as the Archive is,
+   * with its toolbar, side filter, Select and layouts (embre, 11 December).
+   */
+  scope?: LibraryScope;
 }) {
   const [load, setLoad] = useState<Load<LibraryPage>>({ state: "loading" });
   const loadedView = useRef("");
@@ -479,7 +523,7 @@ export function Library({
       .then((data) => { if (current) setSeriesTotal({ name: seriesName, count: data.total }); }, () => { if (current) setSeriesTotal(null); });
     return () => { current = false; };
   }, [seriesName, kind, refreshKey, reload]);
-  const separatePins = (kind === "books" || kind === "audiobooks") && !inSeries;
+  const separatePins = (kind === "books" || kind === "audiobooks") && !inSeries && !scope;
   const pinnedFirst = !inSeries;
   const pinned = separatePins ? false : undefined;
   const query = {
@@ -500,11 +544,13 @@ export function Library({
     onlyRead: view.onlyRead,
     ratings: view.ratings,
     exclude,
-    kind,
+    // A compendium holds books, documents and audio alike.
+    kind: scope ? undefined : kind,
     paired,
-    audioType: view.audioType,
-    pinnedFirst,
-    pinned,
+    audioType: scope ? undefined : view.audioType,
+    pinnedFirst: scope ? false : pinnedFirst,
+    pinned: scope ? undefined : pinned,
+    ids: scope?.ids,
     groupSeries,
     mixSeries: groupSeries && (view.seriesGrouping === "mixed" || (albums && view.seriesGrouping === "individual")),
     omitFacets: true,
@@ -1317,7 +1363,14 @@ export function Library({
     );
   } else if (!page) {
     body = <div className="library-loading" aria-busy="true" aria-label="Loading your library" />;
-  } else if (facets?.counts.all === 0) {
+  } else if (scope && page.total === 0 && !search.trim() && !filtered) {
+    body = (
+      <div className="library-empty">
+        <h2>No books here yet</h2>
+        {scope.empty && <p className="muted">{scope.empty}</p>}
+      </div>
+    );
+  } else if (!scope && facets?.counts.all === 0) {
     body = (
       <div className="library-empty">
         <h2>No {words.many} yet</h2>
@@ -1384,10 +1437,11 @@ export function Library({
   const page_ = (
     <div className="library" ref={libraryRoot}>
       <header className="library-head is-stacked">
+        {scope?.back}
         {seriesBack && <button type="button" className="back-link" onClick={seriesBack}><Icon name="chevronLeft" size={14} /> Back to {words.title}</button>}
         {showPinned && !seriesBack && <button type="button" className="back-link" onClick={() => { setSelected(null); setShowPinned(false); }}><Icon name="chevronLeft" size={14} /> Back to {words.title}</button>}
         <div className="library-title-row">
-          <h1 className="library-title">{inSeries ? view.series[0] : showPinned ? "Pinned" : words.title}</h1>
+          <h1 className="library-title">{inSeries ? view.series[0] : showPinned ? "Pinned" : (scope?.title ?? words.title)}</h1>
           {!showPinned && switcher}
         </div>
         {showPinned && !seriesName && (
@@ -1441,7 +1495,8 @@ export function Library({
 
       {!seriesBack && !showPinned && <LibraryToolbar
         view={view}
-        counts={counts}
+        counts={scope ? null : counts}
+        listedLabel={scope?.listedLabel}
         formats={facets?.formats ?? []}
         tags={facets?.tags ?? []}
         genres={facets?.genres ?? []}
@@ -1603,7 +1658,7 @@ export function Library({
           </button>
         </div>
       ) : (
-        <SideFilter kind={kind} view={view} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} onEdited={() => setReload((n) => n + 1)} />
+        <SideFilter kind={kind} view={view} ids={scope?.ids} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} onEdited={() => setReload((n) => n + 1)} />
       )}
     </div>
   );

@@ -400,7 +400,7 @@ export function DeskReadAlong() {
 }
 
 const LIBRARY_LAYOUTS: { value: Layout; label: string }[] = [
-  { value: "grid", label: "Covers" },
+  { value: "grid", label: "Grid" },
   { value: "list", label: "List" },
   { value: "compact", label: "Compact" },
 ];

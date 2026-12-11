@@ -109,6 +109,8 @@ fn order_by(sort: SortOrder) -> String {
         }
         SortOrder::Progress => format!("COALESCE(b.total_progression, 0) DESC, {title}"),
         SortOrder::Rating => format!("COALESCE(b.stars, b.rating) IS NULL, COALESCE(b.stars, b.rating) DESC, {title}"),
+        // Without `ids` there's no order to follow; library_page gives it when there is.
+        SortOrder::Listed => "b.added_at DESC".into(),
     }
 }
 
@@ -468,11 +470,17 @@ impl Library {
             None => {}
         }
 
+        let mut listed: Option<String> = None;
         if let Some(ids) = &query.ids {
             let start = values.len() + 1;
             let slots: Vec<String> = (0..ids.len()).map(|i| format!("?{}", start + i)).collect();
             values.extend(ids.iter().cloned().map(Value::Text));
             conditions.push(if ids.is_empty() { "0".into() } else { format!("b.id IN ({})", slots.join(", ")) });
+            if query.sort == SortOrder::Listed && !ids.is_empty() {
+                // Each book where the list has it; another copy of it (same_as) after them all.
+                let cases: String = slots.iter().enumerate().map(|(i, slot)| format!(" WHEN {slot} THEN {i}")).collect();
+                listed = Some(format!("CASE b.id{cases} ELSE {} END", ids.len()));
+            }
         }
 
         if let Some(condition) = location_condition(query.location) {
@@ -492,7 +500,10 @@ impl Library {
                 let place = crate::series::order_sql(&crate::series::quoted(name));
                 format!("{place} IS NULL, {place}, {}", sort_title())
             }
-            _ => order_by(query.sort),
+            _ => match &listed {
+                Some(order) => format!("{order}, {}", sort_title()),
+                None => order_by(query.sort),
+            },
         };
         let by_series = if query.reverse && !one_series { reversed(&by_series) } else { by_series };
         let rank = if one_series { "" } else { search_rank.as_deref().unwrap_or("") };
@@ -584,7 +595,7 @@ impl Library {
             // Only audiobooks filter by author and narrator; other pages search instead.
             authors: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.people_in_library(query.kind)? } else { Vec::new() },
             narrators: if !query.omit_facets && query.kind == Some(ItemKind::Audiobooks) { self.names_in_library(NARRATORS, query.kind)? } else { Vec::new() },
-            facet_counts: if query.facet_counts { Some(self.facet_counts(query.kind, query.audio_type.as_deref())?) } else { None },
+            facet_counts: if query.facet_counts { Some(self.facet_counts_within(query.kind, query.audio_type.as_deref(), query.ids.as_deref())?) } else { None },
         })
     }
 
@@ -735,7 +746,22 @@ impl Library {
     /// every author, series, tag, genre, format, language, rating and narrator,
     /// each with how many books carry it, A to Z (ratings 5 stars down).
     pub fn facet_counts(&self, kind: Option<ItemKind>, audio_type: Option<&str>) -> Result<FacetCounts> {
+        self.facet_counts_within(kind, audio_type, None)
+    }
+
+    /// The side filter's counts, of only these books when `ids` is given: a
+    /// compendium's own books, never the whole library's (embre, 11 December).
+    pub fn facet_counts_within(&self, kind: Option<ItemKind>, audio_type: Option<&str>, ids: Option<&[String]>) -> Result<FacetCounts> {
         let mut only = kind.map(|k| format!(" AND {}", kind_condition(k))).unwrap_or_default();
+        if let Some(ids) = ids {
+            // Book ids are "sha256:" and hex, so they can sit in the text; anything else is left out.
+            let listed: Vec<String> = ids
+                .iter()
+                .filter(|id| id.strip_prefix("sha256:").is_some_and(|h| !h.is_empty() && h.bytes().all(|c| c.is_ascii_hexdigit())))
+                .map(|id| format!("'{id}'"))
+                .collect();
+            only.push_str(&if listed.is_empty() { " AND 0".to_string() } else { format!(" AND b.id IN ({})", listed.join(",")) });
+        }
         // Only the four kinds of audio there are, so it can sit in the text safely.
         if let Some(t) = audio_type.filter(|t| ["audiobook", "podcast", "music", "other"].contains(t)) {
             only.push_str(&format!(" AND COALESCE(b.audio_type, 'audiobook') = '{t}'"));
@@ -1225,6 +1251,29 @@ mod tests {
         let mut q = LibraryQuery::default();
         f(&mut q);
         q
+    }
+
+    #[test]
+    fn a_compendium_shows_in_its_own_order_with_its_own_counts() {
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "Dracula", "Bram Stoker");
+        let b = add(&mut library, dir.path(), "Carmilla", "Sheridan Le Fanu");
+        add(&mut library, dir.path(), "Emma", "Jane Austen");
+        let listed = |reverse: bool| {
+            let page = library
+                .library_page(&query(|q| {
+                    q.sort = SortOrder::Listed;
+                    q.reverse = reverse;
+                    q.ids = Some(vec![a.clone(), b.clone()]);
+                    q.page_size = 10;
+                }))
+                .unwrap();
+            titles(&page).into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(listed(false), ["Dracula", "Carmilla"]);
+        assert_eq!(listed(true), ["Carmilla", "Dracula"]);
+        let counts = library.facet_counts_within(None, None, Some(&[b.clone(), "not an id' OR 1=1 --".into()])).unwrap();
+        assert_eq!(counts.authors.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Sheridan Le Fanu"]);
     }
 
     #[test]

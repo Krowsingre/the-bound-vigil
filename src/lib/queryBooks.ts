@@ -120,7 +120,9 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (search && ![b.title, ...b.authors, b.series ?? ""].some((t) => t.toLowerCase().includes(search))) return false;
     return true;
   });
+  const listedAt = new Map((q.ids ?? []).map((id, i) => [id, i]));
   const sorters: Record<LibraryQuery["sort"], (a: BookPreview, b: BookPreview) => number> = {
+    listed: (a, b) => (listedAt.get(a.id) ?? Infinity) - (listedAt.get(b.id) ?? Infinity),
     recently_added: (a, b) => b.addedAt.localeCompare(a.addedAt),
     recently_opened: (a, b) =>
       nullsLast(a.lastOpenedAt, b.lastOpenedAt, (x, y) => y.localeCompare(x)) || b.addedAt.localeCompare(a.addedAt),

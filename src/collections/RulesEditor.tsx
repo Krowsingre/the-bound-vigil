@@ -5,9 +5,18 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { CollectionRules, Rule, RuleField, RuleOp } from "../api/types";
 import { Icon } from "../components/Icon";
-import { FIELDS, fieldInfo, MAX_RULES, newRule, usable, valueKind } from "./rules";
+import { deviceChoices, FIELDS, fieldInfo, MAX_RULES, newRule, usable, valueKind } from "./rules";
 
-export function RulesEditor({ rules, onChange }: { rules: CollectionRules; onChange: (rules: CollectionRules) => void }) {
+export function RulesEditor({
+  rules,
+  onChange,
+  devices = [],
+}: {
+  rules: CollectionRules;
+  onChange: (rules: CollectionRules) => void;
+  /** Other computers and phones, for "Book file is Downloaded on …" (embre, 11 December). */
+  devices?: { id: string; name: string }[];
+}) {
   const [matching, setMatching] = useState<number | null>(null);
 
   // How many books match, as the rules are written.
@@ -74,7 +83,7 @@ export function RulesEditor({ rules, onChange }: { rules: CollectionRules; onCha
               </select>
               {kind === "choice" && (
                 <select aria-label="Value" value={rule.value} onChange={(e) => change(i, { value: e.target.value })}>
-                  {info.choices!.map((c) => (
+                  {[...info.choices!, ...(rule.field === "location" ? deviceChoices(devices, rule.value) : [])].map((c) => (
                     <option key={c.value} value={c.value}>
                       {c.label}
                     </option>

@@ -100,6 +100,11 @@ impl CollectionRules {
     }
 }
 
+/// What the built-in In progress leaves out, so a rule-made one matches it.
+const IN_PROGRESS_ONCE: &str = "b.id != COALESCE((SELECT value FROM device_settings WHERE key = 'reader.backup_book'), '') \
+    AND NOT EXISTS (SELECT 1 FROM audiobooks ab JOIN books e ON e.id = ab.ebook_id \
+    WHERE ab.book_id = b.id AND e.deleted_at IS NULL AND e.status = 'in_progress')";
+
 impl Rule {
     fn sql(&self, values: &mut Vec<Value>) -> Option<String> {
         use RuleField as F;
@@ -163,7 +168,12 @@ impl Rule {
                 _ => return None,
             },
             F::Status => match (self.op, value) {
-                (O::Is | O::IsNot, "unread" | "in_progress" | "read" | "dropped") => {
+                // In progress as the built-in list counts it (embre, 11 December): not the
+                // protected backup copy, and an audiobook whose ebook is in progress too
+                // shows as the ebook alone.
+                (O::Is, "in_progress") => format!("(b.status = 'in_progress' AND {IN_PROGRESS_ONCE})"),
+                (O::IsNot, "in_progress") => format!("NOT (b.status = 'in_progress' AND {IN_PROGRESS_ONCE})"),
+                (O::Is | O::IsNot, "unread" | "read" | "dropped") => {
                     let test = if self.op == O::Is { "=" } else { "!=" };
                     format!("b.status {test} {}", bind(Value::Text(value.into())))
                 }
@@ -229,6 +239,12 @@ impl Rule {
             F::Location => match (self.op, value) {
                 (O::Is, "device") => "lf.path IS NOT NULL".into(),
                 (O::Is, "cloud") => "lf.path IS NULL".into(),
+                // Downloaded on another computer or phone, by its id (embre, 11 December),
+                // as that device's built-in list holds them.
+                (O::Is, v) if v.starts_with("device:") && v.len() > "device:".len() => format!(
+                    "EXISTS (SELECT 1 FROM book_holders dh WHERE dh.book_id = b.id AND dh.device_id = {} AND dh.held = 1)",
+                    bind(Value::Text(v["device:".len()..].to_string()))
+                ),
                 _ => return None,
             },
         })
