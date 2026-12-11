@@ -199,3 +199,13 @@
 :root[data-hide-progress] .collections-page .progress-line {
   display: none !important;
 }
+
+/* Rose (embre, 11 December): maroon on light, rose on dark. */
+:root[data-rose] {
+  --accent: #7b2d3b;
+  --accent-text: #f7eef0;
+}
+:root[data-rose][data-theme="dark"] {
+  --accent: #d98c9c;
+  --accent-text: #2a1318;
+}

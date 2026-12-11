@@ -1434,3 +1434,160 @@
   align-items: center;
   gap: 10px;
 }
+
+/* 0.250.19, the Compendium on a computer (embre, 11 December). */
+.compendium.is-desk .collections-layout:not(:has(> .collection-panel)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.compendium.is-desk .collections-main {
+  gap: 18px;
+}
+.compendium-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.compendium-tabs-row .toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.compendium-tabs .tab {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+/* The Series list as a table: what's in the Archive, and what's missing. */
+.series-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.series-table th {
+  padding: 8px 12px;
+  text-align: left;
+  font: 500 12px var(--font-sans);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+.series-table th.num,
+.series-table td.num {
+  text-align: right;
+  width: 120px;
+}
+.series-table td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.series-table tr {
+  cursor: default;
+}
+.series-table tbody tr:hover,
+.series-table tr.is-selected {
+  background: var(--surface-sunk);
+}
+.series-table-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.series-table-name > span:last-child {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.series-table-title {
+  font: 500 14px var(--font-serif);
+}
+
+/* Missing from your library: each series a row that folds open (embre, 11 December). */
+.series-fold-list {
+  display: flex;
+  flex-direction: column;
+}
+.series-fold {
+  border-bottom: 1px solid var(--border);
+}
+.series-fold-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 4px;
+}
+.series-fold-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.series-fold-arrow:hover {
+  background: var(--surface-sunk);
+}
+.series-fold-name {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.series-fold-title {
+  font: 500 16px var(--font-serif);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.series-fold-count {
+  white-space: nowrap;
+  font-size: 13px;
+}
+.series-fold.is-open > .shelf,
+.series-fold.is-open > .series-news-lines {
+  padding: 4px 4px 18px 42px;
+}
+.series-news-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+}
+.series-news-card-title .book-title {
+  min-width: 0;
+}
+.series-news-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  list-style: none;
+}
+.series-news-lines .shelf-book {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+}
+.series-news-lines .shelf-book-cover {
+  grid-row: span 2;
+  width: 44px;
+}
