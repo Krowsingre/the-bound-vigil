@@ -60,11 +60,19 @@ export function timedInvoke<T extends (cmd: string, ...rest: never[]) => Promise
 export function watchScreen() {
   if (!inApp) return;
   let last = performance.now();
+  // A hidden window's ticks are slowed on purpose: a gap that began or ended
+  // hidden isn't the page being stuck, so the count starts again.
+  let hiddenSince = false;
+  document.addEventListener("visibilitychange", () => {
+    hiddenSince = true;
+    last = performance.now();
+  });
   window.setInterval(() => {
     const now = performance.now();
     const late = now - last - 500;
     last = now;
-    // A hidden window's ticks are slowed on purpose; only a visible one counts.
-    if (late >= 1_500 && document.visibilityState === "visible") logTiming("screen", `the page didn't respond for ${(late / 1000).toFixed(1)} s (showing ${where()})`);
+    const wasHidden = hiddenSince || document.visibilityState !== "visible";
+    hiddenSince = false;
+    if (late >= 1_500 && !wasHidden) logTiming("screen", `the page didn't respond for ${(late / 1000).toFixed(1)} s (showing ${where()})`);
   }, 500);
 }
