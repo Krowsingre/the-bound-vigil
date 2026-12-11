@@ -8,14 +8,14 @@ import { api, isAndroid, isApp, isIOS } from "../api";
 import type { BookCovers, BookDetails, BookFile, DetailField, DetailFieldName } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { useAppSettings } from "../settings/appSettings";
-import { compactBookMenu } from "../components/ContextMenu";
+import { compactBookMenu, openContextMenuAt, type BookMenuContent } from "../components/ContextMenu";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
-import { bookMenuParts, desktopBookMenu, makeBookActions } from "../home/bookActions";
+import { bookMenu, bookMenuParts, makeBookActions } from "../home/bookActions";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
@@ -211,10 +211,14 @@ export function BookDetailsPage({
   };
   const fileMenu: MenuEntry[] = [...(menu.sharing ? [menu.sharing] : []), ...findItems];
   const onPage = new Set(["Read", "Listen", "View info", "Find info online…", download.label]);
-  const desktopOptions: MenuEntry[] = useMobileActions ? [] : [
-    ...desktopBookMenu(book, actions, around).filter(e => typeof e === "string" || ("label" in e && !onPage.has(e.label))),
-    ...(findItems.length ? ["divider" as const, ...findItems] : []),
-  ].filter((e, n, all) => e !== "divider" || (n > 0 && all[n - 1] !== "divider"));
+  // More options opens the same menu as right-click (embre, 11 December), without what the page
+  // already has a button for; Find on device / in the cloud ride along in its Book tab.
+  const offPage = (entry: MenuEntry) => typeof entry !== "object" || !("label" in entry) || !onPage.has(entry.label);
+  const pageMenu = (): BookMenuContent => {
+    const content = bookMenu(book, actions, around, findItems);
+    return { ...content, book: content.book.filter(offPage), desktopFooter: content.desktopFooter.filter(offPage) };
+  };
+  const moreLabel = `More options for ${book.title}`;
   return (
     <div className="book-details">
       {back}
@@ -261,8 +265,14 @@ export function BookDetailsPage({
               {download.icon && <Icon name={download.icon} size={16} />} {download.label}
             </button>
             {useMobileActions ? <>{option(menu.translate)}{fileMenu.map((entry) => option(entry))}{option(menu.remove)}</> : (
-              <Menu label={`More options for ${book.title}`} className="btn btn-quiet details-more"
-                trigger={<><Icon name="more" size={16} /> More options</>} items={desktopOptions} />
+              <button type="button" className="btn btn-quiet details-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog"
+                onClick={(e) => {
+                  const trigger = e.currentTarget;
+                  const box = trigger.getBoundingClientRect();
+                  openContextMenuAt(box.left, box.bottom, moreLabel, [], pageMenu, trigger);
+                }}>
+                <Icon name="more" size={16} /> More options
+              </button>
             )}
           </div>
         </aside>

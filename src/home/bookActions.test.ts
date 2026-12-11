@@ -1,6 +1,6 @@
 import type { BookPreview } from "../api/types";
 import type { MenuEntry, MenuItem } from "../components/Menu";
-import { bookMenu, bookMenuParts, desktopBookMenu, downloadItem, type BookActions } from "./bookActions";
+import { bookMenu, bookMenuParts, downloadItem, type BookActions } from "./bookActions";
 
 const items = (entries: MenuEntry[]) => entries.filter((entry): entry is MenuItem => typeof entry === "object" && "label" in entry);
 
@@ -26,14 +26,10 @@ test("the approved desktop tabs keep their own action groups without changing th
   expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Edit info", "Reading tools", "Share"]);
   expect(items(items(menu.book).find(item => item.label === "Reading tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with audiobook…"]);
   expect(items(menu.library).map(item => item.label)).toEqual(["Mark as", "Add to", "Go to", "Watch", "Hide", "Ignore author"]);
-  const desktop = items(desktopBookMenu(book, actions));
-  expect(desktop.map(item => item.label)).toEqual(["Read", "View info", "Mark as", "Add to", "Share", "More", "Delete…"]);
-  const more = items(desktop.find(item => item.label === "More")?.submenu ?? []);
-  expect(more.map(item => item.label)).toEqual(expect.arrayContaining(["Edit info", "Find info online…", "Pair with audiobook…", "Hide", "Series"]));
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
   items(menu.mobileBook)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
-  more.find(item => item.label === "Hide")?.onSelect?.();
+  items(menu.library).find(item => item.label === "Hide")?.onSelect?.();
   expect(actions.hide).toHaveBeenCalledWith(book);
 });
 

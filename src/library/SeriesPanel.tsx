@@ -12,7 +12,7 @@ import { useExpandCover } from "../components/CoverZoom";
 import { OmnibusDialog } from "./OmnibusDialog";
 import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
-import { bookMenu, desktopBookMenu, type BookActions } from "../home/bookActions";
+import { bookMenu, type BookActions } from "../home/bookActions";
 import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
 import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
@@ -562,7 +562,8 @@ export function SeriesMatches({
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
               ...(onMarkOmnibus ? [{ label: "Mark as omnibus…", icon: "layers" as const, hint: "Choose which books it holds", disabled: busy, onSelect: () => onMarkOmnibus(m) }] : []),
               "divider",
-              ...(actions ? desktopBookMenu(m.book, actions, matches.map((x) => x.book)) : [{ label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) }]),
+              // With actions, the book menu itself opens (Book / Library tabs); this list is only its stand-in.
+              { label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) },
             ], actions ? () => bookMenu(m.book, actions, matches.map((x) => x.book), [
               ...(canApprove(m) ? [{ label: "Approve", icon: "check" as const, disabled: busy, onSelect: () => approve(m) }] : []),
               { label: "Deny", icon: "close", disabled: busy, onSelect: () => onDeny([m]) },
