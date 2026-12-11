@@ -3,6 +3,7 @@
 // they can't be opened in TBV. Found by looking inside each file; nothing is
 // changed. Each opens its own book page.
 
+import { useNarrow } from "../lib/useNarrow";
 import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
 import { useToast } from "../components/Toast";
@@ -40,7 +41,8 @@ export function AdobeCard({ books, layout, onOpen }: { books: BookPreview[]; lay
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
-            <Icon name="lock" size={16} />
+            {/* No icon on a computer's cards (embre, 11 December). */}
+            {useNarrow() && <Icon name="lock" size={16} />}
             {ADOBE_NAME}
           </span>
           <span className="collection-card-meta">{bookCount(books.length)}</span>

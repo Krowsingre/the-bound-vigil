@@ -3030,12 +3030,6 @@ button.missing-cover:disabled {
   opacity: 1;
 }
 
-.omnibus-dialog .omnibus-range {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .has-cover-zoom,
 .cover-tile {
   position: relative;
@@ -3052,4 +3046,11 @@ button.missing-cover:disabled {
 
 :is(.picture-grid, .fetch-results) > .has-cover-zoom > button:not(.cover-zoom) {
   width: 100%;
+}
+
+/* 0.250.19: each side of a page switch says how many it holds (embre, 11 December). */
+.page-switch-count {
+  margin-left: 8px;
+  font-size: 12px;
+  opacity: 0.75;
 }

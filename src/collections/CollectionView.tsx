@@ -44,6 +44,8 @@ const flip = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v
 import { Dialog } from "../components/Dialog";
 import { SearchBox } from "../components/SearchBox";
 import { BookMore } from "../home/BookMore";
+import { useNarrow } from "../lib/useNarrow";
+import { CompendiumPage } from "./CompendiumPage";
 
 /** One collection, full page: its books and tools for adding or ordering them. */
 export function CollectionView({
@@ -83,6 +85,7 @@ export function CollectionView({
   /** The Read compendium separates finished and dropped books. */
   const [ended, setEnded] = useState<"read" | "dropped">("read");
   const toast = useToast();
+  const narrow = useNarrow();
   const favourites = useFavourites(refreshKey);
   const key = JSON.stringify(collection);
   // Narrowing and ordering what's shown, without changing the compendium.
@@ -200,6 +203,78 @@ export function CollectionView({
   ];
   const move = (book: BookPreview, to: number) =>
     own && api.moveInCollection(own.id, book.id, to).then(() => setReload((n) => n + 1), (e: unknown) => toast(String(e)));
+
+  const headActions = (
+    <>
+      {collection.kind === "series" && (
+        <SeriesHeart
+          name={collection.name}
+          favourite={isFavouriteSeries(collection.name, favourites.series)}
+          onChange={(on) => void setSeriesFavourite(collection.name, on).catch((e: unknown) => toast(String(e).replace(/^Error: /, "")))}
+        />
+      )}
+      {own && (
+        <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+          <span aria-hidden>+</span> Add books
+        </button>
+      )}
+      {menu.length > 0 && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} className="icon-btn" />}
+    </>
+  );
+  const addDialog = adding && own && (
+    <AddBooksDialog
+      collectionName={own.name}
+      already={new Set(detail.books.map((b) => b.id))}
+      onCancel={() => setAdding(false)}
+      onAdd={(ids) =>
+        api.addToCollection(own.id, ids).then(
+          () => {
+            setAdding(false);
+            toast(`Added ${bookCount(ids.length)} to ${own.name}.`);
+            changed();
+          },
+          (e: unknown) => toast(String(e)),
+        )
+      }
+    />
+  );
+
+  // On a computer a compendium is the Archive's own page, limited to its books
+  // (embre, 11 December). A reading list keeps its numbered rows, to put in order.
+  if (!narrow && own?.kind !== "reading_list") {
+    const listedLabel =
+      collection.kind === "series" ? "Series order" : own ? "Recently added to it" : "Usual order";
+    return (
+      <>
+        {downloads.feedback}
+        <CompendiumPage
+          collection={collection}
+          title={name}
+          books={backupSwap ? replaceBackupSlot(detail.books, backupSwap) : detail.books}
+          listedLabel={listedLabel}
+          empty={own ? "Add books with the button above, or from any book's … menu." : c?.rules ? "No books match its rules yet. They appear here by themselves when one does." : "Books appear here by themselves as you read."}
+          actions={headActions}
+          intro={
+            <>
+              <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} />
+              {collection.kind === "smart" && collection.smart === "favorites" && !search.trim() && (
+                <FavouriteRows books={detail.books} series={series} refreshKey={refreshKey + reload} actions={actions} onOpenSeries={onOpenSeries} />
+              )}
+            </>
+          }
+          search={search}
+          refreshKey={refreshKey + reload}
+          onBack={onBack}
+          onClearSearch={onClearSearch}
+          onOpenBook={onOpenBook}
+          onOpenSeries={onOpenSeries}
+          onChanged={changed}
+          removeFromCollection={actions.removeFromCollection}
+        />
+        {addDialog}
+      </>
+    );
+  }
 
   return (
     <div className="collection-view">

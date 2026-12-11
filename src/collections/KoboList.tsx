@@ -2,6 +2,7 @@
 // that are copy-protected, so TBV doesn't bring them in. Each one opens in
 // Kobo instead. The list goes once the account is signed out.
 
+import { useNarrow } from "../lib/useNarrow";
 import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
 import { api, openExternal } from "../api";
@@ -38,7 +39,8 @@ export function KoboCard({ books, layout, onOpen }: { books: KoboLockedBook[]; l
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
-            <Icon name="ereader" size={16} />
+            {/* No icon on a computer's cards (embre, 11 December). */}
+            {useNarrow() && <Icon name="ereader" size={16} />}
             {KOBO_NAME}
           </span>
           <span className="collection-card-meta">{bookCount(books.length)} · From Kobo</span>

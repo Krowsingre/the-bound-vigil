@@ -22,6 +22,7 @@ import { RecentlyAdded } from "./RecentlyAdded";
 import { QuickLinks } from "./QuickLinks";
 import { ResumeHero } from "./ResumeHero";
 import { openInDiscover } from "../browse/discoverQueue";
+import { CompendiumRow } from "./CompendiumRow";
 import { useAppSettings } from "../settings/appSettings";
 
 import { replaceBackupSlot, type BackupSwap } from "../reader/backupBook";
@@ -41,6 +42,7 @@ export function Home({
   onOpenCompendium,
   onOpenWatchNews,
   onOpenCollection,
+  onOpenRef,
 }: {
   refreshKey: number;
   onNavigate: (route: Route) => void;
@@ -158,6 +160,10 @@ export function Home({
       random={(toolbar) => <RandomReading desktop limit={narrow ? 4 : 5} inDiscover toolbar={toolbar} refreshKey={refreshKey + reload} onOpenBook={onOpenBook} />}
       onOpenLink={openLink}
       onViewAll={onOpenWatchNews}
+      compendium={!narrow && (
+        <CompendiumRow bare refreshKey={refreshKey + reload} onOpenCollection={onOpenCollection} onOpenCompendium={onOpenCompendium}
+          onOpenRef={onOpenRef} onViewAll={() => onNavigate("collections")} />
+      )}
     />
   );
   if (!narrow) return <DesktopReadingRoom hero={hero} goal={goal} recent={recent} progress={inProgress} discover={discover} sigils={sigils} />;

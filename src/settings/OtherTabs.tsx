@@ -400,7 +400,7 @@ export function DeskReadAlong() {
 }
 
 const LIBRARY_LAYOUTS: { value: Layout; label: string }[] = [
-  { value: "grid", label: "Covers" },
+  { value: "grid", label: "Grid" },
   { value: "list", label: "List" },
   { value: "compact", label: "Compact" },
 ];
@@ -1616,7 +1616,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.250.18");
+  const [version, setVersion] = useState("0.250.19");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

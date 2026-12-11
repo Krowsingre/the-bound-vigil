@@ -86,7 +86,10 @@ export function SideFilter({
   onChange,
   onFold,
   onEdited,
+  ids,
 }: {
+  /** Only these books are counted: a compendium's (embre, 11 December). */
+  ids?: string[];
   kind: ItemKind;
   view: LibraryView;
   refreshKey: number;
@@ -108,7 +111,7 @@ export function SideFilter({
   useEffect(() => {
     let current = true;
     void api
-      .getLibrary({ kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: view.audioType, page: 0, pageSize: 1, omitFacets: true, facetCounts: true })
+      .getLibrary({ kind: ids ? undefined : kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: ids ? undefined : view.audioType, ids, page: 0, pageSize: 1, omitFacets: true, facetCounts: true })
       .then(
         (page) => current && setCounts(page.facetCounts ?? NO_COUNTS),
         () => current && setCounts(NO_COUNTS),
@@ -116,7 +119,7 @@ export function SideFilter({
     return () => {
       current = false;
     };
-  }, [kind, view.audioType, refreshKey]);
+  }, [kind, view.audioType, refreshKey, ids]);
 
   const fold = (list: SideList) => {
     const next = new Set(open);

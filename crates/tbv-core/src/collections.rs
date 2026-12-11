@@ -303,7 +303,8 @@ impl Library {
             .map(|&kind| {
                 let members = self.members(&CollectionRef::Smart { smart: kind })?;
                 let (count, rating) = self.member_stats(&members)?;
-                Ok(SmartSummary { kind, count, rating })
+                let covers = if count > 0 { self.member_covers(&members)? } else { Vec::new() };
+                Ok(SmartSummary { kind, count, rating, covers })
             })
             .collect::<Result<_>>()?;
         Ok(CollectionsOverview {
@@ -332,9 +333,11 @@ impl Library {
             .collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::new();
         for (id, name, kind) in devices {
-            let (count, rating) = self.member_stats(&self.members(&CollectionRef::Device { id: id.clone() })?)?;
+            let members = self.members(&CollectionRef::Device { id: id.clone() })?;
+            let (count, rating) = self.member_stats(&members)?;
             if count > 0 {
-                out.push(DeviceSummary { id, name, kind, count, rating });
+                let covers = self.member_covers(&members)?;
+                out.push(DeviceSummary { id, name, kind, count, rating, covers });
             }
         }
         Ok(out)

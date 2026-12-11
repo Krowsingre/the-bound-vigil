@@ -201,6 +201,8 @@ function matchesRule(book: BookPreview, rule: Rule, extra: { publisher?: string;
       return rule.op === "withinDays" ? Date.parse(book.addedAt) >= since : Date.parse(book.addedAt) < since;
     }
     case "location":
+      // Another device's downloads aren't known here: the core decides those.
+      if (v.startsWith("device:")) return false;
       return v === "device" ? book.availability === "local" : book.availability !== "local";
     case "tag":
     case "genre": {
@@ -213,12 +215,22 @@ function matchesRule(book: BookPreview, rule: Rule, extra: { publisher?: string;
   }
 }
 
+/**
+ * "Downloaded on" each other computer or phone, as a Book file choice. A
+ * device chosen before that no longer shows keeps its choice.
+ */
+export function deviceChoices(devices: { id: string; name: string }[], current = ""): { value: string; label: string }[] {
+  const list = devices.map((d) => ({ value: `device:${d.id}`, label: `Downloaded on ${d.name}` }));
+  if (current.startsWith("device:") && !list.some((c) => c.value === current)) list.push({ value: current, label: "Downloaded on another device" });
+  return list;
+}
+
 /** A short line saying what the rules ask for, for a collection's card. */
 export function describeRules(rules: CollectionRules): string {
   const parts = rules.rules.filter(usable).map((r) => {
     const info = fieldInfo(r.field);
     const op = info.ops.find((o) => o.op === r.op)?.label ?? r.op;
-    const value = valueKind(r) === "none" ? "" : (info.choices?.find((c) => c.value === r.value)?.label ?? `“${r.value}”`);
+    const value = valueKind(r) === "none" ? "" : r.value.startsWith("device:") && r.field === "location" ? "downloaded on another device" : (info.choices?.find((c) => c.value === r.value)?.label ?? `“${r.value}”`);
     return [info.label, op, value, info.unit && valueKind(r) === "number" ? info.unit : ""].filter(Boolean).join(" ");
   });
   return parts.join(rules.any ? ", or " : ", and ");

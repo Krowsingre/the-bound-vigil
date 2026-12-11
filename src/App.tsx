@@ -55,6 +55,7 @@ import type { ActivitySide } from "./settings/ActivityTab";
 import { BookPlacesPage } from "./sync/BookPlaces";
 import { importSummary } from "./lib/importSummary";
 import { Library, PageSwitch } from "./library/Library";
+import { useKindTotals } from "./library/kindTotals";
 import { Reader } from "./reader/Reader";
 import { BACKUP_CHANGED, type BackupSwap } from "./reader/backupBook";
 import { initialView, NO_FILTERS, rememberView, type LibraryView } from "./library/libraryView";
@@ -948,14 +949,15 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     window.addEventListener(BROWSER_PAGE, heard);
     return () => window.removeEventListener(BROWSER_PAGE, heard);
   }, []);
-  // The Archive holds books and documents, one switch apart.
+  // The Archive holds books and documents, one switch apart, each with its count.
+  const kindTotals = useKindTotals(refreshKey);
   const archiveSwitch = (
     <PageSwitch<"library" | "documents">
       label="Books or documents"
       value={route === "documents" ? "documents" : "library"}
       options={[
-        { value: "library", label: "Books" },
-        { value: "documents", label: "Documents" },
+        { value: "library", label: "Books", count: kindTotals?.books },
+        { value: "documents", label: "Documents", count: kindTotals?.documents },
       ]}
       onChange={(next) => next !== route && navigate(next)}
     />

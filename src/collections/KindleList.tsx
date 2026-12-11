@@ -2,6 +2,7 @@
 // Kindle that aren't in the library yet. A book leaves the list by itself
 // once it's added to the library, or by hand, which is remembered.
 
+import { useNarrow } from "../lib/useNarrow";
 import { holdForMenu } from "../components/ContextMenu";
 import { useEffect, useMemo, useState } from "react";
 import { Menu } from "../components/Menu";
@@ -26,7 +27,8 @@ export function KindleCard({ summary, layout, onOpen }: { summary: KindleSummary
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
-            <Icon name="tag" size={16} />
+            {/* No icon on a computer's cards (embre, 11 December). */}
+            {useNarrow() && <Icon name="tag" size={16} />}
             {KINDLE_NAME}
           </span>
           <span className="collection-card-meta">{bookCount(summary.missing)} · From Kindle</span>

@@ -225,10 +225,10 @@ export function previewCollections(books: () => BookPreview[], empty: boolean) {
         pinned: stored.filter((c) => c.pinned && c.kind !== "shelf").map(summary),
         smart: SMART.map((kind) => {
           const list = books().filter(smartBooks[kind]);
-          return { kind, count: list.length, rating: averageRating(list) };
+          return { kind, count: list.length, rating: averageRating(list), covers: list.slice(0, 3).map(coverOf) };
         }),
         collections: stored.filter((c) => c.kind !== "shelf").map(summary),
-        devices: onPhone().length ? [{ ...PREVIEW_PHONE, count: onPhone().length, rating: averageRating(onPhone()) }] : [],
+        devices: onPhone().length ? [{ ...PREVIEW_PHONE, count: onPhone().length, rating: averageRating(onPhone()), covers: onPhone().slice(0, 3).map(coverOf) }] : [],
         series: [...series.entries()]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([name, list]) => ({

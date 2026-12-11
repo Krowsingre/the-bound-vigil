@@ -84,6 +84,8 @@ export function viewCompendium(books: BookPreview[], words: string, filter: Comp
     series: (a, b) => lastIfEmpty(a.series, b.series) || (a.seriesIndex ?? Infinity) - (b.seriesIndex ?? Infinity) || title(a, b),
     genre: (a, b) => lastIfEmpty(a.genres[0], b.genres[0]) || title(a, b),
     language: (a, b) => lastIfEmpty(a.language, b.language) || title(a, b),
+    // Its own order is the order it came in.
+    listed: () => 0,
   };
   const sorted = [...shown].sort(by[sort]);
   return reverse ? sorted.reverse() : sorted;

@@ -28,7 +28,8 @@ const COUNT_OF: Record<LibraryTab, keyof ShelfCounts> = {
 };
 
 const LAYOUTS: { layout: Layout; label: string; icon: "grid" | "list" | "rows" }[] = [
-  { layout: "grid", label: "Covers", icon: "grid" },
+  // "Grid" (embre, 11 December; it was Covers).
+  { layout: "grid", label: "Grid", icon: "grid" },
   { layout: "list", label: "List", icon: "list" },
   { layout: "compact", label: "Compact list", icon: "rows" },
 ];
@@ -66,7 +67,10 @@ export function LibraryToolbar({
   selecting,
   onSelecting,
   onChange,
+  listedLabel,
 }: {
+  /** A compendium's own order, first among the sorts ("Your order"). */
+  listedLabel?: string;
   view: LibraryView;
   counts: ShelfCounts | null;
   formats: string[];
@@ -93,7 +97,8 @@ export function LibraryToolbar({
   onSelecting: (on: boolean) => void;
   onChange: (change: Partial<LibraryView>) => void;
 }) {
-  const sortLabel = SORTS.find((s) => s.sort === view.sort)?.label;
+  const sorts = listedLabel ? [{ sort: "listed" as const, label: listedLabel }, ...SORTS] : SORTS;
+  const sortLabel = sorts.find((s) => s.sort === view.sort)?.label;
   // The shelves are chosen in Filter, under Collections, leaving one row of icons.
   const tabName = (tab: LibraryTab) => (tab === "all" && allLabel ? allLabel : (TABS.find((t) => t.tab === tab)?.label ?? ""));
   // Filter's groups start folded; the ones opened stay open next time.
@@ -256,13 +261,14 @@ export function LibraryToolbar({
             }
             items={() => {
               // Choosing the sort that's on turns it round (embre, 4 December).
-              const options = SORTS.map((entry) => ({ value: entry.sort, label: entry.label }));
+              const options = sorts.map((entry) => ({ value: entry.sort, label: entry.label }));
               const pick = (sort: SortOrder, reverse: boolean) => onChange({ sort, reverse });
-              const more = SORTS.slice(5).some((entry) => entry.sort === view.sort);
+              const first = listedLabel ? 6 : 5;
+              const more = sorts.slice(first).some((entry) => entry.sort === view.sort);
               return [
-                ...sortEntries(options.slice(0, 5), view.sort, view.reverse, pick),
+                ...sortEntries(options.slice(0, first), view.sort, view.reverse, pick),
                 { label: "More sort options", hint: more ? `${sortLabel}${view.reverse ? ", reversed" : ""}` : undefined,
-                  submenu: sortEntries(options.slice(5), view.sort, view.reverse, pick) },
+                  submenu: sortEntries(options.slice(first), view.sort, view.reverse, pick) },
               ];
             }}
           />

@@ -20,7 +20,7 @@ import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
 import { favouritesChanged, isFavouriteSeries, isTopFive, SeriesHeart, seriesTopKey, setSeriesFavourite, setTopFive, useFavourites } from "./favourites";
 import { useToast } from "../components/Toast";
 import { StarRating } from "../components/StarRating";
-import { makeBookActions, phoneChoiceShown } from "../home/bookActions";
+import { makeBookActions, phoneChoiceShown, type BookActions } from "../home/bookActions";
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
 import { pageScroller } from "../lib/pageScroller";
@@ -57,6 +57,19 @@ export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string,
   ].filter(Boolean).join(" ");
 }
 
+/** A compendium shown on the Archive's own page. */
+export interface LibraryScope {
+  /** Its books, in its own order. */
+  ids: string[];
+  title: string;
+  /** The way back, above the title. */
+  back?: React.ReactNode;
+  /** What its own order is called in Sort ("Your order" for a reading list). */
+  listedLabel: string;
+  /** Said when it holds nothing. */
+  empty?: string;
+}
+
 /** The switch at the top right of the Archive and Resonance: Books or Documents, Paired or Audiobooks only. */
 export function PageSwitch<T extends string>({
   label,
@@ -66,7 +79,8 @@ export function PageSwitch<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string }[];
+  /** `count`: how many each side holds, shown beside its name (embre, 11 December). */
+  options: { value: T; label: string; count?: number | null }[];
   onChange: (value: T) => void;
 }) {
   return (
@@ -74,11 +88,18 @@ export function PageSwitch<T extends string>({
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>
           {o.label}
+          <SwitchCount count={o.count} />
         </button>
       ))}
     </div>
   );
 }
+
+/** The number beside a switch's name: "Books 2,345". */
+export function SwitchCount({ count }: { count?: number | null }) {
+  return count == null ? null : <span className="page-switch-count num">{count.toLocaleString()}</span>;
+}
+
 
 export function Library({
   kind = "books",
@@ -103,6 +124,8 @@ export function Library({
   lead,
   onFirstShown,
   onLibraryChanged,
+  scope,
+  extraActions,
 }: {
   /** Books (the Library), documents (PDF, Word and text files) or audiobooks. */
   kind?: ItemKind;
@@ -133,6 +156,13 @@ export function Library({
   onFirstShown?: (bookId: string | null) => void;
   /** Something in the library changed here (a book's type, a delete, a download…). */
   onLibraryChanged?: () => void;
+  /**
+   * Only these books, under this title: a compendium shown as the Archive is,
+   * with its toolbar, side filter, Select and layouts (embre, 11 December).
+   */
+  scope?: LibraryScope;
+  /** More for each book's menu here: taking it out of a collection, or making it its cover. */
+  extraActions?: Partial<BookActions>;
 }) {
   const [load, setLoad] = useState<Load<LibraryPage>>({ state: "loading" });
   const loadedView = useRef("");
@@ -166,7 +196,7 @@ export function Library({
    */
   const fanBooks = async (name: string) => {
     // With a search or a filter on, only the books of it that match (embre, 5 December).
-    if (searchOrFilterOn(query)) return seriesShown(name);
+    if ((searchOrFilterOn(query) || !!scope)) return seriesShown(name);
     const books = await seriesBooks(name);
     const where = view.location;
     if (where === "on_device") return books.filter((book) => book.availability === "local");
@@ -287,7 +317,7 @@ export function Library({
       void stackMembers(name).then((books) => books.length && then(books), (e: unknown) => toast(String(e)));
     // With a search or a filter on, a stack's menu acts on just its books that match, all
     // at once (embre, 5 December); otherwise on the whole series.
-    const filteredStack = searchOrFilterOn(query);
+    const filteredStack = (searchOrFilterOn(query) || !!scope);
     // A stack's menu (embre, 3 December): no Select, Tags or Remove from library, and plainer names.
     const plainer: Record<string, string> = {
       "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
@@ -422,8 +452,9 @@ export function Library({
     () => ({
       ...makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook),
       editAround: (book: BookPreview) => editAround.current(book),
+      ...extraActions,
     }),
-    [toast, onOpenBook],
+    [toast, onOpenBook, extraActions],
   );
 
   // On a computer the side filter and the Downloaded / Finished buttons are the
@@ -479,7 +510,7 @@ export function Library({
       .then((data) => { if (current) setSeriesTotal({ name: seriesName, count: data.total }); }, () => { if (current) setSeriesTotal(null); });
     return () => { current = false; };
   }, [seriesName, kind, refreshKey, reload]);
-  const separatePins = (kind === "books" || kind === "audiobooks") && !inSeries;
+  const separatePins = (kind === "books" || kind === "audiobooks") && !inSeries && !scope;
   const pinnedFirst = !inSeries;
   const pinned = separatePins ? false : undefined;
   const query = {
@@ -500,11 +531,13 @@ export function Library({
     onlyRead: view.onlyRead,
     ratings: view.ratings,
     exclude,
-    kind,
+    // A compendium holds books, documents and audio alike.
+    kind: scope ? undefined : kind,
     paired,
-    audioType: view.audioType,
-    pinnedFirst,
-    pinned,
+    audioType: scope ? undefined : view.audioType,
+    pinnedFirst: scope ? false : pinnedFirst,
+    pinned: scope ? undefined : pinned,
+    ids: scope?.ids,
     groupSeries,
     mixSeries: groupSeries && (view.seriesGrouping === "mixed" || (albums && view.seriesGrouping === "individual")),
     omitFacets: true,
@@ -584,13 +617,13 @@ export function Library({
   useEffect(() => {
     let current = true;
     // Resonance's counts and filter lists are for the tab showing (Audiobooks, Podcasts…).
-    void api.getLibrary({ kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: view.audioType, page: 0, pageSize: 1 })
+    void api.getLibrary({ kind: scope ? undefined : kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: scope ? undefined : view.audioType, ids: scope?.ids, page: 0, pageSize: 1 })
       .then((data) => { if (current) setFacets(data); }, () => undefined);
     if (kind === "books") void api.archiveSeriesPins?.().then((names) => {
       if (current) setPinnedSeries(names);
     }, () => undefined);
     return () => { current = false; };
-  }, [kind, view.audioType, refreshKey, reload]);
+  }, [kind, view.audioType, refreshKey, reload, scope?.ids]);
 
   useEffect(() => {
     let current = true;
@@ -901,7 +934,7 @@ export function Library({
   }
   /** A stack's books for its menu: those that match with a search or filter on, else the whole series. */
   function stackMembers(name: string): Promise<BookPreview[]> {
-    return searchOrFilterOn(query) ? seriesShown(name) : wholeSeries(name);
+    return (searchOrFilterOn(query) || !!scope) ? seriesShown(name) : wholeSeries(name);
   }
   /** Every book of a stack, whatever search or filter is on. */
   async function wholeSeries(name: string): Promise<BookPreview[]> {
@@ -1226,7 +1259,8 @@ export function Library({
   // Whatever the sort, its direction, or the Downloaded and Finished buttons, the last
   // book read leads (embre, 5 December); only a search or names picked in the filter
   // (a list asked for by name) leave it out.
-  const leadHere = leadBook && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
+  // A compendium has no "Last read" card of its own: its books show once, in its order.
+  const leadHere = leadBook && !scope && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
   const firstPage = endless || (page?.page ?? 0) === 0;
   const leadCard: LeadCard | undefined = leadHere && firstPage && page
     // A finished one says so instead (embre, 6 December).
@@ -1317,7 +1351,14 @@ export function Library({
     );
   } else if (!page) {
     body = <div className="library-loading" aria-busy="true" aria-label="Loading your library" />;
-  } else if (facets?.counts.all === 0) {
+  } else if (scope && page.total === 0 && !search.trim() && !filtered) {
+    body = (
+      <div className="library-empty">
+        <h2>No books here yet</h2>
+        {scope.empty && <p className="muted">{scope.empty}</p>}
+      </div>
+    );
+  } else if (!scope && facets?.counts.all === 0) {
     body = (
       <div className="library-empty">
         <h2>No {words.many} yet</h2>
@@ -1384,10 +1425,11 @@ export function Library({
   const page_ = (
     <div className="library" ref={libraryRoot}>
       <header className="library-head is-stacked">
+        {scope?.back}
         {seriesBack && <button type="button" className="back-link" onClick={seriesBack}><Icon name="chevronLeft" size={14} /> Back to {words.title}</button>}
         {showPinned && !seriesBack && <button type="button" className="back-link" onClick={() => { setSelected(null); setShowPinned(false); }}><Icon name="chevronLeft" size={14} /> Back to {words.title}</button>}
         <div className="library-title-row">
-          <h1 className="library-title">{inSeries ? view.series[0] : showPinned ? "Pinned" : words.title}</h1>
+          <h1 className="library-title">{inSeries ? view.series[0] : showPinned ? "Pinned" : (scope?.title ?? words.title)}</h1>
           {!showPinned && switcher}
         </div>
         {showPinned && !seriesName && (
@@ -1441,7 +1483,8 @@ export function Library({
 
       {!seriesBack && !showPinned && <LibraryToolbar
         view={view}
-        counts={counts}
+        counts={scope ? null : counts}
+        listedLabel={scope?.listedLabel}
         formats={facets?.formats ?? []}
         tags={facets?.tags ?? []}
         genres={facets?.genres ?? []}
@@ -1603,7 +1646,7 @@ export function Library({
           </button>
         </div>
       ) : (
-        <SideFilter kind={kind} view={view} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} onEdited={() => setReload((n) => n + 1)} />
+        <SideFilter kind={kind} view={view} ids={scope?.ids} refreshKey={refreshKey + reload} onChange={onChange} onFold={() => foldSide(true)} onEdited={() => setReload((n) => n + 1)} />
       )}
     </div>
   );

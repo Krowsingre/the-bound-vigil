@@ -49,6 +49,7 @@ const THEMES: { value: ThemeChoice; label: string; icon: IconName }[] = [
   { value: "system", label: "System", icon: "computer" },
   { value: "adaptive", label: "Adaptive", icon: "adaptive" },
   { value: "custom", label: "Custom", icon: "palette" },
+  { value: "rose", label: "Rose", icon: "heart" },
 ];
 
 const DENSITIES: { value: InterfaceDensity; label: string }[] = [

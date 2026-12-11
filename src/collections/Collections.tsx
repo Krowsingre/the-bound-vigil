@@ -19,6 +19,7 @@ import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { CollectionCard, PinnedCard, SeriesCard, SmartCard } from "./CollectionCards";
+import { BookCover } from "../components/BookCover";
 import { CollectionEditor } from "./CollectionEditor";
 import { bookCount, deviceInfo, sameRef, SMART_INFO } from "./collectionInfo";
 import { Badge } from "./badges";
@@ -39,6 +40,9 @@ import { useAppSettings } from "../settings/appSettings";
 import { Stat } from "../home/Stat";
 import { PageSwitch } from "../library/Library";
 import { askOathkin } from "../library/SendToOathkin";
+import { useNarrow } from "../lib/useNarrow";
+import { ListCard } from "./CollectionCards";
+import { coverKey, readCoverPicks, setCoverPick } from "./coverPicks";
 
 type Tab = "all" | "collections" | "reading_lists";
 /** Compendium's two sides (embre, 2026-10-23): your compendiums, or series alone. */
@@ -72,6 +76,9 @@ const PREFS_KEY = "tbv.collections.view";
 const SMART_ORDER_KEY = "compendium.smartOrder";
 const SIDE_KEY = "tbv.compendium.side";
 const SMART_FOLDED_KEY = "tbv.compendium.smartFolded";
+const DESK_TAB_KEY = "tbv.compendium.deskTab";
+const PANEL_KEY = "tbv.compendium.panel";
+type DeskTab = "smart" | "collections";
 
 function readStored(key: string): string | null {
   try {
@@ -122,7 +129,29 @@ function orderSmart(list: SmartSummary[], saved: string[]): SmartSummary[] {
   return [...list].sort((a, b) => rank(a.kind) - rank(b.kind));
 }
 
-type Editing = { collection?: CollectionSummary; books: CoverRef[] } | null;
+type Editing = { collection?: CollectionSummary; books: CoverRef[]; byRules?: boolean } | null;
+
+/**
+ * A smart list's covers, from its menu (embre, 11 December): its first books,
+ * a random draw, or none. Choosing books is done from a book inside it.
+ */
+function coverMenu(ref: CollectionRef): MenuEntry[] {
+  const key = coverKey(ref);
+  if (!key) return [];
+  const now = readCoverPicks()[key];
+  const set = (pick: "none" | "random" | null) => setCoverPick(ref, pick);
+  return [
+    {
+      label: "Covers",
+      submenu: [
+        { label: "Its first books", checked: now === undefined, onSelect: () => set(null) },
+        { label: "Random", checked: now === "random", onSelect: () => set("random") },
+        { label: "None", checked: now === "none", onSelect: () => set("none") },
+        ...(Array.isArray(now) ? [{ label: "Chosen books", checked: true, disabled: true, onSelect: () => undefined }] : []),
+      ],
+    },
+  ];
+}
 
 export function Collections({
   open,
@@ -177,6 +206,22 @@ export function Collections({
   const [smartOrder, setSmartOrder] = useState<string[]>([]);
   const filter = search;
   const wide = useWide();
+  const narrow = useNarrow();
+  // On a computer (embre, 11 December): Smart Lists | Collections, one at a time.
+  const [deskTab, setDeskTab] = useState<DeskTab>(() => (readStored(DESK_TAB_KEY) === "collections" ? "collections" : "smart"));
+  const changeDeskTab = (next: DeskTab) => {
+    setDeskTab(next);
+    store(DESK_TAB_KEY, next);
+    // The side panel follows the tab, so it never shows a list from the other one.
+    const first = next === "collections" ? overview?.collections.find(handMade) : undefined;
+    setSelected(first ? { kind: "collection", id: first.id } : { kind: "smart", smart: "in_progress" });
+  };
+  // The side panel, shown or hidden with its button (embre, 11 December).
+  const [panelShown, setPanelShown] = useState(() => readStored(PANEL_KEY) !== "0");
+  const togglePanel = () => {
+    setPanelShown(!panelShown);
+    store(PANEL_KEY, panelShown ? "0" : "1");
+  };
   const [editing, setEditing] = useState<Editing>(null);
   const [deleting, setDeleting] = useState<CollectionSummary | null>(null);
   // Merge into… (embre, 30 November): the collection merged away, and the one chosen to keep.
@@ -354,6 +399,8 @@ export function Collections({
         <CollectionEditor
           collection={editing.collection}
           books={editing.books}
+          startByRules={editing.byRules}
+          devices={overview?.devices ?? []}
           onCancel={() => setEditing(null)}
           onSaved={(saved) => {
             setEditing(null);
@@ -600,6 +647,277 @@ export function Collections({
     onOpen(ref);
   };
   const isSel = (ref: CollectionRef) => sameRef(selected, ref);
+
+  if (!narrow) {
+    // Your collections that fill themselves by rules are smart lists (embre, 11 December).
+    const ruled = own.filter((c) => !!c.rules);
+    const handOwn = own.filter((c) => !c.rules);
+    const smartCount = smart.length + (overview.devices?.length ?? 0) + (seriesNews.length > 0 || toApprove > 0 ? 1 : 0) + (watchNews.length > 0 ? 1 : 0)
+      + overview.collections.filter((c) => !!c.rules).length + (kindleCard ? 1 : 0) + (adobeCard ? 1 : 0) + (koboCard ? 1 : 0) + (hiddenCard ? 1 : 0);
+    const compendiumCount = smartCount + overview.collections.filter((c) => !c.rules).length;
+    const panel = panelShown && wide;
+    // Clicks as in the Archive: with the side panel, one click shows it there and a
+    // double click opens it; without the panel, one click opens it.
+    const choose = (ref: CollectionRef) => (panel ? setSelected(ref) : pick(ref));
+    const missingBySeries = new Map<string, number>();
+    for (const n of seriesNews) missingBySeries.set(n.series.trim().toLowerCase(), (missingBySeries.get(n.series.trim().toLowerCase()) ?? 0) + 1);
+    const layoutSwitch = (
+      <div className="layout-switch" role="radiogroup" aria-label="Layout">
+        {(
+          [
+            ["grid", "Grid", "grid"],
+            ["list", "List", "list"],
+          ] as const
+        ).map(([value, label, icon]) => (
+          <button key={value} type="button" role="radio" aria-checked={prefs.layout === value} aria-label={label} title={label}
+            className={prefs.layout === value ? "is-active" : undefined} onClick={() => changePrefs({ layout: value })}>
+            <Icon name={icon} size={16} />
+          </button>
+        ))}
+      </div>
+    );
+    const panelButton = wide && (
+      <button type="button" className={`toolbar-button${panelShown ? " is-lit" : ""}`} aria-pressed={panelShown}
+        aria-label={panelShown ? "Hide the side panel" : "Show the side panel"} title={panelShown ? "Hide the side panel" : "Show the side panel"} onClick={togglePanel}>
+        <Icon name="panelRight" size={16} />
+      </button>
+    );
+    const sortMenu = deskTab === "smart" ? (
+      <Menu
+        label="Sort smart lists"
+        className="toolbar-button"
+        trigger={<><SortIcon reversed={prefs.smartReverse} /> <Icon name="chevronDown" size={12} /></>}
+        items={() => sortEntries(SMART_SORTS.map((x) => ({ value: x.sort, label: x.label })), prefs.smartSort, prefs.smartReverse, (smartSort, smartReverse) => changePrefs({ smartSort, smartReverse }))}
+      />
+    ) : (
+      <Menu
+        label="Sort collections"
+        className="toolbar-button"
+        trigger={<><SortIcon reversed={prefs.reverse} /> <Icon name="chevronDown" size={12} /></>}
+        items={() => sortEntries(SORTS.map((x) => ({ value: x.sort, label: x.label })), prefs.sort, prefs.reverse, (sort, reverse) => changePrefs({ sort, reverse }))}
+      />
+    );
+    const ownCard = (c: CollectionSummary) => {
+      const ref: CollectionRef = { kind: "collection", id: c.id };
+      return (
+        <CollectionCard key={c.id} collection={c} layout={prefs.layout} selected={isSel(ref)} menu={menuFor(c)}
+          reorder={reorderOwn(c.id)} onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />
+      );
+    };
+    const smartMatches = (name: string) => matches(name);
+    const emptyNote = (what: string) => (
+      <div className="library-empty collections-empty">
+        <h2>Nothing matches</h2>
+        <p className="muted">No {what} match “{filter.trim()}”.</p>
+      </div>
+    );
+    let body: React.ReactNode;
+    if (side === "series" && settings.showSeries) {
+      body =
+        series.length === 0 ? (
+          q ? emptyNote("series") : (
+            <div className="library-empty collections-empty">
+              <h2>No series yet</h2>
+              <p className="muted">Series appear here when your books say which series they belong to.</p>
+            </div>
+          )
+        ) : prefs.layout === "list" ? (
+          // The Series list as a table (embre, 11 December): what's in the Archive, and what's missing.
+          <table className="series-table">
+            <thead>
+              <tr>
+                <th scope="col">Series</th>
+                <th scope="col" className="num">In Archive</th>
+                <th scope="col" className="num">Missing</th>
+              </tr>
+            </thead>
+            <tbody>
+              {series.slice(0, seriesShown).map((x) => {
+                const ref: CollectionRef = { kind: "series", name: x.name };
+                const missing = missingBySeries.get(x.name.trim().toLowerCase()) ?? 0;
+                return (
+                  <tr key={x.name} className={isSel(ref) ? "is-selected" : undefined} onClick={() => choose(ref)} onDoubleClick={() => onOpen(ref)}>
+                    <td>
+                      <button type="button" className="series-table-name" onClick={(e) => { e.stopPropagation(); choose(ref); }} onDoubleClick={() => onOpen(ref)}>
+                        {x.covers[0] ? <BookCover book={x.covers[0]} size="s" /> : <span className="cover cover-s" aria-hidden />}
+                        <span>
+                          <span className="series-table-title">{x.name}</span>
+                          <span className="muted">{x.authors[0] ?? ""}</span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="num">{x.count.toLocaleString()}</td>
+                    <td className="num">{missing ? missing.toLocaleString() : "—"}</td>
+                  </tr>
+                );
+              })}
+              {series.length > seriesShown && <tr ref={more as unknown as React.Ref<HTMLTableRowElement>} className="collection-more" aria-hidden />}
+            </tbody>
+          </table>
+        ) : (
+          <ul className="collection-cards collection-cards-grid">
+            {series.slice(0, seriesShown).map((x) => {
+              const ref: CollectionRef = { kind: "series", name: x.name };
+              return <SeriesCard key={x.name} series={x} layout="grid" selected={isSel(ref)} onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />;
+            })}
+            {series.length > seriesShown && <li ref={more} className="collection-more" aria-hidden />}
+          </ul>
+        );
+    } else if (deskTab === "smart") {
+      const cards: React.ReactNode[] = [];
+      if (settings.showSmartCollections) {
+        for (const x of smart) {
+          const ref: CollectionRef = { kind: "smart", smart: x.kind };
+          const info = SMART_INFO[x.kind];
+          if (!smartMatches(info.name)) continue;
+          cards.push(
+            <ListCard key={x.kind} cref={ref} name={info.name} meta={bookCount(x.count)} description={info.description} covers={x.covers ?? []} count={x.count}
+              layout={prefs.layout} selected={isSel(ref)} reorder={reorderSmart(x.kind)}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref)]}
+              onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
+          );
+        }
+        for (const d of overview.devices ?? []) {
+          const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
+          const info = deviceInfo(ref);
+          if (!smartMatches(info.name)) continue;
+          cards.push(
+            <ListCard key={`device:${d.id}`} cref={ref} name={info.name} meta={bookCount(d.count)} covers={d.covers ?? []} count={d.count}
+              layout={prefs.layout} selected={isSel(ref)}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref)]}
+              onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
+          );
+        }
+        if ((seriesNews.length > 0 || toApprove > 0) && smartMatches(SERIES_NEWS_INFO.name)) {
+          const go = () => onOpen(seriesNews.length ? { kind: "series_news" } : { kind: "series_news", tab: "approve" });
+          cards.push(
+            <ListCard key="series_news" cref={null} name={SERIES_NEWS_INFO.name}
+              meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} to approve` : ""].filter(Boolean).join(" · ")}
+              description={SERIES_NEWS_INFO.description} covers={[]} missing={seriesNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
+              count={seriesNews.length} layout={prefs.layout} onSelect={go} onOpen={go} />,
+          );
+        }
+        if (watchNews.length > 0 && smartMatches(WATCH_NEWS_INFO.name)) {
+          const go = () => onOpen({ kind: "watch_news" });
+          cards.push(
+            <ListCard key="watch_news" cref={null} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} description={WATCH_NEWS_INFO.description}
+              covers={[]} missing={watchNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
+              count={watchNews.length} layout={prefs.layout} onSelect={go} onOpen={go} />,
+          );
+        }
+      }
+      cards.push(...ruled.map(ownCard));
+      body = (
+        <ul className={`collection-cards collection-cards-${prefs.layout}`}>
+          {cards}
+          {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
+          {adobeCard && <AdobeCard books={adobeLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
+          {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
+          {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
+          {!q && (
+            <li className="collection-card collection-card-new">
+              <button type="button" className="collection-card-open" onClick={() => setEditing({ books: [], byRules: true })}>
+                <span className="new-plus" aria-hidden>+</span>
+                <span>
+                  <span className="collection-card-name">Make a smart list</span>
+                  <span className="collection-card-meta">Books that match your rules, kept up by itself.</span>
+                </span>
+              </button>
+            </li>
+          )}
+        </ul>
+      );
+    } else {
+      body = handOwn.length === 0 && q ? emptyNote("collections") : (
+        <ul className={`collection-cards collection-cards-${prefs.layout}`}>
+          {handOwn.map(ownCard)}
+          {!q && (
+            <li className="collection-card collection-card-new">
+              <button type="button" className="collection-card-open" onClick={() => setEditing({ books: [] })}>
+                <span className="new-plus" aria-hidden>+</span>
+                <span>
+                  <span className="collection-card-name">Create a new collection</span>
+                  <span className="collection-card-meta">Organize your library your way.</span>
+                </span>
+              </button>
+            </li>
+          )}
+        </ul>
+      );
+    }
+    return (
+      <div className="collections-page compendium is-desk">
+        <div className="collections-layout">
+          <div className="collections-main">
+            <header className="library-head is-stacked compendium-head">
+              <div className="library-title-row">
+                <h1 className="library-title">Compendium</h1>
+                {settings.showSeries && (
+                  <PageSwitch<Side>
+                    label="Compendiums or series"
+                    value={side}
+                    options={[
+                      { value: "compendiums", label: "Compendiums", count: compendiumCount },
+                      { value: "series", label: "Series", count: overview.series.length },
+                    ]}
+                    onChange={changeSide}
+                  />
+                )}
+              </div>
+            </header>
+            <div className="compendium-tabs-row">
+              {side === "compendiums" || !settings.showSeries ? (
+                <div className="tabs compendium-tabs" role="tablist" aria-label="Smart lists or collections">
+                  {(
+                    [
+                      ["smart", "Smart Lists"],
+                      ["collections", "Collections"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button key={value} type="button" role="tab" aria-selected={deskTab === value} className={`tab${deskTab === value ? " is-active" : ""}`} onClick={() => changeDeskTab(value)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              ) : <span />}
+              <div className="toolbar-controls">
+                {(side === "compendiums" || !settings.showSeries) && (
+                  <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing({ books: [], byRules: deskTab === "smart" })}>
+                    <Icon name="plus" size={14} /> New
+                  </button>
+                )}
+                {(side === "compendiums" || !settings.showSeries) && sortMenu}
+                {layoutSwitch}
+                {panelButton}
+              </div>
+            </div>
+            {overview.pinned.length > 0 && !q && deskTab === "collections" && side === "compendiums" && (
+              <section aria-label="Pinned">
+                <ul className="pinned-row">
+                  {overview.pinned.filter((c) => !c.rules).map((c) => {
+                    const ref: CollectionRef = { kind: "collection", id: c.id };
+                    return <PinnedCard key={c.id} collection={c} selected={isSel(ref)} menu={menuFor(c)} onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />;
+                  })}
+                </ul>
+              </section>
+            )}
+            <section className="collections-section">{body}</section>
+          </div>
+          {selected && panel && (
+            <CollectionPanel
+              selected={selected}
+              series={overview.series}
+              refreshKey={refreshKey + reload}
+              menuFor={detailMenu}
+              onOpen={() => onOpen(selected)}
+              onOpenBook={onOpenBook}
+            />
+          )}
+        </div>
+        {dialogs}
+      </div>
+    );
+  }
 
   return (
     <div className="collections-page compendium">

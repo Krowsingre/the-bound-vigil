@@ -315,6 +315,9 @@ pub enum SortOrder {
     Genre,
     /// By the language it's written in (embre, 30 November); books without one last.
     Language,
+    /// In the order of `ids`: a compendium's own order (its reading list, or
+    /// newest added to it first), shown on the Archive's page (embre, 11 December).
+    Listed,
 }
 
 /// Which page a book belongs on: ebooks in the Library, PDF/DOC/DOCX/TXT in
@@ -760,6 +763,9 @@ pub struct SmartSummary {
     pub count: u32,
     /// The average of your ratings of its books, if you've rated any.
     pub rating: Option<f64>,
+    /// Its first covers, for its card (embre, 11 December: smart lists show covers, not icons).
+    #[serde(default)]
+    pub covers: Vec<CoverRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -819,6 +825,9 @@ pub struct DeviceSummary {
     pub kind: String,
     pub count: u32,
     pub rating: Option<f64>,
+    /// Its first covers, for its card.
+    #[serde(default)]
+    pub covers: Vec<CoverRef>,
 }
 
 /// Which collection to open.

@@ -12,7 +12,7 @@ import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { showBookDetails } from "../details/openDetails";
 import { useToast } from "../components/Toast";
-import { Library } from "../library/Library";
+import { Library, SwitchCount } from "../library/Library";
 import type { LibraryView } from "../library/libraryView";
 import { formatLength } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
@@ -233,6 +233,7 @@ export function Audiobooks({
                   onClick={() => audioType !== type && onChange({ audioType: type, page: 0 })}
                 >
                   {label}
+                  <SwitchCount count={typeCounts?.[type]} />
                 </button>
               ))}
             </div>

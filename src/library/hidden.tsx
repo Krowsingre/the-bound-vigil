@@ -5,6 +5,7 @@
 //
 // The password is never kept, only a salted PBKDF2-SHA256 of it, worked out
 // here so every platform (the web version too) does it the same way.
+import { useNarrow } from "../lib/useNarrow";
 import { counted } from "../lib/counted";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
@@ -195,7 +196,8 @@ export function HiddenCard({ layout, onOpen }: { layout: "grid" | "list"; onOpen
       <button type="button" className="collection-card-open" onClick={onOpen}>
         <span className="collection-card-head">
           <span className="collection-card-name">
-            <Icon name="lock" size={16} />
+            {/* No icon on a computer's cards (embre, 11 December). */}
+            {useNarrow() && <Icon name="lock" size={16} />}
             Hidden
           </span>
           <span className="collection-card-meta">Locked</span>

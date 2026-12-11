@@ -62,7 +62,6 @@ export function CollectionPanel({
   const c = detail.collection;
   const smartOne = smartInfo(selected);
   const name = smartOne ? smartOne.name : selected.kind === "series" ? selected.name : (c?.name ?? "");
-  const badge = smartOne ? smartOne.badge : selected.kind === "series" ? "scroll" : c?.badge;
   const description =
     smartOne
       ? smartOne.description
@@ -81,10 +80,12 @@ export function CollectionPanel({
           collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
           className="panel-picture"
           shape="square"
+          cref={selected}
         />
       </div>
       <div className="panel-title" data-item-menu>
-        <Badge name={badge} size={22} />
+        {/* Only a badge chosen for it, never a built-in one (embre, 11 December). */}
+        {c?.badge && !smartOne && <Badge name={c.badge} size={22} />}
         <h2>{name}</h2>
         {menu.length > 0 && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} />}
       </div>

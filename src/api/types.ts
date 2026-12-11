@@ -546,7 +546,7 @@ export interface ImportsView {
 }
 
 export type Shelf = "all" | "favorites" | "want_to_read" | "send_to_device" | "in_progress" | "read" | "unread";
-export type SortOrder = "recently_added" | "recently_opened" | "title" | "author" | "series" | "progress" | "rating" | "genre" | "language";
+export type SortOrder = "recently_added" | "recently_opened" | "title" | "author" | "series" | "progress" | "rating" | "genre" | "language" | "listed";
 /** Ebooks live in the Library; PDF, DOC, DOCX and TXT on the Documents page. */
 export type ItemKind = "books" | "documents" | "audiobooks";
 export type Location = "on_device" | "cloud_only";
@@ -1107,6 +1107,8 @@ export interface SmartSummary {
   kind: SmartKind;
   count: number;
   rating: number | null;
+  /** Its first covers, for its card. */
+  covers?: CoverRef[];
 }
 
 /** What an import of a Goodreads export did. */
@@ -1335,6 +1337,8 @@ export interface DeviceSummary {
   kind: string;
   count: number;
   rating: number | null;
+  /** Its first covers, for its card. */
+  covers?: CoverRef[];
 }
 
 export type CollectionRef =

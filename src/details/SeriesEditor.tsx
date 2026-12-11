@@ -54,6 +54,19 @@ export function rowsOf(places: SeriesPlace[]): PlaceRow[] {
   return rows;
 }
 
+/**
+ * Mark as omnibus (embre, 11 December): the book's rows with the series set
+ * to Omnibus. A row it already has for that series becomes the omnibus row;
+ * otherwise one is added. The books it holds stay as typed, or as the title
+ * says, or empty; its own number is left to fill in.
+ */
+export function withOmnibus(rows: PlaceRow[], start: { series: string; books: string }): PlaceRow[] {
+  const same = (r: PlaceRow) => r.kind !== "side" && r.name.trim().toLowerCase() === start.series.trim().toLowerCase();
+  const at = rows.findIndex(same);
+  if (at >= 0) return rows.map((r, i) => (i === at ? { ...r, kind: "omnibus", number: r.number.trim() || start.books, omnibus: r.omnibus ?? "" } : r));
+  return [...rows, { key: nextKey++, name: start.series, kind: "omnibus", number: start.books, after: "", omnibus: "" }];
+}
+
 export const emptyRow = (): PlaceRow => ({ key: nextKey++, name: "", kind: "number", number: "", after: "" });
 
 /** A number typed, or null for none; throws when it isn't one. */

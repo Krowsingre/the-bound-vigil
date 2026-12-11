@@ -5366,3 +5366,11 @@ kbd {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.theme-tile.theme-swatch-rose {
+  background: linear-gradient(160deg, #7b2d3b, #3a1a22 55%, #d98c9c);
+  color: #f7eef0;
+}
+.theme-swatch-rose {
+  background: linear-gradient(135deg, #f6ecee 0 50%, #2a1318 50%);
+}

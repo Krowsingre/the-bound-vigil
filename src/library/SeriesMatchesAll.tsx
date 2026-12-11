@@ -11,8 +11,7 @@ import { useToast } from "../components/Toast";
 import { bookCount } from "../collections/collectionInfo";
 import { placesOf } from "../lib/details";
 import type { BookActions } from "../home/bookActions";
-import { SeriesMatches } from "./SeriesPanel";
-import { OmnibusDialog } from "./OmnibusDialog";
+import { markOmnibus, SeriesMatches } from "./SeriesPanel";
 import {
   approveQuietly,
   approveSeriesMatches,
@@ -73,7 +72,6 @@ export function SeriesMatchesAll({
   // Approving changes books' series, so the Compendium's series and counts load again.
   const { bulk, setBulk, approve, deny, toast } = useMatchActions(onChanged);
   const [looking, setLooking] = useState(false);
-  const [omnibus, setOmnibus] = useState<{ series: string; match: SeriesMatch } | null>(null);
   const look = () => {
     setLooking(true);
     void lookForSeriesMatches({ quiet: true }).finally(() => setLooking(false));
@@ -153,7 +151,7 @@ export function SeriesMatchesAll({
             busy={bulk}
             onApprove={approve(s.series)}
             onDeny={deny(s.series)}
-            onMarkOmnibus={(match) => setOmnibus({ series: s.series, match })}
+            onMarkOmnibus={(match) => markOmnibus(s.series, match, () => { onChanged?.(); void lookForSeriesMatches({ quiet: true }); })}
             actions={actions}
             focusId={focus?.series === s.series ? focusId : undefined}
             title={
@@ -164,17 +162,6 @@ export function SeriesMatchesAll({
           />
         ))
       )}
-      {omnibus && (
-        <OmnibusDialog
-          series={omnibus.series}
-          match={omnibus.match}
-          onClose={() => setOmnibus(null)}
-          onSave={(start, end, replace) => {
-            approve(omnibus.series)([{ ...omnibus.match, position: start, end, omnibus: false }], replace);
-            setOmnibus(null);
-          }}
-        />
-      )}
     </section>
   );
 }
@@ -183,7 +170,6 @@ export function SeriesMatchesAll({
 export function BookSeriesMatches({ book, onChanged, actions }: { book: BookPreview; onChanged: () => void; actions?: BookActions }) {
   const all = useSeriesMatches();
   const { bulk, approve, deny } = useMatchActions(onChanged, false);
-  const [omnibus, setOmnibus] = useState<{ series: string; match: SeriesMatch } | null>(null);
   // A series it's already in shows these on its own strip (SeriesRow).
   const own = new Set(placesOf(book).map((p) => p.name.trim().toLowerCase()));
   const mine = all.flatMap((s) => (own.has(s.series.trim().toLowerCase()) ? [] : s.matches.filter((m) => m.book.id === book.id).map((m) => ({ series: s.series, m }))));
@@ -198,22 +184,11 @@ export function BookSeriesMatches({ book, onChanged, actions }: { book: BookPrev
           busy={bulk}
           onApprove={approve(series)}
           onDeny={deny(series)}
-          onMarkOmnibus={(match) => setOmnibus({ series, match })}
+          onMarkOmnibus={(match) => markOmnibus(series, match, () => { onChanged(); void lookForSeriesMatches({ quiet: true }); })}
           actions={actions}
           title={series}
         />
       ))}
-      {omnibus && (
-        <OmnibusDialog
-          series={omnibus.series}
-          match={omnibus.match}
-          onClose={() => setOmnibus(null)}
-          onSave={(start, end, replace) => {
-            approve(omnibus.series)([{ ...omnibus.match, position: start, end, omnibus: false }], replace);
-            setOmnibus(null);
-          }}
-        />
-      )}
     </section>
   );
 }

@@ -6,7 +6,8 @@ import { createContext, useContext, useEffect, useState } from "react";
 import type { BookPreview, CustomTheme } from "../api/types";
 import type { AuthorStyle } from "../lib/authorNames";
 
-export type ThemeChoice = "light" | "dark" | "system" | "adaptive" | "custom";
+/** Rose (embre, 11 December): light or dark as the computer is, with a rose accent in dark and maroon in light. */
+export type ThemeChoice = "light" | "dark" | "system" | "adaptive" | "custom" | "rose";
 export type AdaptiveBase = "system" | "light" | "dark";
 export type InterfaceScale = "small" | "medium" | "large";
 /** How much room there is between things everywhere. */
@@ -236,7 +237,7 @@ export function parseAppSettings(json: string | null): AppSettings {
   const p = (raw.privacy && typeof raw.privacy === "object" ? raw.privacy : {}) as Record<string, unknown>;
   const o = (raw.offload && typeof raw.offload === "object" ? raw.offload : {}) as Record<string, unknown>;
   return {
-    theme: oneOf(raw.theme, ["light", "dark", "system", "adaptive", "custom"], d.theme),
+    theme: oneOf(raw.theme, ["light", "dark", "system", "adaptive", "custom", "rose"], d.theme),
     adaptiveBase: oneOf(raw.adaptiveBase, ["system", "light", "dark"], d.adaptiveBase),
     adaptiveStrength: typeof raw.adaptiveStrength === "number" ? Math.min(1, Math.max(0, raw.adaptiveStrength)) : d.adaptiveStrength,
     adaptiveAuto: flag(raw.adaptiveAuto, d.adaptiveAuto),
@@ -429,6 +430,7 @@ export function adaptiveColors(coverHex: string, dark: boolean, strength: number
 export function applyAppSettings(settings: AppSettings, dark: boolean, adaptive: AdaptiveColors | null) {
   const root = document.documentElement;
   root.dataset.theme = dark ? "dark" : "light";
+  root.toggleAttribute("data-rose", settings.theme === "rose");
   root.dataset.surface = settings.surface;
   root.dataset.uiFont = settings.interfaceFont;
   root.dataset.density = settings.density;

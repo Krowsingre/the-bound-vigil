@@ -9,7 +9,7 @@ import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
 import { holdForMenu, openContextMenuAt } from "../components/ContextMenu";
 import { useExpandCover } from "../components/CoverZoom";
-import { OmnibusDialog } from "./OmnibusDialog";
+import { askMarkOmnibus } from "../details/openDetails";
 import type { MenuEntry } from "../components/Menu";
 import { missingMenu } from "./missingMenu";
 import { bookMenu, type BookActions } from "../home/bookActions";
@@ -123,7 +123,6 @@ export function SeriesPanel({
   const [showRemoved, setShowRemoved] = useState(false);
   // Adding a book: one the list is missing, or one already in the Archive (embre, 2 December).
   const [adding, setAdding] = useState<null | "missing" | { title: string; position: number | null }>(null);
-  const [omnibus, setOmnibus] = useState<SeriesMatch | null>(null);
   const addFromArchive = (book: BookPreview, position: number | null) =>
     void run(async () => {
       await api.editDetails([book.id], placeChanges(bulkPlaces(book, name, position, true)));
@@ -167,18 +166,8 @@ export function SeriesPanel({
         {withFind && <FindMissingButton state={given ?? own} />}
       </header>
 
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} onMarkOmnibus={setOmnibus} actions={actions} />
-      {omnibus && (
-        <OmnibusDialog
-          series={name}
-          match={omnibus}
-          onClose={() => setOmnibus(null)}
-          onSave={(start, end, replace) => {
-            approve([{ ...omnibus, position: start, end, omnibus: false }], replace);
-            setOmnibus(null);
-          }}
-        />
-      )}
+      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny}
+        onMarkOmnibus={(m) => markOmnibus(name, m, () => void run(() => api.seriesReview(name), true).then(() => lookForSeriesMatches({ quiet: true })))} actions={actions} />
 
       {review.checkedAt && stillMissing === 0 && <p className="muted series-done">You have every book in the list.</p>}
       {(review.missing.length > 0 || review.checkedAt) && (
@@ -498,7 +487,7 @@ export function SeriesMatches({
   /** `replace`: the series in its details this one replaces (the others stay). */
   onApprove: (matches: SeriesMatch[], replace?: string | null) => void;
   onDeny: (matches: SeriesMatch[]) => void;
-  /** Mark a book as an omnibus of this series, choosing which books it holds. */
+  /** Mark a book as an omnibus of this series, in Edit details' series row. */
   onMarkOmnibus?: (match: SeriesMatch) => void;
   /** The page's book actions, for each book's usual menu. */
   actions?: BookActions;
@@ -560,7 +549,7 @@ export function SeriesMatches({
             {...holdForMenu(m.book.title, (): MenuEntry[] => [
               ...(canApprove(m) ? [{ label: m.replace?.length ? "Approve…" : "Approve", icon: "check" as const, hint: "It's in this series", disabled: busy, onSelect: () => approve(m) }] : []),
               { label: "Deny", icon: "close", hint: "It isn't", disabled: busy, onSelect: () => onDeny([m]) },
-              ...(onMarkOmnibus ? [{ label: "Mark as omnibus…", icon: "layers" as const, hint: "Choose which books it holds", disabled: busy, onSelect: () => onMarkOmnibus(m) }] : []),
+              ...(onMarkOmnibus ? [{ label: "Mark as omnibus…", icon: "layers" as const, hint: "In Edit details", disabled: busy, onSelect: () => onMarkOmnibus(m) }] : []),
               "divider",
               // With actions, the book menu itself opens (Book / Library tabs); this list is only its stand-in.
               { label: "View info", icon: "info" as const, onSelect: () => showBookDetails(m.book.id) },
@@ -602,4 +591,14 @@ export function SeriesMatches({
       </ul>
     </div>
   );
+}
+
+/**
+ * Mark as omnibus (embre, 11 December): the book's Edit details, at its
+ * series rows, with this series set to Omnibus. The books it holds are
+ * filled in only when its title says; they can stay empty.
+ */
+export function markOmnibus(series: string, match: SeriesMatch, onDone: () => void) {
+  const books = match.position != null && match.end != null ? `${match.position}–${match.end}` : "";
+  askMarkOmnibus(match.book, { series, books }, onDone);
 }
