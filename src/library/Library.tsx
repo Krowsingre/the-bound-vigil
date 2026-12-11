@@ -196,7 +196,7 @@ export function Library({
    */
   const fanBooks = async (name: string) => {
     // With a search or a filter on, only the books of it that match (embre, 5 December).
-    if (searchOrFilterOn(query)) return seriesShown(name);
+    if ((searchOrFilterOn(query) || !!scope)) return seriesShown(name);
     const books = await seriesBooks(name);
     const where = view.location;
     if (where === "on_device") return books.filter((book) => book.availability === "local");
@@ -317,7 +317,7 @@ export function Library({
       void stackMembers(name).then((books) => books.length && then(books), (e: unknown) => toast(String(e)));
     // With a search or a filter on, a stack's menu acts on just its books that match, all
     // at once (embre, 5 December); otherwise on the whole series.
-    const filteredStack = searchOrFilterOn(query);
+    const filteredStack = (searchOrFilterOn(query) || !!scope);
     // A stack's menu (embre, 3 December): no Select, Tags or Remove from library, and plainer names.
     const plainer: Record<string, string> = {
       "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
@@ -617,13 +617,13 @@ export function Library({
   useEffect(() => {
     let current = true;
     // Resonance's counts and filter lists are for the tab showing (Audiobooks, Podcasts…).
-    void api.getLibrary({ kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: view.audioType, page: 0, pageSize: 1 })
+    void api.getLibrary({ kind: scope ? undefined : kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: scope ? undefined : view.audioType, ids: scope?.ids, page: 0, pageSize: 1 })
       .then((data) => { if (current) setFacets(data); }, () => undefined);
     if (kind === "books") void api.archiveSeriesPins?.().then((names) => {
       if (current) setPinnedSeries(names);
     }, () => undefined);
     return () => { current = false; };
-  }, [kind, view.audioType, refreshKey, reload]);
+  }, [kind, view.audioType, refreshKey, reload, scope?.ids]);
 
   useEffect(() => {
     let current = true;
@@ -934,7 +934,7 @@ export function Library({
   }
   /** A stack's books for its menu: those that match with a search or filter on, else the whole series. */
   function stackMembers(name: string): Promise<BookPreview[]> {
-    return searchOrFilterOn(query) ? seriesShown(name) : wholeSeries(name);
+    return (searchOrFilterOn(query) || !!scope) ? seriesShown(name) : wholeSeries(name);
   }
   /** Every book of a stack, whatever search or filter is on. */
   async function wholeSeries(name: string): Promise<BookPreview[]> {
