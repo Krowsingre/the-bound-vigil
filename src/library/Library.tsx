@@ -100,23 +100,6 @@ export function SwitchCount({ count }: { count?: number | null }) {
   return count == null ? null : <span className="page-switch-count num">{count.toLocaleString()}</span>;
 }
 
-/** How many books and how many documents the library holds, for the Archive's switch. */
-export function useKindTotals(refreshKey: number): Record<"books" | "documents", number> | null {
-  const [totals, setTotals] = useState<Record<"books" | "documents", number> | null>(null);
-  useEffect(() => {
-    let current = true;
-    const total = (kind: "books" | "documents") =>
-      api.getLibrary({ kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, page: 0, pageSize: 1, omitFacets: true }).then((p) => p.total);
-    Promise.all([total("books"), total("documents")]).then(
-      ([books, documents]) => current && setTotals({ books, documents }),
-      () => undefined,
-    );
-    return () => {
-      current = false;
-    };
-  }, [refreshKey]);
-  return totals;
-}
 
 export function Library({
   kind = "books",
@@ -1276,7 +1259,8 @@ export function Library({
   // Whatever the sort, its direction, or the Downloaded and Finished buttons, the last
   // book read leads (embre, 5 December); only a search or names picked in the filter
   // (a list asked for by name) leave it out.
-  const leadHere = leadBook && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
+  // A compendium has no "Last read" card of its own: its books show once, in its order.
+  const leadHere = leadBook && !scope && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
   const firstPage = endless || (page?.page ?? 0) === 0;
   const leadCard: LeadCard | undefined = leadHere && firstPage && page
     // A finished one says so instead (embre, 6 December).

@@ -212,6 +212,9 @@ export function Collections({
   const changeDeskTab = (next: DeskTab) => {
     setDeskTab(next);
     store(DESK_TAB_KEY, next);
+    // The side panel follows the tab, so it never shows a list from the other one.
+    const first = next === "collections" ? overview?.collections.find(handMade) : undefined;
+    setSelected(first ? { kind: "collection", id: first.id } : { kind: "smart", smart: "in_progress" });
   };
   // The side panel, shown or hidden with its button (embre, 11 December).
   const [panelShown, setPanelShown] = useState(() => readStored(PANEL_KEY) !== "0");

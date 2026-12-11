@@ -18,7 +18,10 @@ export function CollectionPicture({
   collection,
   className = "",
   shape = "wide",
+  cref,
 }: {
+  /** Which compendium it is, for the covers chosen for it. */
+  cref?: CollectionRef | null;
   collection: Pick<CollectionSummary, "id" | "picture" | "picturePath" | "covers">;
   className?: string;
   /** Which shape of gallery picture fits the space: banners take the wide one. */
@@ -26,7 +29,7 @@ export function CollectionPicture({
 }) {
   const src = pictureUrl(collection, shape);
   // The covers chosen for it (embre, 11 December), or its first three.
-  const covers = useCompendiumCovers(src || !collection.id.startsWith("collection:") ? null : { kind: "collection", id: collection.id }, collection.covers);
+  const covers = useCompendiumCovers(src ? null : (cref ?? null), collection.covers);
   return (
     <span className={`collection-picture ${className}`} data-tone={hashOf(collection.id) % 4}>
       {src ? (
@@ -94,7 +97,7 @@ export function PinnedCard({
   return (
     <li className={`pinned-card${selected ? " is-selected" : ""}`}>
       <button type="button" className="pinned-open" onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected}>
-        <CollectionPicture collection={collection} shape="square" />
+        <CollectionPicture collection={collection} shape="square" cref={{ kind: "collection", id: collection.id }} />
         <span className="pinned-text">
           <span className="pinned-name">
             <Badge name={collection.badge} size={16} />

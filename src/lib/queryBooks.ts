@@ -228,7 +228,8 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     languages: q.omitFacets ? [] : [...new Set(all.flatMap((b) => (b.language ? [b.language] : [])))].sort(),
     authors: !q.omitFacets && q.kind === "audiobooks" ? namesIn(all, (b) => b.authors) : [],
     narrators: !q.omitFacets && q.kind === "audiobooks" ? namesIn(all, (b) => b.narrators ?? []) : [],
-    ...(q.facetCounts ? { facetCounts: facetCounts(all.filter((b) => !q.audioType || (b.audioType ?? "audiobook") === q.audioType), q.kind === "audiobooks") } : {}),
+    // A compendium's counts are of its own books, as the core counts them.
+    ...(q.facetCounts ? { facetCounts: facetCounts(all.filter((b) => (!q.audioType || (b.audioType ?? "audiobook") === q.audioType) && (!only || only.has(b.id))), q.kind === "audiobooks") } : {}),
   };
 }
 

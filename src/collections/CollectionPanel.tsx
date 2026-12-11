@@ -80,6 +80,7 @@ export function CollectionPanel({
           collection={{ id: c?.id ?? name, picture: c?.picture ?? null, picturePath: c?.picturePath ?? null, covers }}
           className="panel-picture"
           shape="square"
+          cref={selected}
         />
       </div>
       <div className="panel-title" data-item-menu>
