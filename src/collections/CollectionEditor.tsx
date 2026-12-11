@@ -27,7 +27,13 @@ export function CollectionEditor({
   addBookIds = [],
   onSaved,
   onCancel,
+  startByRules = false,
+  devices = [],
 }: {
+  /** A new smart list: rules from the start (embre, 11 December). */
+  startByRules?: boolean;
+  /** Other computers and phones, for the "Downloaded on" rule. */
+  devices?: { id: string; name: string }[];
   collection?: CollectionSummary;
   /** The collection's books, for using one of their covers as the picture. */
   books: CoverRef[];
@@ -44,7 +50,7 @@ export function CollectionEditor({
   const [pinned, setPinned] = useState(collection?.pinned ?? false);
   // Kept while switching to "by hand" and back, so nothing typed is lost.
   const [rules, setRules] = useState<CollectionRules>(collection?.rules ?? { any: false, rules: [newRule()] });
-  const [byRules, setByRules] = useState(!!collection?.rules);
+  const [byRules, setByRules] = useState(collection ? !!collection.rules : startByRules);
   const [picture, setPicture] = useState<PictureChoice>({
     picture: collection?.picture ?? null,
     picturePath: collection?.picturePath ?? null,
@@ -157,7 +163,7 @@ export function CollectionEditor({
                 </button>
               </div>
               {byRules ? (
-                <RulesEditor rules={rules} onChange={setRules} />
+                <RulesEditor rules={rules} onChange={setRules} devices={devices} />
               ) : (
                 <small className="muted">You add books yourself, from any book’s menu.</small>
               )}

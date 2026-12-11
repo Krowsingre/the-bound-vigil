@@ -1,5 +1,7 @@
 import { useState } from "react";
-import type { CollectionSummary, CoverRef, MissingCover, SeriesSummary, SmartSummary } from "../api/types";
+import type { CollectionRef, CollectionSummary, CoverRef, MissingCover, SeriesSummary, SmartSummary } from "../api/types";
+import { useCompendiumCovers } from "./coverPicks";
+import { useNarrow } from "../lib/useNarrow";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
@@ -23,13 +25,15 @@ export function CollectionPicture({
   shape?: GalleryShape;
 }) {
   const src = pictureUrl(collection, shape);
+  // The covers chosen for it (embre, 11 December), or its first three.
+  const covers = useCompendiumCovers(src || !collection.id.startsWith("collection:") ? null : { kind: "collection", id: collection.id }, collection.covers);
   return (
     <span className={`collection-picture ${className}`} data-tone={hashOf(collection.id) % 4}>
       {src ? (
         <img className={collection.picture?.startsWith("gallery:") ? undefined : "private-picture"} src={src} alt="" draggable={false} />
       ) : (
         <span className="collection-picture-covers">
-          {collection.covers.slice(0, 3).map((c) => (
+          {covers.slice(0, 3).map((c) => (
             <BookCover key={c.id} book={c} size="m" />
           ))}
         </span>
@@ -180,7 +184,7 @@ export function CollectionCard({
           pictureUrl(collection) ? (
             <CollectionPicture collection={collection} className="collection-card-picture" />
           ) : (
-            <CoverStrip covers={collection.covers} count={collection.count} />
+            <ChosenStrip cref={{ kind: "collection", id: collection.id }} covers={collection.covers} count={collection.count} />
           )
         ) : (
           <span className="collection-card-desc">{collection.description}</span>
@@ -207,12 +211,14 @@ export function SeriesCard({
   /** Its right-click and press-and-hold menu, where it has one. */
   hold?: object;
 }) {
+  const narrow = useNarrow();
   return (
     <li className={`collection-card collection-card-${layout}${selected ? " is-selected" : ""}`} data-tone={hashOf(series.name) % 4} {...hold}>
       <button type="button" className="collection-card-open" onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected}>
         <span className="collection-card-head">
           <span className="collection-card-name">
-            <Badge name="scroll" size={16} />
+            {/* No icon on a computer's cards (embre, 11 December). */}
+            {narrow && <Badge name="scroll" size={16} />}
             {series.name}
           </span>
           <span className="collection-card-meta">
@@ -220,11 +226,73 @@ export function SeriesCard({
           </span>
         </span>
         {layout === "grid" ? (
-          <CoverStrip covers={series.covers} count={series.count} missing={series.missing} />
+          <ChosenStrip cref={{ kind: "series", name: series.name }} covers={series.covers} count={series.count} missing={series.missing} />
         ) : (
           <span className="collection-card-desc">{series.authors[0] ?? ""}</span>
         )}
       </button>
+    </li>
+  );
+}
+
+/** A cover strip of the covers chosen for a compendium, or its first three. */
+export function ChosenStrip({ cref, covers, count, missing }: { cref: CollectionRef | null; covers: CoverRef[]; count: number; missing?: MissingCover[] }) {
+  const shown = useCompendiumCovers(cref, covers);
+  return <CoverStrip covers={shown} count={count} missing={shown === covers ? missing : []} />;
+}
+
+/**
+ * A smart list on the Compendium page (embre, 11 December): a card like your
+ * collections', with its covers and no icon.
+ */
+export function ListCard({
+  cref,
+  name,
+  meta,
+  description,
+  covers,
+  missing,
+  count,
+  layout,
+  selected = false,
+  menu,
+  reorder,
+  onSelect,
+  onOpen,
+}: {
+  cref: CollectionRef | null;
+  name: string;
+  meta: string;
+  description?: string;
+  covers: CoverRef[];
+  missing?: MissingCover[];
+  count: number;
+  layout: "grid" | "list";
+  selected?: boolean;
+  menu?: () => MenuEntry[];
+  reorder?: ReorderProps;
+  onSelect: () => void;
+  onOpen: () => void;
+}) {
+  return (
+    <li
+      {...reorder}
+      className={`collection-card collection-card-${layout}${selected ? " is-selected" : ""}`}
+      data-tone={hashOf(name) % 4}
+      {...(menu ? holdForMenu(name, menu) : {})}
+    >
+      <button type="button" className="collection-card-open" onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected} title={description || undefined}>
+        <span className="collection-card-head">
+          <span className="collection-card-name">{name}</span>
+          <span className="collection-card-meta">{meta}</span>
+        </span>
+        {layout === "grid" ? (
+          <ChosenStrip cref={cref} covers={covers} count={count} missing={missing} />
+        ) : (
+          <span className="collection-card-desc">{description}</span>
+        )}
+      </button>
+      {menu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} />}
     </li>
   );
 }

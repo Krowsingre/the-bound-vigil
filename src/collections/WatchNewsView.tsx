@@ -10,6 +10,7 @@ import { WatchCover, watchNewsMenu } from "../home/WatchNewsRow";
 import { clearWatchNews, ignoreWatchResult, restoreWatchNews, useWatch, whenLine, type WatchNews } from "../library/watchList";
 import { authorLine } from "../lib/format";
 import { Badge } from "./badges";
+import { useNarrow } from "../lib/useNarrow";
 import { bookCount } from "./collectionInfo";
 
 export const WATCH_NEWS_INFO = {
@@ -20,6 +21,7 @@ export const WATCH_NEWS_INFO = {
 
 export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOpenLink?: (url: string) => void }) {
   const toast = useToast();
+  const narrow = useNarrow();
   const { news } = useWatch();
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const list = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
@@ -75,6 +77,17 @@ export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOp
 
   return (
     <div className="collection-view series-news-view watch-news-view">
+      {!narrow ? (
+        // The big title alone, as on the Archive (embre, 11 December).
+        <header className="library-head is-stacked">
+          <button type="button" className="back-link" onClick={onBack}>
+            <Icon name="chevronLeft" size={14} /> Compendium
+          </button>
+          <div className="library-title-row">
+            <h1 className="library-title">{WATCH_NEWS_INFO.name}</h1>
+          </div>
+        </header>
+      ) : (
       <header className="collection-hero is-plain">
         <div className="collection-hero-text">
           <button type="button" className="back-link" onClick={onBack}>
@@ -88,6 +101,7 @@ export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOp
           <p className="collection-hero-description">{WATCH_NEWS_INFO.description}</p>
         </div>
       </header>
+      )}
 
       <div className="collection-view-tools">
         <p className="muted">A book stays here until it's in your library, you take it off, or you clear the list.</p>

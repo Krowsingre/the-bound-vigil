@@ -72,7 +72,8 @@ export const KEPT_LISTS: Record<string, Record<string, Shape>> = {
     "tbv.bible.translation": "whole",
   },
   // The collections chosen for Sanctum's Compendium row, in order (embre, 4 December).
-  sanctum: { "tbv.sanctum.compendiums": "whole" },
+  // And the covers each compendium shows (embre, 11 December).
+  sanctum: { "tbv.sanctum.compendiums": "whole", "tbv.compendium.covers": "map" },
   // Read by imports too (tbv-core library.rs blocked_authors).
   blocked_authors: {
     "tbv.blocked.authors": {
@@ -90,6 +91,7 @@ const CHANGE_EVENTS: Record<string, string> = {
   "tbv.browser.reading": "tbv:browser-reading",
   "tbv.blocked.authors": "tbv:blocked-authors",
   "tbv.sanctum.compendiums": "tbv:sanctum-compendiums",
+  "tbv.compendium.covers": "tbv:compendium-covers",
 };
 
 /** What each synced value held when last matched with the library: item id → its JSON. */
