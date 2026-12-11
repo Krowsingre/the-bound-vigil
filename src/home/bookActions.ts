@@ -172,7 +172,7 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   return { edit, fetch, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, download, remove };
 }
 
-export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[], extras: MenuEntry[] = []): BookMenuContent {
+export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[]), extras: MenuEntry[] = []): BookMenuContent {
   const p = bookMenuParts(book, actions, around);
   const compact = [p.open, p.info, ...extras];
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
@@ -194,25 +194,6 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     file: present([p.sharing]),
     footer: [p.download, p.remove],
   };
-}
-
-/** Book Details keeps its own More options menu. */
-export function desktopBookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[])): MenuEntry[] {
-  const p = bookMenuParts(book, actions, around);
-  const grouped = (entry: MenuEntry | null): MenuEntry[] => {
-    if (!entry) return [];
-    return typeof entry === "object" && "label" in entry && entry.submenu
-      ? [{ heading: entry.label }, ...entry.submenu]
-      : [entry];
-  };
-  const download = p.download.label === "Remove download" && book.inCloud
-    ? { ...p.download, label: "Remove download (keep in cloud)" } : p.download;
-  const more = [
-    p.edit, p.fetch, p.pair, p.split, p.translate, p.ungroup, download, p.hide,
-    ...grouped(p.go), ...grouped(p.watch), ...grouped(p.ignore), ...grouped(p.audioType),
-  ].filter((entry): entry is MenuEntry => entry !== null);
-  return [p.open, p.info, ...p.organize, ...(p.sharing ? [p.sharing] : []),
-    { label: "More", icon: "more", submenu: more }, "divider", p.remove];
 }
 
 /** "Mark as" (embre, 3 December): the statuses; the one it has now is greyed. */

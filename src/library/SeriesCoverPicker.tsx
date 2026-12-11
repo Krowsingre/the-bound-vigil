@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { ItemKind, LibraryPage } from "../api/types";
-import { BookCover } from "../components/BookCover";
+import { ZoomCover } from "../components/CoverZoom";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 
 export function SeriesCoverPicker({ name, kind, chosen, onChoose, onClose }: {
@@ -28,7 +28,7 @@ export function SeriesCoverPicker({ name, kind, chosen, onChoose, onClose }: {
         <legend>Books in this series</legend>
         {result.books.map((book) => <label key={book.id} className="series-cover-option">
           <input type="radio" name="series-cover" checked={selected === book.id} onChange={() => setSelected(book.id)} />
-          <BookCover book={book} size="s" />
+          <ZoomCover book={book} size="s" />
           <span>{book.seriesIndex != null && `#${book.seriesIndex} · `}{book.title}</span>
         </label>)}
       </fieldset>

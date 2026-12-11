@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 let show: ((cover: { src: string; title: string } | null) => void) | null = null;
+let opener: HTMLElement | null = null;
 
 /** Shows `src` large; the same cover again closes it. */
 export function previewCover(src: string | null | undefined, title: string) {
@@ -14,13 +15,22 @@ export function previewCover(src: string | null | undefined, title: string) {
 export function CoverPreviewHost() {
   const [cover, setCover] = useState<{ src: string; title: string } | null>(null);
   useEffect(() => {
-    show = (next) => setCover((now) => (now && next && now.src === next.src ? null : next));
+    show = (next) => {
+      // Focus goes back where it was when the cover closes (keyboard users).
+      if (next && document.activeElement instanceof HTMLElement) opener = document.activeElement;
+      setCover((now) => (now && next && now.src === next.src ? null : next));
+    };
     return () => {
       show = null;
     };
   }, []);
   if (!cover) return null;
-  const close = () => setCover(null);
+  const close = () => {
+    setCover(null);
+    const back = opener;
+    opener = null;
+    if (back?.isConnected) window.setTimeout(() => back.focus({ preventScroll: true }), 0);
+  };
   return createPortal(
     <div
       className="dialog-backdrop book-cover-preview"

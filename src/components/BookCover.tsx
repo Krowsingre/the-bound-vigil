@@ -38,7 +38,19 @@ export function BookCover({ book, size = "m", onExpand, seriesCount, seriesPubli
       {/* A finished book keeps a bookmark ribbon in it (embre, 6 December). A
           stack's cover is one of its books, so a stack never shows it. */}
       {book.status === "read" && seriesCount === undefined && <span className="cover-finished" title="Finished" role="img" aria-label="Finished" />}
-      {src && onExpand && <button type="button" className="cover-expand" aria-label={"Expand cover for " + book.title} onClick={() => onExpand(src)} />}
+      {src && onExpand && (
+        <button
+          type="button"
+          className="cover-expand"
+          aria-label={"Expand cover for " + book.title}
+          // Seeing the cover never also chooses the row it's in.
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpand(src);
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+        />
+      )}
       {book.paired && book.format && (
         <span
           className={`cover-pair${book.pairInStep === true ? " is-in-step" : book.pairInStep === false ? " is-apart" : ""}`}

@@ -13,7 +13,6 @@ use crate::details::DetailChange;
 use crate::error::{Error, Result};
 use crate::home::{book_from_row, BOOK_COLUMNS, BOOK_FROM};
 use crate::library::Library;
-use crate::manage::title_key;
 use crate::model::BookPreview;
 use crate::series::SeriesEntry;
 use crate::time::now_utc;
@@ -250,8 +249,9 @@ impl Library {
         let books = statement.query_map(params![series], book_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
         let mut added = 0;
         for book in books.iter().filter(|b| b.series_index.is_none()) {
-            let key = title_key(&book.title);
-            let Some(number) = entries.iter().find(|e| title_key(&e.title) == key).and_then(|e| e.position) else { continue };
+            // The whole title, subtitle included (embre, 10 December).
+            let key = crate::manage::whole_title_key(&book.title);
+            let Some(number) = entries.iter().find(|e| crate::manage::whole_title_key(&e.title) == key).and_then(|e| e.position) else { continue };
             let found = Found {
                 reason: "Series list".into(),
                 was: format!("{series}, no number"),

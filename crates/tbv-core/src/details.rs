@@ -352,10 +352,10 @@ impl Library {
     }
 
     /// Keeps details found online (`source` "google", "openlibrary", "audible",
-    /// "apple" or "hardcover"). Only the
+    /// "apple" or "hardcover"; "series": the book's saved series list). Only the
     /// fields given change; empty values are skipped.
     pub fn save_fetched(&self, book_id: &str, source: &str, values: &BTreeMap<String, String>) -> Result<()> {
-        if !matches!(source, "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "file") {
+        if !matches!(source, "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "file") {
             return Err(Error::Unsuitable(format!("unknown source {source}")));
         }
         let mut cleaned = Vec::new();

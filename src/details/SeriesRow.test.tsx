@@ -39,6 +39,6 @@ it("shows a listed book that's in the library under other details, and offers it
   expect(screen.getAllByText("Third")[0].closest("li")).toHaveClass("is-missing");
   expect(screen.getByText("Might be in this series")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(approveSeriesMatches).toHaveBeenCalledWith("Saga", [{ bookId: "two", position: 2 }]));
+  await waitFor(() => expect(approveSeriesMatches).toHaveBeenCalledWith("Saga", [{ bookId: "two", position: 2, end: null, replace: null }]));
   await waitFor(() => expect(screen.queryByText("Might be in this series")).toBeNull());
 });

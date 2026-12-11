@@ -149,7 +149,7 @@ export function newlyListed(before: MissingBook[], after: MissingBook[]): Missin
 }
 
 const RECHECK_KEY = "tbv.series.recheck";
-const RECHECK = "0.239";
+const RECHECK = "0.250.18";
 
 let running: Promise<void> | null = null;
 /** How far the running check is, for Attune. */
@@ -228,13 +228,13 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
       if (!running && navigator.onLine !== false && checkDue({ seriesCheck, seriesCheckDays }, lastSeriesCheck())) void checkAllSeries();
     };
     const first = window.setTimeout(() => {
-      // Once after 0.239: the series with news are looked up again, so books a
-      // list held before games and guides were left out (Perfect Dark Zero,
-      // embre 4 December) come off Missing from your library now, not a month on.
-      const names = [...new Set(seriesNews().map((n) => n.series))];
-      if (!running && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK && names.length) {
+      // Once after 0.250.18: every series is looked up again, so lists that an
+      // online source filled with another series' books (the names that kept
+      // swapping, embre 10 December) are made again from the sources that
+      // really list them.
+      if (!running && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK) {
         localStorage.setItem(RECHECK_KEY, RECHECK);
-        void checkAllSeries(names).then(look);
+        void checkAllSeries().then(look);
       } else look();
     }, FIRST_LOOK_MS);
     const every = window.setInterval(look, LOOK_EVERY_MS);
@@ -358,6 +358,9 @@ const MATCHES_SEEN_KEY = "tbv.series.matchesSeen";
 export const SERIES_MATCHES_FOUND = "tbv:series-matches-found";
 
 export const seriesMatches = (): SeriesSuggestion[] => read<SeriesSuggestion[]>(MATCHES_KEY, []);
+/** A series' name as it sorts: A to Z, without a leading "The", "A" or "An" (embre, 10 December). */
+export const seriesSortName = (name: string) => name.trim().replace(/^(the|a|an)\s+/i, "");
+export const bySeriesName = (a: string, b: string) => seriesSortName(a).localeCompare(seriesSortName(b), undefined, { sensitivity: "base", numeric: true });
 export const matchId = (series: string, bookId: string) => `${series.trim().toLowerCase()}|${bookId}`;
 /** How many books there are to approve (a book offered for two series counts once). */
 export const matchCount = (all: SeriesSuggestion[]) => new Set(all.flatMap((s) => s.matches.map((m) => m.book.id))).size;
@@ -365,6 +368,32 @@ export const matchCount = (all: SeriesSuggestion[]) => new Set(all.flatMap((s) =
 let looking: Promise<number> | null = null;
 /** Counts Approve and Deny decisions, so a look started before one is never kept. */
 let decisions = 0;
+
+/** The first book a look found that wasn't offered before, for Review to go straight to (embre, 10 December). */
+export type FreshMatch = { series: string; bookId: string };
+let firstFresh: FreshMatch | null = null;
+export const freshMatch = () => firstFresh;
+
+const LABEL_LOOKUPS_KEY = "tbv.series.labelLookups";
+const LABEL_RETRY_MS = 24 * 60 * 60 * 1000;
+/**
+ * Series named in books' details that were never looked up are looked up
+ * now, so TBV can tell whether those books are right where they are (embre,
+ * 10 December: "look it up"). One that can't be found isn't tried again for a day.
+ */
+function lookUpLabels(found: SeriesSuggestion[]): string[] {
+  const tried = read<Record<string, string>>(LABEL_LOOKUPS_KEY, {});
+  const now = Date.now();
+  const names = [...new Set(found.flatMap((s) => s.unchecked ?? []))].filter((name) => {
+    const at = tried[name.toLowerCase()];
+    return !at || now - Date.parse(at) > LABEL_RETRY_MS;
+  });
+  if (!names.length) return [];
+  for (const name of names) tried[name.toLowerCase()] = new Date(now).toISOString();
+  write(LABEL_LOOKUPS_KEY, tried);
+  return names;
+}
+
 /**
  * Looks through the library for books that may be in a series their details
  * don't name. Returns how many weren't offered before. `quiet`: asked for on
@@ -383,15 +412,25 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
         at = decisions;
         found = await find();
       } while (at !== decisions);
+      const labels = lookUpLabels(found);
+      found = found.filter((s) => s.matches.length);
       write(MATCHES_KEY, found);
       const ids = found.flatMap((s) => s.matches.map((m) => matchId(s.series, m.book.id)));
       const seen = new Set(read<string[]>(MATCHES_SEEN_KEY, []));
-      const fresh = new Set(ids.filter((id) => !seen.has(id)).map((id) => id.slice(id.lastIndexOf("|") + 1))).size;
+      const freshIds = ids.filter((id) => !seen.has(id));
+      const fresh = new Set(freshIds.map((id) => id.slice(id.lastIndexOf("|") + 1))).size;
+      if (freshIds.length) {
+        const first = freshIds[0];
+        const series = found.find((s) => s.series.trim().toLowerCase() === first.slice(0, first.lastIndexOf("|")))?.series ?? "";
+        firstFresh = { series, bookId: first.slice(first.lastIndexOf("|") + 1) };
+      }
       try {
         localStorage.setItem(MATCHES_SEEN_KEY, JSON.stringify([...new Set([...ids, ...seen])].slice(0, 5000)));
       } catch {
         // Offered again next time, then.
       }
+      // Their lists, once looked up, say whether those books belong here or there.
+      if (labels.length) void checkAllSeries(labels).then(() => lookForSeriesMatches({ quiet }));
       return fresh;
     } catch {
       return 0;
@@ -400,7 +439,7 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
     }
   })();
   return looking.then((fresh) => {
-    if (fresh > 0 && !quiet) window.dispatchEvent(new CustomEvent(SERIES_MATCHES_FOUND, { detail: fresh }));
+    if (fresh > 0 && !quiet) window.dispatchEvent(new CustomEvent(SERIES_MATCHES_FOUND, { detail: { count: fresh, first: firstFresh } }));
     return fresh;
   });
 }
@@ -417,25 +456,103 @@ function dropMatches(series: string, matches: SeriesMatch[]) {
   );
 }
 
+/** Puts books back on Might be in your series when saving a decision failed. */
+function restoreMatches(series: string, matches: SeriesMatch[]) {
+  decisions += 1;
+  const all = seriesMatches();
+  const here = all.find((s) => s.series === series);
+  if (here) {
+    const ids = new Set(here.matches.map((m) => m.book.id));
+    here.matches = [...here.matches, ...matches.filter((m) => !ids.has(m.book.id))].sort((a, b) => (a.position ?? Infinity) - (b.position ?? Infinity));
+  } else {
+    all.push({ series, matches });
+  }
+  write(MATCHES_KEY, all);
+}
+
+/** What an approval writes: its number, the last number of an omnibus, and the series it replaces. */
+export const approvalOf = (m: SeriesMatch, replace?: string | null) => ({ bookId: m.book.id, position: m.position, end: m.end ?? null, replace: replace ?? null });
+
+let settleTimer: number | undefined;
+const touched = new Set<string>();
+/**
+ * After a burst of decisions, once the person stops for a moment: Missing
+ * from your library and the matches are looked at again, once (embre, 10
+ * December: every Approve re-read everything and froze the page).
+ */
+function settleSoon(bookIds: string[]) {
+  bookIds.forEach((id) => touched.add(id));
+  window.clearTimeout(settleTimer);
+  settleTimer = window.setTimeout(() => {
+    const ids = [...touched];
+    touched.clear();
+    void (async () => {
+      for (const id of ids) await settleImportedSeriesNews(id);
+      await settleSeriesNews();
+      await lookForSeriesMatches({ quiet: true });
+    })();
+  }, SETTLE_MS);
+}
+const SETTLE_MS = 3000;
+
 /**
  * Approve: the books go into the series (with their numbers), come off
  * Missing from your library, and the rest is looked at again. The same
  * everywhere it's offered: a series' page, a book's page, Missing from your
- * library.
+ * library. `replace`: the series in its details this one replaces.
  */
-export async function approveSeriesMatches(series: string, matches: SeriesMatch[]): Promise<SeriesReview> {
-  const review = await api.approveSeriesMatches(series, matches.map((m) => ({ bookId: m.book.id, position: m.position })));
+export async function approveSeriesMatches(series: string, matches: SeriesMatch[], replace?: string | null): Promise<SeriesReview> {
   dropMatches(series, matches);
-  await Promise.all(matches.map((m) => settleImportedSeriesNews(m.book.id)));
-  void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: true }));
-  return review;
+  try {
+    const review = await api.approveSeriesMatches(series, matches.map((m) => approvalOf(m, replace)));
+    settleSoon(matches.map((m) => m.book.id));
+    return review;
+  } catch (e) {
+    restoreMatches(series, matches);
+    throw e;
+  }
+}
+
+/** Approve on a page of many books: off the list at once, saved without reading anything back. */
+export async function approveQuietly(series: string, matches: SeriesMatch[], replace?: string | null): Promise<void> {
+  if (!api.placeInSeries) {
+    await approveSeriesMatches(series, matches, replace);
+    return;
+  }
+  dropMatches(series, matches);
+  try {
+    await api.placeInSeries(series, matches.map((m) => approvalOf(m, replace)));
+    settleSoon(matches.map((m) => m.book.id));
+  } catch (e) {
+    restoreMatches(series, matches);
+    throw e;
+  }
 }
 
 /** Deny: never offered for that series again. */
 export async function denySeriesMatches(series: string, matches: SeriesMatch[]): Promise<SeriesReview> {
-  const review = await api.denySeriesMatches(series, matches.map((m) => m.book.id));
   dropMatches(series, matches);
-  return review;
+  try {
+    return await api.denySeriesMatches(series, matches.map((m) => m.book.id));
+  } catch (e) {
+    restoreMatches(series, matches);
+    throw e;
+  }
+}
+
+/** Deny on a page of many books: off the list at once, saved without reading anything back. */
+export async function denyQuietly(series: string, matches: SeriesMatch[]): Promise<void> {
+  if (!api.denyInSeries) {
+    await denySeriesMatches(series, matches);
+    return;
+  }
+  dropMatches(series, matches);
+  try {
+    await api.denyInSeries(series, matches.map((m) => m.book.id));
+  } catch (e) {
+    restoreMatches(series, matches);
+    throw e;
+  }
 }
 
 /** Might be in your series, kept up to date. */

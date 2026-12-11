@@ -2483,6 +2483,30 @@ async fn approve_series_matches(
     with_library(state, move |library| library.approve_series_matches(&name, &approvals)).await
 }
 
+/// Approve on a page of many books: only the edit, nothing read back.
+#[tauri::command]
+async fn place_in_series(state: State<'_, AppLibrary>, name: String, approvals: Vec<tbv_core::series::Approval>) -> CommandResult<()> {
+    with_library(state, move |library| library.place_in_series(&name, &approvals)).await
+}
+
+/// Deny on a page of many books: only the note, nothing read back.
+#[tauri::command]
+async fn deny_in_series(state: State<'_, AppLibrary>, name: String, book_ids: Vec<String>) -> CommandResult<()> {
+    with_library(state, move |library| library.deny_in_series(&name, &book_ids)).await
+}
+
+/// What the book's saved series lists say about it, for Find details.
+#[tauri::command]
+async fn series_listings_of(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<Vec<tbv_core::series::BookListing>> {
+    with_page_reader(state, true, move |library| library.series_listings_of(&book_id)).await
+}
+
+/// A few random books for Sanctum's Random shelf, in one quick read.
+#[tauri::command]
+async fn random_books(state: State<'_, AppLibrary>, count: usize, exclude: Vec<String>) -> CommandResult<Vec<tbv_core::model::BookPreview>> {
+    with_page_reader(state, true, move |library| library.random_books(count, &exclude)).await
+}
+
 #[tauri::command]
 async fn deny_series_matches(state: State<'_, AppLibrary>, name: String, book_ids: Vec<String>) -> CommandResult<tbv_core::series::SeriesReview> {
     with_library(state, move |library| library.deny_series_matches(&name, &book_ids)).await
@@ -3185,6 +3209,10 @@ pub fn run() {
             remove_series_book,
             approve_series_matches,
             deny_series_matches,
+            place_in_series,
+            deny_in_series,
+            random_books,
+            series_listings_of,
             dismiss_duplicates,
             share_best_cover,
             book_details,

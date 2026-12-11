@@ -81,7 +81,8 @@ describe("rechecking cached missing books as imports commit", () => {
       { series: "Witches", matches: [match("a")] },
     ]);
     const told: number[] = [];
-    const tell = (e: Event) => told.push((e as CustomEvent<number>).detail);
+    // The notice says how many, and which book its Review goes to.
+    const tell = (e: Event) => told.push((e as CustomEvent<{ count: number }>).detail.count);
     window.addEventListener(SERIES_MATCHES_FOUND, tell);
     try {
       expect(await lookForSeriesMatches()).toBe(2);

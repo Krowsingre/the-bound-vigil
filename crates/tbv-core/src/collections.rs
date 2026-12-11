@@ -452,9 +452,14 @@ impl Library {
             let Some((books, hidden)) = lists.get(&crate::series::series_id(&summary.name)).filter(|_| room > 0) else { continue };
             let books: Vec<crate::series::SeriesEntry> = serde_json::from_str(books).unwrap_or_default();
             let hidden: Vec<String> = serde_json::from_str(hidden).unwrap_or_default();
+            let hidden: Vec<bool> = books.iter().map(|b| b.marked_in(&hidden, &books)).collect();
+            let mut at = 0;
             summary.missing = books
                 .into_iter()
-                .filter(|b| !hidden.contains(&b.key()))
+                .filter(|_| {
+                    at += 1;
+                    !hidden[at - 1]
+                })
                 .filter(|b| !b.position.is_some_and(|p| numbers.iter().any(|n| (n - p).abs() < 1e-6)))
                 .filter(|b| !titles.contains(&crate::manage::title_key(&b.title)))
                 .take(room)
