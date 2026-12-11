@@ -17,7 +17,8 @@ import {
 } from "../lib/details";
 import { isAudio } from "../lib/queryBooks";
 import { ChipInput } from "./ChipInput";
-import { bulkPlaces, emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
+import { bulkPlaces, emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, withOmnibus, type PlaceRow } from "./SeriesEditor";
+import type { OmnibusStart } from "./openDetails";
 import { SuggestInput, useSuggestions } from "./Suggest";
 import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace";
 import { Dialog } from "../components/Dialog";
@@ -162,7 +163,7 @@ export interface EditStep {
   onMove: (dir: 1 | -1, changed: boolean) => void;
 }
 
-export function DetailsEditor({ books, onClose: closeEditor, step }: { books: BookPreview[]; onClose: (changed: boolean) => void; step?: EditStep }) {
+export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { books: BookPreview[]; onClose: (changed: boolean) => void; step?: EditStep; omnibus?: OmnibusStart }) {
   const many = books.length > 1;
   // An author's own screen, shown in this window in place of the form (embre, 4 December).
   const [authorScreen, setAuthorScreen] = useState<string | null>(null);
@@ -211,6 +212,7 @@ export function DetailsEditor({ books, onClose: closeEditor, step }: { books: Bo
   close.current = onClose;
   // One book: its series as rows. Many: one series to put them all in.
   const [seriesRows, setSeriesRows] = useState<PlaceRow[] | null>(null);
+  const omnibusShown = useRef(false);
   const [startedPlaces, setStartedPlaces] = useState("[]");
   const [bulkName, setBulkName] = useState("");
   const [bulkStart, setBulkStart] = useState("");
@@ -274,14 +276,15 @@ export function DetailsEditor({ books, onClose: closeEditor, step }: { books: Bo
         setValues(Object.fromEntries(d.fields.map((f) => [f.field, toForm(f.field, effective(f))])));
         const places = placesFromFields(d.fields);
         setStartedPlaces(JSON.stringify(places));
-        setSeriesRows(places.length ? rowsOf(places) : [emptyRow()]);
+        const rows = places.length ? rowsOf(places) : [];
+        setSeriesRows(omnibus ? withOmnibus(rows, omnibus) : rows.length ? rows : [emptyRow()]);
       },
       (e: unknown) => {
         toast(`Couldn't open the details: ${String(e)}`);
         close.current(false);
       },
     );
-  }, [many, books, toast]);
+  }, [many, books, toast]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (field: DetailFieldName, value: string | string[]) => {
     setValues((v) => ({ ...v, [field]: value }));
@@ -776,7 +779,15 @@ export function DetailsEditor({ books, onClose: closeEditor, step }: { books: Bo
                       )}
                     </>
                   ) : (
-                    <SeriesEditor rows={seriesRows ?? []} onChange={setSeriesRows} all={suggested.series ?? []} />
+                    <div ref={(el) => {
+                      // Mark as omnibus opens here, at the series rows.
+                      if (omnibus && el && seriesRows && !omnibusShown.current) {
+                        omnibusShown.current = true;
+                        el.scrollIntoView({ block: "center" });
+                      }
+                    }}>
+                      <SeriesEditor rows={seriesRows ?? []} onChange={setSeriesRows} all={suggested.series ?? []} />
+                    </div>
                   )
                 ) : null}
                 {(field !== "series" || plainSeries) && Array.isArray(value) && (

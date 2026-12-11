@@ -16,7 +16,7 @@ const live = (around?: AroundList): Around | undefined => (around === undefined 
 
 /** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
-  | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: Around }
+  | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: Around; omnibus?: OmnibusStart }
   | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: Around }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
@@ -63,6 +63,21 @@ export function showInLibrary(kind: ItemKind, change: Partial<LibraryView>) {
 export function askEditDetails(books: BookPreview[], onDone?: () => void, around?: AroundList) {
   const list = live(around);
   if (books.length) dialogListener?.({ kind: "edit", books, onDone, around: books.length === 1 && list && list().length > 1 ? list : undefined });
+}
+
+/**
+ * Mark as omnibus (embre, 11 December): Edit details' own series row, set to
+ * Omnibus. The name starts as the series being approved and can be changed;
+ * the books it holds are filled in only when its title says.
+ */
+export interface OmnibusStart {
+  series: string;
+  /** "1–3" when the title says, else empty. */
+  books: string;
+}
+
+export function askMarkOmnibus(book: BookPreview, omnibus: OmnibusStart, onDone?: () => void) {
+  dialogListener?.({ kind: "edit", books: [book], onDone, omnibus });
 }
 
 /** Looks a book up online and keeps what the person picks. `around`: as for Edit details, stepped through with Previous and Next. */

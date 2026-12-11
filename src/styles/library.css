@@ -3030,12 +3030,6 @@ button.missing-cover:disabled {
   opacity: 1;
 }
 
-.omnibus-dialog .omnibus-range {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
 .has-cover-zoom,
 .cover-tile {
   position: relative;
