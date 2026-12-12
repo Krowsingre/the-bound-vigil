@@ -870,6 +870,24 @@ export interface BookDetails {
   filePath: string | null;
   collections: { id: string; name: string }[];
   annotations: number;
+  /** What marked it Finished, when it's Finished and TBV knows (from 0.251.1). */
+  finishedBy?: StatusMark | null;
+}
+
+/** What marked a book Finished: you, an omnibus, Goodreads, Kindle, a duplicate merge, sync, or unknown. */
+export interface StatusMark {
+  source: "you" | "omnibus" | "goodreads" | "kindle" | "merge" | "sync" | "unknown" | string;
+  /** The Goodreads row or Kindle title matched, the omnibus or merged copy. */
+  detail: string;
+  at: string;
+}
+
+/** A book marked Finished with no finished date. */
+export interface UndatedFinished {
+  bookId: string;
+  title: string;
+  authors: string[];
+  mark: StatusMark | null;
 }
 
 /** A value for a detail, or null to take your edit away. */

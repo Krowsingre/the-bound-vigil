@@ -604,6 +604,10 @@ export async function webApi(): Promise<Api> {
       throw new Error(DESKTOP_ONLY);
     },
     readingHistory: async () => [],
+    undatedFinished: async () => [],
+    unmarkUndatedFinished: async () => {
+      throw new Error(DESKTOP_ONLY);
+    },
     forgetReading: async () => {
       throw new Error(DESKTOP_ONLY);
     },

@@ -28,6 +28,7 @@ import { FindAlikeRow } from "./FindAlikeRow";
 import { SeriesRow } from "./SeriesRow";
 import { BookSeriesMatches } from "../library/SeriesMatchesAll";
 import { BooksInside, CoverWithArrows, CoversSection } from "./BookCovers";
+import { finishedByWords } from "../lib/statusMark";
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: BookDetails };
 
@@ -149,7 +150,7 @@ export function BookDetailsPage({
       </div>
     );
 
-  const { book, fields, fileSize, collections, annotations } = load.data;
+  const { book, fields, fileSize, collections, annotations, finishedBy } = load.data;
   const field = (name: DetailFieldName) => fields.find((f) => f.field === name);
   const value = (name: DetailFieldName) => {
     const f = field(name);
@@ -178,6 +179,7 @@ export function BookDetailsPage({
     ["File size", fileSize && files.length <= 1 ? formatBytes(fileSize) : null, null],
     ["Added", new Date(book.addedAt).toLocaleDateString(), null],
     ["Finished", book.finishedAt ? new Date(book.finishedAt).toLocaleDateString() : null, null],
+    ["Marked finished by", finishedByWords(finishedBy, book.status === "read"), null],
   ];
   // Said this way when no device or place has noted the book yet.
   const where = book.fileUnavailable

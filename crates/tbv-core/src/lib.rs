@@ -46,6 +46,7 @@ pub mod details;
 pub mod downloads;
 pub mod dictionary;
 pub mod manage;
+pub mod marks;
 pub mod model;
 pub mod notes;
 pub mod offload;

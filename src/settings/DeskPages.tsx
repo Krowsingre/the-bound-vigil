@@ -25,6 +25,7 @@ import { IgnoredPage } from "./BlockedAuthors";
 import { BookFilesList, BookFormatsList, DeletedBooksList, DeskReadAlong, ShowButton, TagChips, useLibraryInfo } from "./OtherTabs";
 import { DuplicateReview } from "./DuplicatesDialog";
 import { ReadingHistorySection } from "./ReadingHistory";
+import { UndatedFinishedSection } from "./UndatedFinished";
 import { OffloadSection } from "./OffloadSection";
 import type { SettingsTab } from "./settingsIndex";
 
@@ -508,7 +509,7 @@ const MANAGEMENT_LINKS: { tab: SettingsTab; label: string; icon: IconName; color
 ];
 
 /**
- * Management: Archive folder, Tags, Suggestions, Scribe, Deleted books, Reading history.
+ * Management: Archive folder, Tags, Suggestions, Scribe, Deleted books, Finished with no date, Reading history.
  * Duplicates, Watched and Ignored are pages of their own under it (embre, 10 December).
  */
 export function DeskManagement({ onPart }: { /** A phone: opens one of Management's own pages. */ onPart?: (tab: SettingsTab) => void }) {
@@ -566,6 +567,7 @@ export function DeskManagement({ onPart }: { /** A phone: opens one of Managemen
         <SuggestionsSection />
         <ScribeExport />
         {deleted}
+        <UndatedFinishedSection />
         <ReadingHistorySection />
       </AtPage>
     );
@@ -598,6 +600,7 @@ export function DeskManagement({ onPart }: { /** A phone: opens one of Managemen
       <SuggestionsSection />
       <ScribeExport />
       {deleted}
+      <UndatedFinishedSection />
       <ReadingHistorySection />
     </AtPage>
   );

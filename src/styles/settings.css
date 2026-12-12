@@ -1720,6 +1720,18 @@ kbd {
   outline: none;
 }
 
+.undated-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.undated-actions .history-search {
+  flex: 1 1 200px;
+}
+
 .history-list {
   margin: 0 0 8px;
   padding: 0;

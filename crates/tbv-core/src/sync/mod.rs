@@ -2218,6 +2218,10 @@ impl Library {
 
     /// Writes a record's row. False if what it belongs to isn't here yet.
     fn write(&self, kind: &Kind, record: &Record) -> Result<bool> {
+        self.marking(crate::marks::source::SYNC, "", || self.write_here(kind, record))
+    }
+
+    fn write_here(&self, kind: &Kind, record: &Record) -> Result<bool> {
         let keys: Vec<Value> = serde_json::from_str(&record.key)?;
         if keys.len() != kind.keys.len() {
             return Ok(true); // Malformed; nothing sensible to do but drop it.

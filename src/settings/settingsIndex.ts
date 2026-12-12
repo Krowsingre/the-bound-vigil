@@ -317,6 +317,12 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     tab: "library",
+    section: "undated-finished",
+    label: "Finished with no date",
+    words: "finished read marked wrong unmark undo status no date goodreads kindle imported cleanup tidy",
+  },
+  {
+    tab: "library",
     section: "history",
     label: "Reading history",
     words: "reading history finished dropped rated ratings stars books read past deleted record forget remove privacy",

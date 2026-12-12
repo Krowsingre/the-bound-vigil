@@ -991,6 +991,45 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (book_id, part)
     );
     "#,
+    // v64: where each Finished mark came from (embre, 12 December: books
+    // marked Finished that they never marked). Kept on this device only.
+    // Code that marks books sets `status_mark_source` first (see
+    // `Library::marking`); anything that doesn't is recorded as unknown.
+    r#"
+    CREATE TABLE status_marks (
+        book_id TEXT PRIMARY KEY,
+        source TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT '',
+        at TEXT NOT NULL
+    );
+    CREATE TABLE status_mark_source (
+        source TEXT NOT NULL,
+        detail TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TRIGGER status_marked AFTER UPDATE OF status ON books
+    WHEN NEW.status = 'read' AND OLD.status IS NOT 'read'
+    BEGIN
+        INSERT OR REPLACE INTO status_marks (book_id, source, detail, at) VALUES (
+            NEW.id,
+            COALESCE((SELECT source FROM status_mark_source LIMIT 1), 'unknown'),
+            COALESCE((SELECT detail FROM status_mark_source LIMIT 1), ''),
+            strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    END;
+    CREATE TRIGGER status_marked_new AFTER INSERT ON books
+    WHEN NEW.status = 'read'
+    BEGIN
+        INSERT OR REPLACE INTO status_marks (book_id, source, detail, at) VALUES (
+            NEW.id,
+            COALESCE((SELECT source FROM status_mark_source LIMIT 1), 'unknown'),
+            COALESCE((SELECT detail FROM status_mark_source LIMIT 1), ''),
+            strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    END;
+    CREATE TRIGGER status_unmarked AFTER UPDATE OF status ON books
+    WHEN NEW.status IS NOT 'read'
+    BEGIN
+        DELETE FROM status_marks WHERE book_id = NEW.id;
+    END;
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -1188,6 +1227,7 @@ impl Library {
         library.keep_unspoken_supabase_once()?;
         library.name_placeholder_downloads_once()?;
         library.follow_moved_folders()?;
+        library.forget_mark_source()?;
         // A library that syncs empties its bin after a sync instead (run_lanes),
         // so a book restored on another device meanwhile isn't deleted here.
         if !library.has_synced()? {

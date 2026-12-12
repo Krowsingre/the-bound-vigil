@@ -3,7 +3,7 @@ import { SortIcon, sortEntries } from "../components/SortIcon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { groupPlaces, placesOf, placesWords } from "../lib/details";
 import { useAppSettings } from "../settings/appSettings";
-import type { Annotation, BookPreview, HighlightColor, ReaderBook } from "../api/types";
+import type { Annotation, BookPreview, HighlightColor, ReaderBook, StatusMark } from "../api/types";
 import { api } from "../api";
 import { BookCover } from "../components/BookCover";
 import { Icon } from "../components/Icon";
@@ -11,6 +11,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { authorLine, percent, relativeTime } from "../lib/format";
+import { finishedByWords } from "../lib/statusMark";
 import {
   annotationPage,
   counts,
@@ -378,6 +379,16 @@ function BookInfo({ info, totalPages }: { info: ReaderBook; totalPages: number }
   const b = info.book;
   const [rating, setRating] = useState(b.rating);
   useEffect(() => setRating(b.rating), [b.id, b.rating]);
+  // What marked it Finished, as View info shows it.
+  const [finishedBy, setFinishedBy] = useState<StatusMark | null | undefined>(undefined);
+  useEffect(() => {
+    if (b.status !== "read") return;
+    let live = true;
+    api.bookDetails(b.id).then((d) => live && setFinishedBy(d.finishedBy ?? null), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [b.id, b.status]);
   const rate = (next: number | null) => {
     const before = rating;
     setRating(next);
@@ -394,6 +405,7 @@ function BookInfo({ info, totalPages }: { info: ReaderBook; totalPages: number }
     ["File size", info.fileSize > 0 ? `${(info.fileSize / 1_048_576).toFixed(1)} MB` : null],
     ["Added", new Date(b.addedAt).toLocaleDateString()],
     ["Finished", b.finishedAt ? new Date(b.finishedAt).toLocaleDateString() : null],
+    ["Marked finished by", finishedBy === undefined ? null : finishedByWords(finishedBy, b.status === "read")],
   ];
   return (
     <div className="book-info">

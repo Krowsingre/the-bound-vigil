@@ -329,6 +329,19 @@ pub async fn reading_history(state: State<'_, AppLibrary>) -> CommandResult<Vec<
     with_reader(state, |library| library.reading_history()).await
 }
 
+/// Books marked Finished with no finished date (embre, 12 December).
+#[tauri::command]
+pub async fn undated_finished(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::marks::UndatedFinished>> {
+    with_reader(state, |library| library.undated_finished()).await
+}
+
+#[tauri::command]
+pub async fn unmark_undated_finished(app: tauri::AppHandle, state: State<'_, AppLibrary>, book_ids: Vec<String>) -> CommandResult<u32> {
+    let changed = with_library(state, move |library| library.unmark_undated_finished(&book_ids)).await?;
+    let _ = tauri::Emitter::emit(&app, "library-changed", ());
+    Ok(changed)
+}
+
 #[tauri::command]
 pub async fn forget_reading(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
     with_library(state, move |library| library.forget_reading(&book_id)).await

@@ -200,7 +200,10 @@ impl Matcher {
             return None;
         }
         let wanted: Vec<String> = author.split(',').filter_map(surname).collect();
-        let by_author = |i: &usize| !wanted.is_empty() && self.known[*i].surnames.iter().any(|s| wanted.contains(s));
+        // Book 2 is never book 1 (embre, 12 December).
+        let same_number = |i: &usize| !crate::goodreads::numbers_disagree(title, &self.known[*i].shown_title);
+        let by_author =
+            |i: &usize| !wanted.is_empty() && self.known[*i].surnames.iter().any(|s| wanted.contains(s)) && same_number(i);
         let titled = self.by_title.get(&full).map(Vec::as_slice).unwrap_or_default();
         if let Some(i) = titled.iter().copied().find(by_author) {
             return Some(Found::Sure(i));
@@ -219,7 +222,7 @@ impl Matcher {
         }
         // The same title by someone else: worth asking only when there's one.
         match titled {
-            [only] => Some(Found::Probably(*only)),
+            [only] if same_number(only) => Some(Found::Probably(*only)),
             _ => None,
         }
     }
@@ -371,18 +374,20 @@ impl Library {
         let mut tag = Vec::new();
         let mut read = Vec::new();
         let mut of = self.conn.prepare(&format!(
-            "SELECT b.id, k.borrowed, k.read FROM kindle_purchases k, json_each({BOOK_IDS}) j
+            "SELECT b.id, k.borrowed, k.read, k.title FROM kindle_purchases k, json_each({BOOK_IDS}) j
              {KEPT_BOOK} WHERE k.asin = ?1",
         ))?;
         for asin in asins {
-            let rows = of.query_map(params![asin], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?)))?;
+            let rows = of.query_map(params![asin], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?, r.get::<_, String>(3)?))
+            })?;
             for row in rows {
-                let (book, borrowed, was_read) = row?;
+                let (book, borrowed, was_read, kindle_title) = row?;
                 if !borrowed && !tag.contains(&book) {
                     tag.push(book.clone());
                 }
-                if was_read && !read.contains(&book) {
-                    read.push(book);
+                if was_read && !read.iter().any(|(b, _)| *b == book) {
+                    read.push((book, kindle_title));
                 }
             }
         }
@@ -398,9 +403,12 @@ impl Library {
         }
         let mut marked = 0;
         if mark_read {
-            for book in &read {
+            for (book, kindle_title) in &read {
                 // A book being read again here keeps its in-progress status.
-                if self.conn.execute("UPDATE books SET status = 'read' WHERE id = ?1 AND status = 'unread'", params![book])? > 0 {
+                let changed = self.marking(crate::marks::source::KINDLE, kindle_title, || {
+                    Ok(self.conn.execute("UPDATE books SET status = 'read' WHERE id = ?1 AND status = 'unread'", params![book])?)
+                })?;
+                if changed > 0 {
                     self.remember_reading(book)?;
                     marked += 1;
                 }
