@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -93,15 +93,32 @@ pub fn connect(library: &Mutex<Library>, server: &Server) -> tbv_core::Result<Bo
     Ok(connection)
 }
 
+/// The setting once read, 0 until then. Kept here so the Imports page's
+/// status checks never wait on the library for it (embre's log, 12 December:
+/// status checks waited 130 s behind an import).
+static CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+
 /// How many files come down at once, from the device setting.
 pub fn connections(library: &Mutex<Library>) -> usize {
-    library
-        .lock()
-        .ok()
-        .and_then(|l| l.setting(CONNECTIONS_KEY).ok().flatten())
-        .and_then(|v| v.trim().parse::<usize>().ok())
-        .unwrap_or(DEFAULT_CONNECTIONS)
-        .clamp(1, MAX_CONNECTIONS)
+    match CONNECTIONS.load(Ordering::Relaxed) {
+        0 => {
+            let read = library
+                .lock()
+                .ok()
+                .and_then(|l| l.setting(CONNECTIONS_KEY).ok().flatten())
+                .and_then(|v| v.trim().parse::<usize>().ok())
+                .unwrap_or(DEFAULT_CONNECTIONS)
+                .clamp(1, MAX_CONNECTIONS);
+            CONNECTIONS.store(read, Ordering::Relaxed);
+            read
+        }
+        known => known,
+    }
+}
+
+/// After the setting changes.
+pub fn connections_changed(count: usize) {
+    CONNECTIONS.store(count.clamp(1, MAX_CONNECTIONS), Ordering::Relaxed);
 }
 
 /// Kept by the import queue while a downloaded book is added; once it's
@@ -141,7 +158,12 @@ impl ServerImports {
         };
         ServerQueueView {
             counts,
-            connections: connections(library),
+            // Never waits on the library: the workers read the setting first.
+            connections: match CONNECTIONS.load(Ordering::Relaxed) {
+                0 if library.try_lock().is_ok() => connections(library),
+                0 => DEFAULT_CONNECTIONS,
+                known => known,
+            },
             looking: self.looking.lock().map(|l| l.clone()).unwrap_or_default(),
             problem: self.problem.lock().ok().and_then(|p| p.clone()),
             active,

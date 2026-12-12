@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { oneAtATime } from "../lib/oneAtATime";
 import { api } from "../api";
 import { NO_SERVER_QUEUE } from "../api/serverStub";
 import type { QueuedServerFile, ServerQueueView } from "../api/types";
@@ -15,9 +16,10 @@ export function useServerQueue(enabled: boolean) {
   const fetched = useRef<{ version: number; limit: number; at: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const refresh = useCallback(() => {
+  // One status check at a time, however many progress events arrive meanwhile.
+  const refresh = useMemo(() => oneAtATime(async () => {
     if (!enabled) return;
-    void api.serverQueue().then((next) => {
+    await api.serverQueue().then((next) => {
       setView(next);
       const last = fetched.current;
       if (last && last.version === next.version && last.limit === limit) return;
@@ -29,7 +31,7 @@ export function useServerQueue(enabled: boolean) {
         void api.serverQueuePage(0, limit).then(setRows, () => undefined);
       }, wait);
     }, () => undefined);
-  }, [enabled, limit]);
+  }), [enabled, limit]);
 
   useEffect(() => {
     refresh();

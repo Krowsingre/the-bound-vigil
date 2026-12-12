@@ -59,6 +59,9 @@ test("the Reader chord returns to the original with the same chord and leaves th
   }
   render(<ToastProvider><Panes /></ToastProvider>);
   await waitFor(() => expect(screen.getAllByText(original.title).length).toBeGreaterThan(0));
+  // The chord only works once the book has opened: the title shows sooner, and
+  // under a loaded test run a chord pressed between the two was ignored.
+  await waitFor(() => expect(document.querySelectorAll('.reader-host[aria-busy="true"]')).toHaveLength(0), { timeout: 5000 });
   const [left] = screen.getAllByRole("button", { name: "Back to Sanctum" });
   const key = { key: " ", code: "Space", ctrlKey: true, altKey: true, shiftKey: true };
   left.focus();
