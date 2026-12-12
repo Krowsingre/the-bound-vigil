@@ -201,7 +201,7 @@ impl Matcher {
         }
         let wanted: Vec<String> = author.split(',').filter_map(surname).collect();
         // Book 2 is never book 1 (embre, 12 December).
-        let same_number = |i: &usize| !crate::manage::numbered_apart(title, &self.known[*i].shown_title);
+        let same_number = |i: &usize| !crate::goodreads::numbers_disagree(title, &self.known[*i].shown_title);
         let by_author =
             |i: &usize| !wanted.is_empty() && self.known[*i].surnames.iter().any(|s| wanted.contains(s)) && same_number(i);
         let titled = self.by_title.get(&full).map(Vec::as_slice).unwrap_or_default();

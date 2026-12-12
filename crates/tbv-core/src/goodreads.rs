@@ -90,6 +90,20 @@ pub(crate) fn short_title_key(title: &str) -> String {
     title_key(title.split(':').next().unwrap_or(title))
 }
 
+/// Whether two titles name different books by their numbers: "Book 1"
+/// and "Book 2" do; "Saga: Volume 1" and "Saga (Volume 1)" don't, nor
+/// "Dune (Dune, #1)" and "Dune", since Goodreads adds the series number.
+/// A number in the main title on one side only ("Dark Places 2" and
+/// "Dark Places") does.
+pub(crate) fn numbers_disagree(a: &str, b: &str) -> bool {
+    let (a, b) = (crate::manage::title_number(a), crate::manage::title_number(b));
+    match (a.tagged, b.tagged) {
+        (Some(x), Some(y)) => x != y,
+        (None, None) => false,
+        _ => a.main.is_some() || b.main.is_some(),
+    }
+}
+
 /// The last word of a name, "Ursula K. Le Guin" → "guin", which survives
 /// initials and "Last, First" both being written different ways.
 pub(crate) fn surname(name: &str) -> Option<String> {
@@ -166,7 +180,7 @@ impl Library {
             let by_author = |i: &usize| known[*i].surnames.iter().any(|s| wanted.contains(s));
             // Book 2 is never book 1: the numbers in the titles, and the
             // "#2" Goodreads adds, must agree (embre, 12 December).
-            let same_number = |i: &usize| !crate::manage::numbered_apart(&row.title, &known[*i].shown_title);
+            let same_number = |i: &usize| !numbers_disagree(&row.title, &known[*i].shown_title);
             let fits = |i: &usize| by_author(i) && same_number(i);
             let found = [&row.isbn13, &row.isbn]
                 .iter()
@@ -490,6 +504,15 @@ mod tests {
             ImportResult::Imported { book_id, .. } => book_id.clone(),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn numbers_in_titles_agree_however_written() {
+        assert!(!numbers_disagree("Saga: Volume 1", "Saga (Volume 1)"));
+        assert!(!numbers_disagree("Dune (Dune, #1)", "Dune"));
+        assert!(numbers_disagree("Dark Places (Dark Places, #1)", "Dark Places 2"));
+        assert!(numbers_disagree("Dark Places", "Dark Places 2"));
+        assert!(!numbers_disagree("Caroline", "Caroline"));
     }
 
     #[test]
