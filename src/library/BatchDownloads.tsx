@@ -89,5 +89,5 @@ export function useBatchDownloads(onChanged: () => void) {
       )}
     </>
   );
-  return { download, feedback, progress };
+  return { download, feedback, progress, failed: failed.length, clearFailed: () => setFailed([]) };
 }

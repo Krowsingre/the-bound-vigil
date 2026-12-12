@@ -99,13 +99,15 @@ export function SeriesMatchesAll({
     void (async () => {
       const done = new Set<string>();
       let left = 0;
+      // Only the books shown: with a search on, the ones it leaves out stay as they are.
+      const shownPairs = new Set(all.flatMap((s) => s.matches.map((m) => `${s.series}|${m.book.id}`)));
       try {
         const names = seriesMatches().map((s) => s.series);
         for (const name of names) {
           const s = seriesMatches().find((x) => x.series === name);
           if (!s) continue;
-          const these = s.matches.filter((m) => !done.has(m.book.id) && !m.replace?.length && !(m.omnibus && m.position === null));
-          left += s.matches.length - these.length;
+          const these = s.matches.filter((m) => shownPairs.has(`${name}|${m.book.id}`) && !done.has(m.book.id) && !m.replace?.length && !(m.omnibus && m.position === null));
+          left += s.matches.filter((m) => shownPairs.has(`${name}|${m.book.id}`)).length - these.length;
           these.forEach((m) => done.add(m.book.id));
           if (these.length) await approveQuietly(name, these);
         }

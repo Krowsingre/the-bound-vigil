@@ -85,7 +85,15 @@ export function CollectionDownloads() {
 
   return (
     <>
-      {(downloads.progress || null) && <div className="collection-download-status">{downloads.feedback}</div>}
+      {/* While downloading, and after, when some failed (their titles and Retry failed stay). */}
+      {(downloads.progress || downloads.failed > 0) && (
+        <div className="collection-download-status">
+          {downloads.feedback}
+          {!downloads.progress && (
+            <button type="button" className="btn btn-quiet btn-small" onClick={downloads.clearFailed}>Close</button>
+          )}
+        </div>
+      )}
       {plan && (
         <ConfirmDialog
           title={`Remove the downloads in “${plan.name}”?`}
@@ -100,3 +108,4 @@ export function CollectionDownloads() {
     </>
   );
 }
+
