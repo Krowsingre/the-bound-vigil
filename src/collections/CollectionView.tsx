@@ -179,7 +179,11 @@ export function CollectionView({
       ? viewCompendium(replaceBackupSlot(viewCompendium(detail.books, "", NO_FILTER, sort, reverse), backupSwap), search, { ...filter, stages: [] }, "own")
       : [])
     : viewCompendium(readSwitch ? detail.books.filter((b) => b.status === ended) : detail.books, search, readSwitch ? NO_FILTER : filter, sort, reverse);
-  const stacks = stackSeries(viewed, device ? grouping : "individual");
+  // Every collection stacks its series the same way, counting only its own books (embre, 12 December:
+  // stacking was only on the device page). A series page is one series already, and a reading list is
+  // numbered in its own order, so neither stacks.
+  const canStack = collection.kind !== "series" && own?.kind !== "reading_list";
+  const stacks = stackSeries(viewed, canStack ? grouping : "individual");
   const books = stacks.books;
   const filtered = filter.kinds.length + filter.stages.length;
   const narrowed = search.trim() !== "" || (!readSwitch && filtered > 0);
@@ -320,7 +324,7 @@ export function CollectionView({
           />
         )}
         {tools && (
-          // Sort, Filter and (for another device's books) Series, as in the Archive. The
+          // Sort, Filter and Series, as in the Archive. The
           // top bar's search box searches only this compendium (embre, 4 December).
           <div className="library-toolbar is-compact compendium-toolbar">
             <div className="toolbar-controls">
@@ -367,7 +371,7 @@ export function CollectionView({
                   />
                 )}
               </div>
-              {device && <SeriesSwitch grouping={grouping} onChange={changeGrouping} />}
+              {canStack && <SeriesSwitch grouping={grouping} onChange={changeGrouping} />}
             </div>
           </div>
         )}
@@ -482,18 +486,18 @@ export function CollectionView({
           actions={actions}
           showStatus={collection.kind === "series"}
           inSeries={collection.kind === "series" ? collection.name : undefined}
-          seriesCounts={device && grouping !== "individual" ? stacks.counts : undefined}
-          onOpenSeries={device ? toggleFan : undefined}
-          fan={device ? fanOf : undefined}
+          seriesCounts={canStack && grouping !== "individual" ? stacks.counts : undefined}
+          onOpenSeries={canStack ? toggleFan : undefined}
+          fan={canStack ? fanOf : undefined}
         />
       ) : (
         <BookList
           books={books}
           actions={actions}
           inSeries={collection.kind === "series" ? collection.name : undefined}
-          seriesCounts={device && grouping !== "individual" ? stacks.counts : undefined}
-          onOpenSeries={device ? toggleFan : undefined}
-          fan={device ? fanOf : undefined}
+          seriesCounts={canStack && grouping !== "individual" ? stacks.counts : undefined}
+          onOpenSeries={canStack ? toggleFan : undefined}
+          fan={canStack ? fanOf : undefined}
         />
       )}
 
