@@ -107,6 +107,43 @@ struct Queue {
     settled: HashMap<u64, Settled>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
+    /// The batch under way, for the error log: when it started, how many
+    /// books it has had, and the slowest one (seconds, name).
+    batch: Option<(Instant, usize, f64, String)>,
+}
+
+/// A book that takes this long to add goes in the error log with each step's
+/// time (embre's log, 12 December: a Commune batch froze TBV and the log
+/// couldn't say which step was slow).
+const LOG_BOOK: Duration = Duration::from_secs(3);
+
+/// Each step of adding one book, timed for the error log.
+#[derive(Default)]
+struct Steps {
+    started: Option<Instant>,
+    parts: Vec<String>,
+}
+
+impl Steps {
+    fn begin() -> Self {
+        Self { started: Some(Instant::now()), parts: Vec::new() }
+    }
+    fn note(&mut self, step: &str, since: Instant) {
+        self.parts.push(format!("{step} {:.1} s", since.elapsed().as_secs_f64()));
+    }
+    /// A step that needed the library: how long it waited for it, and how long it ran.
+    fn locked<T>(&mut self, step: &str, library: &Mutex<Library>, work: impl FnOnce(&mut Library) -> T) -> tbv_core::Result<T> {
+        let asked = Instant::now();
+        let mut guard = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?;
+        let got = Instant::now();
+        let out = work(&mut guard);
+        drop(guard);
+        self.parts.push(format!("{step} waited {:.1} s, ran {:.1} s", (got - asked).as_secs_f64(), got.elapsed().as_secs_f64()));
+        Ok(out)
+    }
+    fn total(&self) -> Duration {
+        self.started.map(|s| s.elapsed()).unwrap_or_default()
+    }
 }
 
 /// What a source wants done once its import is over: true unless it failed.
@@ -391,6 +428,13 @@ impl Imports {
                 });
             }
             let waiting = queue.items.iter().filter(|i| i.stage == Stage::Waiting).count();
+            match &mut queue.batch {
+                Some((_, count, _, _)) => *count += added,
+                None => {
+                    queue.batch = Some((Instant::now(), added, 0.0, String::new()));
+                    crate::errlog::write("import", &format!("batch started: {added} {}", if added == 1 { "file" } else { "files" }));
+                }
+            }
             let start = waiting.min(WORKERS.saturating_sub(queue.workers));
             queue.workers += start;
             start
@@ -583,8 +627,19 @@ impl Imports {
         // The last thread out tells the pages.
         if self.queue.lock().is_ok_and(|q| q.workers == 0) {
             // New audiobooks and ebooks find their other half, once per batch.
+            let asked = Instant::now();
             if let Ok(library) = library.lock() {
+                let got = Instant::now();
                 let _ = library.auto_link_audiobooks();
+                if asked.elapsed() >= LOG_BOOK {
+                    crate::errlog::write("import", &format!("pairing audiobooks after the batch waited {:.1} s, ran {:.1} s", (got - asked).as_secs_f64(), got.elapsed().as_secs_f64()));
+                }
+            }
+            if let Some((started, count, slowest, which)) = self.queue.lock().ok().and_then(|mut q| q.batch.take()) {
+                crate::errlog::write(
+                    "import",
+                    &format!("batch finished: {count} {} in {:.1} s, slowest {which} at {slowest:.1} s", if count == 1 { "file" } else { "files" }, started.elapsed().as_secs_f64()),
+                );
             }
             self.tell(app, true);
             let _ = app.emit("library-changed", ());
@@ -606,21 +661,39 @@ impl Imports {
             return Ok(ImportResult::Unsupported { path: display });
         }
         // A folder of audio files is bundled into one audiobook first.
+        let mut steps = Steps::begin();
         let paths = lock()?.paths().clone();
+        let at = Instant::now();
         let staged = stage_source(&paths, path)?;
-        let result = self.import_staged(id, &staged, cancels, app, library);
+        steps.note("staging", at);
+        let result = self.import_staged(id, &staged, cancels, app, library, &mut steps);
         staged.clean_up();
+        let took = steps.total();
+        let name = tbv_core::audio::display_name(path);
+        if took >= LOG_BOOK {
+            let mb = size_of(path) as f64 / 1_048_576.0;
+            crate::errlog::write("import", &format!("{name} ({mb:.1} MB) took {:.1} s: {}", took.as_secs_f64(), steps.parts.join(", ")));
+        }
+        if let Ok(mut queue) = self.queue.lock() {
+            if let Some((_, _, slowest, which)) = &mut queue.batch {
+                if took.as_secs_f64() > *slowest {
+                    *slowest = took.as_secs_f64();
+                    *which = name;
+                }
+            }
+        }
         result.map(|r| r.from_path(display))
     }
 
-    fn import_staged(&self, id: u64, staged: &Staged, cancels: u64, app: &AppHandle, library: &Mutex<Library>) -> tbv_core::Result<ImportResult> {
-        let lock = || library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()));
+    fn import_staged(&self, id: u64, staged: &Staged, cancels: u64, app: &AppHandle, library: &Mutex<Library>, steps: &mut Steps) -> tbv_core::Result<ImportResult> {
         let stopped = || tbv_core::Error::Unsuitable(CANCELLED.into());
+        let at = Instant::now();
         let book_id = book_id_for_file_with_progress(&staged.file, &mut |read| {
             self.update(id, |item| item.bytes_read = read);
             self.tell(app, false);
             !self.cancelled_since(cancels)
         })?;
+        steps.note("reading", at);
         // The last moment to stop: from here the file is copied in.
         if self.cancelled_since(cancels) {
             return Err(stopped());
@@ -628,13 +701,15 @@ impl Imports {
         self.update(id, |item| item.stage = Stage::Adding);
         self.tell(app, false);
         let adopt = self.queue.lock().is_ok_and(|queue| queue.adopting.contains(&id));
-        let job = match lock()?.import_plan_taking(&staged.file, &staged.format, book_id, adopt)? {
+        let job = match steps.locked("checking", library, |l| l.import_plan_taking(&staged.file, &staged.format, book_id, adopt))?? {
             ImportPlan::Finished(result) => return Ok(result),
             ImportPlan::Prepare(job) => job,
         };
-        let paths = lock()?.paths().clone();
+        let paths = steps.locked("paths", library, |l| l.paths().clone())?;
+        let at = Instant::now();
         let prepared = job.prepare(&paths)?;
-        lock()?.finish_import(prepared)
+        steps.note("copying in", at);
+        steps.locked("adding", library, |l| l.finish_import(prepared))?
     }
 
     fn update(&self, id: u64, change: impl FnOnce(&mut ImportItem)) {

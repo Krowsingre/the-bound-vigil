@@ -12,6 +12,7 @@ import { DiscoverCard } from "../browse/DiscoverPage";
 import { AtChoice, AtRow, AtSection, usePhone } from "./attune";
 import { formatBytes, Segmented } from "./controls";
 import { Dialog } from "../components/Dialog";
+import { oneAtATime } from "../lib/oneAtATime";
 
 const PROTOCOLS: { value: ServerProtocol; label: string }[] = [
   { value: "sftp", label: "SFTP (SSH)" },
@@ -641,7 +642,8 @@ function BrowseDialog({
 function FilesAtOnce({ phone = false }: { phone?: boolean }) {
   const [view, setView] = useState<ServerQueueView>(NO_SERVER_QUEUE);
   useEffect(() => {
-    const load = () => void api.serverQueue().then(setView, () => undefined);
+    // One status check at a time, however many progress events arrive meanwhile.
+    const load = oneAtATime(() => api.serverQueue().then(setView, () => undefined));
     load();
     return api.onServerQueue(load);
   }, []);

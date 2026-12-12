@@ -2340,6 +2340,7 @@ async fn set_server_connections(
     tauri::async_runtime::spawn_blocking(move || {
         let count = count.clamp(1, servers::MAX_CONNECTIONS);
         library.lock().map_err(|_| "TBV is busy. Try again.".to_string())?.set_setting(servers::CONNECTIONS_KEY, &count.to_string()).map_err(|e| e.to_string())?;
+        servers::connections_changed(count);
         // Fewer: downloads under way finish, and the extra ones stop after.
         queue.start_workers(&app, &library, &imports);
         Ok(())
