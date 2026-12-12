@@ -128,7 +128,7 @@ const button = (name: string | RegExp) => fireEvent.click(screen.getByRole("butt
 const heading = (name: string) => screen.getByRole("heading", { name });
 const sidebar = (route: "Archive" | "Sanctum" | "Resonance") => button(new RegExp(`^${route}($| )`));
 const history = (key = "ArrowLeft") => {
-  fireEvent.keyDown(window, { key, altKey: true });
+  fireEvent.keyDown(window, { key, ctrlKey: true, altKey: true });
 };
 const mount = async (route: Route, split = false) => {
   await act(async () => { render(<App initialRoute={route} workspaceSplit={split} />); });

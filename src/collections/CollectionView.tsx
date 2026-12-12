@@ -1,3 +1,4 @@
+import { COLLECTION_DOWNLOADS_DONE, collectionDownloadEntries } from "./CollectionDownloads";
 import { replaceBackupSlot, type BackupSwap } from "../reader/backupBook";
 import { useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
@@ -12,7 +13,6 @@ import { useToast } from "../components/Toast";
 import { bookContextMenu, clickBook, makeBookActions } from "../home/bookActions";
 import { holdForMenu } from "../components/ContextMenu";
 import { BookGrid, BookList } from "../library/BookViews";
-import { downloadable, useBatchDownloads } from "../library/BatchDownloads";
 import { PageSwitch } from "../library/Library";
 import { authorLine, percent } from "../lib/format";
 import { CollectionSeries } from "./CollectionSeries";
@@ -131,7 +131,11 @@ export function CollectionView({
     setReload((n) => n + 1);
     onChanged();
   };
-  const downloads = useBatchDownloads(changed);
+  useEffect(() => {
+    const again = () => setReload((n) => n + 1);
+    window.addEventListener(COLLECTION_DOWNLOADS_DONE, again);
+    return () => window.removeEventListener(COLLECTION_DOWNLOADS_DONE, again);
+  }, []);
   const actions = useMemo(
     () => ({
       ...makeBookActions(api, toast, changed, onOpenBook),
@@ -196,10 +200,9 @@ export function CollectionView({
     ) : null;
   const tools = own?.kind !== "reading_list" && detail.books.length > 1;
   const menu: MenuEntry[] = [
-    { label: "Download", icon: "download", disabled: !!downloads.progress || !detail.books.some(downloadable), onSelect: () => void downloads.download(async () => detail.books) },
     ...menuFor(detail),
-    // Your own collections have it in their menu already.
-    ...(collection.kind === "collection" ? [] : sanctumEntry(collection)),
+    // Your own collections have these in their menu already.
+    ...(collection.kind === "collection" ? [] : [...sanctumEntry(collection), ...collectionDownloadEntries(collection, name)]),
   ];
   const move = (book: BookPreview, to: number) =>
     own && api.moveInCollection(own.id, book.id, to).then(() => setReload((n) => n + 1), (e: unknown) => toast(String(e)));
@@ -246,7 +249,6 @@ export function CollectionView({
       collection.kind === "series" ? "Series order" : own ? "Recently added to it" : "Usual order";
     return (
       <>
-        {downloads.feedback}
         <CompendiumPage
           collection={collection}
           title={name}
@@ -303,7 +305,6 @@ export function CollectionView({
         </div>
       </header>
 
-      {downloads.feedback}
       {(own?.kind === "reading_list" || readSwitch || tools || detail.books.length > 0) && (
       <div className="collection-view-tools">
         {own?.kind === "reading_list" && <p className="muted">Use the arrows to change the order.</p>}

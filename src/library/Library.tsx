@@ -1266,7 +1266,9 @@ export function Library({
     // A finished one says so instead (embre, 6 December).
     ? { book: leadHere, label: leadHere.status === "read" ? "Finished" : kind === "audiobooks" ? "Last listened" : "Last read" }
     : undefined;
-  const shownBooks = page?.books ?? [];
+  // The Last read book moves to the front instead of showing twice (embre,
+  // 12 December); a series stack it's part of stays where it is.
+  const shownBooks = (page?.books ?? []).filter((b) => !leadHere || b.id !== leadHere.id || (!!stackOf(b) && (page?.seriesCounts?.[b.id] ?? 0) > 1));
   // What the page shows now, for stepping through books in the details dialogs.
   liveNow.current = { selected, fanned, pins, shown: leadCard ? [leadCard.book, ...shownBooks.filter((b) => b.id !== leadCard.book.id)] : shownBooks };
   const firstShown = leadCard?.book.id ?? shownBooks[0]?.id ?? null;

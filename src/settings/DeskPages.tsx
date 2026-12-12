@@ -148,7 +148,7 @@ const THEME_SWATCHES: { value: ThemeChoice; label: string; background: string }[
   { value: "system", label: "System", background: "linear-gradient(90deg, #f4f1ea 50%, #1d2024 50%)" },
   { value: "adaptive", label: "Adaptive", background: "linear-gradient(160deg, #efe6d2, #c9b08e)" },
   { value: "custom", label: "Custom", background: "conic-gradient(#b07aa1, #d9a94e, #6f9fc8, #b07aa1)" },
-  { value: "rose", label: "Rose", background: "linear-gradient(90deg, #7b2d3b 50%, #d98c9c 50%)" },
+  { value: "rose", label: "Rose (automatic)", background: "linear-gradient(90deg, #7b2d3b 50%, #d98c9c 50%)" },
 ];
 
 /** A phone's page colours, in the order of the approved pictures: Paper, Light, Auto, Dark, Vesper. */

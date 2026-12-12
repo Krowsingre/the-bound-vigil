@@ -615,7 +615,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => unlisten?.();
   }, [runImport]);
 
-  // App Back/Forward (Alt+Left/Right; Alt+Shift in Nexus), independent of webpage history.
+  // App Back/Forward (Ctrl+Alt+Left/Right everywhere; Alt alone is Nexus's webpage history).
   type Place = { route: Route; collection: CompendiumRef | null; details: typeof details; series: SeriesPlace | null };
   const { back, forward } = useNavigationHistory<Place>(
     { route, collection: route === "collections" ? openCollection : null, details: route === "book" ? details : null,

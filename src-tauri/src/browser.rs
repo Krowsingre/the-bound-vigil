@@ -1522,17 +1522,18 @@ mod windows {
                     return Ok(());
                 }
                 let what = if ctrl && alt {
-                    // Ctrl+Alt+T: a new private tab.
+                    // Ctrl+Alt+T: a new private tab. Ctrl+Alt+arrows: TBV's own
+                    // screens, as everywhere else (embre, 12 December).
                     match (key, shift) {
                         (0x54, false) => "newPrivateTab",
+                        (k, false) if k == VK_LEFT.0 as u32 => "appBack",
+                        (k, false) if k == VK_RIGHT.0 as u32 => "appForward",
                         _ => return Ok(()),
                     }
                 } else if !ctrl && !alt {
                     return Ok(());
                 } else if alt {
                     match (key, shift) {
-                        (k, true) if k == VK_LEFT.0 as u32 => "appBack",
-                        (k, true) if k == VK_RIGHT.0 as u32 => "appForward",
                         (k, false) if k == VK_LEFT.0 as u32 => "pageBack",
                         (k, false) if k == VK_RIGHT.0 as u32 => "pageForward",
                         _ => return Ok(()),

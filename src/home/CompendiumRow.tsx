@@ -11,6 +11,7 @@ import { BookCover } from "../components/BookCover";
 import { useCompendiumCovers } from "../collections/coverPicks";
 import { Badge } from "../collections/badges";
 import { deviceInfo, pictureUrl, SMART_INFO } from "../collections/collectionInfo";
+import { collectionDownloadEntries } from "../collections/CollectionDownloads";
 import { movePick, readPicks, writePicks, useSanctumPicks } from "./sanctumCompendiums";
 import { GALLERY, galleryUrl } from "../collections/gallery";
 import { hashOf } from "../lib/format";
@@ -163,13 +164,14 @@ export function CompendiumRow({
           "divider",
           { label: "Edit in the Compendium", icon: "edit", hint: "Picture, badge, books", onSelect: open },
           ...pickEntries(`collection:${c.id}`),
+          ...collectionDownloadEntries({ kind: "collection", id: c.id }, c.name),
         ];
         return { key: c.id, name: c.name, count: c.count, badge: c.badge, picture: pictureUrl(c), own: !!pictureUrl(c) && !c.picture?.startsWith("gallery:"), cref: { kind: "collection", id: c.id }, covers: c.covers, open, menu };
   };
   const smartCard = (kind: SmartKind, count: number, covers: CoverRef[] = []): Card => {
     const open = () => onOpenCompendium(kind);
     // No built-in badge (embre, 11 December): only one you chose shows.
-    return { key: kind, name: SMART_INFO[kind].name, count, badge: null, picture: null, own: false, cref: { kind: "smart", smart: kind }, covers, open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(`smart:${kind}`)] };
+    return { key: kind, name: SMART_INFO[kind].name, count, badge: null, picture: null, own: false, cref: { kind: "smart", smart: kind }, covers, open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(`smart:${kind}`), ...collectionDownloadEntries({ kind: "smart", smart: kind }, SMART_INFO[kind].name)] };
   };
   const chosen: Card[] = !overview
     ? []
@@ -190,11 +192,13 @@ export function CompendiumRow({
           const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
           const info = deviceInfo(ref);
           const open = () => onOpenRef?.(ref);
-          return [{ key: pick, name: info.name, count: d.count, badge: null, picture: null, own: false, cref: ref, covers: d.covers ?? [], open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(pick)] }];
+          return [{ key: pick, name: info.name, count: d.count, badge: null, picture: null, own: false, cref: ref, covers: d.covers ?? [], open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(pick), ...collectionDownloadEntries(ref, info.name)] }];
         }
         return [];
       });
-  const cards: Card[] = chosen.length
+  // Sanctum's Bookshelf shows only the compendiums you chose for it, never
+  // ones it picked itself that you couldn't take off (embre, 12 December).
+  const cards: Card[] = chosen.length || bare
     ? chosen
     : own.length
       ? own.slice(0, SHOWN).map(ownCard)

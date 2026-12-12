@@ -60,7 +60,10 @@ export function SeriesMatchesAll({
   onChanged,
   actions,
   focus,
+  search = "",
 }: {
+  /** The top bar's search: only series, books or authors with every word typed. */
+  search?: string;
   onOpenSeries: (name: string) => void;
   onChanged?: () => void;
   actions?: BookActions;
@@ -68,7 +71,15 @@ export function SeriesMatchesAll({
   focus?: { series: string; bookId: string };
 }) {
   // Series A to Z, without a leading "The" (embre, 10 December).
-  const all = [...useSeriesMatches()].sort((a, b) => bySeriesName(a.series, b.series));
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all = [...useSeriesMatches()]
+    .map((s) => {
+      if (!words.length) return s;
+      const fits = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+      return fits(s.series) ? s : { ...s, matches: s.matches.filter((m) => fits(`${s.series} ${m.book.title} ${m.book.authors.join(" ")}`)) };
+    })
+    .filter((s) => s.matches.length)
+    .sort((a, b) => bySeriesName(a.series, b.series));
   // Approving changes books' series, so the Compendium's series and counts load again.
   const { bulk, setBulk, approve, deny, toast } = useMatchActions(onChanged);
   const [looking, setLooking] = useState(false);

@@ -1,3 +1,4 @@
+import { CollectionDownloads } from "../collections/CollectionDownloads";
 import { useToast } from "../components/Toast";
 import { moveSplitTabs } from "../browse/splitTabHandoff";
 import { FinishedDownloadPrompt } from "../library/FinishedDownloadPrompt";
@@ -144,6 +145,7 @@ export function Workspace() {
     <App workspaceSplit initialRoute={requestedRoute()} onSplit={(next) => workspaceHost.tbvWorkspace?.open(next)}
       onCloseSplit={closeInRail ? () => void workspaceHost.tbvWorkspace?.close?.() : undefined} />
     <FinishedDownloadPrompt />
+    <CollectionDownloads />
   </>;
 
   const open = (next: Route, bookId?: string) => {
@@ -161,6 +163,7 @@ export function Workspace() {
         <App onSplit={canSplit ? open : undefined} workspaceSplit={!!route} compactReader={!!route && compactReader} requestedRoute={primaryRoute}
           onRouteHandled={() => setPrimaryRoute(undefined)} />
         <FinishedDownloadPrompt />
+        <CollectionDownloads />
       </div>
       {route && <>
         <SplitDivider value={ratio} onChange={setRatio} label="Resize TBV panes" minimum={isIOS || stacked ? 150 : 260} horizontal={stacked} />

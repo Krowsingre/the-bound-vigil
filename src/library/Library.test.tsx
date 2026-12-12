@@ -283,13 +283,13 @@ test("Deselect all lets every chosen book go and Select ends choosing", async ()
   expect(screen.queryByRole("button", { name: "Deselect all" })).toBeNull();
 });
 
-test("the last listened item leads the list, marked, and stays in its own place", async () => {
+test("the last listened item moves to the front of the list, marked (embre, 12 December)", async () => {
   getLibrary.mockResolvedValue({ books: [book(1), book(2)], total: 2, page: 0, pageSize: 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [] });
   const onFirstShown = vi.fn();
   renderLibrary({ kind: "audiobooks", lead: book(2), onFirstShown });
   await screen.findByRole("button", { name: "More for Book 1" });
   const titles = screen.getAllByRole("button", { name: /^More for Book/ }).map((b) => b.getAttribute("aria-label"));
-  expect(titles).toEqual(["More for Book 2", "More for Book 1", "More for Book 2"]);
+  expect(titles).toEqual(["More for Book 2", "More for Book 1"]);
   expect(screen.getByText("Last listened")).toBeInTheDocument();
   // Counted once: the total is the library's own.
   await waitFor(() => expect(onFirstShown).toHaveBeenLastCalledWith(book(2).id));
@@ -303,7 +303,7 @@ test("the Archive leads with the last book read, marked Last read", async () => 
   renderLibrary();
   expect(await screen.findByText("Last read")).toBeInTheDocument();
   const titles = screen.getAllByRole("button", { name: /^More for Book/ }).map((b) => b.getAttribute("aria-label"));
-  expect(titles).toEqual(["More for Book 3", "More for Book 1", "More for Book 3"]);
+  expect(titles).toEqual(["More for Book 3", "More for Book 1"]);
 });
 
 test("Last read still leads whatever the sort, its direction, or the Downloaded and Finished buttons", async () => {

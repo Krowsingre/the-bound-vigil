@@ -19,12 +19,17 @@ export const WATCH_NEWS_INFO = {
   description: "Books just out or on the way from the authors, series and books you watch.",
 } as const;
 
-export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOpenLink?: (url: string) => void }) {
+export function WatchNewsView({ onBack, onOpenLink, search = "" }: { onBack: () => void; onOpenLink?: (url: string) => void; search?: string }) {
   const toast = useToast();
   const narrow = useNarrow();
   const { news } = useWatch();
   const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const list = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
+  const everything = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
+  // The top bar's search searches only this page while it's open (embre, 12 December).
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = words.length
+    ? everything.filter((n) => words.every((w) => `${n.title} ${n.authors.join(" ")} ${n.inSeries ?? ""}`.toLowerCase().includes(w)))
+    : everything;
   const allKeys = list.map((n) => n.key);
   const allChosen = !!chosen && allKeys.length > 0 && allKeys.every((k) => chosen.has(k));
   const toggle = (key: string) =>
@@ -38,8 +43,8 @@ export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOp
   // Cleared books can come back from the toast, in case of a slip.
   const takeOff = (books: WatchNews[]) => {
     if (!books.length) return;
-    clearWatchNews(books.length === list.length ? undefined : books.map((b) => b.key));
-    toast(books.length === list.length ? "Coming soon cleared." : `Took ${bookCount(books.length)} off Coming soon.`, { label: "Undo", run: () => restoreWatchNews(books) });
+    clearWatchNews(books.length === everything.length ? undefined : books.map((b) => b.key));
+    toast(books.length === everything.length ? "Coming soon cleared." : `Took ${bookCount(books.length)} off Coming soon.`, { label: "Undo", run: () => restoreWatchNews(books) });
     setChosen(null);
   };
   const ignore = (books: WatchNews[]) => {
@@ -139,7 +144,7 @@ export function WatchNewsView({ onBack, onOpenLink }: { onBack: () => void; onOp
 
       {list.length === 0 ? (
         <div className="library-empty">
-          <h2>Nothing coming soon</h2>
+          <h2>{words.length ? `Nothing matches “${search.trim()}”` : "Nothing coming soon"}</h2>
           <p className="muted">When an author, series or book you watch has a new book out or on the way, it shows here.</p>
         </div>
       ) : (
