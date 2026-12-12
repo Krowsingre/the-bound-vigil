@@ -73,6 +73,11 @@ export function watchScreen() {
     last = now;
     const wasHidden = hiddenSince || document.visibilityState !== "visible";
     hiddenSince = false;
-    if (late >= 1_500 && !wasHidden) logTiming("screen", `the page didn't respond for ${(late / 1000).toFixed(1)} s (showing ${where()})`);
+    if (late < 1_500 || wasHidden) return;
+    // The computer sleeping stops every timer without hiding the window
+    // (embre's log, 11 December: "6788 s"); a page stuck that long would
+    // have been closed, so a gap over ten minutes is called what it likely was.
+    if (late >= 10 * 60_000) logTiming("screen", `TBV was paused for ${(late / 60_000).toFixed(0)} min (the computer was likely asleep)`);
+    else logTiming("screen", `the page didn't respond for ${(late / 1000).toFixed(1)} s (showing ${where()})`);
   }, 500);
 }

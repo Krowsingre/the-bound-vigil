@@ -132,17 +132,41 @@ where
     T: Send + 'static,
     F: Fn(&Library) -> tbv_core::Result<T> + Send + Sync + 'static,
 {
+    with_lane_reader(state, if foreground { read_pool::Lane::Front } else { read_pool::Lane::Background }, work).await
+}
+
+/// A long look through the whole library (the series scans): it never takes
+/// the reader ordinary background reads need.
+async fn with_scan_reader<T, F>(state: State<'_, AppLibrary>, work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: Fn(&Library) -> tbv_core::Result<T> + Send + Sync + 'static,
+{
+    with_lane_reader(state, read_pool::Lane::Scan, work).await
+}
+
+async fn with_lane_reader<T, F>(state: State<'_, AppLibrary>, lane: read_pool::Lane, work: F) -> CommandResult<T>
+where
+    T: Send + 'static,
+    F: Fn(&Library) -> tbv_core::Result<T> + Send + Sync + 'static,
+{
+    let foreground = lane == read_pool::Lane::Front;
     let readers = state.1.clone();
     let writer = state.0.clone();
     let requested = std::time::Instant::now();
     tauri::async_runtime::spawn_blocking(move || {
         let started = std::time::Instant::now();
-        if let Some(lease) = readers.take(foreground)? {
+        if let Some(lease) = readers.take_in(lane)? {
             let acquired = std::time::Instant::now();
             let result = lease.get().read_snapshot(&work);
             let finished = std::time::Instant::now();
             drop(lease);
-            note_slow(if foreground { "front read" } else { "background read" }, &command_of::<F>(), acquired.duration_since(requested), finished.duration_since(acquired));
+            let what = match lane {
+                read_pool::Lane::Front => "front read",
+                read_pool::Lane::Background => "background read",
+                read_pool::Lane::Scan => "library scan",
+            };
+            note_slow(what, &command_of::<F>(), acquired.duration_since(requested), finished.duration_since(acquired));
             if foreground && finished.duration_since(requested) >= Duration::from_millis(100) {
                 eprintln!(
                     "TBV foreground read: dispatch={:?}, wait={:?}, query={:?}",
@@ -1903,7 +1927,9 @@ async fn book_details(
     state: State<'_, AppLibrary>,
     book_id: String,
 ) -> CommandResult<tbv_core::details::BookDetails> {
-    with_reader(state, move |library| library.book_details(&book_id)).await
+    // Asked for by the person (View info, a book's page): never behind a
+    // background read (embre's log, 11 December).
+    with_page_reader(state, true, move |library| library.book_details(&book_id)).await
 }
 
 #[tauri::command]
@@ -2442,13 +2468,13 @@ async fn series_review(state: State<'_, AppLibrary>, name: String) -> CommandRes
 /// New in your series: several series at once, each reading only its own books.
 #[tauri::command]
 async fn series_news_review(state: State<'_, AppLibrary>, names: Vec<String>) -> CommandResult<Vec<Option<tbv_core::series::SeriesReview>>> {
-    with_reader(state, move |library| Ok(library.series_news_review(&names))).await
+    with_scan_reader(state, move |library| Ok(library.series_news_review(&names))).await
 }
 
 /// Every series' books in the library that may belong to it, to approve in one place.
 #[tauri::command]
 async fn series_suggestions(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::series::SeriesSuggestion>> {
-    with_reader(state, |library| library.series_suggestions()).await
+    with_scan_reader(state, |library| library.series_suggestions()).await
 }
 
 #[tauri::command]

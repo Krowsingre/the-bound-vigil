@@ -81,7 +81,9 @@ test("the Reader chord returns to the original with the same chord and leaves th
   expect(backup).toHaveBeenCalledTimes(1);
   expect(switcher).toHaveBeenCalledTimes(2);
   expect(onClose).not.toHaveBeenCalled();
-});
+  // The switch alone may wait up to 5 s under a loaded run, so the whole test
+  // needs more than vitest's default 5 s (it timed out on CI for PRs 298 and 299).
+}, 20_000);
 
 test("a slow or failed save hides even the outgoing title, without covering the other pane", async () => {
   const { books: [original, safe] } = await api.getLibrary({ kind: "books", shelf: "all", sort: "title", search: null, formats: ["epub"], location: null, page: 0, pageSize: 5 });
