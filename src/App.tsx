@@ -91,6 +91,9 @@ function readCollapsed(): boolean {
   }
 }
 
+/** The least time between looks for series matches set off by syncs. */
+const SYNC_LOOK_GAP = 5 * 60_000;
+
 export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onSplit, workspaceSplit = false, compactReader = false, onCloseSplit }: {
   initialRoute?: Route;
   requestedRoute?: Route;
@@ -763,10 +766,17 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     if (workspaceFrame) return;
     let timer = 0;
-    const look = () => void settleSeriesNews().then(() => lookForSeriesMatches());
+    let last = 0;
+    const look = () => {
+      last = Date.now();
+      void settleSeriesNews().then(() => lookForSeriesMatches());
+    };
+    // Syncs bring changes every few minutes; a look after each one kept TBV
+    // looking through the library back to back (embre's log, 11 December),
+    // so after a sync it looks at most once every five minutes.
     const soon = () => {
       window.clearTimeout(timer);
-      timer = window.setTimeout(look, 15_000);
+      timer = window.setTimeout(look, Math.max(15_000, last + SYNC_LOOK_GAP - Date.now()));
     };
     const first = window.setTimeout(look, 20_000);
     const off = api.onSync({ libraryChanged: soon });

@@ -1162,7 +1162,12 @@ impl Library {
         // Which series each book is in, and whose books they are.
         let mut by_series: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
         let mut by_surname: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
-        let mut nameless: Vec<usize> = Vec::new();
+        // Books by whole title: a listed book with no author, or a book with
+        // no author, only ever counts when the whole title is the same, so
+        // those are found by title instead of comparing every book in the
+        // library with the list (embre, 11 December: the scan took minutes
+        // on 11,200 books and held up View info and the Archive).
+        let mut by_title: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
         for (i, book) in books.iter().enumerate() {
             let mut ids: HashSet<String> = book.series_places.iter().map(|p| series_id(&p.name)).collect();
             if book.series_places.is_empty() {
@@ -1173,11 +1178,11 @@ impl Library {
             for id in ids {
                 by_series.entry(id).or_default().push(i);
             }
-            let names = surnames(&book.authors);
-            if names.is_empty() {
-                nameless.push(i);
+            let key = whole_title_key(&book.title);
+            if !key.is_empty() {
+                by_title.entry(key).or_default().push(i);
             }
-            for name in names {
+            for name in surnames(&book.authors) {
                 by_surname.entry(name).or_default().push(i);
             }
         }
@@ -1190,19 +1195,16 @@ impl Library {
                 .map(|at| at.iter().map(|&i| &books[i]).filter(|b| place_in(b, &id).is_some()).collect())
                 .unwrap_or_default();
             let inside_ids: HashSet<&str> = inside.iter().map(|b| b.id.as_str()).collect();
-            // A list with a book of no known author could be anyone's: all books.
-            let anyone = saved.as_ref().is_some_and(|s| s.books.iter().any(|e| surnames(&e.authors).is_empty()));
-            let mut at: Vec<usize> = if anyone {
-                (0..books.len()).collect()
-            } else {
-                let mut at: Vec<usize> = nameless.clone();
-                for entry in saved.iter().flat_map(|s| s.books.iter()) {
-                    for surname in surnames(&entry.authors) {
-                        at.extend(by_surname.get(&surname).into_iter().flatten().copied());
-                    }
+            // The books that could fit: by one of the list's authors, or with
+            // a listed book's whole title (all a book or entry without an
+            // author can match on).
+            let mut at: Vec<usize> = Vec::new();
+            for entry in saved.iter().flat_map(|s| s.books.iter()) {
+                for surname in surnames(&entry.authors) {
+                    at.extend(by_surname.get(&surname).into_iter().flatten().copied());
                 }
-                at
-            };
+                at.extend(by_title.get(&whole_title_key(&entry.title)).into_iter().flatten().copied());
+            }
             // The library's own order, as a full read gives it.
             at.sort_unstable();
             at.dedup();
