@@ -43,7 +43,7 @@ import { writesAcross } from "./translation";
 
 /** No highlights drawn: while a translation is shown, they'd mark the wrong words. */
 const NO_ANNOTATIONS: Annotation[] = [];
-import { keyHint, useShortcuts } from "../lib/shortcuts";
+import { isComputer, keyHint, useShortcuts } from "../lib/shortcuts";
 
 export interface ReaderShellProps {
   sync: SyncStatus | null;
@@ -248,6 +248,8 @@ export function Reader({
   keysRef.current = keys;
   // Phones (and a narrow pane): the bars lie over the page and slide away while reading.
   const overlay = narrow;
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
   // Focus is the default on a computer as well as on a phone.
   const [focus, setFocus] = useState(overlay || !isMobile);
   /** Moves made by the reader's own controls (seeking, jumping) don't hide the bars. */
@@ -449,8 +451,13 @@ export function Reader({
       },
       // One tap or click goes in or out of focus (on a phone, hides or shows
       // the bars), waiting a moment in case it's three.
+      // On a computer the click that brings TBV back from another app landed
+      // here too, so a click on the page no longer does it there; F, Esc and
+      // the focus button do (embre, 12 December). A narrow pane, whose bars
+      // slide away, keeps it.
       onTap: () => {
         clearTimeout(tapTimer.current);
+        if (isComputer() && !overlayRef.current) return;
         tapTimer.current = setTimeout(() => {
           if (now.current.busy) return;
           setFocus((f) => !f);
@@ -1053,7 +1060,7 @@ export function Reader({
       return;
     }
     if (noteEdit || expandedContent || e.defaultPrevented) return;
-    const backKey = navigationDirection(e, false) === "back";
+    const backKey = navigationDirection(e) === "back";
     if (isTyping(e.target) && e.key !== "Escape" && !backKey) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();

@@ -95,7 +95,10 @@ export function SeriesNewsView({
   onChanged,
   tab: askedTab,
   focus,
+  search = "",
 }: {
+  /** The top bar's search, which searches only this page while it's open (embre, 12 December). */
+  search?: string;
   onBack: () => void;
   onOpenSeries: (name: string) => void;
   onChanged?: () => void;
@@ -143,7 +146,14 @@ export function SeriesNewsView({
   const [existing, setExisting] = useState<{ book: SeriesNews; action: ExistingBookAction } | null>(null);
   const seeExisting = (book: SeriesNews, action: ExistingBookAction) => setExisting({ book, action });
   const [chosen, setChosen] = useState<Set<string> | null>(null);
-  const list = showIgnored ? ignored : shown;
+  // Words typed in the top bar: each must be in the series, the title or an author.
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (book: SeriesNews) => {
+    if (!words.length) return true;
+    const text = `${book.series} ${book.title} ${book.authors.join(" ")}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
+  const list = (showIgnored ? ignored : shown).filter(matches);
   // Series A to Z here; Sanctum's row keeps the newest finds first.
   const sortedGroups = groupNews(list).sort((a, b) =>
     narrow || newsView.sort === "series"
@@ -280,7 +290,7 @@ export function SeriesNewsView({
       )}
 
       {tab === "approve" ? (
-        <SeriesMatchesAll onOpenSeries={onOpenSeries} onChanged={onChanged} focus={focus} />
+        <SeriesMatchesAll onOpenSeries={onOpenSeries} onChanged={onChanged} focus={focus} search={search} />
       ) : (
       <>
       <div className="collection-view-tools">
@@ -349,7 +359,7 @@ export function SeriesNewsView({
 
       {list.length === 0 ? (
         <div className="library-empty">
-          <h2>{showIgnored ? "No ignored books" : "Nothing missing from your library"}</h2>
+          <h2>{words.length ? `Nothing matches “${search.trim()}”` : showIgnored ? "No ignored books" : "Nothing missing from your library"}</h2>
           <p className="muted">
             {showIgnored ? "Books you ignore show here." : "When the series check finds a book in one of your series that you don't have, it shows here."}
           </p>

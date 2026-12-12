@@ -26,6 +26,7 @@ import { Badge } from "./badges";
 import { CollectionPanel } from "./CollectionPanel";
 import { CollectionView } from "./CollectionView";
 import { openInDiscover } from "../browse/discoverQueue";
+import { collectionDownloadEntries } from "./CollectionDownloads";
 import { SERIES_NEWS_INFO, SeriesNewsView } from "./SeriesNewsView";
 import { WATCH_NEWS_INFO, WatchNewsView } from "./WatchNewsView";
 import { useWatch } from "../library/watchList";
@@ -354,6 +355,7 @@ export function Collections({
         : { label: "Pin to the top", onSelect: () => void togglePin(c) },
       ...(api.sendToFriend && c.kind !== "shelf" ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => share(c) }] : []),
       ...sanctumEntry({ kind: "collection", id: c.id }),
+      ...collectionDownloadEntries({ kind: "collection", id: c.id }, c.name),
       ...(api.mergeCollections && handMade(c) && mergeable.some((o) => o.id !== c.id)
         ? [{ label: "Merge into…", onSelect: () => (setMerging(c), setMergeInto(null)) }]
         : []),
@@ -575,6 +577,7 @@ export function Collections({
     return (
       <SeriesNewsView
         key={open.focus ? `${open.focus.series}|${open.focus.bookId}` : open.tab ?? ""}
+        search={insideSearch}
         tab={open.tab}
         focus={open.focus}
         onBack={() => onOpen(null)}
@@ -589,6 +592,7 @@ export function Collections({
   if (open?.kind === "watch_news")
     return (
       <WatchNewsView
+        search={insideSearch}
         onBack={() => onOpen(null)}
         onOpenLink={
           onDiscover
@@ -773,7 +777,7 @@ export function Collections({
           cards.push(
             <ListCard key={x.kind} cref={ref} name={info.name} meta={bookCount(x.count)} description={info.description} covers={x.covers ?? []} count={x.count}
               layout={prefs.layout} selected={isSel(ref)} reorder={reorderSmart(x.kind)}
-              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref)]}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionDownloadEntries(ref, info.name)]}
               onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
           );
         }
@@ -784,7 +788,7 @@ export function Collections({
           cards.push(
             <ListCard key={`device:${d.id}`} cref={ref} name={info.name} meta={bookCount(d.count)} covers={d.covers ?? []} count={d.count}
               layout={prefs.layout} selected={isSel(ref)}
-              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref)]}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionDownloadEntries(ref, info.name)]}
               onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
           );
         }
@@ -1026,7 +1030,7 @@ export function Collections({
                       smart={s}
                       selected={isSel(ref)}
                       reorder={reorderSmart(s.kind)}
-                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref)]}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionDownloadEntries(ref, SMART_INFO[s.kind].name)]}
                       // With the side panel, one click shows a smart compendium there and a
                       // double-click opens it; your own collections open on one click (embre, 21 November).
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
@@ -1042,7 +1046,7 @@ export function Collections({
                       key={`device:${d.id}`}
                       smart={d}
                       info={deviceInfo(ref)}
-                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref)]}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionDownloadEntries(ref, deviceInfo(ref).name)]}
                       selected={isSel(ref)}
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
                       onOpen={() => onOpen(ref)}

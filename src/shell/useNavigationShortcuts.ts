@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { APP_HISTORY_NAVIGATION, navigationDirection } from "./navigationKeys";
+import { APP_HISTORY_NAVIGATION, navigationDirection, pageDirection } from "./navigationKeys";
 
 /** App controls and native browser pages have separate keyboard event paths. */
 export function useNavigationShortcuts({ back, forward, reading, discover, webpage }: {
@@ -12,13 +12,13 @@ export function useNavigationShortcuts({ back, forward, reading, discover, webpa
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (reading || event.defaultPrevented) return;
-      // Alt+arrow moves through app screens; in Nexus it moves through webpages and Shift is added for app screens.
-      const direction = navigationDirection(event, discover);
+      // Ctrl+Alt+arrow moves through app screens; in Nexus, Alt+arrow moves through webpages.
+      const direction = navigationDirection(event);
       if (direction) {
         event.preventDefault();
         (direction === "back" ? back : forward)();
       } else if (discover) {
-        const page = navigationDirection(event, false);
+        const page = pageDirection(event);
         if (page) {
           event.preventDefault();
           webpage(page);

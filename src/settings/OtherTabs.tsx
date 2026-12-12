@@ -1204,8 +1204,8 @@ export function AccessibilityTab({ onShortcuts }: { onShortcuts?: () => void } =
 }
 
 const EVERYWHERE: [string, string][] = [
-  ["Alt + ← / →", "Back / Forward through app screens"],
-  ["Alt + ← / → in Nexus", "Back / Forward through webpages (add Shift for app screens)"],
+  ["Ctrl + Alt + ← / →", "Back / Forward through app screens"],
+  ["Alt + ← / → in Nexus", "Back / Forward through webpages"],
   ["Ctrl + 1 to 7", "Go to Sanctum, Archive, Resonance, Compendium, Scribe, Discover or Attunement"],
   ["Ctrl + F  or  Ctrl + K", "Search"],
   ["Ctrl + O", "Import books"],
@@ -1214,7 +1214,7 @@ const EVERYWHERE: [string, string][] = [
 ];
 
 const READER: [string, string][] = [
-  ["Alt + ←", "Return from a book jump, or leave the book"],
+  ["Ctrl + Alt + ←", "Return from a book jump, or leave the book"],
   ["→  or  Page Down  or  Space", "Next page"],
   ["←  or  Page Up  or  Shift + Space", "Previous page"],
   ["Ctrl + F", "Search in the book"],
@@ -1616,7 +1616,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.250.21");
+  const [version, setVersion] = useState("0.251.0");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

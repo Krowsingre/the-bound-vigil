@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useState } from "react";
-import { navigationDirection, requestAppHistory } from "./navigationKeys";
+import { navigationDirection, pageDirection, requestAppHistory } from "./navigationKeys";
 import { useNavigationHistory } from "./useNavigationHistory";
 import { useNavigationShortcuts } from "./useNavigationShortcuts";
 
@@ -52,29 +52,30 @@ test("non-navigation rerenders preserve Forward and each session retains at most
   expect(result.current.place.route).toBe("screen-4");
 });
 
-const key = (key: string, shiftKey = true, extra = {}) => new KeyboardEvent("keydown", {
-  key, altKey: true, shiftKey, bubbles: true, cancelable: true, ...extra,
-});
-test("Alt+arrow is app history outside Nexus and Shift is needed inside it; extra modifiers are rejected", () => {
-  expect(navigationDirection(key("ArrowLeft", false), false)).toBe("back");
-  expect(navigationDirection(key("ArrowRight", false), false)).toBe("forward");
-  expect(navigationDirection(key("ArrowLeft"), false)).toBeNull();
-  expect(navigationDirection(key("ArrowLeft"), true)).toBe("back");
-  expect(navigationDirection(key("ArrowRight"), true)).toBe("forward");
-  expect(navigationDirection(key("ArrowLeft", false), true)).toBeNull();
-  expect(navigationDirection(key("ArrowLeft", true, { ctrlKey: true }), true)).toBeNull();
-  expect(navigationDirection(key("ArrowRight", true, { metaKey: true }), true)).toBeNull();
+// app(): Ctrl+Alt+arrow, TBV's screens everywhere. page(): Alt+arrow, Nexus's webpages (embre, 12 December).
+const app = (key: string, extra = {}) => new KeyboardEvent("keydown", { key, ctrlKey: true, altKey: true, bubbles: true, cancelable: true, ...extra });
+const page = (key: string, extra = {}) => new KeyboardEvent("keydown", { key, altKey: true, bubbles: true, cancelable: true, ...extra });
+test("Ctrl+Alt+arrow is app history and Alt+arrow is webpage history; extra modifiers are rejected", () => {
+  expect(navigationDirection(app("ArrowLeft"))).toBe("back");
+  expect(navigationDirection(app("ArrowRight"))).toBe("forward");
+  expect(navigationDirection(page("ArrowLeft"))).toBeNull();
+  expect(navigationDirection(app("ArrowLeft", { shiftKey: true }))).toBeNull();
+  expect(navigationDirection(app("ArrowRight", { metaKey: true }))).toBeNull();
+  expect(pageDirection(page("ArrowLeft"))).toBe("back");
+  expect(pageDirection(page("ArrowRight"))).toBe("forward");
+  expect(pageDirection(app("ArrowLeft"))).toBeNull();
+  expect(pageDirection(page("ArrowLeft", { shiftKey: true }))).toBeNull();
 });
 
 test("app and webpage keys stay separate even when an address input has focus", () => {
   const back = vi.fn(), forward = vi.fn(), webpage = vi.fn();
   renderHook(() => useNavigationShortcuts({ back, forward, webpage, reading: false, discover: true }));
   const input = document.createElement("input"); document.body.append(input); input.focus();
-  input.dispatchEvent(key("ArrowLeft", false));
-  input.dispatchEvent(key("ArrowRight", false));
+  input.dispatchEvent(page("ArrowLeft"));
+  input.dispatchEvent(page("ArrowRight"));
   expect(webpage.mock.calls).toEqual([["back"], ["forward"]]);
   expect(back).not.toHaveBeenCalled();
-  input.dispatchEvent(key("ArrowLeft")); input.dispatchEvent(key("ArrowRight"));
+  input.dispatchEvent(app("ArrowLeft")); input.dispatchEvent(app("ArrowRight"));
   expect(back).toHaveBeenCalledTimes(1); expect(forward).toHaveBeenCalledTimes(1);
   input.remove();
 });
@@ -88,25 +89,25 @@ test("native browser events navigate the app once and the listener is removed on
   expect(back).toHaveBeenCalledTimes(1); expect(forward).toHaveBeenCalledTimes(1);
   expect(webpage).not.toHaveBeenCalled(); // page events belong to Browser, not the app history.
   rerender({ reading: true, discover: true });
-  window.dispatchEvent(key("ArrowLeft")); requestAppHistory("back");
+  window.dispatchEvent(app("ArrowLeft")); requestAppHistory("back");
   expect(back).toHaveBeenCalledTimes(1);
   rerender({ reading: false, discover: false }); requestAppHistory("forward");
   expect(forward).toHaveBeenCalledTimes(1); expect(webpage).not.toHaveBeenCalled();
   unmount(); requestAppHistory("back"); expect(back).toHaveBeenCalledTimes(1);
 });
 
-test("outside Nexus Alt+arrow moves through app screens and Alt+Shift does nothing", () => {
+test("outside Nexus Ctrl+Alt+arrow moves through app screens and Alt alone does nothing", () => {
   const back = vi.fn(), forward = vi.fn(), webpage = vi.fn();
   renderHook(() => useNavigationShortcuts({ back, forward, webpage, reading: false, discover: false }));
-  window.dispatchEvent(key("ArrowLeft", false)); window.dispatchEvent(key("ArrowRight", false));
-  window.dispatchEvent(key("ArrowLeft"));
+  window.dispatchEvent(app("ArrowLeft")); window.dispatchEvent(app("ArrowRight"));
+  window.dispatchEvent(page("ArrowLeft"));
   expect(back).toHaveBeenCalledTimes(1); expect(forward).toHaveBeenCalledTimes(1); expect(webpage).not.toHaveBeenCalled();
 });
 
 test("handled events are respected and the mouse Back button keeps working", () => {
   const back = vi.fn();
   renderHook(() => useNavigationShortcuts({ back, forward: vi.fn(), webpage: vi.fn(), reading: false, discover: false }));
-  const event = key("ArrowLeft", false); event.preventDefault(); window.dispatchEvent(event);
+  const event = app("ArrowLeft"); event.preventDefault(); window.dispatchEvent(event);
   expect(back).not.toHaveBeenCalled();
   window.dispatchEvent(new MouseEvent("mouseup", { button: 3, cancelable: true }));
   expect(back).toHaveBeenCalledTimes(1);

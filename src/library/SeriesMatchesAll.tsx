@@ -60,7 +60,10 @@ export function SeriesMatchesAll({
   onChanged,
   actions,
   focus,
+  search = "",
 }: {
+  /** The top bar's search: only series, books or authors with every word typed. */
+  search?: string;
   onOpenSeries: (name: string) => void;
   onChanged?: () => void;
   actions?: BookActions;
@@ -68,7 +71,15 @@ export function SeriesMatchesAll({
   focus?: { series: string; bookId: string };
 }) {
   // Series A to Z, without a leading "The" (embre, 10 December).
-  const all = [...useSeriesMatches()].sort((a, b) => bySeriesName(a.series, b.series));
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all = [...useSeriesMatches()]
+    .map((s) => {
+      if (!words.length) return s;
+      const fits = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+      return fits(s.series) ? s : { ...s, matches: s.matches.filter((m) => fits(`${s.series} ${m.book.title} ${m.book.authors.join(" ")}`)) };
+    })
+    .filter((s) => s.matches.length)
+    .sort((a, b) => bySeriesName(a.series, b.series));
   // Approving changes books' series, so the Compendium's series and counts load again.
   const { bulk, setBulk, approve, deny, toast } = useMatchActions(onChanged);
   const [looking, setLooking] = useState(false);
@@ -88,13 +99,15 @@ export function SeriesMatchesAll({
     void (async () => {
       const done = new Set<string>();
       let left = 0;
+      // Only the books shown: with a search on, the ones it leaves out stay as they are.
+      const shownPairs = new Set(all.flatMap((s) => s.matches.map((m) => `${s.series}|${m.book.id}`)));
       try {
         const names = seriesMatches().map((s) => s.series);
         for (const name of names) {
           const s = seriesMatches().find((x) => x.series === name);
           if (!s) continue;
-          const these = s.matches.filter((m) => !done.has(m.book.id) && !m.replace?.length && !(m.omnibus && m.position === null));
-          left += s.matches.length - these.length;
+          const these = s.matches.filter((m) => shownPairs.has(`${name}|${m.book.id}`) && !done.has(m.book.id) && !m.replace?.length && !(m.omnibus && m.position === null));
+          left += s.matches.filter((m) => shownPairs.has(`${name}|${m.book.id}`)).length - these.length;
           these.forEach((m) => done.add(m.book.id));
           if (these.length) await approveQuietly(name, these);
         }

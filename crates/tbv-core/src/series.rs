@@ -1118,7 +1118,13 @@ impl Library {
     /// The series as TBV sees it now: what's missing, and what in the
     /// library probably belongs to it.
     pub fn series_review(&self, name: &str) -> Result<SeriesReview> {
-        self.review(name, false)
+        // The same quick look as the whole-library scan: books by the list's
+        // authors or with a listed title, not every book compared with every
+        // listed one (embre's log, 12 December: a series page took 20 s).
+        match self.reviews_of(&[name.to_string()])?.pop() {
+            Some(review) => Ok(review),
+            None => self.review(name, false),
+        }
     }
 
     /// For Missing from your library: each series' listed books still
