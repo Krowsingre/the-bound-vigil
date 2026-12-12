@@ -71,6 +71,8 @@ pub(crate) struct Known {
     pub(crate) title: String,
     pub(crate) short_title: String,
     pub(crate) surnames: Vec<String>,
+    /// The title as shown, for comparing the numbers in it.
+    pub(crate) shown_title: String,
 }
 
 /// Lowercase letters and digits only, so punctuation and spacing never
@@ -159,13 +161,25 @@ impl Library {
         let mut report = GoodreadsImport { rows: rows.len() as u32, ..Default::default() };
         let mut shelves: HashMap<String, Vec<BookId>> = HashMap::new();
         for row in &rows {
+            let names = std::iter::once(row.author.as_str()).chain(row.additional_authors.split(','));
+            let wanted: Vec<String> = names.filter_map(surname).collect();
+            let by_author = |i: &usize| known[*i].surnames.iter().any(|s| wanted.contains(s));
+            // Book 2 is never book 1: the numbers in the titles, and the
+            // "#2" Goodreads adds, must agree (embre, 12 December).
+            let same_number = |i: &usize| !crate::manage::numbered_apart(&row.title, &known[*i].shown_title);
+            let fits = |i: &usize| by_author(i) && same_number(i);
             let found = [&row.isbn13, &row.isbn]
                 .iter()
                 .find_map(|raw| export_isbn(raw).and_then(|isbn| by_isbn.get(isbn.as_str()).copied()))
+                // A wrong ISBN fetched online mustn't pair a different book:
+                // the title or the author has to agree too.
+                .filter(|i| by_author(i) || known[*i].short_title == short_title_key(&row.title))
                 .or_else(|| {
-                    let names = std::iter::once(row.author.as_str()).chain(row.additional_authors.split(','));
-                    let wanted: Vec<String> = names.filter_map(surname).collect();
-                    let by_author = |i: &usize| wanted.is_empty() || known[*i].surnames.iter().any(|s| wanted.contains(s));
+                    // A title alone isn't enough: many books share one.
+                    if wanted.is_empty() {
+                        return None;
+                    }
+                    let by_author = fits;
                     let exact = by_title.get(title_key(&row.title).as_str()).and_then(|c| c.iter().copied().find(by_author));
                     exact.or_else(|| {
                         let short = short_title_key(&row.title);
@@ -199,11 +213,18 @@ impl Library {
             let changed = match row.exclusive_shelf.trim() {
                 // A book being read again here keeps its in-progress status.
                 "read" => {
-                    self.conn.execute(
-                        "UPDATE books SET status = 'read', finished_at = COALESCE(finished_at, ?2)
-                         WHERE id = ?1 AND (status = 'unread' OR (status = 'read' AND finished_at IS NULL AND ?2 IS NOT NULL))",
-                        params![id, finished],
-                    )? > 0
+                    let row_name = if row.author.trim().is_empty() {
+                        row.title.trim().to_string()
+                    } else {
+                        format!("{} by {}", row.title.trim(), row.author.trim())
+                    };
+                    self.marking(crate::marks::source::GOODREADS, &row_name, || {
+                        Ok(self.conn.execute(
+                            "UPDATE books SET status = 'read', finished_at = COALESCE(finished_at, ?2)
+                             WHERE id = ?1 AND (status = 'unread' OR (status = 'read' AND finished_at IS NULL AND ?2 IS NOT NULL))",
+                            params![id, finished],
+                        )?)
+                    })? > 0
                 }
                 "currently-reading" => {
                     self.conn.execute("UPDATE books SET status = 'in_progress' WHERE id = ?1 AND status = 'unread'", params![id])? > 0
@@ -308,6 +329,7 @@ impl Library {
                 title: title_key(&r.get::<_, String>(2)?),
                 short_title: short_title_key(&r.get::<_, String>(2)?),
                 surnames: authors.iter().filter_map(|a| surname(a)).collect(),
+                shown_title: r.get(2)?,
             })
         })?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -468,6 +490,33 @@ mod tests {
             ImportResult::Imported { book_id, .. } => book_id.clone(),
             other => panic!("unexpected {other:?}"),
         }
+    }
+
+    #[test]
+    fn goodreads_never_marks_a_different_book_finished() {
+        let (dir, mut library) = open_temp_library();
+        let second = add(&mut library, dir.path(), "Dark Places 2", "Gillian Flynn");
+        let caroline = add(&mut library, dir.path(), "Caroline", "Sarah Miller");
+        let mine = add(&mut library, dir.path(), "Banned Deck", "Ann Writer");
+        let export = dir.path().join("goodreads_library_export.csv");
+        fs::write(
+            &export,
+            format!(
+                "{HEADER}\n\
+                 1,\"Dark Places (Dark Places, #1)\",Gillian Flynn,\"Flynn, Gillian\",,=\"\",=\"\",0,4.0,X,Paperback,300,2009,2009,,2022/01/02,,,read,,,,1,0\n\
+                 2,Caroline,,,,=\"\",=\"\",0,4.0,X,Paperback,300,2017,2017,,2022/01/02,,,read,,,,1,0\n\
+                 3,Banned Deck,Ann Writer,\"Writer, Ann\",,=\"\",=\"\",0,4.0,X,Paperback,300,2020,2020,,2022/01/02,,,read,,,,1,0\n"
+            ),
+        )
+        .unwrap();
+        let report = library.import_goodreads(&export).unwrap();
+        assert_eq!(report.matched, 1);
+        // Book 1 on Goodreads isn't book 2 here; a row with no author matches nothing.
+        assert_eq!(library.book(&second).unwrap().unwrap().status, ReadStatus::Unread);
+        assert_eq!(library.book(&caroline).unwrap().unwrap().status, ReadStatus::Unread);
+        assert_eq!(library.book(&mine).unwrap().unwrap().status, ReadStatus::Read);
+        let mark = library.status_mark(&mine).unwrap().unwrap();
+        assert_eq!((mark.source.as_str(), mark.detail.as_str()), ("goodreads", "Banned Deck by Ann Writer"));
     }
 
     #[test]

@@ -3158,6 +3158,8 @@ pub fn run() {
             writing::save_custom_theme,
             writing::remove_custom_theme,
             writing::reading_history,
+            writing::undated_finished,
+            writing::unmark_undated_finished,
             writing::forget_reading,
             writing::rate_in_history,
             writing::mark_suggestion,

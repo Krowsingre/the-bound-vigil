@@ -285,6 +285,10 @@ impl Library {
 
     /// Sets read status explicitly. Status is never inferred from a percentage.
     pub fn set_status(&self, book_id: &str, status: ReadStatus) -> Result<()> {
+        self.marking(crate::marks::source::YOU, "", || self.set_status_here(book_id, status))
+    }
+
+    fn set_status_here(&self, book_id: &str, status: ReadStatus) -> Result<()> {
         let now = now_utc();
         match status {
             ReadStatus::Unread => self.conn.execute(
@@ -311,9 +315,13 @@ impl Library {
         // An omnibus finished or dropped marks the books it holds the same (embre, 3 December).
         // Dropping leaves a book already finished as it is.
         if matches!(status, ReadStatus::Read | ReadStatus::Dropped) {
-            for held in self.books_held_by(book_id)? {
-                if held.status != status && !(status == ReadStatus::Dropped && held.status == ReadStatus::Read) {
-                    self.set_status(&held.id, status)?;
+            let held = self.books_held_by(book_id)?;
+            if !held.is_empty() {
+                let omnibus = self.book(book_id)?.map(|b| b.title).unwrap_or_default();
+                for held in held {
+                    if held.status != status && !(status == ReadStatus::Dropped && held.status == ReadStatus::Read) {
+                        self.marking(crate::marks::source::OMNIBUS, &omnibus, || self.set_status_here(&held.id, status))?;
+                    }
                 }
             }
         }

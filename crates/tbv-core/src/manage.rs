@@ -821,6 +821,11 @@ impl Library {
     /// marked in another format keep their page, fraction and words, and say
     /// which format they came from.
     pub fn merge_reading_into(&self, keep: &str, from: &str) -> Result<()> {
+        let from_title = self.book(from)?.map(|b| b.title).unwrap_or_default();
+        self.marking(crate::marks::source::MERGE, &from_title, || self.merge_reading_here(keep, from))
+    }
+
+    fn merge_reading_here(&self, keep: &str, from: &str) -> Result<()> {
         if keep == from || !self.book_exists(keep)? || !self.book_exists(from)? {
             return Ok(());
         }

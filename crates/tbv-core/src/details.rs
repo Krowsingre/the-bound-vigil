@@ -136,6 +136,8 @@ pub struct BookDetails {
     pub collections: Vec<NamedRef>,
     /// Highlights, notes and bookmarks in it.
     pub annotations: u32,
+    /// What marked it Finished, when it's Finished and TBV knows.
+    pub finished_by: Option<crate::marks::StatusMark>,
 }
 
 /// Sets a detail to `value`, or with `None` takes your edit away so the
@@ -277,7 +279,8 @@ impl Library {
             params![book_id],
             |r| r.get(0),
         )?;
-        Ok(BookDetails { book, fields, file_size: file_size.max(0) as u64, file_path, collections, annotations })
+        let finished_by = self.status_mark(book_id)?;
+        Ok(BookDetails { book, fields, file_size: file_size.max(0) as u64, file_path, collections, annotations, finished_by })
     }
 
     /// Applies the same changes to each of these books. Nothing is changed if any value is unsuitable.

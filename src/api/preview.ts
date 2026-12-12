@@ -38,6 +38,7 @@ import type {
   ProviderView,
   Annotation,
   BookPreview,
+  StatusMark,
   Ereader,
   HardcoverStatus,
   KoboLockedBook,
@@ -491,6 +492,14 @@ const translationKey = (bookId: string, engine: string, lang: string, section: n
 const ignoredNow = (kind: ItemKind) => alikeIgnored.filter((g) => g.kind === kind && (!g.until || g.until > new Date().toISOString()));
 const library = () => (empty ? [] : books.filter((b) => !hiddenIds.has(b.id)));
 const collections = previewCollections(library, empty);
+/** What marked a sample book Finished: you when it has a date, otherwise a Goodreads import. */
+function previewMark(b: BookPreview): StatusMark | null {
+  if (b.status !== "read") return null;
+  return b.finishedAt
+    ? { source: "you", detail: "", at: b.finishedAt }
+    : { source: "goodreads", detail: `${b.title}${b.authors[0] ? ` by ${b.authors[0]}` : ""}`, at: "2026-12-10T12:00:00.000Z" };
+}
+
 let annotations: Annotation[] = empty ? [] : sampleAnnotations(books);
 const notes = previewNotes(library, { get: () => annotations, set: (list) => (annotations = list) }, empty);
 
@@ -1260,7 +1269,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.0", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.1", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1682,7 +1691,22 @@ export function previewApi(): Api {
       filePath: find(bookId).availability === "local" ? `C:\\Users\\you\\AppData\\Roaming\\The Bound Vigil\\Books\\${find(bookId).title}.${find(bookId).format}` : null,
       collections: [],
       annotations: 0,
+      finishedBy: previewMark(find(bookId)),
     }),
+    undatedFinished: async () =>
+      library()
+        .filter((b) => b.status === "read" && !b.finishedAt)
+        .map((b) => ({ bookId: b.id, title: b.title, authors: b.authors, mark: previewMark(b) })),
+    unmarkUndatedFinished: async (bookIds) => {
+      let changed = 0;
+      for (const id of bookIds) {
+        const b = find(id);
+        if (b.status !== "read" || b.finishedAt) continue;
+        await update(id, { status: (b.totalProgression ?? 0) > 0 ? "in_progress" : "unread" });
+        changed++;
+      }
+      return changed;
+    },
     editDetails: async (bookIds, changes) => {
       const cleaned = changes.map((c) => ({ ...c, value: c.value === null ? null : cleanValue(c.field, c.value) }));
       for (const id of bookIds) {

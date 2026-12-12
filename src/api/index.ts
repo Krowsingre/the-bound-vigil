@@ -64,6 +64,7 @@ import type {
   CanvaStatus,
   CopyMatch,
   ReadingHistoryEntry,
+  UndatedFinished,
   WritingProject,
   WritingProjectView,
   TidyPlan,
@@ -993,6 +994,10 @@ export interface Api {
   readingHistory(): Promise<ReadingHistoryEntry[]>;
   /** Takes a book off Reading history for good. */
   forgetReading(bookId: string): Promise<void>;
+  /** Books marked Finished with no finished date (Attunement › Management). */
+  undatedFinished(): Promise<UndatedFinished[]>;
+  /** Takes the Finished mark off these books; returns how many changed. */
+  unmarkUndatedFinished(bookIds: string[]): Promise<number>;
   /** Rates a book from the reading history: the book itself while it's in the library, else its entry. */
   rateInHistory(bookId: string, stars: number | null): Promise<void>;
   /** Marks a book from Suggested reading read or dropped, and rates it, in Reading history. Neither takes it off. */
@@ -1890,6 +1895,8 @@ function appApi(): Api {
     duplicateWritingProject: async (id) => (await core).invoke<WritingProjectView>("duplicate_writing_project", { id }),
     readingHistory: async () => (await core).invoke<ReadingHistoryEntry[]>("reading_history"),
     forgetReading: async (bookId) => (await core).invoke("forget_reading", { bookId }),
+    undatedFinished: async () => (await core).invoke<UndatedFinished[]>("undated_finished"),
+    unmarkUndatedFinished: async (bookIds) => (await core).invoke<number>("unmark_undated_finished", { bookIds }),
     rateInHistory: async (bookId, stars) => (await core).invoke("rate_in_history", { bookId, stars }),
     markSuggestion: async (key, title, authors, status, stars) => (await core).invoke("mark_suggestion", { key, title, authors, status, stars }),
     pickKeyFile: async () => {

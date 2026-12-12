@@ -23,6 +23,7 @@ import { ActionTile, Columns, formatBytes, RadioList, Row, Section, SectionGroup
 import { HardcoverSection } from "./HardcoverSection";
 import { CanvaSection, canvaHere } from "./CanvaSection";
 import { ReadingHistorySection } from "./ReadingHistory";
+import { UndatedFinishedSection } from "./UndatedFinished";
 import { AtChoice, AtMore, AtRow, AtRows, AtSection, AtSlider, AtSwitch, useAttuneFrame, usePhone } from "./attune";
 import { useVoices } from "../reader/useReadAloud";
 import { groupVoices, pickVoice, primaryLang, RATE_RANGE } from "../reader/readAloud";
@@ -504,6 +505,7 @@ export function DeskLibraryTab() {
         <DuplicatesSection />
         <DeletedBooksSection />
       </SectionGroup>
+      <UndatedFinishedSection />
       <ReadingHistorySection />
     </Columns>
   );
@@ -578,6 +580,7 @@ export function LibraryTab({
         <TagsSection />
         <DuplicatesSection />
       </SectionGroup>
+      <UndatedFinishedSection />
       <ReadingHistorySection />
     </Columns>
   );
@@ -1616,7 +1619,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.0");
+  const [version, setVersion] = useState("0.251.1");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
