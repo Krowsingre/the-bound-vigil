@@ -94,6 +94,10 @@ function readCollapsed(): boolean {
 /** The least time between looks for series matches set off by syncs. */
 const SYNC_LOOK_GAP = 5 * 60_000;
 
+/** How long imports must stay quiet before the library refreshes and every
+ *  series is checked again (one file at a time would otherwise redo it each time). */
+const IMPORT_QUIET_MS = 30_000;
+
 export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onSplit, workspaceSplit = false, compactReader = false, onCloseSplit }: {
   initialRoute?: Route;
   requestedRoute?: Route;
@@ -517,6 +521,20 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     const settleBook = (bookId: string) => {
       if (!settled.has(bookId)) settled.set(bookId, settleImportedSeriesNews(bookId));
     };
+    // Per-book matches finished since the last quiet run.
+    const waiting = new Set<Promise<boolean>>();
+    let quietTimer: ReturnType<typeof setTimeout> | undefined;
+    const afterQuiet = () => {
+      quietTimer = undefined;
+      const batch = [...waiting];
+      waiting.clear();
+      refresh();
+      // After the per-book matches had a chance to keep discovered art, every
+      // series on Missing from your library is looked at again: a book added
+      // under other details, or in a batch too big for the per-book look,
+      // comes off too (embre, 10 December: the list didn't follow new books).
+      void Promise.all(batch).then(() => settleSeriesNews()).then(() => lookForSeriesMatches());
+    };
     const seen = (view: ImportsView) => {
       setImports(view);
       // Replay the small finished window if a commit raced event subscription.
@@ -526,14 +544,20 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       }
       if (view.pdfCovers > 0) void drawCovers();
       const { running } = importCounts(view);
+      if (running) {
+        // More books arrived: the once-quiet work waits for them too.
+        if (quietTimer) clearTimeout(quietTimer);
+        quietTimer = undefined;
+      }
       if (wasRunning.current && !running) {
         toast(importSummary(view));
-        refresh();
-        // After the per-book matches had a chance to keep discovered art, every
-        // series on Missing from your library is looked at again: a book added
-        // under other details, or in a batch too big for the per-book look,
-        // comes off too (embre, 10 December: the list didn't follow new books).
-        void Promise.all(settled.values()).then(() => settleSeriesNews()).then(() => lookForSeriesMatches());
+        for (const p of settled.values()) waiting.add(p);
+        // Downloads trickle in one file at a time, and each one ends a "batch".
+        // Refreshing and re-checking every series after each of them ran the
+        // whole-library work 3-5 times a minute (embre's log, 13 December), so
+        // it waits until imports have been quiet for a while, then runs once.
+        if (quietTimer) clearTimeout(quietTimer);
+        quietTimer = setTimeout(afterQuiet, IMPORT_QUIET_MS);
       }
       wasRunning.current = running;
     };
@@ -543,6 +567,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => {
       offProgress();
       offImported?.();
+      if (quietTimer) {
+        clearTimeout(quietTimer);
+        afterQuiet();
+      }
     };
   }, [toast, refresh]);
 
