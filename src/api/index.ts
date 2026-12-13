@@ -1935,7 +1935,18 @@ export async function openExternal(url: string): Promise<void> {
  */
 function tellDetailEdits(inner: Api): Api {
   const tell = (bookIds: string[]) => {
-    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DETAILS_EDITED, { detail: { bookIds } }));
+    if (typeof window === "undefined") return;
+    // Split screen puts the other pane in a frame of its own: both panes hear it.
+    const panes = new Set<Window>([window, window.top ?? window]);
+    for (const at of [window, window.top ?? window])
+      for (let i = 0; i < at.frames.length; i++) panes.add(at.frames[i]);
+    for (const pane of panes) {
+      try {
+        pane.dispatchEvent(new (pane as typeof window).CustomEvent(DETAILS_EDITED, { detail: { bookIds } }));
+      } catch {
+        // A frame from another site (a web page in Nexus) can't be told.
+      }
+    }
   };
   const { editDetails, resetDetails, saveFetched } = inner;
   return Object.assign(inner, {
