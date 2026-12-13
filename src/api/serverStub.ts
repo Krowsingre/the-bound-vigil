@@ -29,7 +29,7 @@ export type ServerApi = Pick<
   | "serverQueue"
   | "serverQueuePage"
   | "retryServerFile"
-  | "removeServerFile"
+  | "removeServerFiles"
   | "cancelServerQueue"
   | "clearServerFinished"
   | "setServerConnections"
@@ -64,7 +64,7 @@ export function serverStub(): ServerApi {
     serverQueue: async () => NO_SERVER_QUEUE,
     serverQueuePage: async () => [],
     retryServerFile: async () => undefined,
-    removeServerFile: async () => undefined,
+    removeServerFiles: async () => undefined,
     cancelServerQueue: async () => undefined,
     clearServerFinished: async () => undefined,
     setServerConnections: async () => undefined,

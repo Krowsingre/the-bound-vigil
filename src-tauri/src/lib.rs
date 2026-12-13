@@ -2311,10 +2311,10 @@ async fn remove_server_file(
     state: State<'_, AppLibrary>,
     imports: State<'_, Arc<imports::Imports>>,
     queue: State<'_, Arc<servers::ServerImports>>,
-    id: u64,
+    ids: Vec<u64>,
 ) -> CommandResult<()> {
     let (library, imports, queue) = (state.0.clone(), imports.inner().clone(), queue.inner().clone());
-    tauri::async_runtime::spawn_blocking(move || queue.remove(&app, &library, &imports, id)).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || queue.remove(&app, &library, &imports, ids)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]

@@ -392,9 +392,11 @@ impl Queue {
         let _ = self.save();
     }
 
-    /// Takes a file off the list (one waiting, coming down or failed).
-    pub fn remove(&mut self, id: u64) {
-        self.drop_where(|f| f.id == id && matches!(f.state, FileState::Waiting | FileState::Downloading | FileState::Failed));
+    /// Takes a book's files off the list at once (those waiting, coming
+    /// down, failed, or down and waiting for the rest of an audiobook), so
+    /// stopping an audiobook never lets the parts already down go in alone.
+    pub fn remove(&mut self, ids: &[u64]) {
+        self.drop_where(|f| ids.contains(&f.id) && matches!(f.state, FileState::Waiting | FileState::Downloading | FileState::Downloaded | FileState::Failed));
     }
 
     /// Takes every file not yet down off the list.

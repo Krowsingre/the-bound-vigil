@@ -182,8 +182,8 @@ export function previewServers(): ServerApi {
       files = files.map((f) => (f.id === id && f.state === "failed" ? { ...f, state: f.outcome?.kind === "importFailed" ? "downloaded" : "waiting", error: null, outcome: null } : f));
       tell();
     },
-    removeServerFile: async (id) => {
-      files = files.filter((f) => f.id !== id);
+    removeServerFiles: async (ids) => {
+      files = files.filter((f) => !ids.includes(f.id) || f.state === "done" || f.state === "importing");
       tell();
     },
     cancelServerQueue: async () => {

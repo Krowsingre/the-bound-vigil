@@ -262,12 +262,14 @@ impl ServerImports {
             crate::downloads::note(&serde_json::json!({ "kind": "trackedStart", "id": row, "name": file.name, "from": "commune", "retry": { "file": file.id, "server": file.server_name } }));
         }
         self.edit(app, |q| q.retry(id));
+        // A failed import's kept copy goes straight back to the import queue.
+        self.pump(app, library, imports);
         self.start_workers(app, library, imports);
     }
 
-    /// Takes a file off the list; one coming down stops.
-    pub fn remove(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>, id: u64) {
-        self.edit(app, |q| q.remove(id));
+    /// Takes a book's files off the list; those coming down stop.
+    pub fn remove(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>, ids: Vec<u64>) {
+        self.edit(app, |q| q.remove(&ids));
         // The rest of an audiobook may have been waiting on that file.
         self.pump(app, library, imports);
     }

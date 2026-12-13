@@ -727,7 +727,8 @@ export interface Api {
   /** Rows of the server list, in the order they were chosen. */
   serverQueuePage(offset: number, limit: number): Promise<QueuedServerFile[]>;
   retryServerFile(id: number): Promise<void>;
-  removeServerFile(id: number): Promise<void>;
+  /** Takes a book's files off the list together. */
+  removeServerFiles(ids: number[]): Promise<void>;
   /** Takes everything not yet down off the list. */
   cancelServerQueue(): Promise<void>;
   clearServerFinished(): Promise<void>;
@@ -1680,7 +1681,7 @@ function appApi(): Api {
     serverQueue: async () => (await core).invoke<ServerQueueView>("server_queue"),
     serverQueuePage: async (offset, limit) => (await core).invoke<QueuedServerFile[]>("server_queue_page", { offset, limit }),
     retryServerFile: async (id) => (await core).invoke("retry_server_file", { id }),
-    removeServerFile: async (id) => (await core).invoke("remove_server_file", { id }),
+    removeServerFiles: async (ids) => (await core).invoke("remove_server_file", { ids }),
     cancelServerQueue: async () => (await core).invoke("cancel_server_queue"),
     clearServerFinished: async () => (await core).invoke("clear_server_finished"),
     setServerConnections: async (count) => (await core).invoke("set_server_connections", { count }),

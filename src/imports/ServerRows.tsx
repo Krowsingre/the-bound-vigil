@@ -5,7 +5,7 @@
 // its row says Added only once the import says it's in. Several "Bring in"s
 // each fold under a summary line.
 
-import type { QueuedServerFile, ServerBatch } from "../api/types";
+import type { ServerBatch } from "../api/types";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
@@ -23,8 +23,7 @@ export function took(from: string | null, to: string | null): string | null {
   return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ""}`;
 }
 
-const each = (parts: QueuedServerFile[], states: QueuedServerFile["state"][], act: (id: number) => Promise<void>) =>
-  void Promise.all(parts.filter((f) => states.includes(f.state)).map((f) => act(f.id)));
+
 
 function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: string) => void }) {
   const { overridden, addAnyway, deleteImported } = useImportActions();
@@ -33,7 +32,8 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
   const t = stageText(stage, size);
   const name = bookName(book, stage);
   const files = book.parts.length > 1 ? ` · ${book.parts.length} files` : "";
-  const remove = () => each(book.parts, ["waiting", "downloading", "failed"], api.removeServerFile);
+  // All of a book's parts at once: stopping an audiobook never adds the parts already down.
+  const remove = () => void api.removeServerFiles(book.parts.filter((f) => ["waiting", "downloading", "downloaded", "failed"].includes(f.state)).map((f) => f.id));
   const openDelete = async (bookId: string) => {
     const { books } = await api.getLibrary({
       ids: [bookId], shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1, omitFacets: true,
@@ -61,7 +61,7 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
       {(stage.kind === "downloadFailed" || stage.kind === "importFailed") && (
         <>
           <button type="button" className="btn btn-quiet" title={stage.kind === "importFailed" ? "Adds the copy already downloaded" : "Downloads it again"}
-            onClick={() => each(book.parts, ["failed"], api.retryServerFile)}>
+            onClick={() => void Promise.all(book.parts.filter((f) => f.state === "failed").map((f) => api.retryServerFile(f.id)))}>
             Try again
           </button>
           <button type="button" className="icon-btn" aria-label={`Remove ${name}`} title="Remove" onClick={remove}>

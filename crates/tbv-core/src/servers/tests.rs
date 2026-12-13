@@ -636,4 +636,21 @@ mod queueing {
         assert_eq!(queue.counts().added, 2);
         assert!(!path.exists(), "its download goes once it's in");
     }
+
+    #[test]
+    fn stopping_an_audiobook_takes_its_downloaded_parts_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = library_tree();
+        let (_, planned) = plan(&mut fake, &[chosen("/home/wren/Audiobooks/Dracula", true)], &AtomicBool::new(false)).unwrap();
+        let mut queue = Queue::open(dir.path());
+        queue.add("s1", "Seedbox", planned).unwrap();
+        let first = queue.claim().unwrap();
+        let target = queue.path_of(&first);
+        queue.finished(first.id, fetch_file(&mut fake, &first.remote, &target, &mut |_| true).unwrap().ok_or_else(String::new));
+        let ids: Vec<u64> = queue.files().iter().map(|f| f.id).collect();
+        queue.remove(&ids);
+        assert!(queue.ready().is_empty(), "no part goes in alone");
+        assert_eq!(queue.counts().total, 0);
+        assert!(!target.exists());
+    }
 }
