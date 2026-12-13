@@ -1,13 +1,18 @@
-// Files from servers on the Imports page: every one chosen, in order, with
-// how its download went. A few come down at once (Attune › Servers ›
-// Connections); each joins the import queue as it arrives.
+// Books from servers on the Imports page: one row per book (an audiobook's
+// parts are one row), going Queued → Downloading → Adding to Archive → how it
+// ended (embre, 13 December). A few files come down at once (Discover ›
+// Commune › Connections); each book joins the import queue as it arrives, and
+// its row says Added only once the import says it's in. Several "Bring in"s
+// each fold under a summary line.
 
-import type { QueuedServerFile } from "../api/types";
+import type { QueuedServerFile, ServerBatch } from "../api/types";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { formatBytes } from "../settings/controls";
 import type { ServerQueue } from "./serverQueue";
+import { bookName, bookStage, countsText, serverBooks, stageText, type ServerBook } from "./serverBooks";
+import { useImportActions } from "./importActions";
 
 /** How long something took, in words: "45 s", "3 min 20 s", "1 h 5 min". */
 export function took(from: string | null, to: string | null): string | null {
@@ -18,46 +23,116 @@ export function took(from: string | null, to: string | null): string | null {
   return `${Math.floor(s / 3600)} h${Math.floor((s % 3600) / 60) ? ` ${Math.floor((s % 3600) / 60)} min` : ""}`;
 }
 
-export function rowText(f: QueuedServerFile): { text: string; tone: "ok" | "now" | "bad" | "wait" } {
-  const time = took(f.startedAt, f.finishedAt);
-  switch (f.state) {
-    case "waiting":
-      return { text: `Waiting · ${formatBytes(f.size)}`, tone: "wait" };
-    case "downloading":
-      return { text: `Downloading ${formatBytes(f.bytesDone)} of ${formatBytes(f.size)}`, tone: "now" };
-    case "downloaded":
-      return { text: `Downloaded${time ? ` in ${time}` : ""} · waiting for the rest of its audiobook`, tone: "now" };
-    case "importing":
-      return { text: `Downloaded${time ? ` in ${time}` : ""} · being added to your library`, tone: "now" };
-    case "done":
-      return { text: `Downloaded${time ? ` in ${time}` : ""} · ${formatBytes(f.size)}`, tone: "ok" };
-    case "failed":
-      return { text: f.error ?? "Couldn't be downloaded.", tone: "bad" };
-  }
+const each = (parts: QueuedServerFile[], states: QueuedServerFile["state"][], act: (id: number) => Promise<void>) =>
+  void Promise.all(parts.filter((f) => states.includes(f.state)).map((f) => act(f.id)));
+
+function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: string) => void }) {
+  const { overridden, addAnyway, deleteImported } = useImportActions();
+  const stage = bookStage(book.parts);
+  const size = book.parts.reduce((n, f) => n + f.size, 0);
+  const t = stageText(stage, size);
+  const name = bookName(book, stage);
+  const files = book.parts.length > 1 ? ` · ${book.parts.length} files` : "";
+  const remove = () => each(book.parts, ["waiting", "downloading", "failed"], api.removeServerFile);
+  const openDelete = async (bookId: string) => {
+    const { books } = await api.getLibrary({
+      ids: [bookId], shelf: "all", sort: "title", search: null, formats: [], location: null, page: 0, pageSize: 1, omitFacets: true,
+    });
+    if (books[0]) await deleteImported(books[0]);
+  };
+  return (
+    <li className={`import-row is-${t.tone === "now" ? "current" : t.tone}`}>
+      <Icon name={t.tone === "bad" ? "warning" : t.tone === "ok" || t.tone === "same" ? "check" : t.tone === "wait" ? "clock" : "download"} size={18} />
+      <div className="import-text">
+        <span className="import-name" title={book.parts.map((f) => f.remote).join("\n")}>
+          {name}
+        </span>
+        <span className="import-detail">
+          {book.serverName}
+          {files} · {t.text}
+        </span>
+        {stage.kind === "downloading" && <ProgressBar value={stage.size ? stage.done / stage.size : 0} label={`${name} progress`} />}
+      </div>
+      {(stage.kind === "queued" || stage.kind === "downloading") && (
+        <button type="button" className="btn btn-quiet btn-small btn-danger-text" aria-label={`Stop ${name}`} onClick={remove}>
+          Stop
+        </button>
+      )}
+      {(stage.kind === "downloadFailed" || stage.kind === "importFailed") && (
+        <>
+          <button type="button" className="btn btn-quiet" title={stage.kind === "importFailed" ? "Adds the copy already downloaded" : "Downloads it again"}
+            onClick={() => each(book.parts, ["failed"], api.retryServerFile)}>
+            Try again
+          </button>
+          <button type="button" className="icon-btn" aria-label={`Remove ${name}`} title="Remove" onClick={remove}>
+            <Icon name="close" size={16} />
+          </button>
+        </>
+      )}
+      {stage.kind === "skipped" && (
+        <button type="button" className="btn btn-quiet" disabled={overridden.has(stage.import)}
+          onClick={() => void addAnyway(stage.import, stage.bookId, stage.path, stage.blocked)}>
+          {overridden.has(stage.import) ? "Adding…" : "Add anyway"}
+        </button>
+      )}
+      {(stage.kind === "added" || stage.kind === "already") && stage.bookId && (
+        <div className="import-book-actions">
+          {stage.kind === "added" && (
+            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => void openDelete(stage.bookId!)}>
+              Delete
+            </button>
+          )}
+          <button type="button" className="btn btn-quiet" onClick={() => onOpenBook(stage.bookId!)}>
+            Read
+          </button>
+        </div>
+      )}
+    </li>
+  );
 }
 
-export function ServerRows({ queue }: { queue: ServerQueue }) {
+function BookList({ books, onOpenBook }: { books: ServerBook[]; onOpenBook: (bookId: string) => void }) {
+  return (
+    <ul className="imports-list">
+      {books.map((b) => (
+        <BookRow key={b.key} book={b} onOpenBook={onOpenBook} />
+      ))}
+    </ul>
+  );
+}
+
+export function ServerRows({ queue, onOpenBook, onClearImports }: {
+  queue: ServerQueue;
+  onOpenBook: (bookId: string) => void;
+  /** Clears the import queue's finished rows too: a skipped book's file is kept there for "Add anyway". */
+  onClearImports?: () => void;
+}) {
   const { view, rows, showMore } = queue;
   const c = view.counts;
   if (c.total === 0 && view.looking.length === 0 && !view.problem) return null;
-  const notDown = c.waiting + c.downloading;
+  const books = serverBooks(rows);
+  const batches: ServerBatch[] = view.batches ?? [];
+  const moving = c.waiting + c.downloading;
+  const clear = async () => {
+    onClearImports?.();
+    await api.clearServerFinished();
+  };
   return (
     <section className="imports-group server-rows" aria-label="From servers">
       <div className="server-rows-head">
         <h3 className="section-label">
-          From servers · {c.total} {c.total === 1 ? "file" : "files"}
+          From servers · {c.books} {c.books === 1 ? "book" : "books"}
           {c.downloading > 0 && ` · ${c.downloading} downloading`}
-          {c.waiting > 0 && ` · ${c.waiting} waiting`}
-          {c.failed > 0 && ` · ${c.failed} failed`}
+          {c.waiting > 0 && ` · ${c.waiting} queued`}
         </h3>
         <div className="imports-summary-actions">
-          {notDown > 0 && (
+          {moving > 0 && (
             <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => void api.cancelServerQueue()}>
               Stop all
             </button>
           )}
-          {c.done + c.failed > 0 && (
-            <button type="button" className="btn btn-quiet" onClick={() => void api.clearServerFinished()}>
+          {c.booksDone > 0 && (
+            <button type="button" className="btn btn-quiet" onClick={() => void clear()}>
               Clear finished
             </button>
           )}
@@ -67,7 +142,7 @@ export function ServerRows({ queue }: { queue: ServerQueue }) {
         <>
           <ProgressBar value={c.bytesTotal ? c.bytesDone / c.bytesTotal : 0} label="Downloaded from servers" />
           <p className="settings-row-hint">
-            {formatBytes(c.bytesDone)} of {formatBytes(c.bytesTotal)} · up to {view.connections} at once (Discover › Commune)
+            {formatBytes(c.bytesDone)} of {formatBytes(c.bytesTotal)} downloaded · up to {view.connections} at once (Discover › Commune)
           </p>
         </>
       )}
@@ -77,46 +152,29 @@ export function ServerRows({ queue }: { queue: ServerQueue }) {
         </p>
       ))}
       {view.problem && <p className="form-error">{view.problem.startsWith("new-host-key:") ? "The server's key wasn't trusted, so nothing came down." : view.problem}</p>}
-      <ul className="imports-list">
-        {rows.map((f) => {
-          const t = rowText(f);
+      {batches.length <= 1 ? (
+        <>
+          {batches[0] && <p className="settings-row-hint server-batch-line">{countsText(batches[0].counts)}</p>}
+          <BookList books={books} onOpenBook={onOpenBook} />
+        </>
+      ) : (
+        batches.map((b, i) => {
+          const mine = books.filter((x) => x.batch === b.batch);
+          const over = b.counts.booksDone >= b.counts.books;
           return (
-            <li key={f.id} className={`import-row is-${t.tone === "now" ? "current" : t.tone}`}>
-              <Icon
-                name={t.tone === "bad" ? "warning" : t.tone === "ok" ? "check" : t.tone === "wait" ? "clock" : "download"}
-                size={18}
-              />
-              <div className="import-text">
-                <span className="import-name" title={f.remote}>
-                  {f.name}
-                </span>
-                <span className="import-detail">
-                  {f.serverName} · {t.text}
-                </span>
-                {f.state === "downloading" && <ProgressBar value={f.size ? f.bytesDone / f.size : 0} label={`${f.name} progress`} />}
-              </div>
-              {f.state === "failed" && (
-                <button type="button" className="btn btn-quiet" onClick={() => void api.retryServerFile(f.id)}>
-                  Try again
-                </button>
-              )}
-              {(f.state === "waiting" || f.state === "downloading") && (
-                <button type="button" className="btn btn-quiet btn-small btn-danger-text" aria-label={`Stop ${f.name}`} onClick={() => void api.removeServerFile(f.id)}>
-                  Stop
-                </button>
-              )}
-              {f.state === "failed" && (
-                <button type="button" className="icon-btn" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => void api.removeServerFile(f.id)}>
-                  <Icon name="close" size={16} />
-                </button>
-              )}
-            </li>
+            <details key={b.batch} className="server-batch" open={!over || i === batches.length - 1}>
+              <summary>
+                <span className="server-batch-name">{b.serverName}</span>
+                <span className="server-batch-line">{countsText(b.counts)}</span>
+              </summary>
+              {mine.length > 0 ? <BookList books={mine} onOpenBook={onOpenBook} /> : <p className="settings-row-hint">Use Show more below to list these books.</p>}
+            </details>
           );
-        })}
-      </ul>
+        })
+      )}
       {c.total > rows.length && (
         <button type="button" className="btn btn-quiet server-rows-more" onClick={showMore}>
-          Show {Math.min(200, c.total - rows.length)} more of {c.total - rows.length}
+          Show more ({c.total - rows.length} {c.total - rows.length === 1 ? "file" : "files"} not listed yet)
         </button>
       )}
     </section>

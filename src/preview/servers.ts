@@ -2,6 +2,7 @@
 // without one. `?servers` starts with it saved.
 
 import { NO_SERVER_QUEUE, type ServerApi } from "../api/serverStub";
+import { serverCountsOf } from "../imports/serverBooks";
 import type { LocalSendOffer, LocalSendSending, LocalSendStatus, NearbyDevice, QueuedServerFile, RemoteEntry, SentFile, ServerView } from "../api/types";
 
 const PRETEND_OFFER: LocalSendOffer = {
@@ -81,15 +82,27 @@ export function previewServers(): ServerApi {
     isDir ? (TREE[path] ?? []).flatMap((e) => expand(e.path, e.isDir, e.size)) : [{ path, size }];
   const step = () => {
     const now = new Date().toISOString();
+    // A book that's down is added a step later, and says how that went.
+    for (const f of files.filter((f) => f.state === "importing")) {
+      const title = (f.book ?? f.name).split("/").pop()!.replace(/\.[^.]+$/, "").replace(/ - .*$/, "");
+      if (/Uncle Silas/.test(f.name)) Object.assign(f, { state: "failed", error: "The file is damaged.", outcome: { kind: "importFailed", reason: "The file is damaged." } });
+      else if (/Dracula/.test(f.name)) Object.assign(f, { state: "done", outcome: { kind: "already", title, bookId: "preview-dracula" } });
+      else if (/Monk/.test(f.name)) Object.assign(f, { state: "importing", outcome: { kind: "skipped", title, bookId: "preview-monk", path: f.remote, import: f.id, blocked: false, reason: "Deleted before, skipped" } });
+      else Object.assign(f, { state: "done", outcome: { kind: "added", title, bookId: "book-1" } });
+    }
     for (const f of files.filter((f) => f.state === "downloading")) {
       f.bytesDone = Math.min(f.size, f.bytesDone + Math.max(2_000_000, f.size / 4));
-      if (f.bytesDone >= f.size) Object.assign(f, { state: "done", finishedAt: now });
+      if (f.bytesDone >= f.size) Object.assign(f, { state: "downloaded", finishedAt: now });
+    }
+    for (const f of files.filter((f) => f.state === "downloaded")) {
+      const parts = f.book ? files.filter((g) => g.batch === f.batch && g.book === f.book) : [f];
+      if (parts.every((g) => g.state === "downloaded" || g.state === "importing")) f.state = "importing";
     }
     for (const f of files.filter((f) => f.state === "waiting").slice(0, connections - files.filter((f) => f.state === "downloading").length))
       Object.assign(f, { state: "downloading", startedAt: now });
     tell();
   };
-  setInterval(() => files.some((f) => f.state === "waiting" || f.state === "downloading") && step(), 500);
+  setInterval(() => files.some((f) => f.state === "waiting" || f.state === "downloading" || f.state === "downloaded" || (f.state === "importing" && !f.outcome)) && step(), 500);
   const find = (id: string) => {
     const s = servers.find((x) => x.id === id);
     if (!s) throw new Error("That server isn't saved any more. Add it again in Discover › Commune.");
@@ -130,9 +143,13 @@ export function previewServers(): ServerApi {
     },
     downloadFromServer: async (id, chosen) => {
       const s = find(id);
+      const batch = `batch-${Date.now()}`;
       for (const c of chosen)
         for (const f of expand(c.path, c.isDir, c.size))
           files.push({
+            batch,
+            book: /\.mp3$/.test(f.path) ? f.path.split("/").slice(0, -1).join("/") : null,
+            outcome: null,
             id: nextId++,
             serverName: s.name,
             remote: f.path,
@@ -147,19 +164,14 @@ export function previewServers(): ServerApi {
       tell();
     },
     serverQueue: async () => {
-      const count = (...states: QueuedServerFile["state"][]) => files.filter((f) => states.includes(f.state)).length;
+      const batches = [...new Set(files.map((f) => f.batch))].map((batch) => {
+        const mine = files.filter((f) => f.batch === batch);
+        return { batch, serverName: mine[0].serverName, counts: serverCountsOf(mine) };
+      });
       return {
         ...NO_SERVER_QUEUE,
-        counts: {
-          total: files.length,
-          waiting: count("waiting"),
-          downloading: count("downloading"),
-          downloaded: count("downloaded", "importing"),
-          done: count("done"),
-          failed: count("failed"),
-          bytesTotal: files.reduce((n, f) => n + f.size, 0),
-          bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
-        },
+        counts: serverCountsOf(files),
+        batches,
         connections,
         active: files.filter((f) => f.state === "downloading"),
         version,
@@ -167,7 +179,7 @@ export function previewServers(): ServerApi {
     },
     serverQueuePage: async (offset, limit) => files.slice(offset, offset + limit).map((f) => ({ ...f })),
     retryServerFile: async (id) => {
-      files = files.map((f) => (f.id === id && f.state === "failed" ? { ...f, state: "waiting", error: null } : f));
+      files = files.map((f) => (f.id === id && f.state === "failed" ? { ...f, state: f.outcome?.kind === "importFailed" ? "downloaded" : "waiting", error: null, outcome: null } : f));
       tell();
     },
     removeServerFile: async (id) => {
@@ -179,7 +191,7 @@ export function previewServers(): ServerApi {
       tell();
     },
     clearServerFinished: async () => {
-      files = files.filter((f) => f.state !== "done" && f.state !== "failed");
+      files = files.filter((f) => f.state !== "done" && f.state !== "failed" && !(f.state === "importing" && f.outcome));
       tell();
     },
     setServerConnections: async (count) => {

@@ -477,3 +477,32 @@
 .import-series-dialog h2 {
   margin: 0;
 }
+
+/* Each "Bring in" folds under its summary line (embre, 13 December). */
+.server-batch {
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.server-batch > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  cursor: pointer;
+  list-style-position: outside;
+}
+
+.server-batch-name {
+  font-weight: 600;
+}
+
+.server-batch-line {
+  color: var(--text-muted);
+  font-size: 0.9em;
+}
+
+.import-row.is-same > svg {
+  color: var(--text-muted);
+}

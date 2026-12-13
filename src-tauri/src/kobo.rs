@@ -200,8 +200,8 @@ impl Kobo {
         if let Ok(mut queued) = self.queued.lock() {
             queued.insert(id.clone());
         }
-        let settled = Box::new(move |done: bool| {
-            if done {
+        let settled = Box::new(move |_: u64, result: &tbv_core::model::ImportResult| {
+            if !matches!(result, tbv_core::model::ImportResult::Failed { .. }) {
                 if let Err(e) = lock(&shared).and_then(|l| l.kobo_fetched(&id)) {
                     eprintln!("couldn't note a Kobo book as brought in: {e}");
                 }

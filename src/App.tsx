@@ -1053,10 +1053,11 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       onToggle={toggleSidebar}
       preview={api.kind === "preview"}
       imports={
-        imports.total
+        imports.total > (imports.fromServers ?? 0)
           ? importCounts(imports)
           : serverCounts.total
-            ? { done: serverCounts.done, total: serverCounts.total, running: serverCounts.done + serverCounts.failed < serverCounts.total }
+            // Books, not files, and only once each is in the Archive (embre, 13 December).
+            ? { done: serverCounts.booksDone, total: serverCounts.books, running: serverCounts.booksDone < serverCounts.books }
             : sent.length
               ? {
                   done: sent.filter((f) => f.state !== "waiting" && f.state !== "arriving").length,

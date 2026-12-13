@@ -588,10 +588,52 @@ mod queueing {
         download_all(&mut queue, &mut fake);
         assert_eq!(queue.ready().len(), 1);
 
+        // The download that failed is told apart from the book's ending.
+        assert_eq!(queue.counts().books, 1);
+
         // Cancelling takes off only what hasn't come down.
         let (_, more) = plan(&mut fake, &[chosen("/home/wren/Shelf", true)], &AtomicBool::new(false)).unwrap();
         queue.add("s1", "Seedbox", more).unwrap();
         queue.cancel();
         assert_eq!(queue.counts().total, 3);
+    }
+
+    #[test]
+    fn a_row_says_added_only_once_the_import_says_so() {
+        use crate::servers::queue::FileOutcome;
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = library_tree();
+        let (_, planned) = plan(&mut fake, &[chosen("/home/wren/Audiobooks", true), chosen("/home/wren/Carmilla.epub", false), chosen("/home/wren/Shelf", true)], &AtomicBool::new(false)).unwrap();
+        let mut queue = Queue::open(dir.path());
+        queue.add("s1", "Seedbox", planned).unwrap();
+        let counts = queue.counts();
+        assert_eq!((counts.total, counts.books), (5, 3), "the audiobook's three parts are one book");
+        download_all(&mut queue, &mut fake);
+        let ready = queue.ready();
+        assert_eq!(queue.counts().books_done, 0, "down isn't added");
+
+        let audiobook = ready.iter().find(|r| r.ids.len() == 3).unwrap();
+        let carmilla = ready.iter().find(|r| r.source.ends_with("Carmilla.epub")).unwrap();
+        let lamps = ready.iter().find(|r| r.source.ends_with("Lamps.pdf")).unwrap();
+        queue.settled(&audiobook.ids, FileOutcome::Added { title: "Dracula".into(), book_id: "b1".into() });
+        queue.imported(&audiobook.ids);
+        queue.settled(&carmilla.ids, FileOutcome::Already { title: "Carmilla".into(), book_id: "b2".into() });
+        queue.imported(&carmilla.ids);
+        queue.settled(&lamps.ids, FileOutcome::ImportFailed { reason: "The file is damaged.".into() });
+        queue.imported(&lamps.ids);
+        let c = queue.counts();
+        assert_eq!((c.added, c.already, c.import_failed, c.download_failed, c.books_done), (1, 1, 1, 0, 3));
+
+        // A failed import keeps its file, so trying again adds it without downloading it again.
+        let id = lamps.ids[0];
+        let path = queue.path_of(queue.file(id).unwrap());
+        assert!(path.exists());
+        queue.retry(id);
+        assert_eq!(queue.file(id).unwrap().state, FileState::Downloaded);
+        assert_eq!(queue.ready().len(), 1);
+        queue.settled(&[id], FileOutcome::Added { title: "Lamps".into(), book_id: "b3".into() });
+        queue.imported(&[id]);
+        assert_eq!(queue.counts().added, 2);
+        assert!(!path.exists(), "its download goes once it's in");
     }
 }

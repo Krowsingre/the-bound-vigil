@@ -28,6 +28,7 @@ export function importsViewOf(items: ImportItem[], show = 100): ImportsView {
     currentRead: current.reduce((sum, i) => sum + i.bytesRead, 0),
     currentBytes: current.reduce((sum, i) => sum + i.bytes, 0),
     pdfCovers: 0,
+    fromServers: items.filter((i) => i.fromServer).length,
   };
 }
 
