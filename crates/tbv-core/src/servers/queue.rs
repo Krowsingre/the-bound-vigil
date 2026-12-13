@@ -32,6 +32,26 @@ pub enum FileState {
     Failed,
 }
 
+/// What the import queue made of a file once it was down (embre, 13
+/// December: a download that came down isn't a book in the Archive yet, so
+/// the row says how its import went).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum FileOutcome {
+    #[serde(rename_all = "camelCase")]
+    Added { title: String, book_id: String },
+    #[serde(rename_all = "camelCase")]
+    Already { title: String, book_id: String },
+    /// Left out: deleted before, or by a blocked author. Its file is kept
+    /// for "Add anyway", which `import` (the import queue's row) brings in.
+    #[serde(rename_all = "camelCase")]
+    Skipped { title: String, book_id: String, path: String, import: u64, blocked: bool, reason: String },
+    NotABook,
+    /// Down, but the import couldn't add it. The file is kept, so trying
+    /// again adds it without downloading it again.
+    ImportFailed { reason: String },
+}
+
 /// One file from a server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +72,12 @@ pub struct QueuedFile {
     pub error: Option<String>,
     pub started_at: Option<IsoUtc>,
     pub finished_at: Option<IsoUtc>,
+    /// The parts of one audiobook share this (their folder, then the
+    /// audiobook once it's known), so the page shows them as one book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<FileOutcome>,
 }
 
 /// Something ready for the import queue: a file, a folder that's one
@@ -76,6 +102,17 @@ pub struct QueueCounts {
     pub failed: usize,
     pub bytes_total: u64,
     pub bytes_done: u64,
+    /// Books, counting an audiobook's parts once.
+    pub books: usize,
+    /// Books whose downloads and imports are both over, however they went.
+    pub books_done: usize,
+    pub added: usize,
+    pub already: usize,
+    pub skipped: usize,
+    /// Downloads that didn't come down.
+    pub download_failed: usize,
+    /// Down, but couldn't be added (or not a book TBV opens).
+    pub import_failed: usize,
 }
 
 #[derive(Debug, Default)]
@@ -162,7 +199,10 @@ impl Queue {
         let count = planned.len();
         for p in planned {
             self.next_id += 1;
+            let book = crate::audio::is_part(&p.local).then(|| p.local.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned());
             self.files.push(QueuedFile {
+                book,
+                outcome: None,
                 id: self.next_id,
                 batch: batch.clone(),
                 server_id: server_id.to_string(),
@@ -238,6 +278,8 @@ impl Queue {
         let mut seen_folders: Vec<(String, PathBuf)> = Vec::new();
         // Files moved into a folder of their own, with where they are now.
         let mut moved: Vec<(u64, PathBuf)> = Vec::new();
+        // Several audiobooks in one folder: each one's parts, and what they share now.
+        let mut named: Vec<(Vec<u64>, String)> = Vec::new();
         for file in downloaded {
             let path = self.path_of(&file);
             if !crate::audio::is_part(&path) {
@@ -264,6 +306,9 @@ impl Queue {
             let several = books.len() > 1;
             for (name, parts) in books {
                 let ids: Vec<u64> = parts.iter().filter_map(|p| id_of(p)).collect();
+                if several {
+                    named.push((ids.clone(), format!("{}/{name}", folder.to_string_lossy())));
+                }
                 let source = match parts.len() {
                     1 => parts[0].clone(),
                     // Each of several audiobooks gets a folder of its own now,
@@ -290,6 +335,11 @@ impl Queue {
                 file.local = local;
             }
         }
+        for (ids, book) in named {
+            for file in self.files.iter_mut().filter(|f| ids.contains(&f.id)) {
+                file.book = Some(book.clone());
+            }
+        }
         let handed: Vec<u64> = out.iter().flat_map(|r| r.ids.iter().copied()).collect();
         for file in self.files.iter_mut().filter(|f| handed.contains(&f.id)) {
             file.state = FileState::Importing;
@@ -311,19 +361,42 @@ impl Queue {
         let _ = self.save();
     }
 
-    /// Tries a failed file again.
-    pub fn retry(&mut self, id: u64) {
-        if let Some(file) = self.files.iter_mut().find(|f| f.id == id && f.state == FileState::Failed) {
-            file.state = FileState::Waiting;
-            file.error = None;
-            file.bytes_done = 0;
+    /// How the import of these files went, told before the import lets
+    /// them go (`imported`). One that failed is kept, marked failed, so it
+    /// can be added again without coming down again.
+    pub fn settled(&mut self, ids: &[u64], outcome: FileOutcome) {
+        for file in self.files.iter_mut().filter(|f| ids.contains(&f.id) && f.state == FileState::Importing) {
+            if let FileOutcome::ImportFailed { reason } = &outcome {
+                file.state = FileState::Failed;
+                file.error = Some(reason.clone());
+            }
+            file.outcome = Some(outcome.clone());
         }
         let _ = self.save();
     }
 
-    /// Takes a file off the list (one waiting, coming down or failed).
-    pub fn remove(&mut self, id: u64) {
-        self.drop_where(|f| f.id == id && matches!(f.state, FileState::Waiting | FileState::Downloading | FileState::Failed));
+    /// Tries a failed file again: one whose import failed is added again
+    /// from the copy kept, one that didn't come down (or whose copy is
+    /// gone) comes down again.
+    pub fn retry(&mut self, id: u64) {
+        let dir = self.dir.clone();
+        if let Some(file) = self.files.iter_mut().find(|f| f.id == id && f.state == FileState::Failed) {
+            let kept = matches!(file.outcome, Some(FileOutcome::ImportFailed { .. })) && dir.join(&file.batch).join(&file.local).is_file();
+            file.state = if kept { FileState::Downloaded } else { FileState::Waiting };
+            file.error = None;
+            file.outcome = None;
+            if !kept {
+                file.bytes_done = 0;
+            }
+        }
+        let _ = self.save();
+    }
+
+    /// Takes a book's files off the list at once (those waiting, coming
+    /// down, failed, or down and waiting for the rest of an audiobook), so
+    /// stopping an audiobook never lets the parts already down go in alone.
+    pub fn remove(&mut self, ids: &[u64]) {
+        self.drop_where(|f| ids.contains(&f.id) && matches!(f.state, FileState::Waiting | FileState::Downloading | FileState::Downloaded | FileState::Failed));
     }
 
     /// Takes every file not yet down off the list.
@@ -366,27 +439,107 @@ impl Queue {
     }
 
     pub fn counts(&self) -> QueueCounts {
-        let mut c = QueueCounts { total: self.files.len(), ..Default::default() };
+        counts_of(&self.files)
+    }
+
+    /// Each "Bring in" with its counts, in the order they were chosen.
+    pub fn batches(&self) -> Vec<BatchCounts> {
+        let mut out: Vec<BatchCounts> = Vec::new();
         for f in &self.files {
-            match f.state {
-                FileState::Waiting => c.waiting += 1,
-                FileState::Downloading => c.downloading += 1,
-                FileState::Downloaded | FileState::Importing => c.downloaded += 1,
-                FileState::Done => c.done += 1,
-                FileState::Failed => c.failed += 1,
+            if !out.iter().any(|b| b.batch == f.batch) {
+                let files: Vec<QueuedFile> = self.files.iter().filter(|g| g.batch == f.batch).cloned().collect();
+                out.push(BatchCounts { batch: f.batch.clone(), server_name: f.server_name.clone(), counts: counts_of(&files) });
             }
-            c.bytes_total += f.size;
-            c.bytes_done += match f.state {
-                FileState::Waiting | FileState::Failed => 0,
-                FileState::Downloading => f.bytes_done,
-                _ => f.size,
-            };
         }
-        c
+        out
     }
 
     pub fn has_waiting(&self) -> bool {
         self.files.iter().any(|f| f.state == FileState::Waiting)
+    }
+}
+
+/// One "Bring in" and how it stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchCounts {
+    pub batch: String,
+    pub server_name: String,
+    pub counts: QueueCounts,
+}
+
+fn counts_of(files: &[QueuedFile]) -> QueueCounts {
+    let mut c = QueueCounts { total: files.len(), ..Default::default() };
+    for f in files {
+        match f.state {
+            FileState::Waiting => c.waiting += 1,
+            FileState::Downloading => c.downloading += 1,
+            FileState::Downloaded | FileState::Importing => c.downloaded += 1,
+            FileState::Done => c.done += 1,
+            FileState::Failed => c.failed += 1,
+        }
+        c.bytes_total += f.size;
+        c.bytes_done += match f.state {
+            // A file that came down but couldn't be added is still down.
+            FileState::Failed if matches!(f.outcome, Some(FileOutcome::ImportFailed { .. })) => f.size,
+            FileState::Waiting | FileState::Failed => 0,
+            FileState::Downloading => f.bytes_done,
+            _ => f.size,
+        };
+    }
+    // Books: an audiobook's parts count once, and are over when all are.
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    for f in files {
+        let parts: Vec<&QueuedFile> = match &f.book {
+            Some(book) => {
+                if seen.contains(&(f.batch.as_str(), book.as_str())) {
+                    continue;
+                }
+                seen.push((f.batch.as_str(), book.as_str()));
+                files.iter().filter(|g| g.batch == f.batch && g.book.as_deref() == Some(book)).collect()
+            }
+            None => vec![f],
+        };
+        c.books += 1;
+        match book_ending(&parts) {
+            Some(Ending::Added) => c.added += 1,
+            Some(Ending::Already) => c.already += 1,
+            Some(Ending::Skipped) => c.skipped += 1,
+            Some(Ending::DownloadFailed) => c.download_failed += 1,
+            Some(Ending::ImportFailed) => c.import_failed += 1,
+            None => continue,
+        }
+        c.books_done += 1;
+    }
+    c
+}
+
+enum Ending {
+    Added,
+    Already,
+    Skipped,
+    DownloadFailed,
+    ImportFailed,
+}
+
+/// How one book's files ended, if they have. A part that failed to come
+/// down ends the book only once nothing else of it is still under way.
+fn book_ending(parts: &[&QueuedFile]) -> Option<Ending> {
+    if parts.iter().any(|f| matches!(f.state, FileState::Waiting | FileState::Downloading)) {
+        return None;
+    }
+    if parts.iter().any(|f| f.state == FileState::Failed) {
+        return Some(if parts.iter().any(|f| matches!(f.outcome, Some(FileOutcome::ImportFailed { .. }))) { Ending::ImportFailed } else { Ending::DownloadFailed });
+    }
+    let outcome = parts.iter().find_map(|f| f.outcome.as_ref());
+    match outcome {
+        Some(FileOutcome::Already { .. }) => Some(Ending::Already),
+        Some(FileOutcome::Skipped { .. }) => Some(Ending::Skipped),
+        Some(FileOutcome::NotABook) | Some(FileOutcome::ImportFailed { .. }) => Some(Ending::ImportFailed),
+        Some(FileOutcome::Added { .. }) => Some(Ending::Added),
+        // Done before TBV kept how imports went.
+        None if parts.iter().all(|f| f.state == FileState::Done) => Some(Ending::Added),
+        None => None,
     }
 }
 

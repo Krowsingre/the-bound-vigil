@@ -727,7 +727,8 @@ export interface Api {
   /** Rows of the server list, in the order they were chosen. */
   serverQueuePage(offset: number, limit: number): Promise<QueuedServerFile[]>;
   retryServerFile(id: number): Promise<void>;
-  removeServerFile(id: number): Promise<void>;
+  /** Takes a book's files off the list together. */
+  removeServerFiles(ids: number[]): Promise<void>;
   /** Takes everything not yet down off the list. */
   cancelServerQueue(): Promise<void>;
   clearServerFinished(): Promise<void>;
@@ -1680,7 +1681,7 @@ function appApi(): Api {
     serverQueue: async () => (await core).invoke<ServerQueueView>("server_queue"),
     serverQueuePage: async (offset, limit) => (await core).invoke<QueuedServerFile[]>("server_queue_page", { offset, limit }),
     retryServerFile: async (id) => (await core).invoke("retry_server_file", { id }),
-    removeServerFile: async (id) => (await core).invoke("remove_server_file", { id }),
+    removeServerFiles: async (ids) => (await core).invoke("remove_server_file", { ids }),
     cancelServerQueue: async () => (await core).invoke("cancel_server_queue"),
     clearServerFinished: async () => (await core).invoke("clear_server_finished"),
     setServerConnections: async (count) => (await core).invoke("set_server_connections", { count }),
@@ -1935,7 +1936,18 @@ export async function openExternal(url: string): Promise<void> {
  */
 function tellDetailEdits(inner: Api): Api {
   const tell = (bookIds: string[]) => {
-    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DETAILS_EDITED, { detail: { bookIds } }));
+    if (typeof window === "undefined") return;
+    // Split screen puts the other pane in a frame of its own: both panes hear it.
+    const panes = new Set<Window>([window, window.top ?? window]);
+    for (const at of [window, window.top ?? window])
+      for (let i = 0; i < at.frames.length; i++) panes.add(at.frames[i]);
+    for (const pane of panes) {
+      try {
+        pane.dispatchEvent(new (pane as typeof window).CustomEvent(DETAILS_EDITED, { detail: { bookIds } }));
+      } catch {
+        // A frame from another site (a web page in Nexus) can't be told.
+      }
+    }
   };
   const { editDetails, resetDetails, saveFetched } = inner;
   return Object.assign(inner, {

@@ -6,10 +6,9 @@ import { api, isWeb } from "../api";
 import type { BookPreview, ImportResult, ImportsView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
-import { useToast } from "../components/Toast";
 import type { ServerQueue } from "./serverQueue";
 import { ServerRows } from "./ServerRows";
-import { askDeleteBook } from "../library/BookDialogs";
+import { useImportActions } from "./importActions";
 import { LocalSendRows } from "./LocalSendRows";
 import type { SentFile } from "../api/types";
 
@@ -68,28 +67,13 @@ export function Imports({
   refreshKey?: number;
 }) {
   const { done, total, running } = importCounts(view);
-  const toast = useToast();
-  // Skipped because it was deleted before: "Add anyway" forgets that deletion and
-  // imports the same file again (embre, 21 November).
-  const [overridden, setOverridden] = useState<Set<number>>(new Set());
-  // By a blocked author: lets that one book in, and the author stays blocked (embre, 2 December).
-  const addAnyway = async (id: number, bookId: string, path: string, blocked = false) => {
-    setOverridden((s) => new Set(s).add(id));
-    try {
-      if (blocked) await api.allowBlockedOnce?.(bookId);
-      else await api.forgetDeleted(bookId);
-      const queued = api.importAgain ? await api.importAgain(id) : (await api.queueImports([path])) > 0;
-      if (!queued) throw new Error("the file is no longer there");
-    } catch (e) {
-      toast(`Couldn't add it: ${e instanceof Error ? e.message : String(e)}`);
-      setOverridden((s) => {
-        const next = new Set(s);
-        next.delete(id);
-        return next;
-      });
-    }
-  };
-  const { current, waiting, finished } = view;
+  const { overridden, addAnyway, deleteImported } = useImportActions();
+  // Books from servers are listed once, on the server rows (embre, 13 December).
+  const ours = (i: { fromServer?: boolean }) => !i.fromServer;
+  const current = view.current.filter(ours);
+  const waiting = view.waiting.filter(ours);
+  const finished = view.finished.filter(ours);
+  const onlyServers = total > 0 && total === (view.fromServers ?? 0);
   const [available, setAvailable] = useState<{ ids: string; books: Map<string, BookPreview> } | null>(null);
   const finishedIds = JSON.stringify([...new Set(
     finished.flatMap(({ result }) => result?.outcome === "imported" || result?.outcome === "alreadyInLibrary" ? [result.bookId] : []),
@@ -109,26 +93,14 @@ export function Imports({
     }, () => undefined);
     return () => { current = false; };
   }, [finishedIds, refreshKey]);
-  const deleteImported = async (book: BookPreview) => {
-    try {
-      // The regular bin action includes attached formats. This row represents
-      // only one import, so don't risk deleting another linked file from here.
-      if ((await api.bookFiles(book.id)).length !== 1) {
-        toast("Can't delete this file from Imports. Review the book's linked files in Book details.");
-        return;
-      }
-      askDeleteBook(book, () => {
-        setAvailable((before) => {
-          if (!before) return before;
-          const books = new Map(before.books);
-          books.delete(book.id);
-          return { ...before, books };
-        });
-      });
-    } catch {
-      toast("Couldn't check the book's files. Nothing was deleted.");
-    }
-  };
+  const deleteHere = (book: BookPreview) => deleteImported(book, () => {
+    setAvailable((before) => {
+      if (!before) return before;
+      const books = new Map(before.books);
+      books.delete(book.id);
+      return { ...before, books };
+    });
+  });
   // Whole-import progress counts the books under way by how much of them is read.
   const partly = view.currentBytes ? (view.currentRead / view.currentBytes) * current.length : 0;
   const overall = total ? (done + partly * 0.9) / total : 0;
@@ -151,9 +123,9 @@ export function Imports({
       </header>
 
       <LocalSendRows rows={sent} />
-      {servers && <ServerRows queue={servers} />}
+      {servers && <ServerRows queue={servers} onOpenBook={onOpenBook} onClearImports={onClear} />}
 
-      {total === 0 ? (
+      {total === 0 || onlyServers ? (
         sent.length > 0 || (servers && (servers.view.counts.total > 0 || servers.view.looking.length > 0)) ? null : (
         <div className="imports-empty">
           <Icon name="download" size={28} />
@@ -257,7 +229,7 @@ export function Imports({
                       ) : bookId && !unavailable && (
                         <div className="import-book-actions">
                           {i.result?.outcome === "imported" && availableBook && (
-                            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => void deleteImported(availableBook)}>
+                            <button type="button" className="btn btn-quiet btn-danger-text" onClick={() => void deleteHere(availableBook)}>
                               Delete
                             </button>
                           )}

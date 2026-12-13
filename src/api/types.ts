@@ -510,6 +510,8 @@ export interface ImportItem {
   bytesRead: number;
   stage: ImportStage;
   result: ImportResult | null;
+  /** Came down from a server: listed on the server's rows instead. */
+  fromServer?: boolean;
 }
 
 /**
@@ -543,6 +545,8 @@ export interface ImportsView {
   currentBytes: number;
   /** Added PDFs whose covers are still to be drawn. */
   pdfCovers: number;
+  /** Of total, books that came down from a server (listed on the server's rows). */
+  fromServers?: number;
 }
 
 export type Shelf = "all" | "favorites" | "want_to_read" | "send_to_device" | "in_progress" | "read" | "unread";
@@ -1690,7 +1694,21 @@ export interface QueuedServerFile {
   error: string | null;
   startedAt: IsoUtc | null;
   finishedAt: IsoUtc | null;
+  /** The "Bring in" it came from. */
+  batch: string;
+  /** Shared by the parts of one audiobook. */
+  book?: string | null;
+  /** How its import went, once it has. */
+  outcome?: ServerFileOutcome | null;
 }
+
+/** What the import made of a file from a server. */
+export type ServerFileOutcome =
+  | { kind: "added"; title: string; bookId: string }
+  | { kind: "already"; title: string; bookId: string }
+  | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string }
+  | { kind: "notABook" }
+  | { kind: "importFailed"; reason: string };
 
 export interface ServerQueueCounts {
   total: number;
@@ -1702,11 +1720,28 @@ export interface ServerQueueCounts {
   failed: number;
   bytesTotal: number;
   bytesDone: number;
+  /** Books, counting an audiobook's parts once. */
+  books: number;
+  /** Books whose download and import are both over. */
+  booksDone: number;
+  added: number;
+  already: number;
+  skipped: number;
+  downloadFailed: number;
+  importFailed: number;
+}
+
+export interface ServerBatch {
+  batch: string;
+  serverName: string;
+  counts: ServerQueueCounts;
 }
 
 /** How bringing files down from servers stands. The rows come a page at a time. */
 export interface ServerQueueView {
   counts: ServerQueueCounts;
+  /** Each "Bring in", in order. */
+  batches: ServerBatch[];
   /** How many come down at once, 1 to 5. */
   connections: number;
   /** Servers being looked through for what was chosen. */

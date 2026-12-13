@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
-use tbv_core::servers::queue::{QueueCounts, QueuedFile, Queue};
+use tbv_core::model::ImportResult;
+use tbv_core::servers::queue::{BatchCounts, FileOutcome, QueueCounts, QueuedFile, Queue};
 use tbv_core::servers::{self, Chosen, Connection, Listing, Server};
 use tbv_core::{Error, Library};
 
@@ -42,6 +43,8 @@ const RECONNECT_WAITS: [Duration; 5] =
 #[serde(rename_all = "camelCase")]
 pub struct ServerQueueView {
     pub counts: QueueCounts,
+    /// Each "Bring in", for the page's summaries.
+    pub batches: Vec<BatchCounts>,
     pub connections: usize,
     /// Servers being looked through for what was chosen.
     pub looking: Vec<String>,
@@ -152,12 +155,13 @@ impl ServerImports {
     }
 
     pub fn view(&self, library: &Mutex<Library>) -> ServerQueueView {
-        let (counts, active) = match self.queue.lock() {
-            Ok(q) => (q.counts(), q.files().iter().filter(|f| f.state == tbv_core::servers::queue::FileState::Downloading).cloned().collect()),
+        let (counts, batches, active) = match self.queue.lock() {
+            Ok(q) => (q.counts(), q.batches(), q.files().iter().filter(|f| f.state == tbv_core::servers::queue::FileState::Downloading).cloned().collect()),
             Err(_) => Default::default(),
         };
         ServerQueueView {
             counts,
+            batches,
             // Never waits on the library: the workers read the setting first.
             connections: match CONNECTIONS.load(Ordering::Relaxed) {
                 0 if library.try_lock().is_ok() => connections(library),
@@ -258,12 +262,14 @@ impl ServerImports {
             crate::downloads::note(&serde_json::json!({ "kind": "trackedStart", "id": row, "name": file.name, "from": "commune", "retry": { "file": file.id, "server": file.server_name } }));
         }
         self.edit(app, |q| q.retry(id));
+        // A failed import's kept copy goes straight back to the import queue.
+        self.pump(app, library, imports);
         self.start_workers(app, library, imports);
     }
 
-    /// Takes a file off the list; one coming down stops.
-    pub fn remove(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>, id: u64) {
-        self.edit(app, |q| q.remove(id));
+    /// Takes a book's files off the list; those coming down stop.
+    pub fn remove(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>, ids: Vec<u64>) {
+        self.edit(app, |q| q.remove(&ids));
         // The rest of an audiobook may have been waiting on that file.
         self.pump(app, library, imports);
     }
@@ -401,20 +407,25 @@ impl ServerImports {
         Err("The server stopped answering.".into())
     }
 
-    /// Hands what's come down to the import queue.
+    /// Hands what's come down to the import queue, each book with a note of
+    /// how its import went, so its row says Added only once it's in.
     fn pump(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>) {
         let ready = self.queue.lock().map(|mut q| q.ready()).unwrap_or_default();
         if ready.is_empty() {
             return;
         }
-        let sources = ready
-            .into_iter()
-            .map(|r| {
-                let hold: Hold = Arc::new(Handed { owner: self.clone(), app: app.clone(), ids: r.ids });
-                (r.source, Some(hold))
-            })
-            .collect();
-        imports.queue_sources(app, library, sources);
+        for r in ready {
+            let hold: Hold = Arc::new(Handed { owner: self.clone(), app: app.clone(), ids: r.ids.clone() });
+            let (me, told, ids) = (self.clone(), app.clone(), r.ids);
+            let settled = Box::new(move |import: u64, result: &ImportResult| {
+                if let Ok(mut queue) = me.queue.lock() {
+                    queue.settled(&ids, outcome_of(import, result));
+                }
+                me.changed();
+                me.tell(&told, true);
+            });
+            imports.queue_from_server(app, library, r.source, hold, settled);
+        }
         self.changed();
     }
 
@@ -431,6 +442,32 @@ impl ServerImports {
             *told = Some(Instant::now());
         }
         let _ = app.emit("server-queue-changed", ());
+    }
+}
+
+/// What a server file's row says about its import.
+fn outcome_of(import: u64, result: &ImportResult) -> FileOutcome {
+    match result {
+        ImportResult::Imported { title, book_id, .. } => FileOutcome::Added { title: title.clone(), book_id: book_id.to_string() },
+        ImportResult::AlreadyInLibrary { title, book_id, .. } => FileOutcome::Already { title: title.clone(), book_id: book_id.to_string() },
+        ImportResult::SkippedDeleted { title, book_id, path } => FileOutcome::Skipped {
+            title: title.clone(),
+            book_id: book_id.to_string(),
+            path: path.clone(),
+            import,
+            blocked: false,
+            reason: "Deleted before, skipped".into(),
+        },
+        ImportResult::SkippedBlocked { title, book_id, path, author } => FileOutcome::Skipped {
+            title: title.clone(),
+            book_id: book_id.to_string(),
+            path: path.clone(),
+            import,
+            blocked: true,
+            reason: format!("Skipped: {author} is blocked"),
+        },
+        ImportResult::Unsupported { .. } => FileOutcome::NotABook,
+        ImportResult::Failed { reason, .. } => FileOutcome::ImportFailed { reason: reason.clone() },
     }
 }
 

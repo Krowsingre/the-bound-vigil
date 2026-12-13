@@ -39,6 +39,10 @@ pub struct ImportItem {
     pub bytes_read: u64,
     pub stage: Stage,
     pub result: Option<ImportResult>,
+    /// Came down from a server: its row on the Imports page is the server's
+    /// (one row per book, embre 13 December), so it isn't listed twice.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_server: bool,
 }
 
 /// What the Imports page shows. A big import can hold tens of thousands of
@@ -74,6 +78,8 @@ pub struct ImportsView {
     pub current_bytes: u64,
     /// Added PDFs whose covers the page should draw (see `take_pdf_covers`).
     pub pdf_covers: usize,
+    /// Of `total`, books that came down from a server.
+    pub from_servers: usize,
 }
 
 /// Waiting and finished books listed on the page; the rest are counted.
@@ -146,8 +152,10 @@ impl Steps {
     }
 }
 
-/// What a source wants done once its import is over: true unless it failed.
-pub type Settled = Box<dyn FnOnce(bool) + Send>;
+/// What a source wants done once its import is over, with the row's id and
+/// how it went. A book skipped (deleted before, blocked author) is told
+/// again if "Add anyway" brings it in.
+pub type Settled = Box<dyn FnMut(u64, &ImportResult) + Send>;
 
 /// Kept while a book is in the queue, and dropped once it's done.
 pub type Hold = Arc<dyn Send + Sync>;
@@ -222,6 +230,7 @@ impl Imports {
         let Ok(queue) = self.queue.lock() else { return ImportsView::default() };
         let mut view = ImportsView { total: queue.items.len(), pdf_covers: queue.pdf_covers.len(), ..Default::default() };
         for item in &queue.items {
+            view.from_servers += usize::from(item.from_server);
             match item.stage {
                 Stage::Waiting => {
                     view.waiting_count += 1;
@@ -317,6 +326,7 @@ impl Imports {
                     bytes_read: bytes,
                     stage: Stage::Done,
                     result: Some(failed(&path, &why)),
+                    from_server: false,
                 });
             }
         }
@@ -352,19 +362,18 @@ impl Imports {
         };
         let hold = hold.map(|h| h as Hold);
         let files = find_book_files(&paths, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
-        self.enqueue_with(app, library, files, None, false, None, collection, None, sent)
-    }
-
-    /// Queues each source as it is (a file, an audiobook's folder or a group
-    /// within one), each keeping its own hold until it's done.
-    pub fn queue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>) -> usize {
-        self.enqueue_sources(app, library, sources, None)
+        self.enqueue_with(app, library, files, None, false, None, collection, None, sent, false)
     }
 
     /// Queues one source, and calls `settled` once its import is over (Kobo,
     /// 30 November: a book counts as brought in only once it really is).
     pub(crate) fn queue_settled(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, path: PathBuf, hold: Hold, settled: Settled) -> bool {
         self.enqueue(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled)) == 1
+    }
+
+    /// Queues one book that came down from a server, telling `settled` how it went.
+    pub(crate) fn queue_from_server(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, path: PathBuf, hold: Hold, settled: Settled) -> bool {
+        self.enqueue_with(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled), None, true) == 1
     }
 
     /// The browser retains the file until the library has a successful import.
@@ -376,7 +385,7 @@ impl Imports {
     /// as the cloud, keeps the copy that came, so it isn't downloaded again.
     /// From another TBV, each keeps the details `sent` with it (embre, 3 December).
     pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, sent: Option<Arc<tbv_core::sent::SentBooks>>) -> usize {
-        self.enqueue_with(app, library, sources, None, true, None, None, None, sent)
+        self.enqueue_with(app, library, sources, None, true, None, None, None, sent, false)
     }
 
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {
@@ -385,11 +394,11 @@ impl Imports {
 
     #[allow(clippy::too_many_arguments)]
     fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, settled: Option<Settled>) -> usize {
-        self.enqueue_with(app, library, sources, download, adopt, series, collection, settled, None)
+        self.enqueue_with(app, library, sources, download, adopt, series, collection, settled, None, false)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn enqueue_with(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>, sent: Option<Arc<tbv_core::sent::SentBooks>>) -> usize {
+    fn enqueue_with(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>, sent: Option<Arc<tbv_core::sent::SentBooks>>, from_server: bool) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
@@ -425,6 +434,7 @@ impl Imports {
                     bytes_read: 0,
                     stage: Stage::Waiting,
                     result: None,
+                    from_server,
                 });
             }
             let waiting = queue.items.iter().filter(|i| i.stage == Stage::Waiting).count();
@@ -488,6 +498,7 @@ impl Imports {
                 queue.items.retain(|i| i.stage != Stage::Done);
                 queue.collections.retain(|id, _| !done.contains(id));
                 queue.sent.retain(|id, _| !done.contains(id));
+                queue.settled.retain(|id, _| !done.contains(id));
                 done.iter().filter_map(|id| queue.holds.remove(id)).collect()
             }
             Err(_) => Vec::new(),
@@ -505,10 +516,11 @@ impl Imports {
                 .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. })))
                 .map(|i| PathBuf::from(&i.path))?;
             // It still goes in the collection its import was for.
-            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id)))
+            let from_server = queue.items.iter().any(|i| i.id == id && i.from_server);
+            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id), queue.settled.remove(&id), from_server))
         });
-        let Some((source, collection, sent)) = source else { return false };
-        self.enqueue_with(app, library, vec![source], None, false, None, collection, None, sent) == 1
+        let Some((source, collection, sent, settled, from_server)) = source else { return false };
+        self.enqueue_with(app, library, vec![source], None, false, None, collection, settled, sent, from_server) == 1
     }
 
     fn work(&self, app: &AppHandle, library: &Arc<Mutex<Library>>) {
@@ -580,8 +592,14 @@ impl Imports {
                 }
             }
             let settled = self.queue.lock().ok().and_then(|mut queue| queue.settled.remove(&id));
-            if let Some(settled) = settled {
-                settled(!matches!(result, ImportResult::Failed { .. }));
+            if let Some(mut settled) = settled {
+                settled(id, &result);
+                // Kept for "Add anyway", which tells it again.
+                if matches!(result, ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) {
+                    if let Ok(mut queue) = self.queue.lock() {
+                        queue.settled.insert(id, settled);
+                    }
+                }
             }
             let download = self.queue.lock().ok().and_then(|mut queue| queue.browser_downloads.remove(&id));
             if let Some(id) = download {
