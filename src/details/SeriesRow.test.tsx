@@ -15,7 +15,7 @@ const review: SeriesReview = {
     { key: "second", title: "Second", position: 2, authors: ["A. Writer"], coverUrl: null, source: "google", hidden: false, read: false },
     { key: "third", title: "Third", position: 3, authors: ["A. Writer"], coverUrl: null, source: "google", hidden: false, read: false },
   ],
-  matches: [{ book: elsewhere, position: 2, reason: "Same title and author, with no series in its details", forKey: "second" }],
+  matches: [{ book: elsewhere, position: 2, reason: "The same title and author", kind: "noSeries", forKey: "second" }],
 } as unknown as SeriesReview;
 
 const { approveSeriesMatches } = vi.hoisted(() => ({ approveSeriesMatches: vi.fn() }));

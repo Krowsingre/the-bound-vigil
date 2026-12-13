@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { api, isHome, isWeb } from "../api";
 import type { BookPreview, CollectionRef } from "../api/types";
+import type { BookActions } from "../home/bookActions";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { SeriesPanel } from "../library/SeriesPanel";
@@ -25,11 +26,14 @@ export function CollectionSeries({
   books,
   refreshKey,
   onChanged,
+  actions,
 }: {
   collection: CollectionRef;
   books: BookPreview[];
   refreshKey: number;
   onChanged: () => void;
+  /** The page's book actions: each suggested book gets its usual menu. */
+  actions?: BookActions;
 }) {
   const toast = useToast();
   const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
@@ -41,7 +45,7 @@ export function CollectionSeries({
   if (series.length === 0) return null;
   if (series.length === 1 || collection.kind === "series") {
     const one = collection.kind === "series" ? { name: collection.name, author: series[0]?.author ?? "" } : series[0];
-    return <SeriesPanel name={one.name} author={one.author} refreshKey={refreshKey} onChanged={onChanged} withFind />;
+    return <SeriesPanel name={one.name} author={one.author} refreshKey={refreshKey} onChanged={onChanged} actions={actions} withFind />;
   }
 
   const checkAll = async () => {
@@ -89,6 +93,7 @@ export function CollectionSeries({
           author={series.find((s) => s.name === name)?.author ?? ""}
           refreshKey={refreshKey + checked}
           onChanged={onChanged}
+          actions={actions}
         />
       ))}
     </section>

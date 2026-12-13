@@ -985,8 +985,12 @@ export interface SeriesMatch {
   book: BookPreview;
   /** The number it would get. */
   position: number | null;
-  /** Why TBV thinks it fits, in words. */
+  /** What TBV has to go on, in a few words ("The same title and author"). */
   reason: string;
+  /** What it changes, for its short label (embre, 11 December). */
+  kind?: "noSeries" | "noNumber" | "otherSeries" | "omnibus";
+  /** The series its details name now ("Yours"). */
+  yours?: string[];
   /** The missing book of the list it stands for, when matched by title. */
   forKey?: string | null;
   /** The last number it holds, when it's an omnibus ("Books 1–3"). */

@@ -499,24 +499,6 @@
   font: 400 15px var(--font-serif);
 }
 
-.book-picker {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.book-picker .search {
-  width: 100%;
-}
-
-.book-picker-list {
-  height: 260px;
-}
-
-.book-picker-list .add-book {
-  width: 100%;
-  text-align: left;
-}
 
 @media (max-width: 1200px) {
   .notes-layout {

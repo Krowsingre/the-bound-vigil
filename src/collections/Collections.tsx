@@ -580,6 +580,7 @@ export function Collections({
         search={insideSearch}
         tab={open.tab}
         focus={open.focus}
+        onOpenBook={onOpenBook}
         onBack={() => onOpen(null)}
         onOpenSeries={(name) => onOpen({ kind: "series", name })}
         onChanged={() => {
@@ -796,7 +797,7 @@ export function Collections({
           const go = () => onOpen(seriesNews.length ? { kind: "series_news" } : { kind: "series_news", tab: "approve" });
           cards.push(
             <ListCard key="series_news" cref={null} name={SERIES_NEWS_INFO.name}
-              meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} to approve` : ""].filter(Boolean).join(" · ")}
+              meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} for review` : ""].filter(Boolean).join(" · ")}
               description={SERIES_NEWS_INFO.description} covers={[]} missing={seriesNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
               count={seriesNews.length} layout={prefs.layout} onSelect={go} onOpen={go} />,
           );
@@ -1060,7 +1061,7 @@ export function Collections({
                       <Badge name={SERIES_NEWS_INFO.badge} size={20} />
                       <span className="smart-text">
                         <span className="smart-name">{SERIES_NEWS_INFO.name}</span>
-                        <span className="smart-count">{[bookCount(seriesNews.length), toApprove ? `${toApprove} to approve` : ""].filter(Boolean).join(" · ")}</span>
+                        <span className="smart-count">{[bookCount(seriesNews.length), toApprove ? `${toApprove} for review` : ""].filter(Boolean).join(" · ")}</span>
                       </span>
                     </button>
                   </li>

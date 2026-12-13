@@ -350,6 +350,20 @@ pub struct OwnedBook {
     pub place: SeriesPlace,
 }
 
+/// What a suggestion changes about a book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MatchKind {
+    /// Its details name no series.
+    NoSeries,
+    /// It's in the series, without its number.
+    NoNumber,
+    /// Its details name another series.
+    OtherSeries,
+    /// It holds several books of the series.
+    Omnibus,
+}
+
 /// A book in the library that is probably in the series.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -357,8 +371,15 @@ pub struct SeriesMatch {
     pub book: BookPreview,
     /// The number it would get.
     pub position: Option<f64>,
-    /// Why TBV thinks it fits, in words.
+    /// What TBV has to go on, in a few words ("The same title and author").
     pub reason: String,
+    /// What kind of suggestion it is, for its short label (embre, 11
+    /// December: "Series missing", "Volume number missing", "Different series
+    /// suggested", "Possible omnibus").
+    pub kind: MatchKind,
+    /// The series the book's details name now, shown as "Yours".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub yours: Vec<String>,
     /// The missing book of the list it stands for, when it was matched to
     /// one (by title), so a book's page can show it in that book's place.
     pub for_key: Option<String>,
@@ -1466,9 +1487,11 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
             end: range.map(|r| r.1),
             omnibus: range.is_none(),
             reason: match range {
-                Some((a, b)) => format!("In the series: an omnibus of books {}–{}", number_text(a), number_text(b)),
-                None => "In the series; its title says it holds several books".into(),
+                Some((a, b)) => format!("Title lists Books {}–{}", number_text(a), number_text(b)),
+                None => "Contents need confirmation".into(),
             },
+            kind: MatchKind::Omnibus,
+            yours: Vec::new(),
             for_key: None,
             replace: Vec::new(),
         });
@@ -1490,9 +1513,11 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
             end: range.map(|r| r.1),
             omnibus: range.is_none(),
             reason: match range {
-                Some((a, b)) => format!("An omnibus of books {}–{}, with no series in its details", number_text(a), number_text(b)),
-                None => "Its title says it holds several books of the series".into(),
+                Some((a, b)) => format!("Title lists Books {}–{}", number_text(a), number_text(b)),
+                None => "Contents need confirmation".into(),
             },
+            kind: MatchKind::Omnibus,
+            yours: labels_of(book).into_iter().filter(|l| series_id(l) != id).collect(),
             for_key: None,
             replace,
         });
@@ -1512,9 +1537,8 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
             .iter()
             .filter(|b| !used.contains(b.id.as_str()) && !ranged.contains(b.id.as_str()))
             .filter_map(|b| title_fit(&b.title, &entry.title, entry.position).map(|f| (f, *b)))
-            .max_by_key(|(f, _)| *f)
-            .map(|(_, b)| b);
-        if let Some(book) = by_title {
+            .max_by_key(|(f, _)| *f);
+        if let Some((fit, book)) = by_title {
             used.insert(book.id.as_str());
             places.push((book.id.as_str(), entry.position));
             // In the series already, but without its number.
@@ -1522,7 +1546,9 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
                 matches.push(SeriesMatch {
                     book: (*book).clone(),
                     position: entry.position,
-                    reason: "In the series, but without its number".into(),
+                    reason: format!("{} as the list's book", fit.words()),
+                    kind: MatchKind::NoNumber,
+                    yours: Vec::new(),
                     for_key: None,
                     end: None,
                     omnibus: false,
@@ -1567,14 +1593,11 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
         if let Some((fit, book)) = best {
             let Some(replace) = verdict(book, &mut unchecked) else { continue };
             let author = if surnames(&entry.authors).is_empty() || surnames(&book.authors).is_empty() { "" } else { " and author" };
-            let labels = labels_of(book);
-            let reason = match labels.as_slice() {
-                [] => format!("{}{author}, with no series in its details", fit.words()),
-                [one] => format!("{}{author}, but its details say {one}", fit.words()),
-                many => format!("{}{author}, but its details say {}", fit.words(), many.join(" and ")),
-            };
+            let yours: Vec<String> = labels_of(book).into_iter().filter(|l| series_id(l) != id).collect();
+            let kind = if yours.is_empty() { MatchKind::NoSeries } else { MatchKind::OtherSeries };
+            let reason = format!("{}{author}", fit.words());
             offered.insert(book.id.to_string());
-            matches.push(SeriesMatch { book: book.clone(), position: entry.position, reason, for_key: Some(key.clone()), end: None, omnibus: false, replace });
+            matches.push(SeriesMatch { book: book.clone(), position: entry.position, reason, kind, yours, for_key: Some(key.clone()), end: None, omnibus: false, replace });
         }
     }
     let mut owned_books = owned_in_order(inside, &places, &id);

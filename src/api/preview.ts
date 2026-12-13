@@ -712,7 +712,13 @@ export function previewApi(): Api {
         ? []
         : library()
             .filter((b) => !saved.denied.has(b.id) && b.series?.toLowerCase() !== id && b.title.toLowerCase() === m.title.toLowerCase())
-            .map((book) => ({ book, position: m.position, reason: "The same title and author, with no series in its details" })),
+            .map((book) => ({
+              book,
+              position: m.position,
+              reason: "The same title and author",
+              kind: book.series ? ("otherSeries" as const) : ("noSeries" as const),
+              ...(book.series ? { yours: [book.series] } : {}),
+            })),
     );
     const listed = saved.list.filter((e) => !saved.removed?.has(String(e.position))).length;
     return { name, checkedAt: new Date().toISOString(), listed, owned: inside.length, missing, matches, ownedBooks };
@@ -1269,7 +1275,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.4", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.5", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
@@ -1646,12 +1652,12 @@ export function previewApi(): Api {
     renameBookCover: async (coverId, label) => {
       for (const kept of coverStore.values()) kept.rows.filter((r) => r.id === coverId).forEach((r) => (r.label = label));
     },
-    keepCoverFrom: async (toId, fromId, label) => {
+    keepCoverFrom: async (toId, fromId, label, part = "") => {
       find(toId);
       const from = find(fromId);
       const kept = previewCovers(toId);
       const id = `c${kept.rows.length + 1}`;
-      kept.rows.push({ id, part: "", label, path: from.coverPath ?? drawnCover(from.title.slice(0, 22), label, 300), chosenAt: 0 });
+      kept.rows.push({ id, part, label, path: from.coverPath ?? drawnCover(from.title.slice(0, 22), label, 300), chosenAt: 0 });
       return id;
     },
     removeBookCover: async (bookId, coverId) => {

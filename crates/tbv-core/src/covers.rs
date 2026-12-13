@@ -434,11 +434,21 @@ impl Library {
     /// is listed among `to`'s covers with its picture on this device, so the
     /// copy is never removed while its artwork isn't safely kept.
     pub fn keep_cover_from(&self, to: &str, from: &str, label: &str) -> Result<String> {
+        self.copy_cover_from(to, "", from, label)
+    }
+
+    /// Copies the cover another book shows into one of this book's cover
+    /// groups (an omnibus's book inside, or "" for its own), as a variant to
+    /// switch to; the shown cover stays (embre: "copy a cover from another book").
+    pub fn copy_cover_from(&self, to: &str, part: &str, from: &str, label: &str) -> Result<String> {
+        if to == from {
+            return Err(Error::Unsuitable("That's this book's own cover.".into()));
+        }
         let Some(file) = self.cover_of(&from.to_string())? else {
-            return Err(Error::Unsuitable("That copy has no cover to keep.".into()));
+            return Err(Error::Unsuitable("That book has no cover to copy.".into()));
         };
         let bytes = fs::read(&file)?;
-        let id = self.add_book_cover(to, "", label, &bytes, false)?;
+        let id = self.add_book_cover(to, part, label, &bytes, false)?;
         let kept = self
             .cover_rows(to)?
             .into_iter()

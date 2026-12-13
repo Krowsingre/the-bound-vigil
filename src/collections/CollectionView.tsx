@@ -262,7 +262,7 @@ export function CollectionView({
           actions={headActions}
           intro={
             <>
-              <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} />
+              <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} actions={actions} />
               {collection.kind === "smart" && collection.smart === "favorites" && !search.trim() && (
                 <FavouriteRows books={detail.books} series={series} refreshKey={refreshKey + reload} actions={actions} onOpenSeries={onOpenSeries} />
               )}
@@ -401,7 +401,7 @@ export function CollectionView({
       </div>
       )}
 
-      <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} />
+      <CollectionSeries collection={collection} books={detail.books} refreshKey={refreshKey + reload} onChanged={changed} actions={actions} />
       {collection.kind === "smart" && collection.smart === "favorites" && !narrowed && (
         <FavouriteRows books={detail.books} series={series} refreshKey={refreshKey + reload} actions={actions} onOpenSeries={onOpenSeries} />
       )}

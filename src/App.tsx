@@ -2,7 +2,8 @@ import { advanceLibraryRevision } from "./lib/libraryRevision";
 import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { SERIES_MATCHES_FOUND, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
+import { DETAILS_EDITED } from "./lib/detailsEditedEvent";
+import { SERIES_MATCHES_FOUND, detailsEdited, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { BookPreview, CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, ReaderLocator, SmartKind, SyncStatus } from "./api/types";
@@ -18,7 +19,7 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { type AroundList, onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
+import { type AroundList, detailsReturnHere, onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
 import { Browse } from "./browse/Browse";
@@ -363,7 +364,9 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     const stillHere = () => request === detailsRequest.current &&
       activePlace.current.route === place.route && activePlace.current.details === place.details &&
       activePlace.current.seriesPlace === place.seriesPlace && activePlace.current.reading === place.reading;
-    const from = external ? null : archiveOrigin(place.route, place.details?.from);
+    // A page that asks to be come back to (For review) is where Back goes.
+    const stay = !external && place.route !== "book" && !archiveOrigin(place.route) && detailsReturnHere() ? place.route : null;
+    const from = external ? null : stay ?? archiveOrigin(place.route, place.details?.from);
     const show = (format?: string) => {
       if (!stillHere()) return;
       // Audio has its own playback and navigation. A book's metadata must
@@ -787,6 +790,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setOpenCollection(focus ? { kind: "series_news", tab: "approve", focus } : { kind: "series_news" });
     setRoute("collections");
   }, []);
+  // A book fixed by hand in Edit info (or Find info online) leaves For review
+  // on its own once saved; either pane of a split screen (embre, 11 December).
+  useEffect(() => {
+    const edited = (e: Event) => detailsEdited((e as CustomEvent<{ bookIds: string[] }>).detail?.bookIds ?? []);
+    window.addEventListener(DETAILS_EDITED, edited);
+    return () => window.removeEventListener(DETAILS_EDITED, edited);
+  }, []);
   // Books arriving by sync (added on another device), and the library as it
   // is when TBV opens, are matched against Missing from your library and the
   // series too; anything new to approve is offered, never applied on its own
@@ -817,7 +827,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   useEffect(() => {
     if (workspaceFrame) return;
     const found = (e: Event) => {
-      // Review goes straight to the book on To approve (embre, 10 December).
+      // Review goes straight to the book on For review (embre, 10 December).
       const { count: n, first } = (e as CustomEvent<{ count: number; first: { series: string; bookId: string } | null }>).detail;
       toast(`${n === 1 ? "A book" : `${n} books`} in your library might be in a series`, { label: "Review", run: () => openSeriesNews(first) });
     };

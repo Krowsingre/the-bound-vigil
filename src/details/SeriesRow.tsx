@@ -9,6 +9,7 @@
 // large, and the heading opens the series page.
 
 import { useEffect, useState } from "react";
+import { useDetailsEdited } from "../lib/useDetailsEdited";
 import { api, isHome, isWeb } from "../api";
 import type { MissingBook, OwnedBook, SeriesMatch, SeriesReview } from "../api/types";
 import { placesIn, placesWords, placeWords } from "../lib/details";
@@ -51,6 +52,8 @@ export function SeriesRow({
   const { news } = useSeriesNews();
   const [review, setReview] = useState<SeriesReview | null>(null);
   const [busy, setBusy] = useState(false);
+  // A book fixed by hand in Edit info: its suggestion goes, or changes, at once.
+  const edits = useDetailsEdited();
 
   useEffect(() => {
     let current = true;
@@ -61,7 +64,7 @@ export function SeriesRow({
     return () => {
       current = false;
     };
-  }, [name, refreshKey]);
+  }, [name, refreshKey, edits]);
 
   if (!review) return null;
   const items: Item[] = [
@@ -165,7 +168,7 @@ export function SeriesRow({
         )}
       </ul>
       {review.checkedAt && items.length <= 1 && <p className="muted">No other books of this series were found online.</p>}
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
+      <SeriesMatches series={name} matches={review.matches} busy={busy} onApprove={approve} onDeny={deny} actions={actions} />
       {canLook && (
         <button type="button" className="view-all" disabled={busy} onClick={find}>
           <Icon name="search" size={14} /> {busy ? "Looking…" : review.checkedAt ? "Check again" : "Find the rest of the series online"}

@@ -3,7 +3,10 @@
 // it's added to the library or ignored; ignoring only takes it off here (and
 // off Sanctum), and the series page still lists it as missing.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { api } from "../api";
+import { makeBookActions } from "../home/bookActions";
+import { useDetailsReturnHere } from "../details/openDetails";
 import { PageSwitch } from "../library/Library";
 import { Menu } from "../components/Menu";
 import { SortIcon, sortEntries } from "../components/SortIcon";
@@ -96,7 +99,10 @@ export function SeriesNewsView({
   tab: askedTab,
   focus,
   search = "",
+  onOpenBook,
 }: {
+  /** Opens a book from a row's menu (Read). */
+  onOpenBook?: (bookId: string) => void;
   /** The top bar's search, which searches only this page while it's open (embre, 12 December). */
   search?: string;
   onBack: () => void;
@@ -104,13 +110,22 @@ export function SeriesNewsView({
   onChanged?: () => void;
   /** The half to open on: a link (Review in a notice) wins over the one last used. */
   tab?: SeriesNewsTab;
-  /** A book to go straight to on To approve. */
+  /** A book to go straight to on For review. */
   focus?: { series: string; bookId: string };
 }) {
   const toast = useToast();
+  // For review rows get the same book menu as everywhere else (embre, 11
+  // December): Edit info, Find info online and the rest, after Approve / Deny.
+  const actions = useMemo(
+    () => makeBookActions(api, toast, () => onChanged?.(), (id) => onOpenBook?.(id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toast, onOpenBook],
+  );
+  // View info from here comes back here, not to the Archive (embre, 11 December).
+  useDetailsReturnHere();
   const { shown, ignored } = useLiveSeriesNews();
   const toApprove = matchCount(useSeriesMatches());
-  // Missing and To approve apart (embre, 10 December), the last one used remembered.
+  // Missing and For review apart (embre, 10 December; "For review" 11 December), the last one used remembered.
   const [tab, setTabState] = useState<SeriesNewsTab>(() => (focus ? "approve" : askedTab ?? rememberedTab() ?? (shown.length || !toApprove ? "missing" : "approve")));
   const setTab = (next: SeriesNewsTab) => {
     setTabState(next);
@@ -247,11 +262,11 @@ export function SeriesNewsView({
           <div className="library-title-row">
             <h1 className="library-title">{SERIES_NEWS_INFO.name}</h1>
             <PageSwitch<SeriesNewsTab>
-              label="Missing books or books to approve"
+              label="Missing books or books for review"
               value={tab}
               options={[
                 { value: "missing", label: "Missing", count: shown.length },
-                { value: "approve", label: "To approve", count: toApprove },
+                { value: "approve", label: "For review", count: toApprove },
               ]}
               onChange={setTab}
             />
@@ -277,11 +292,11 @@ export function SeriesNewsView({
 
       <div className="series-news-switch">
         <PageSwitch<SeriesNewsTab>
-          label="Missing books or books to approve"
+          label="Missing books or books for review"
           value={tab}
           options={[
             { value: "missing", label: `Missing (${shown.length.toLocaleString()})` },
-            { value: "approve", label: `To approve (${toApprove.toLocaleString()})` },
+            { value: "approve", label: `For review (${toApprove.toLocaleString()})` },
           ]}
           onChange={setTab}
         />
@@ -290,7 +305,7 @@ export function SeriesNewsView({
       )}
 
       {tab === "approve" ? (
-        <SeriesMatchesAll onOpenSeries={onOpenSeries} onChanged={onChanged} focus={focus} search={search} />
+        <SeriesMatchesAll onOpenSeries={onOpenSeries} onChanged={onChanged} focus={focus} search={search} actions={actions} />
       ) : (
       <>
       <div className="collection-view-tools">
