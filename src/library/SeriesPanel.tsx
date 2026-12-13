@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useDetailsEdited } from "../lib/useDetailsEdited";
 import { api } from "../api";
 import type { BookPreview, MissingBook, SeriesMatch, SeriesReview } from "../api/types";
 import { bulkPlaces, placeChanges } from "../details/SeriesEditor";
@@ -20,6 +21,19 @@ import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./wa
 import { SearchBox } from "../components/SearchBox";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
+
+/**
+ * A suggestion's short label (embre, 11 December): what it changes, what the
+ * book says now and what TBV proposes, e.g. "Volume number missing ·
+ * Suggested: Book 2". The evidence it has goes on the line below.
+ */
+export function matchLabel(m: SeriesMatch, series: string): string {
+  const suggested = [series, number(m.position)].filter(Boolean).join(" ");
+  if (m.kind === "omnibus" || m.omnibus || m.end != null) return "Possible omnibus";
+  if (m.kind === "noNumber") return `Volume number missing · Suggested: ${number(m.position) ?? "a number"}`;
+  if (m.kind === "otherSeries" || m.yours?.length) return `Different series suggested · Yours: ${(m.yours ?? m.replace ?? []).join(", ") || "another series"} · Suggested: ${suggested}`;
+  return `Series missing · Suggested: ${suggested}`;
+}
 
 export interface SeriesState {
   review: SeriesReview | null;
@@ -47,6 +61,16 @@ export function useSeriesReview(name: string | null, author: string, refreshKey:
       current = false;
     };
   }, [name, refreshKey]);
+  // A book fixed by hand in Edit info: its row goes, or changes, at once.
+  const edits = useDetailsEdited();
+  useEffect(() => {
+    if (!name || !edits) return;
+    let current = true;
+    api.seriesReview(name).then((r) => current && setReview(r), () => undefined);
+    return () => {
+      current = false;
+    };
+  }, [name, edits]);
 
   const run = async (work: () => Promise<SeriesReview>, changed = false) => {
     setBusy(true);
@@ -166,7 +190,7 @@ export function SeriesPanel({
         {withFind && <FindMissingButton state={given ?? own} />}
       </header>
 
-      <SeriesMatches matches={review.matches} busy={busy} onApprove={approve} onDeny={deny}
+      <SeriesMatches series={name} matches={review.matches} busy={busy} onApprove={approve} onDeny={deny}
         onMarkOmnibus={(m) => markOmnibus(name, m, () => void run(() => api.seriesReview(name), true).then(() => lookForSeriesMatches({ quiet: true })))} actions={actions} />
 
       {review.checkedAt && stillMissing === 0 && <p className="muted series-done">You have every book in the list.</p>}
@@ -481,7 +505,10 @@ export function SeriesMatches({
   actions,
   title = "Might be in this series",
   focusId,
+  series,
 }: {
+  /** The series they're offered for, named in each book's label. */
+  series: string;
   matches: SeriesMatch[];
   busy: boolean;
   /** `replace`: the series in its details this one replaces (the others stay). */
@@ -562,9 +589,8 @@ export function SeriesMatches({
             <span className="duplicate-text">
               <strong>{m.book.title}</strong>
               <span className="muted">{authorLine(m.book.authors)}</span>
-              <span className="muted duplicate-facts">
-                {[m.end != null && m.position !== null ? `Books ${m.position}–${m.end}` : number(m.position), m.reason].filter(Boolean).join(" · ")}
-              </span>
+              <span className="duplicate-facts match-label">{matchLabel(m, series)}</span>
+              {m.reason && <span className="muted duplicate-facts">{m.reason}</span>}
             </span>
             {onMarkOmnibus && (m.omnibus || m.end != null) && (
               <button type="button" className="btn btn-quiet btn-small" disabled={busy} onClick={() => onMarkOmnibus(m)}>

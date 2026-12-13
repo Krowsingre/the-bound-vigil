@@ -1,6 +1,7 @@
 // Any book menu can open a book's details page or its editor. App and the
 // details host listen; the menus only ask.
 
+import { useEffect } from "react";
 import type { BookPreview, ItemKind } from "../api/types";
 import type { LibraryView } from "../library/libraryView";
 
@@ -25,6 +26,22 @@ let pageListener: ((bookId: string, around?: AroundList) => void) | null = null;
 let besideListener: ((bookId: string) => void) | null = null;
 let libraryListener: ((kind: ItemKind, change: Partial<LibraryView>) => void) | null = null;
 let dialogListener: ((ask: Ask) => void) | null = null;
+
+let returnHere = 0;
+/**
+ * While a page that uses this is showing, a book's details opened from it
+ * come back to it on Back, instead of to the Archive (embre, 11 December:
+ * View info from For review, then Back, must land on For review).
+ */
+export function useDetailsReturnHere() {
+  useEffect(() => {
+    returnHere += 1;
+    return () => {
+      returnHere -= 1;
+    };
+  }, []);
+}
+export const detailsReturnHere = () => returnHere > 0;
 
 export function showBookDetails(bookId: string, around?: AroundList) {
   if (around === undefined) pageListener?.(bookId);

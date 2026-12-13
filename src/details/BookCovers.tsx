@@ -17,6 +17,9 @@ import { previewCover } from "../components/CoverPreview";
 import { CoverZoom } from "../components/CoverZoom";
 import { useToast } from "../components/Toast";
 import { OnlineCovers } from "./OnlineCovers";
+import { Dialog } from "../components/Dialog";
+import { BookPicker } from "../components/BookPicker";
+import { isWeb } from "../api";
 
 /** The group whose covers show now: the book inside being read, else the book itself. */
 export function shownGroup(covers: BookCovers): BookCoverGroup | undefined {
@@ -144,6 +147,18 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
   const toast = useToast();
   const [renaming, setRenaming] = useState<{ cover: BookCoverChoice; name: string } | null>(null);
   const [filling, setFilling] = useState(false);
+  /** The group a cover is being copied into from another book. */
+  const [copyingTo, setCopyingTo] = useState<string | null>(null);
+  const copyFrom = (part: string, from: BookPreview) => {
+    setCopyingTo(null);
+    api.keepCoverFrom(book.id, from.id, from.title, part).then(
+      () => {
+        toast(`Copied the cover of ${from.title}. Switch to it with the arrows beside the cover.`);
+        onChanged();
+      },
+      (e: unknown) => toast(`Couldn't copy that cover: ${String(e).replace(/^Error: /, "")}`),
+    );
+  };
   const add = (part: string) =>
     api.addBookCoverFromDevice(book.id, part).then(
       (added) => added && onChanged(),
@@ -196,12 +211,30 @@ export function CoversSection({ book, covers, onChanged }: { book: BookPreview; 
                 <Icon name="plus" size={18} />
                 <span>Add a cover</span>
               </button>
+              {!isWeb && (
+                <button type="button" className="cover-tile-add" onClick={() => setCopyingTo(group.part)}>
+                  <Icon name="copy" size={18} />
+                  <span>From another book</span>
+                </button>
+              )}
             </div>
             {group.part !== "" && !group.covers.length && <p className="muted covers-none">No cover yet. The omnibus's own shows while you read it.</p>}
           </div>
         );
       })}
       <OnlineCovers key={book.id} book={book} covers={covers} onChanged={onChanged} />
+      {copyingTo !== null && (
+        <Dialog className="dialog copy-cover-dialog" aria-label="Copy a cover from another book" onClose={() => setCopyingTo(null)}>
+          <h2>Copy a cover from another book</h2>
+          <p className="muted">The cover that book shows is added here as a variant. Its own stays as it is.</p>
+          <BookPicker except={book.id} withCover placeholder="Which book's cover?" onPick={(from) => copyFrom(copyingTo, from)} />
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setCopyingTo(null)}>
+              Cancel
+            </button>
+          </div>
+        </Dialog>
+      )}
       {renaming && (
         <ConfirmDialog
           title="Rename cover"

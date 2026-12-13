@@ -4,6 +4,7 @@
 
 import { homeAudioUrl, homeCore, homeEvents } from "./homeCore";
 import { timedInvoke } from "../lib/timingLog";
+import { DETAILS_EDITED } from "../lib/detailsEditedEvent";
 import type { Found } from "../lib/onlineDetails";
 import type {
   BookCovers,
@@ -636,7 +637,8 @@ export interface Api {
   renameBookCover(coverId: string, label: string): Promise<void>;
   removeBookCover(bookId: string, coverId: string): Promise<void>;
   /** Keeps another copy's cover among a book's covers, without showing it: the new cover's id. */
-  keepCoverFrom(toId: string, fromId: string, label: string): Promise<string>;
+  /** Copies another book's shown cover in as a variant (into an omnibus book's group with `part`). */
+  keepCoverFrom(toId: string, fromId: string, label: string, part?: string): Promise<string>;
   /** Ticks a book inside an omnibus as read, or takes the tick off. */
   setOmnibusPartDone(bookId: string, part: string, done: boolean): Promise<void>;
   /** Rates a book inside an omnibus independently of the parent book. */
@@ -1647,7 +1649,7 @@ function appApi(): Api {
     chooseBookCover: async (bookId, coverId) => (await core).invoke("choose_book_cover", { bookId, coverId }),
     renameBookCover: async (coverId, label) => (await core).invoke("rename_book_cover", { coverId, label }),
     removeBookCover: async (bookId, coverId) => (await core).invoke("remove_book_cover", { bookId, coverId }),
-    keepCoverFrom: async (toId, fromId, label) => (await core).invoke<string>("keep_cover_from", { toId, fromId, label }),
+    keepCoverFrom: async (toId, fromId, label, part) => (await core).invoke<string>("keep_cover_from", { toId, fromId, label, part: part ?? null }),
     setOmnibusPartDone: async (bookId, part, done) => (await core).invoke("set_omnibus_part_done", { bookId, part, done }),
     setOmnibusPartRating: async (bookId, part, rating) => (await core).invoke("set_omnibus_part_rating", { bookId, part, rating }),
     setOmnibusPartStart: async (bookId, part, start, label) => (await core).invoke("set_omnibus_part_start", { bookId, part, start, label }),
@@ -1926,8 +1928,36 @@ export async function openExternal(url: string): Promise<void> {
   else window.open(url, "_blank", "noopener");
 }
 
-export const api: Api = isApp || isHome
-  ? appApi()
-  : isWeb
-    ? await (await import("../web/webApi")).webApi()
-    : (await import("./preview")).previewApi();
+/**
+ * Every save of a book's details says so, wherever it was made, so lists
+ * built from details (For review) look again on their own (embre, 11
+ * December: "no Approve click, refresh, or restart").
+ */
+function tellDetailEdits(inner: Api): Api {
+  const tell = (bookIds: string[]) => {
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(DETAILS_EDITED, { detail: { bookIds } }));
+  };
+  const { editDetails, resetDetails, saveFetched } = inner;
+  return Object.assign(inner, {
+    editDetails: async (bookIds: string[], changes: DetailChange[]) => {
+      await editDetails.call(inner, bookIds, changes);
+      tell(bookIds);
+    },
+    resetDetails: async (bookId: string, fetched: boolean) => {
+      await resetDetails.call(inner, bookId, fetched);
+      tell([bookId]);
+    },
+    saveFetched: async (bookId: string, source: import("../lib/onlineDetails").Source, values: Record<string, string>) => {
+      await saveFetched.call(inner, bookId, source, values);
+      tell([bookId]);
+    },
+  });
+}
+
+export const api: Api = tellDetailEdits(
+  isApp || isHome
+    ? appApi()
+    : isWeb
+      ? await (await import("../web/webApi")).webApi()
+      : (await import("./preview")).previewApi(),
+);

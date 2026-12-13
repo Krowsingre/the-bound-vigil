@@ -1130,6 +1130,12 @@ button.tag-chip-add:hover {
   font-size: 12.5px;
 }
 
+/* A For review row's short label: what it changes, before the evidence. */
+.duplicate-facts.match-label {
+  color: var(--text);
+  font-weight: 500;
+}
+
 /* A series (Show series): what's missing, and books that might belong. */
 .series-panel {
   display: grid;
@@ -3069,5 +3075,40 @@ button.missing-cover:disabled {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
 .collection-download-status .batch-download-status {
+  margin: 0;
+}
+
+/* Choosing one book by searching (components/BookPicker): a reading note's
+   book, or the book a cover is copied from. */
+.book-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.book-picker .search {
+  /* .search's 560px flex basis would be its height in this column. */
+  flex: none;
+  width: 100%;
+}
+
+.book-picker-list {
+  height: 260px;
+}
+
+.book-picker-list .add-book {
+  width: 100%;
+  text-align: left;
+}
+
+.copy-cover-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(560px, calc(100vw - 48px));
+}
+
+.copy-cover-dialog h2,
+.copy-cover-dialog p {
   margin: 0;
 }

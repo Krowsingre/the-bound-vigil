@@ -759,8 +759,8 @@ async fn rename_book_cover(state: State<'_, AppLibrary>, cover_id: String, label
 
 /// Duplicates: one copy's cover kept as another copy's alternate cover, not shown.
 #[tauri::command]
-async fn keep_cover_from(state: State<'_, AppLibrary>, to_id: String, from_id: String, label: String) -> CommandResult<String> {
-    with_library(state, move |library| library.keep_cover_from(&to_id, &from_id, &label)).await
+async fn keep_cover_from(state: State<'_, AppLibrary>, to_id: String, from_id: String, label: String, part: Option<String>) -> CommandResult<String> {
+    with_library(state, move |library| library.copy_cover_from(&to_id, part.as_deref().unwrap_or(""), &from_id, &label)).await
 }
 
 #[tauri::command]

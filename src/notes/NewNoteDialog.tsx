@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "../api";
 import type { BookPreview, NoteItem } from "../api/types";
 import { BookCover } from "../components/BookCover";
-import { Icon } from "../components/Icon";
 import { authorLine } from "../lib/format";
-import { SearchBox } from "../components/SearchBox";
 import { Dialog } from "../components/Dialog";
+import { BookPicker } from "../components/BookPicker";
 
 /** Writing a note about a whole book. */
 export function NewNoteDialog({
@@ -88,49 +87,5 @@ export function NewNoteDialog({
         </button>
       </div>
     </Dialog>
-  );
-}
-
-function BookPicker({ onPick }: { onPick: (book: BookPreview) => void }) {
-  const [search, setSearch] = useState("");
-  const [books, setBooks] = useState<BookPreview[] | null>(null);
-  useEffect(() => {
-    let current = true;
-    const t = setTimeout(() => {
-      api
-        .getLibrary({ shelf: "all", sort: "recently_opened", search: search.trim() || null, formats: [], location: null, page: 0, pageSize: 50 })
-        .then((p) => current && setBooks(p.books), () => current && setBooks([]));
-    }, 150);
-    return () => {
-      current = false;
-      clearTimeout(t);
-    };
-  }, [search]);
-  return (
-    <div className="book-picker">
-      <label className="search">
-        <Icon name="search" size={16} />
-        <SearchBox autoFocus placeholder="Which book?" value={search} onValue={setSearch} aria-label="Find the book" />
-      </label>
-      <ul className="add-books-list book-picker-list">
-        {books === null ? (
-          <li className="library-loading" aria-busy="true" />
-        ) : books.length === 0 ? (
-          <li className="muted">No books match.</li>
-        ) : (
-          books.map((b) => (
-            <li key={b.id}>
-              <button type="button" className="add-book" onClick={() => onPick(b)}>
-                <BookCover book={b} size="s" />
-                <span className="add-book-text">
-                  <span className="add-book-title">{b.title}</span>
-                  <span className="muted">{authorLine(b.authors)}</span>
-                </span>
-              </button>
-            </li>
-          ))
-        )}
-      </ul>
-    </div>
   );
 }

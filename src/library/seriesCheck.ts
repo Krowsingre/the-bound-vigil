@@ -467,6 +467,25 @@ function dropMatches(series: string, matches: SeriesMatch[]) {
   );
 }
 
+/**
+ * A book's details were saved by hand (Edit info, Find info online): an
+ * edit is a decision too, so a look already running never brings the row
+ * back, and Missing from your library and For review look again once the
+ * saving stops (embre, 11 December).
+ */
+let editTimer: number | undefined;
+export function detailsEdited(bookIds: string[]) {
+  if (!bookIds.length) return;
+  decisions += 1;
+  // One look after a burst of saves (a whole selection edited is one look,
+  // not one per book), on this device only.
+  window.clearTimeout(editTimer);
+  editTimer = window.setTimeout(() => {
+    void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: true }));
+  }, EDIT_SETTLE_MS);
+}
+const EDIT_SETTLE_MS = 1500;
+
 /** Puts books back on Might be in your series when saving a decision failed. */
 function restoreMatches(series: string, matches: SeriesMatch[]) {
   decisions += 1;

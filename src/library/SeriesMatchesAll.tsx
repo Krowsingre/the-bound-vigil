@@ -1,7 +1,7 @@
 // Might be in your series (embre, 10 December): every book in the library
 // that TBV thinks belongs to a series its details don't name (or don't give
 // its number in), for all series at once, so they can be approved without
-// opening each series. Shown on Missing from your library's To approve; a
+// opening each series. Shown on Missing from your library's For review; a
 // book's own page shows its own (BookSeriesMatches).
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -155,11 +155,12 @@ export function SeriesMatchesAll({
       </div>
       {gone && <p className="muted" role="status">That book was already approved or denied.</p>}
       {all.length === 0 ? (
-        <p className="muted series-matches-empty">{looking ? "Looking through your library…" : "No books in your library to approve right now."}</p>
+        <p className="muted series-matches-empty">{looking ? "Looking through your library…" : "Nothing for review right now."}</p>
       ) : (
         all.map((s) => (
           <SeriesMatches
             key={s.series}
+            series={s.series}
             matches={s.matches}
             busy={bulk}
             onApprove={approve(s.series)}
@@ -193,6 +194,7 @@ export function BookSeriesMatches({ book, onChanged, actions }: { book: BookPrev
       {mine.map(({ series, m }) => (
         <SeriesMatches
           key={series}
+          series={series}
           matches={[m]}
           busy={bulk}
           onApprove={approve(series)}
