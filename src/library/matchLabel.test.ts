@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BookPreview, SeriesMatch } from "../api/types";
 import { matchLabel } from "./SeriesPanel";
 
-const book = { id: "b", title: "Book" } as BookPreview;
+const book = { id: "b", title: "Book" } as unknown as BookPreview;
 const m = (extra: Partial<SeriesMatch>): SeriesMatch => ({ book, position: 2, reason: "The same title and author", ...extra });
 
 describe("For review labels (embre, 11 December)", () => {
