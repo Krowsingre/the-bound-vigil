@@ -1159,6 +1159,8 @@ export interface KoboView {
   /** Books brought down so far, of how many, while downloading. */
   downloading: [number, number] | null;
   problem: string | null;
+  /** Books the last look left on Kobo because they're in the Archive already. */
+  inArchive?: number;
 }
 
 /** A sign-in waiting for the code to be typed at kobo.com/activate. */
@@ -1612,6 +1614,18 @@ export interface ServerListing {
   entries: RemoteEntry[];
   /** Files left out because TBV can't import them. */
   hidden: number;
+  /** Files that look like books already in the Archive, by path. */
+  inArchive?: Record<string, InArchiveHint>;
+}
+
+/** A file on a server that looks like a book in the Archive already. */
+export interface InArchiveHint {
+  bookId: string;
+  title: string;
+  /** Same name and size: left on the server unless chosen anyway. Otherwise only a hint. */
+  sure: boolean;
+  /** Why, in a few words: "Same file name and size", "Same size", "Same name". */
+  how: string;
 }
 
 export interface ServerChoice {
@@ -1700,6 +1714,8 @@ export interface QueuedServerFile {
   book?: string | null;
   /** How its import went, once it has. */
   outcome?: ServerFileOutcome | null;
+  /** Chosen to come down even if it's in the Archive already. */
+  anyway?: boolean;
 }
 
 /** What the import made of a file from a server. */
@@ -1708,7 +1724,9 @@ export type ServerFileOutcome =
   | { kind: "already"; title: string; bookId: string }
   | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string }
   | { kind: "notABook" }
-  | { kind: "importFailed"; reason: string };
+  | { kind: "importFailed"; reason: string }
+  /** Found in the Archive before it came down, so it was left on the server. */
+  | { kind: "inArchive"; title: string; bookId: string; how: string };
 
 export interface ServerQueueCounts {
   total: number;

@@ -19,6 +19,7 @@ export type BookStage =
   | { kind: "adding" }
   | { kind: "added"; title: string | null; bookId: string | null }
   | { kind: "already"; title: string; bookId: string }
+  | { kind: "inArchive"; title: string; bookId: string; how: string }
   | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string }
   | { kind: "notABook" }
   | { kind: "importFailed"; reason: string }
@@ -61,6 +62,8 @@ export function bookStage(parts: QueuedServerFile[]): BookStage {
       return { kind: "added", title: outcome.title, bookId: outcome.bookId };
     case "already":
       return { kind: "already", title: outcome.title, bookId: outcome.bookId };
+    case "inArchive":
+      return { kind: "inArchive", title: outcome.title, bookId: outcome.bookId, how: outcome.how };
     case "skipped":
       return { ...outcome, kind: "skipped" };
     case "notABook":
@@ -95,6 +98,8 @@ export function stageText(stage: BookStage, size: number): { text: string; tone:
       return { text: "Added to Archive", tone: "ok" };
     case "already":
       return { text: "Already in your Archive", tone: "same" };
+    case "inArchive":
+      return { text: `Already in your Archive, not downloaded (${stage.how.toLowerCase()})`, tone: "same" };
     case "skipped":
       return { text: stage.reason, tone: "same" };
     case "notABook":
@@ -138,7 +143,7 @@ export function serverCountsOf(files: QueuedServerFile[]): ServerQueueCounts {
   for (const book of serverBooks(files)) {
     c.books += 1;
     const s = bookStage(book.parts);
-    const ended = { added: "added", already: "already", skipped: "skipped", notABook: "importFailed", importFailed: "importFailed", downloadFailed: "downloadFailed" } as const;
+    const ended = { added: "added", already: "already", inArchive: "already", skipped: "skipped", notABook: "importFailed", importFailed: "importFailed", downloadFailed: "downloadFailed" } as const;
     if (s.kind in ended) {
       c[ended[s.kind as keyof typeof ended]] += 1;
       c.booksDone += 1;

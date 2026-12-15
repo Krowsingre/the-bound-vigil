@@ -201,7 +201,7 @@ let previewLicense: LicenseView = {
 };
 // `?kobo` shows Kobo signed in, and `?kobo=downloading` part-way through bringing books in.
 const KOBO_OUT: KoboView = { account: null, books: 0, audiobooks: 0, locked: 0, checked: null, checking: false, downloading: null, problem: null };
-const KOBO_IN: KoboView = { account: "reader@example.com", books: 312, audiobooks: 6, locked: 3, checked: new Date().toISOString(), checking: false, downloading: null, problem: null };
+const KOBO_IN: KoboView = { account: "reader@example.com", books: 312, audiobooks: 6, locked: 3, checked: new Date().toISOString(), checking: false, downloading: null, problem: null, inArchive: 14 };
 const koboParam = new URLSearchParams(location.search).get("kobo");
 let kobo: KoboView =
   koboParam === null ? { ...KOBO_OUT } : koboParam === "downloading" ? { ...KOBO_IN, checking: true, downloading: [121, 318] } : { ...KOBO_IN };
@@ -1275,7 +1275,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.6", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.7", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

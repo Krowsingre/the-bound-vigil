@@ -653,4 +653,32 @@ mod queueing {
         assert_eq!(queue.counts().total, 0);
         assert!(!target.exists());
     }
+
+    #[test]
+    fn a_book_found_in_the_archive_stays_on_the_server_until_download_anyway() {
+        use crate::servers::queue::FileOutcome;
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = library_tree();
+        let (_, planned) = plan(&mut fake, &[chosen("/home/wren/Carmilla.epub", false)], &AtomicBool::new(false)).unwrap();
+        let mut queue = Queue::open(dir.path());
+        queue.add("s1", "Seedbox", planned).unwrap();
+        let file = queue.claim().unwrap();
+        assert!(!file.anyway);
+        queue.in_archive(file.id, "Carmilla", "sha256:c", "Same file");
+        let row = queue.file(file.id).unwrap();
+        assert_eq!(row.state, FileState::Done);
+        assert!(matches!(&row.outcome, Some(FileOutcome::InArchive { how, .. }) if how == "Same file"));
+        let c = queue.counts();
+        assert_eq!((c.already, c.books_done, c.bytes_done), (1, 1, row.size), "counted as already in the Archive");
+        assert!(!queue.path_of(row).exists(), "nothing came down");
+
+        queue.retry(file.id);
+        let again = queue.claim().unwrap();
+        assert_eq!(again.id, file.id);
+        assert!(again.anyway, "not looked for in the Archive again");
+        let target = queue.path_of(&again);
+        queue.finished(again.id, fetch_file(&mut fake, &again.remote, &target, &mut |_| true).unwrap().ok_or_else(String::new));
+        assert!(target.exists());
+        assert_eq!(queue.file(file.id).unwrap().state, FileState::Downloaded);
+    }
 }

@@ -50,6 +50,10 @@ pub enum FileOutcome {
     /// Down, but the import couldn't add it. The file is kept, so trying
     /// again adds it without downloading it again.
     ImportFailed { reason: String },
+    /// Found in the Archive before it came down, so it was left on the
+    /// server (embre, 13 December). "Download anyway" brings it down.
+    #[serde(rename_all = "camelCase")]
+    InArchive { title: String, book_id: String, how: String },
 }
 
 /// One file from a server.
@@ -78,6 +82,10 @@ pub struct QueuedFile {
     pub book: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<FileOutcome>,
+    /// Chosen to come down even if it's in the Archive already ("Download
+    /// anyway"), so it isn't looked for there first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub anyway: bool,
 }
 
 /// Something ready for the import queue: a file, a folder that's one
@@ -194,6 +202,11 @@ impl Queue {
 
     /// Adds what a "Bring in" found, all waiting. Returns how many.
     pub fn add(&mut self, server_id: &str, server_name: &str, planned: Vec<Planned>) -> Result<usize> {
+        self.add_with(server_id, server_name, planned, false)
+    }
+
+    /// The same, saying whether files in the Archive already come down anyway.
+    pub fn add_with(&mut self, server_id: &str, server_name: &str, planned: Vec<Planned>, anyway: bool) -> Result<usize> {
         let batch = crate::ids::new_record_id();
         fs::create_dir_all(self.dir.join(&batch))?;
         let count = planned.len();
@@ -203,6 +216,7 @@ impl Queue {
             self.files.push(QueuedFile {
                 book,
                 outcome: None,
+                anyway,
                 id: self.next_id,
                 batch: batch.clone(),
                 server_id: server_id.to_string(),
@@ -266,6 +280,19 @@ impl Queue {
                 file.error = Some(why);
             }
         }
+        let _ = self.save();
+    }
+
+    /// A file coming down was found in the Archive first: it's left on the
+    /// server, and its row says where it is here.
+    pub fn in_archive(&mut self, id: u64, title: &str, book_id: &str, how: &str) {
+        let Some(file) = self.files.iter_mut().find(|f| f.id == id && f.state == FileState::Downloading) else { return };
+        file.state = FileState::Done;
+        file.finished_at = Some(crate::time::now_utc());
+        file.outcome = Some(FileOutcome::InArchive { title: title.into(), book_id: book_id.into(), how: how.into() });
+        let path = self.dir.join(&file.batch).join(&file.local);
+        let _ = fs::remove_file(partial(&path));
+        self.tidy_batches();
         let _ = self.save();
     }
 
@@ -380,6 +407,15 @@ impl Queue {
     /// gone) comes down again.
     pub fn retry(&mut self, id: u64) {
         let dir = self.dir.clone();
+        // Left on the server because it's in the Archive: "Download anyway".
+        if let Some(file) = self.files.iter_mut().find(|f| f.id == id && f.state == FileState::Done && matches!(f.outcome, Some(FileOutcome::InArchive { .. }))) {
+            file.state = FileState::Waiting;
+            file.outcome = None;
+            file.anyway = true;
+            file.bytes_done = 0;
+            file.finished_at = None;
+            let _ = fs::create_dir_all(dir.join(&file.batch));
+        }
         if let Some(file) = self.files.iter_mut().find(|f| f.id == id && f.state == FileState::Failed) {
             let kept = matches!(file.outcome, Some(FileOutcome::ImportFailed { .. })) && dir.join(&file.batch).join(&file.local).is_file();
             file.state = if kept { FileState::Downloaded } else { FileState::Waiting };
@@ -533,7 +569,7 @@ fn book_ending(parts: &[&QueuedFile]) -> Option<Ending> {
     }
     let outcome = parts.iter().find_map(|f| f.outcome.as_ref());
     match outcome {
-        Some(FileOutcome::Already { .. }) => Some(Ending::Already),
+        Some(FileOutcome::Already { .. } | FileOutcome::InArchive { .. }) => Some(Ending::Already),
         Some(FileOutcome::Skipped { .. }) => Some(Ending::Skipped),
         Some(FileOutcome::NotABook) | Some(FileOutcome::ImportFailed { .. }) => Some(Ending::ImportFailed),
         Some(FileOutcome::Added { .. }) => Some(Ending::Added),

@@ -40,6 +40,8 @@ pub struct Kobo {
     told: Mutex<Option<Instant>>,
     /// Books handed to the import queue and not done there yet.
     queued: Mutex<std::collections::HashSet<String>>,
+    /// Books the last look left on Kobo because the Archive has them already.
+    in_archive: Mutex<usize>,
 }
 
 /// What Commune shows.
@@ -53,6 +55,8 @@ pub struct KoboView {
     /// Books brought down so far, of how many, while downloading.
     pub downloading: Option<(usize, usize)>,
     pub problem: Option<String>,
+    /// Books the last look didn't download because they're in the Archive already.
+    pub in_archive: usize,
 }
 
 impl Kobo {
@@ -63,6 +67,7 @@ impl Kobo {
             checking: self.running.load(Ordering::SeqCst),
             downloading: *self.progress.lock().map_err(|_| busy())?,
             problem: self.problem.lock().map_err(|_| busy())?.clone(),
+            in_archive: *self.in_archive.lock().map_err(|_| busy())?,
         })
     }
 
@@ -115,6 +120,9 @@ impl Kobo {
     fn run(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, imports: &Arc<Imports>) -> tbv_core::Result<()> {
         let Some(account) = lock(library)?.kobo_account()? else { return Ok(()) };
         self.set_problem(None);
+        if let Ok(mut n) = self.in_archive.lock() {
+            *n = 0;
+        }
         let mut client = Client::new(account)?;
         let items = client.library();
         self.keep_renewed(library, &mut client)?;
@@ -137,11 +145,27 @@ impl Kobo {
             return Ok(());
         }
         std::fs::create_dir_all(&folder)?;
+        // A book the Archive has already (bought on Kobo, but brought in from
+        // elsewhere too) is left on Kobo, never downloaded (embre, 13 December).
+        let index = {
+            let reader = lock(library)?.open_reader()?;
+            reader.archive_index()?
+        };
         let total = wanted.len();
         let mut failed = 0;
+        let mut found = 0;
         for (done, item) in wanted.iter().enumerate() {
             if self.stop.load(Ordering::SeqCst) {
                 break;
+            }
+            let number = item.series_number.as_deref().and_then(|n| n.trim().parse::<f64>().ok());
+            if index.from_title(item.audiobook, &item.title, &item.author, number).is_some() {
+                lock(library)?.kobo_fetched(&item.id)?;
+                found += 1;
+                if let Ok(mut n) = self.in_archive.lock() {
+                    *n = found;
+                }
+                continue;
             }
             if let Ok(mut p) = self.progress.lock() {
                 *p = Some((done, total));

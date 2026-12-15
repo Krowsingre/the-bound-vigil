@@ -75,6 +75,17 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
           {overridden.has(stage.import) ? "Adding…" : "Add anyway"}
         </button>
       )}
+      {stage.kind === "inArchive" && (
+        <div className="import-book-actions">
+          <button type="button" className="btn btn-quiet" title="Brings it down and adds it, though it looks like a book you have"
+            onClick={() => void Promise.all(book.parts.map((f) => api.retryServerFile(f.id)))}>
+            Download anyway
+          </button>
+          <button type="button" className="btn btn-quiet" onClick={() => onOpenBook(stage.bookId)}>
+            Read
+          </button>
+        </div>
+      )}
       {(stage.kind === "added" || stage.kind === "already") && stage.bookId && (
         <div className="import-book-actions">
           {stage.kind === "added" && (

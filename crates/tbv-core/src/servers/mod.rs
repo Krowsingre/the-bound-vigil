@@ -9,6 +9,7 @@
 //! import queue picks it up.
 
 mod ftp;
+pub mod precheck;
 pub mod queue;
 mod sftp;
 mod webdav;
@@ -270,6 +271,22 @@ pub struct Listing {
     pub entries: Vec<RemoteEntry>,
     /// Files left out because TBV can't import them.
     pub hidden: usize,
+    /// Files that look like books in the Archive already, by path: sure
+    /// (same name and size) or only a hint. See `precheck`.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub in_archive: std::collections::BTreeMap<String, precheck::InArchive>,
+}
+
+impl Listing {
+    /// Marks the files that look like books in the Archive already.
+    pub fn mark_in_archive(&mut self, index: &precheck::ArchiveIndex) {
+        self.in_archive = self
+            .entries
+            .iter()
+            .filter(|e| !e.is_dir)
+            .filter_map(|e| index.from_listing(&e.name, e.size).map(|found| (e.path.clone(), found)))
+            .collect();
+    }
 }
 
 /// The network side, kept behind this so everything else is testable.
@@ -288,6 +305,31 @@ pub trait Connection: Send {
     /// `Library::trust_server_key` so TBV remembers it.
     fn renewed_key(&self) -> Option<String> {
         None
+    }
+    /// Up to `len` bytes of a file, starting `from` bytes in: enough to read
+    /// a book's details without bringing the whole file down. Fewer at the
+    /// end of the file.
+    fn read_part(&mut self, path: &str, from: u64, len: u64) -> Result<Vec<u8>> {
+        let mut out = Vec::with_capacity(len.min(1 << 20) as usize);
+        let mut got = 0u64;
+        self.fetch(path, from, &mut out, &mut |n| {
+            got += n;
+            got < len
+        })?;
+        out.truncate(len as usize);
+        Ok(out)
+    }
+    /// The SHA-256 of a whole file, worked out by the server itself where it
+    /// can (an SFTP server with a shell, an FTP server with HASH), as
+    /// lowercase hex. None where it can't: nothing then comes down for it.
+    fn fingerprint(&mut self, _path: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+    /// Whether the connection can carry on with downloads. An FTP download
+    /// stopped part-way (as `read_part` does) can leave the server's last
+    /// answer unread, so that connection isn't used again.
+    fn still_good(&self) -> bool {
+        true
     }
 }
 
@@ -362,7 +404,7 @@ pub fn list_importable(connection: &mut dyn Connection, path: &str) -> Result<Li
         })
         .collect();
     entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| natural_key(&a.name).cmp(&natural_key(&b.name))));
-    Ok(Listing { path, entries, hidden })
+    Ok(Listing { path, entries, hidden, in_archive: Default::default() })
 }
 
 /// Case-insensitive, with numbers in order (Part 2 before Part 10).

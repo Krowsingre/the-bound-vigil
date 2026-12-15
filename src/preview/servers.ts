@@ -98,8 +98,11 @@ export function previewServers(): ServerApi {
       const parts = f.book ? files.filter((g) => g.batch === f.batch && g.book === f.book) : [f];
       if (parts.every((g) => g.state === "downloaded" || g.state === "importing")) f.state = "importing";
     }
-    for (const f of files.filter((f) => f.state === "waiting").slice(0, connections - files.filter((f) => f.state === "downloading").length))
-      Object.assign(f, { state: "downloading", startedAt: now });
+    for (const f of files.filter((f) => f.state === "waiting").slice(0, connections - files.filter((f) => f.state === "downloading").length)) {
+      // Looked for in the Archive first, as the app does: Dracula is there already.
+      if (!f.anyway && /Dracula/.test(f.name)) Object.assign(f, { state: "done", startedAt: now, finishedAt: now, outcome: { kind: "inArchive", title: "Dracula", bookId: "preview-dracula", how: "Same title and author" } });
+      else Object.assign(f, { state: "downloading", startedAt: now });
+    }
     tell();
   };
   setInterval(() => files.some((f) => f.state === "waiting" || f.state === "downloading" || f.state === "downloaded" || (f.state === "importing" && !f.outcome)) && step(), 500);
@@ -139,9 +142,15 @@ export function previewServers(): ServerApi {
       const s = find(id);
       if ((s.protocol === "sftp" || s.protocol === "ftps") && !s.hostKey) throw new Error(`new-host-key:${PRETEND_FINGERPRINT[s.protocol]}`);
       const at = path ?? (s.folder || "/home/wren");
-      return { path: at, entries: TREE[at] ?? [], hidden: at === "/home/wren" ? 2 : 0 };
+      const inArchive = at === "/home/wren/Books"
+        ? {
+            "/home/wren/Books/Dracula - Bram Stoker.epub": { bookId: "preview-dracula", title: "Dracula", sure: true, how: "Same file name and size" },
+            "/home/wren/Books/The Monk - Lewis.pdf": { bookId: "preview-monk", title: "The Monk", sure: false, how: "Same name" },
+          }
+        : undefined;
+      return { path: at, entries: TREE[at] ?? [], hidden: at === "/home/wren" ? 2 : 0, inArchive };
     },
-    downloadFromServer: async (id, chosen) => {
+    downloadFromServer: async (id, chosen, anyway) => {
       const s = find(id);
       const batch = `batch-${Date.now()}`;
       for (const c of chosen)
@@ -160,6 +169,7 @@ export function previewServers(): ServerApi {
             error: null,
             startedAt: null,
             finishedAt: null,
+            anyway: anyway ?? false,
           });
       tell();
     },
@@ -179,6 +189,7 @@ export function previewServers(): ServerApi {
     },
     serverQueuePage: async (offset, limit) => files.slice(offset, offset + limit).map((f) => ({ ...f })),
     retryServerFile: async (id) => {
+      files = files.map((f) => (f.id === id && f.outcome?.kind === "inArchive" ? { ...f, state: "waiting", outcome: null, anyway: true, finishedAt: null } : f));
       files = files.map((f) => (f.id === id && f.state === "failed" ? { ...f, state: f.outcome?.kind === "importFailed" ? "downloaded" : "waiting", error: null, outcome: null } : f));
       tell();
     },
