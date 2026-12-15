@@ -321,6 +321,26 @@
   padding: 16px;
 }
 
+/* Looks like a book in the Archive already (embre, 13 December). */
+.browse-in-archive {
+  flex: none;
+  padding: 1px 8px;
+  border: 1px solid var(--border, currentColor);
+  border-radius: 999px;
+  color: var(--text-muted, inherit);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.browse-in-archive.is-sure {
+  border-color: var(--accent, currentColor);
+  color: var(--accent, inherit);
+}
+
+.browse-ask p {
+  margin: 0 0 4px;
+}
+
 @media (max-width: 520px) {
   .server-item {
     flex-wrap: wrap;

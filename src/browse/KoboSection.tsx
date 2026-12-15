@@ -236,6 +236,11 @@ export function KoboSection({ onOpenWeb }: { onOpenWeb?: (url: string) => void }
             <AtRow label="Locked by Kobo">
               <span className="at-row-value">{view.locked}</span>
             </AtRow>
+            {(view.inArchive ?? 0) > 0 && (
+              <AtRow label="Already in your Archive" hint="Left on Kobo, not downloaded again">
+                <span className="at-row-value">{view.inArchive}</span>
+              </AtRow>
+            )}
             {downloading ? (
               <AtRow
                 label="Downloading"
@@ -330,6 +335,11 @@ export function KoboSection({ onOpenWeb }: { onOpenWeb?: (url: string) => void }
               <span>{view.checking ? "Checking…" : "Up to date"}</span>
               {checked && <span>Checked {checked.replace(/^Today/, "today").replace(/^Yesterday/, "yesterday")}</span>}
             </div>
+          )}
+          {(view.inArchive ?? 0) > 0 && (
+            <p className="settings-row-hint">
+              {view.inArchive === 1 ? "1 book was" : `${view.inArchive} books were`} already in your Archive, so {view.inArchive === 1 ? "it was" : "they were"} left on Kobo.
+            </p>
           )}
           {view.problem && <p className="form-error">{view.problem}</p>}
         </>

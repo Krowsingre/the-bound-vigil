@@ -722,7 +722,8 @@ export interface Api {
   /** A folder on the server; null is where browsing starts. */
   browseServer(id: string, path: string | null): Promise<ServerListing>;
   /** Lists every file in what was ticked and starts bringing them down; each joins the import queue as it arrives. */
-  downloadFromServer(id: string, chosen: ServerChoice[]): Promise<void>;
+  /** `anyway`: bring files down even when they're in the Archive already. */
+  downloadFromServer(id: string, chosen: ServerChoice[], anyway?: boolean): Promise<void>;
   serverQueue(): Promise<ServerQueueView>;
   /** Rows of the server list, in the order they were chosen. */
   serverQueuePage(offset: number, limit: number): Promise<QueuedServerFile[]>;
@@ -1677,7 +1678,7 @@ function appApi(): Api {
     trustServerKey: async (id, fingerprint) => (await core).invoke<ServerView>("trust_server_key", { id, fingerprint }),
     testServer: async (id) => (await core).invoke<string>("test_server", { id }),
     browseServer: async (id, path) => (await core).invoke<ServerListing>("browse_server", { id, path }),
-    downloadFromServer: async (id, chosen) => (await core).invoke("download_from_server", { id, chosen }),
+    downloadFromServer: async (id, chosen, anyway) => (await core).invoke("download_from_server", { id, chosen, anyway: anyway ?? false }),
     serverQueue: async () => (await core).invoke<ServerQueueView>("server_queue"),
     serverQueuePage: async (offset, limit) => (await core).invoke<QueuedServerFile[]>("server_queue_page", { offset, limit }),
     retryServerFile: async (id) => (await core).invoke("retry_server_file", { id }),

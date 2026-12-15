@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRangePick, withShift } from "../lib/rangePick";
 import { api, isApp } from "../api";
 import { NO_SERVER_QUEUE, SERVERS_DESKTOP_ONLY } from "../api/serverStub";
-import type { RemoteEntry, ServerInput, ServerQueueView, ServerListing, ServerProtocol, ServerView } from "../api/types";
+import type { InArchiveHint, RemoteEntry, ServerInput, ServerQueueView, ServerListing, ServerProtocol, ServerView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { DiscoverCard } from "../browse/DiscoverPage";
@@ -207,6 +207,7 @@ export function ServersCard() {
           withKey={withKey}
           onClose={() => setBrowsing(null)}
           onStarted={(count) => {
+            if (count === 0) return toast("Nothing to bring in: you have those already.");
             toast(
               `${count === 1 ? "It's" : "They're"} on the Imports page, and added to your library as ${count === 1 ? "it arrives" : "they arrive"}. You can keep choosing.`,
             );
@@ -519,6 +520,10 @@ function BrowseDialog({
   const [loading, setLoading] = useState(true);
   const [chosen, setChosen] = useState<Map<string, RemoteEntry>>(new Map());
   const [starting, setStarting] = useState(false);
+  // Files seen that look like books in the Archive already, kept across folders.
+  const [hints, setHints] = useState<Map<string, InArchiveHint>>(new Map());
+  // Chosen files that look like they're in the Archive: asked about before anything comes down.
+  const [asking, setAsking] = useState<RemoteEntry[] | null>(null);
 
   const open = useCallback(
     (path: string | null) => {
@@ -527,7 +532,9 @@ function BrowseDialog({
       void withKey(
         server,
         async (s) => {
-          setListing(await api.browseServer(s.id, path));
+          const found = await api.browseServer(s.id, path);
+          setListing(found);
+          if (found.inArchive) setHints((h) => new Map([...h, ...Object.entries(found.inArchive!)]));
           setLoading(false);
         },
         (message) => {
@@ -553,19 +560,43 @@ function BrowseDialog({
     setChosen(next);
   };
   const up = listing ? parentOf(listing.path) : null;
-  const start = async () => {
+  // Books that look like they're in the Archive already are asked about first
+  // (embre, 13 December); everything else is still looked for there before it comes down.
+  const start = async (how: "ask" | "skip" | "anyway" = "ask") => {
+    const inArchive = [...chosen.values()].filter((e) => !e.isDir && hints.has(e.path));
+    if (how === "ask" && inArchive.length > 0) {
+      setAsking(inArchive);
+      return;
+    }
+    setAsking(null);
+    const going = [...chosen.values()].filter((e) => how !== "skip" || !inArchive.includes(e));
+    if (going.length === 0) {
+      setChosen(new Map());
+      onStarted(0);
+      return;
+    }
     setStarting(true);
     try {
       await api.downloadFromServer(
         server.id,
-        [...chosen.values()].map((e) => ({ path: e.path, isDir: e.isDir, size: e.size })),
+        going.map((e) => ({ path: e.path, isDir: e.isDir, size: e.size })),
+        how === "anyway",
       );
-      onStarted(chosen.size);
+      onStarted(going.length);
       setChosen(new Map());
     } catch (e) {
       setError(plain(e));
     }
     setStarting(false);
+  };
+  const askText = (files: RemoteEntry[]) => {
+    if (files.length === 1) {
+      const hint = hints.get(files[0].path)!;
+      return `“${files[0].name}” looks like “${hint.title}”, already in your Archive (${hint.how.toLowerCase()}).`;
+    }
+    const rest = chosen.size - files.length;
+    if (rest === 0) return `${files.length === 2 ? "Both" : `All ${files.length}`} of the files you chose look like books already in your Archive.`;
+    return `${files.length} of the ${chosen.size} items you chose look like books already in your Archive. The other ${rest === 1 ? "one comes" : `${rest} come`} down either way.`;
   };
 
   return (
@@ -606,6 +637,12 @@ function BrowseDialog({
                   <button type="button" className="browse-entry" onMouseDown={(e) => e.shiftKey && e.preventDefault()} onClick={(e) => toggle(entry, e.shiftKey)}>
                     <Icon name={/\.(mp3|m4a|m4b|aac|ogg|opus|flac|wav)$/i.test(entry.name) ? "headphones" : "file"} size={18} />
                     <span className="browse-name">{entry.name}</span>
+                    {hints.has(entry.path) && (
+                      <span className={`browse-in-archive${hints.get(entry.path)!.sure ? " is-sure" : ""}`}
+                        title={`${hints.get(entry.path)!.how}: “${hints.get(entry.path)!.title}”`}>
+                        {hints.get(entry.path)!.sure ? "In your Archive" : "May be in your Archive"}
+                      </span>
+                    )}
                     <span className="browse-size">{formatBytes(entry.size)}</span>
                   </button>
                 )}
@@ -624,6 +661,22 @@ function BrowseDialog({
         Tick books, audiobooks or whole folders. A folder of audio files becomes one audiobook, or several when their tags say
         they're different books. You can keep browsing while files come down.
       </p>
+      {asking ? (
+        <div className="browse-ask" role="alertdialog" aria-label="Already in your Archive">
+          <p>{askText(asking)}</p>
+          <div className="dialog-actions">
+            <button type="button" className="btn btn-quiet" onClick={() => setAsking(null)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={() => void start("anyway")}>
+              Download anyway
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void start("skip")}>
+              {asking.length === chosen.size ? (asking.length === 1 ? "Don't download it" : "Don't download them") : asking.length === 1 ? "Skip that one" : "Skip those"}
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="dialog-actions">
         <button type="button" className="btn btn-quiet" onClick={onClose}>
           Close
@@ -632,6 +685,7 @@ function BrowseDialog({
           {starting ? "Starting…" : chosen.size === 0 ? "Bring in" : `Bring in ${chosen.size === 1 ? "1 item" : `${chosen.size} items`}`}
         </button>
       </div>
+      )}
     </Dialog>
   );
 }
