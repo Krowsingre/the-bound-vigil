@@ -45,6 +45,18 @@ pub(super) fn read(path: &Path) -> Result<BookMetadata> {
     Ok(metadata)
 }
 
+/// A CBZ's ComicInfo details from anything that reads and seeks, such as a
+/// file on a server read a piece at a time. No cover.
+pub(crate) fn details_without_cover<R: Read + std::io::Seek>(reader: R) -> Result<BookMetadata> {
+    let mut archive = ZipArchive::new(reader).map_err(|e| Error::BadBook(e.to_string()))?;
+    let name = archive.file_names().find(|n| is_comic_info(n)).map(str::to_string);
+    let Some(name) = name else { return Ok(BookMetadata::default()) };
+    let mut entry = archive.by_name(&name).map_err(|e| Error::BadBook(e.to_string()))?;
+    let mut xml = Vec::new();
+    entry.read_to_end(&mut xml)?;
+    Ok(comic_info(&String::from_utf8_lossy(&xml)))
+}
+
 fn is_page(name: &str) -> bool {
     let lower = name.to_ascii_lowercase().replace('\\', "/");
     !lower.starts_with("__macosx/")

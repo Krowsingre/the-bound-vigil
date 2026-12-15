@@ -13,6 +13,14 @@ pub(super) fn read(path: &Path) -> Result<BookMetadata> {
     parse(&fs::read(path)?)
 }
 
+/// A Kindle book's details from its first bytes (its header record), as read
+/// from a server without the rest. The cover, further in, is left out.
+pub(crate) fn details_from_start(start: &[u8]) -> Result<BookMetadata> {
+    let mut metadata = parse(start)?;
+    metadata.cover = None;
+    Ok(metadata)
+}
+
 fn u16_at(b: &[u8], at: usize) -> Option<usize> {
     Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize)
 }

@@ -18,6 +18,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tbv_core::model::ImportResult;
 use tbv_core::servers::queue::{BatchCounts, FileOutcome, QueueCounts, QueuedFile, Queue};
+use tbv_core::servers::precheck::{self, ArchiveIndex};
 use tbv_core::servers::{self, Chosen, Connection, Listing, Server};
 use tbv_core::{Error, Library};
 
@@ -68,7 +69,13 @@ pub struct ServerImports {
     version: AtomicU64,
     told: Mutex<Option<Instant>>,
     browsing: Mutex<Browsing>,
+    /// The Archive, for finding books already here before they come down;
+    /// built afresh once it's a minute old.
+    index: Mutex<Option<(Instant, Arc<ArchiveIndex>)>>,
 }
+
+/// How long the Archive's lookup is used before it's built again.
+const INDEX_FOR: Duration = Duration::from_secs(60);
 
 /// Puts a problem in words for the page. A server TBV hasn't met before is
 /// marked so the page can ask about its key.
@@ -186,6 +193,41 @@ impl ServerImports {
         drop(kept);
     }
 
+    /// The Archive's lookup, built on a reading connection so the library
+    /// is only held for a moment. None if it can't be read just now.
+    fn archive(&self, library: &Mutex<Library>) -> Option<Arc<ArchiveIndex>> {
+        let mut kept = self.index.lock().ok()?;
+        if let Some((at, index)) = kept.as_ref() {
+            if at.elapsed() < INDEX_FOR {
+                return Some(index.clone());
+            }
+        }
+        let reader = library.lock().ok()?.open_reader().ok()?;
+        let index = Arc::new(reader.archive_index().ok()?);
+        *kept = Some((Instant::now(), index.clone()));
+        Some(index)
+    }
+
+    /// Before a file comes down: whether it's in the Archive already, over
+    /// this worker's connection (opened if need be). Any trouble just lets
+    /// the download go ahead.
+    fn look_first(&self, library: &Mutex<Library>, open: &mut HashMap<String, Box<dyn Connection>>, file: &QueuedFile) -> Option<precheck::InArchive> {
+        if file.anyway || file.book.is_some() || file.bytes_done > 0 {
+            return None;
+        }
+        let index = self.archive(library)?;
+        let server = saved(library, &file.server_id).ok()?;
+        let mut connection = match open.remove(&server.id) {
+            Some(c) => c,
+            None => connect(library, &server).ok()?,
+        };
+        let found = precheck::look(connection.as_mut(), &index, &file.remote, &file.name, file.size);
+        if connection.still_good() {
+            open.insert(server.id.clone(), connection);
+        }
+        found
+    }
+
     /// A folder on a server, over a connection kept open between folders.
     pub fn browse(&self, library: &Mutex<Library>, server: &Server, path: Option<String>) -> tbv_core::Result<Listing> {
         let mut browsing = self.browsing.lock().map_err(|_| Error::Unsuitable("TBV is busy. Try again.".into()))?;
@@ -205,8 +247,11 @@ impl ServerImports {
                 servers::list_importable(connection.as_mut(), &path)
             })();
             match listed {
-                Ok(listing) => {
+                Ok(mut listing) => {
                     browsing.insert(server.id.clone(), (connection, Instant::now()));
+                    if let Some(index) = self.archive(library) {
+                        listing.mark_in_archive(&index);
+                    }
                     return Ok(listing);
                 }
                 Err(e) if attempt == 0 && !matches!(e, Error::NewHostKey(_)) && !is_missing(&e) => continue,
@@ -221,7 +266,8 @@ impl ServerImports {
 
     /// Looks through what was chosen and lists every file in it, then starts
     /// bringing them down. Runs in the background; more can be chosen meanwhile.
-    pub fn bring_in(self: &Arc<Self>, app: AppHandle, library: Arc<Mutex<Library>>, imports: Arc<Imports>, server: Server, chosen: Vec<Chosen>) {
+    /// `anyway`: bring files down even when they're in the Archive already.
+    pub fn bring_in(self: &Arc<Self>, app: AppHandle, library: Arc<Mutex<Library>>, imports: Arc<Imports>, server: Server, chosen: Vec<Chosen>, anyway: bool) {
         if let Ok(mut looking) = self.looking.lock() {
             looking.push(server.name.clone());
         }
@@ -237,7 +283,7 @@ impl ServerImports {
                 if planned.is_empty() {
                     return Err(Error::Unsuitable("There were no books, documents or audiobooks TBV can import in what you chose.".into()));
                 }
-                me.queue.lock().map_err(|_| Error::Unsuitable("TBV is busy. Try again.".into()))?.add(&server.id, &server.name, planned)
+                me.queue.lock().map_err(|_| Error::Unsuitable("TBV is busy. Try again.".into()))?.add_with(&server.id, &server.name, planned, anyway)
             })();
             if let Ok(mut looking) = me.looking.lock() {
                 if let Some(i) = looking.iter().position(|n| *n == server.name) {
@@ -323,6 +369,14 @@ impl ServerImports {
             let Some(file) = claimed else { break };
             self.changed();
             self.tell(app, true);
+            if let Some(found) = self.look_first(library, &mut open, &file) {
+                if let Ok(mut queue) = self.queue.lock() {
+                    queue.in_archive(file.id, &found.title, &found.book_id, &found.how);
+                }
+                self.changed();
+                self.tell(app, true);
+                continue;
+            }
             let target = self.queue.lock().map(|q| q.path_of(&file)).unwrap_or_default();
             let outcome = self.fetch(app, library, &mut open, &file, &target);
             if let Ok(mut queue) = self.queue.lock() {

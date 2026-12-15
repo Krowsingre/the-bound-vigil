@@ -24,6 +24,11 @@ pub(crate) struct FtpConnection {
     server: Server,
     /// A renewed certificate's fingerprint, to remember in place of the old.
     renewed: Option<String>,
+    /// Whether the server works out SHA-256 itself (HASH), once asked.
+    hashes: Option<bool>,
+    /// A download was stopped part-way, so the server's last answer may be
+    /// unread: the connection isn't used for more.
+    spent: bool,
 }
 
 /// Checks the server's certificate against the usual public authorities,
@@ -283,7 +288,7 @@ impl FtpConnection {
         // Books are binary: text mode would change their bytes.
         stream.transfer_type(FileType::Binary).map_err(explain)?;
         let renewed = renewed.lock().unwrap_or_else(|p| p.into_inner()).take();
-        Ok(Self { stream, server: server.clone(), renewed })
+        Ok(Self { stream, server: server.clone(), renewed, hashes: None, spent: false })
     }
 }
 
@@ -357,6 +362,71 @@ impl Connection for FtpConnection {
             }
             Err(e) => Err(explain(e, server, path)),
         }
+    }
+
+    fn read_part(&mut self, path: &str, from: u64, len: u64) -> Result<Vec<u8>> {
+        let server = self.server.clone();
+        if from > 0 && self.stream.resume_transfer(from as usize).is_err() {
+            return Err(Error::CantResume);
+        }
+        let mut transfer = self.stream.retr_as_stream(path).map_err(|e| explain(e, &server, path))?;
+        let mut out = vec![0u8; len as usize];
+        let mut got = 0;
+        let mut at_end = false;
+        while got < out.len() {
+            match std::io::Read::read(&mut transfer, &mut out[got..]) {
+                Ok(0) => {
+                    at_end = true;
+                    break;
+                }
+                Ok(n) => got += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(network_problem(&e, &server)),
+            }
+        }
+        out.truncate(got);
+        if !at_end {
+            let mut one = [0u8; 1];
+            at_end = matches!(std::io::Read::read(&mut transfer, &mut one), Ok(0));
+        }
+        if at_end {
+            transfer.finish().map_err(|e| explain(e, &server, path))?;
+        } else {
+            // Stopping a download part-way leaves servers' answers out of
+            // step (some send two), so this connection is swapped for a fresh one.
+            drop(transfer);
+            let fresh = Self::open(&server)?;
+            self.stream = fresh.stream;
+        }
+        Ok(out)
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<String>> {
+        if self.spent || self.hashes == Some(false) {
+            return Ok(None);
+        }
+        if self.hashes.is_none() {
+            // FEAT lists HASH with the ways it knows, the chosen one starred.
+            let offered = self.stream.feat().ok().and_then(|f| f.get("HASH").cloned().flatten()).is_some_and(|ways| ways.to_ascii_uppercase().contains("SHA-256"));
+            let chosen = offered && self.stream.opts("HASH", Some("SHA-256")).is_ok();
+            self.hashes = Some(chosen);
+            if !chosen {
+                return Ok(None);
+            }
+        }
+        match self.stream.custom_command(format!("HASH {path}"), &[Status::File]) {
+            Ok(reply) => Ok(super::precheck::hex_from_hash_reply(&String::from_utf8_lossy(&reply.body))),
+            Err(FtpError::UnexpectedResponse(_)) => Ok(None),
+            Err(_) => {
+                // Cut off or timed out while the server worked: not used again.
+                self.spent = true;
+                Ok(None)
+            }
+        }
+    }
+
+    fn still_good(&self) -> bool {
+        !self.spent
     }
 
     fn fetch(&mut self, path: &str, from: u64, out: &mut dyn Write, progress: &mut dyn FnMut(u64) -> bool) -> Result<u64> {
@@ -539,6 +609,33 @@ mod tests {
             Err(other) => panic!("{other:?}"),
             Ok(_) => panic!("connected"),
         }
+    }
+
+    #[test]
+    fn a_book_already_here_is_known_from_a_little_of_it() {
+        use crate::servers::precheck::{look, tests as here};
+        let served = tempfile::tempdir().unwrap();
+        let book = here::epub("Carmilla", "J. Sheridan Le Fanu", 9 * 1024 * 1024);
+        let size = book.len() as u64;
+        std::fs::write(served.path().join("Carmilla (z-lib).epub"), &book).unwrap();
+        let port = ftp_server(served.path().to_path_buf());
+        let (_dir, library) = here::library();
+        here::add(&library, "sha256:ca", "Carmilla", "Le Fanu, J. Sheridan", "epub", 1, None);
+        let index = library.archive_index().unwrap();
+
+        let mut connection = FtpConnection::open(&server(port)).unwrap();
+        // libunftp has no HASH: the details decide.
+        assert_eq!(connection.fingerprint("/Carmilla (z-lib).epub").unwrap(), None);
+        assert_eq!(connection.read_part("/Carmilla (z-lib).epub", size - 1000, 1000).unwrap().len(), 1000);
+        assert_eq!(connection.read_part("/Carmilla (z-lib).epub", 0, 1000).unwrap(), book[..1000]);
+        assert_eq!(connection.read_part("/Carmilla (z-lib).epub", 5000, 70000).unwrap(), book[5000..75000]);
+        let found = look(&mut connection, &index, "/Carmilla (z-lib).epub", "Carmilla (z-lib).epub", size).unwrap();
+        assert_eq!(found.book_id, "sha256:ca");
+        // The same connection still brings files down whole afterwards.
+        assert!(connection.still_good());
+        let mut out = Vec::new();
+        connection.fetch("/Carmilla (z-lib).epub", 0, &mut out, &mut |_| true).unwrap();
+        assert_eq!(out, book);
     }
 
     #[test]

@@ -122,22 +122,28 @@ impl Collections {
 
 pub fn read_epub_metadata(path: &Path) -> Result<BookMetadata> {
     let archive = ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?;
-    match metadata_from(archive) {
+    match metadata_from(archive, true) {
         // Some EPUBs have extra data in their zip headers that this reader
         // refuses but Calibre and the book reader read past (embre's "Legend
         // of Ahya", 4 December): read from a clean copy made in memory.
         Err(Error::BadBook(_)) => match loose::rebuilt(path) {
             Ok(Some(clean)) => {
                 let archive = ZipArchive::new(std::io::Cursor::new(clean)).map_err(|e| Error::BadBook(e.to_string()))?;
-                metadata_from(archive)
+                metadata_from(archive, true)
             }
-            _ => metadata_from(ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?),
+            _ => metadata_from(ZipArchive::new(File::open(path)?).map_err(|e| Error::BadBook(e.to_string()))?, true),
         },
         other => other,
     }
 }
 
-fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<BookMetadata> {
+/// An EPUB's details from anything that reads and seeks, such as a file on a
+/// server read a piece at a time. No cover: that would mean more coming down.
+pub(crate) fn details_without_cover<R: Read + std::io::Seek>(reader: R) -> Result<BookMetadata> {
+    metadata_from(ZipArchive::new(reader).map_err(|e| Error::BadBook(e.to_string()))?, false)
+}
+
+fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>, with_cover: bool) -> Result<BookMetadata> {
     let opf_path = package_path(&mut archive)?;
     let opf = read_entry(&mut archive, &opf_path)?;
 
@@ -243,7 +249,7 @@ fn metadata_from<R: Read + std::io::Seek>(mut archive: ZipArchive<R>) -> Result<
         }
     }
 
-    if let Some(href) = find_cover_href(&manifest, cover_id.as_deref()) {
+    if let Some(href) = find_cover_href(&manifest, cover_id.as_deref()).filter(|_| with_cover) {
         let entry = join_archive_path(&opf_path, &href);
         if let Ok(bytes) = read_entry(&mut archive, &entry) {
             let extension = image_extension(&entry);

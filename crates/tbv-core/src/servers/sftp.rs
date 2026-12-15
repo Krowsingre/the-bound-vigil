@@ -56,6 +56,8 @@ pub(crate) struct SftpConnection {
     session: Option<client::Handle<KeyCheck>>,
     runtime: Runtime,
     server: Server,
+    /// Whether the server's shell answers `sha256sum`, once asked.
+    hashes: Option<bool>,
 }
 
 /// Waits on something with a time limit, turning running out of time into words.
@@ -94,7 +96,7 @@ impl SftpConnection {
             sftp.set_timeout(READ_TIMEOUT.as_secs());
             Ok((session, sftp))
         })?;
-        Ok(Self { sftp: Some(sftp), session: Some(session), runtime, server: server.clone() })
+        Ok(Self { sftp: Some(sftp), session: Some(session), runtime, server: server.clone(), hashes: None })
     }
 
     fn sftp(&self) -> &SftpSession {
@@ -243,7 +245,73 @@ fn sftp_problem(e: SftpError, server: &Server, path: &str) -> Error {
     }
 }
 
+/// How long a server may take to work out one file's SHA-256.
+const HASH_WAIT: Duration = Duration::from_secs(120);
+
 impl Connection for SftpConnection {
+    fn read_part(&mut self, path: &str, from: u64, len: u64) -> Result<Vec<u8>> {
+        let (sftp, server) = (self.sftp(), &self.server);
+        self.runtime.block_on(async {
+            use tokio::io::AsyncSeekExt;
+            let mut file = sftp.open(path).await.map_err(|e| sftp_problem(e, server, path))?;
+            file.seek(std::io::SeekFrom::Start(from)).await.map_err(|e| network_problem(&e, server))?;
+            let mut out = vec![0u8; len as usize];
+            let mut got = 0;
+            while got < out.len() {
+                let n = within(READ_TIMEOUT, server, file.read(&mut out[got..])).await?.map_err(|e| network_problem(&e, server))?;
+                if n == 0 {
+                    break;
+                }
+                got += n;
+            }
+            out.truncate(got);
+            let _ = file.shutdown_ok().await;
+            Ok(out)
+        })
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<String>> {
+        if self.hashes == Some(false) {
+            return Ok(None);
+        }
+        let Some(session) = self.session.as_ref() else { return Ok(None) };
+        let command = format!("sha256sum -- {}", super::precheck::shell_quote(path));
+        let said = self.runtime.block_on(async {
+            let mut channel = timeout(READ_TIMEOUT, session.channel_open_session()).await.ok()?.ok()?;
+            channel.exec(true, command).await.ok()?;
+            let (mut out, mut status, mut accepted) = (Vec::new(), None, false);
+            loop {
+                // A server that won't run commands says so at once, or never answers.
+                let wait = if accepted { HASH_WAIT } else { READ_TIMEOUT.min(Duration::from_secs(10)) };
+                match timeout(wait, channel.wait()).await.ok()? {
+                    Some(russh::ChannelMsg::Success) => accepted = true,
+                    Some(russh::ChannelMsg::Data { data }) => {
+                        accepted = true;
+                        out.extend_from_slice(&data)
+                    }
+                    Some(russh::ChannelMsg::ExitStatus { exit_status }) => status = Some(exit_status),
+                    Some(russh::ChannelMsg::Failure) => return None,
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            (status == Some(0)).then(|| String::from_utf8_lossy(&out).into_owned())
+        });
+        match said.as_deref().and_then(super::precheck::hex_from_sha256sum) {
+            Some(hex) => {
+                self.hashes = Some(true);
+                Ok(Some(hex))
+            }
+            None => {
+                // A shell without it (or no shell, as on SFTP-only accounts): not asked again.
+                if self.hashes.is_none() {
+                    self.hashes = Some(false);
+                }
+                Ok(None)
+            }
+        }
+    }
+
     fn home(&mut self) -> Result<String> {
         let (sftp, server) = (self.sftp(), &self.server);
         self.runtime.block_on(sftp.canonicalize(".")).map_err(|e| sftp_problem(e, server, "your folder"))
@@ -363,6 +431,25 @@ mod tests {
                 }
                 _ => session.channel_failure(id)?,
             }
+            Ok(())
+        }
+
+        /// `sha256sum`, for a folder with a `.shell` file in it: otherwise
+        /// commands are refused, as on SFTP-only accounts.
+        async fn exec_request(&mut self, id: ChannelId, data: &[u8], session: &mut Session) -> std::result::Result<(), Self::Error> {
+            use sha2::{Digest, Sha256};
+            let command = String::from_utf8_lossy(data).into_owned();
+            let quoted = command.strip_prefix("sha256sum -- '").and_then(|r| r.strip_suffix('\'')).map(|p| p.replace("'\\''", "'"));
+            let bytes = quoted.as_deref().filter(|_| self.root.join(".shell").exists()).and_then(|p| std::fs::read(self.root.join(p.trim_start_matches('/'))).ok());
+            let Some(bytes) = bytes else {
+                session.channel_failure(id)?;
+                return Ok(());
+            };
+            session.channel_success(id)?;
+            session.data(id, format!("{}  {}\n", hex::encode(Sha256::digest(&bytes)), quoted.unwrap_or_default()).into_bytes())?;
+            session.exit_status_request(id, 0)?;
+            session.eof(id)?;
+            session.close(id)?;
             Ok(())
         }
     }
@@ -510,6 +597,55 @@ mod tests {
             Err(e) => e,
             Ok(_) => panic!("connected"),
         }
+    }
+
+    #[test]
+    fn a_book_already_here_is_known_without_coming_down() {
+        use crate::servers::precheck::{look, tests as here};
+        let served = tempfile::tempdir().unwrap();
+        let book = here::epub("Lamps", "Wren", 9 * 1024 * 1024);
+        let size = book.len() as u64;
+        std::fs::write(served.path().join("Lamps.epub"), &book).unwrap();
+        let port = sftp_server(served.path().to_path_buf(), 9);
+        let fingerprint = match failure(&server(port, "right", None)) {
+            Error::NewHostKey(f) => f,
+            other => panic!("{other:?}"),
+        };
+        let mut connection = SftpConnection::open(&server(port, "right", Some(fingerprint))).unwrap();
+        let (_dir, library) = here::library();
+        here::add(&library, "sha256:la", "Lamps", "Wren", "epub", 1, None);
+        let index = library.archive_index().unwrap();
+        // This test server has no shell, so no sha256sum: asked once, then not again.
+        assert_eq!(connection.fingerprint("/Lamps.epub").unwrap(), None);
+        assert_eq!(connection.hashes, Some(false));
+        assert_eq!(look(&mut connection, &index, "/Lamps.epub", "Lamps.epub", size).map(|f| f.book_id), Some("sha256:la".into()));
+        assert_eq!(connection.read_part("/Lamps.epub", size - 4, 100).unwrap().len(), 4, "short at the end");
+        assert!(connection.still_good());
+        assert_eq!(connection.home().unwrap(), "/");
+    }
+
+    #[test]
+    fn a_server_with_a_shell_gives_the_files_fingerprint() {
+        use crate::servers::precheck::{look, tests as here};
+        use sha2::{Digest, Sha256};
+        let served = tempfile::tempdir().unwrap();
+        std::fs::write(served.path().join(".shell"), b"").unwrap();
+        let book = b"comic pages".to_vec();
+        std::fs::write(served.path().join("it's here.cbz"), &book).unwrap();
+        let port = sftp_server(served.path().to_path_buf(), 11);
+        let fingerprint = match failure(&server(port, "right", None)) {
+            Error::NewHostKey(f) => f,
+            other => panic!("{other:?}"),
+        };
+        let mut connection = SftpConnection::open(&server(port, "right", Some(fingerprint))).unwrap();
+        let hex = hex::encode(Sha256::digest(&book));
+        assert_eq!(connection.fingerprint("/it's here.cbz").unwrap(), Some(hex.clone()));
+        let (_dir, library) = here::library();
+        here::add(&library, &format!("sha256:{hex}"), "Renamed by me", "Anyone", "cbz", 1, None);
+        let index = library.archive_index().unwrap();
+        let found = look(&mut connection, &index, "/it's here.cbz", "it's here.cbz", book.len() as u64).unwrap();
+        assert_eq!(found.how, "Same file");
+        assert!(connection.still_good());
     }
 
     #[test]

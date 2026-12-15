@@ -2129,7 +2129,7 @@ fn is_placeholder_title(title: &str) -> bool {
 /// A placeholder title or author in a book's own details gives way to what
 /// the file's name says. Names from download sites, like "Berserk_1 (Kentaro
 /// Miura) (z-library.sk, 1lib.sk, z-lib.sk)", give the author too.
-fn drop_placeholders(metadata: &mut crate::epub::BookMetadata, source: &Path) {
+pub(crate) fn drop_placeholders(metadata: &mut crate::epub::BookMetadata, source: &Path) {
     metadata.authors.retain(|a| !PLACEHOLDER_AUTHORS.contains(&a.trim().to_lowercase().as_str()));
     if !metadata.title.as_deref().is_some_and(is_placeholder_title) {
         return;
@@ -2143,7 +2143,7 @@ fn drop_placeholders(metadata: &mut crate::epub::BookMetadata, source: &Path) {
 
 /// The title from a file's name, and the author when a download site put
 /// it in brackets before its own name.
-fn name_and_author(path: &Path) -> (String, Option<String>) {
+pub(crate) fn name_and_author(path: &Path) -> (String, Option<String>) {
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let mut rest = stem.trim();
     let mut author = None;

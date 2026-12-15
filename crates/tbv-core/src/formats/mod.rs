@@ -34,6 +34,31 @@ pub fn read_metadata(path: &Path, format: &str) -> Result<BookMetadata> {
     Ok(read.unwrap_or_default())
 }
 
+/// What a server's file says about itself, read a piece at a time through
+/// `reader`, for the formats whose details sit in a small part of the file:
+/// EPUB (its package file), CBZ (its ComicInfo) and Kindle books (their
+/// header). None for anything else, or if it can't be read.
+pub(crate) fn details_from_parts<R: std::io::Read + std::io::Seek>(format: &str, mut reader: R) -> Option<BookMetadata> {
+    match format {
+        "epub" | "kepub" => crate::epub::details_without_cover(reader).ok(),
+        "cbz" => comic::details_without_cover(reader).ok(),
+        "mobi" | "azw" | "azw3" => {
+            let mut start = vec![0u8; 256 * 1024];
+            let mut got = 0;
+            while got < start.len() {
+                match reader.read(&mut start[got..]) {
+                    Ok(0) => break,
+                    Ok(n) => got += n,
+                    Err(_) => return None,
+                }
+            }
+            start.truncate(got);
+            mobi::details_from_start(&start).ok()
+        }
+        _ => None,
+    }
+}
+
 /// Strict format readers used before a browser download can auto-import.
 pub fn is_downloaded_ebook(path: &Path, format: &str) -> bool {
     match format {

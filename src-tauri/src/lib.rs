@@ -2262,6 +2262,7 @@ async fn download_from_server(
     queue: State<'_, Arc<servers::ServerImports>>,
     id: String,
     chosen: Vec<tbv_core::servers::Chosen>,
+    anyway: Option<bool>,
 ) -> CommandResult<()> {
     if chosen.is_empty() {
         return Err("Tick the files or folders to bring in first.".into());
@@ -2274,7 +2275,7 @@ async fn download_from_server(
             .map_err(|e| e.to_string())?
             .map_err(servers::problem)?
     };
-    queue.inner().bring_in(app, library, imports.inner().clone(), server, chosen);
+    queue.inner().bring_in(app, library, imports.inner().clone(), server, chosen, anyway.unwrap_or(false));
     Ok(())
 }
 
