@@ -3116,20 +3116,21 @@ button.missing-cover:disabled {
 /* Phones (embre's concepts, 16 December): the title with Books / Documents as
    underlined tabs beside it, then Sort, Select and View as three equal
    buttons, each opening a panel that hangs from it, and a line with the count
-   and the sort in use. Computers keep the pill and their own toolbar. */
+   and the sort in use. Computers keep the pill and their own toolbar, and so does Compendium
+   on phones (embre, 16 December: keep it for now). */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
-  .library-title-row:has(> .segmented.page-switch) { align-items: flex-end; }
+  .library-head:not(.compendium-head) > .library-title-row:has(> .segmented.page-switch) { align-items: flex-end; }
   /* The tabs' underline sits on the header's own line. */
-  .library-head:has(> .library-title-row .page-switch) { padding-bottom: 0; }
-  .library-title-row .library-title { padding-bottom: 10px; }
-  .library-title-row .segmented.page-switch {
+  .library-head:not(.compendium-head):has(> .library-title-row > .page-switch) { padding-bottom: 0; }
+  .library-head:not(.compendium-head) > .library-title-row:has(> .page-switch) .library-title { padding-bottom: 10px; }
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch {
     padding: 0;
     gap: 18px;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
   }
-  .library-title-row .segmented.page-switch button {
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button {
     height: auto;
     min-width: 0;
     padding: 0 2px 12px;
@@ -3139,14 +3140,14 @@ button.missing-cover:disabled {
     color: var(--text-muted);
     font: 500 17px var(--font-sans);
   }
-  .library-title-row .segmented.page-switch button[aria-checked="true"],
-  .library-title-row .segmented.page-switch button[aria-pressed="true"] {
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button[aria-checked="true"],
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button[aria-pressed="true"] {
     background: transparent;
     color: var(--text);
     font-weight: 700;
     border-bottom-color: var(--accent);
   }
-  .library-title-row .page-switch-count { display: none; }
+  .library-head:not(.compendium-head) > .library-title-row > .page-switch .page-switch-count { display: none; }
 }
 
 .phone-toolbar {
