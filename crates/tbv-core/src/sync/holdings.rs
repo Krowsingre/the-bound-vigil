@@ -186,7 +186,7 @@ impl Library {
                 &format!(
                     "INSERT INTO book_holders (device_id, book_id, held, updated_at)
                      SELECT ?1, b.id, 1, ?2 FROM books b
-                     WHERE b.deleted_at IS NULL AND EXISTS (SELECT 1 FROM {} sf WHERE sf.uploaded_at IS NOT NULL
+                     WHERE b.deleted_at IS NULL AND EXISTS (SELECT 1 FROM {} sf WHERE sf.confirmed_at IS NOT NULL
                        AND sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format)
                      ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at WHERE held != 1",
                     lane.files_table()
@@ -254,7 +254,7 @@ impl Library {
         if let Some(path) = self.cloud_book_path(book_id)? {
             for (lane, _, name) in self.places()? {
                 let sent: bool = self.conn.query_row(
-                    &format!("SELECT EXISTS (SELECT 1 FROM {} WHERE path = ?1 AND uploaded_at IS NOT NULL)", lane.files_table()),
+                    &format!("SELECT EXISTS (SELECT 1 FROM {} WHERE path = ?1 AND confirmed_at IS NOT NULL)", lane.files_table()),
                     params![path],
                     |r| r.get(0),
                 )?;

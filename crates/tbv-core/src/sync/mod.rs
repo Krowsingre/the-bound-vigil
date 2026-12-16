@@ -1600,6 +1600,7 @@ impl Library {
             state,
             last_success_at: self.setting(LAST_SUCCESS)?,
             behind: self.behind()?,
+            uploads: self.uploads_waiting()?,
         })
     }
 
@@ -1735,7 +1736,7 @@ impl Library {
              DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files; DELETE FROM sync_inventory WHERE lane = 'main'; DELETE FROM sync_inventory_runs WHERE lane = 'main';
              DELETE FROM sync_parked WHERE lane = 'main';",
         )?;
-        for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key()] {
+        for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key(), inventory::uploads_key(Lane::Main)] {
             self.put_setting(key, None)?;
         }
         Ok(())
@@ -1788,7 +1789,7 @@ impl Library {
              DELETE FROM sync_waiting WHERE lane = 'also'; DELETE FROM sync_conflicts WHERE lane = 'also';
              DELETE FROM sync_parked WHERE lane = 'also';",
         )?;
-        for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key()] {
+        for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key(), inventory::uploads_key(Lane::Also)] {
             self.put_setting(key, None)?;
         }
         Ok(())
@@ -2599,6 +2600,20 @@ impl Library {
         Ok(())
     }
 
+    /// A book file was fetched from `lane`'s place. From a service, that
+    /// confirms the place has it. A synced folder's file may only be a copy
+    /// on this computer, so its cloud app is asked as for any other.
+    fn lane_file_fetched(&self, remote: &str, lane: Lane) -> Result<()> {
+        self.lane_file_sent(remote, None, lane)?;
+        if !matches!(self.lane_place(lane)?, Some(Provider::Folder { .. })) {
+            self.conn.execute(
+                &format!("UPDATE {} SET confirmed_at = uploaded_at, confirmed_how = 'fetched' WHERE path = ?1", lane.files_table()),
+                params![remote],
+            )?;
+        }
+        Ok(())
+    }
+
     /// Collection pictures named in records that aren't on this device yet.
     fn pictures_to_fetch(&self) -> Result<Vec<(String, PathBuf)>> {
         let pictures = self
@@ -3274,6 +3289,11 @@ fn inventory(lock: Lock, tell: Tell, remote: &mut dyn Remote, _options: &SyncOpt
         Some(Err(problem)) => tell(SyncEvent::Inventory { lane, note: problem, problem: true }),
         None => {}
     }
+    match inventory::check_uploads(lock, lane) {
+        Ok(Some(note)) => tell(SyncEvent::Inventory { lane, note, problem: false }),
+        Ok(None) => {}
+        Err(e) => tell(SyncEvent::Inventory { lane, note: format!("couldn't check uploads: {e}"), problem: true }),
+    }
     Ok(())
 }
 
@@ -3935,9 +3955,9 @@ pub fn download_book_from(library: &Mutex<Library>, remote: &mut dyn Remote, boo
     let _ = fs::remove_file(&target);
     result?;
     // The cloud has it, so this copy can be removed again later, and it isn't sent back up.
-    lock()?.lane_file_sent(&found, None, lane)?;
+    lock()?.lane_file_fetched(&found, lane)?;
     if found != path && found.ends_with(&format!(".{format}")) && cloud_file_key(&found) == cloud_file_key(&path) {
-        lock()?.lane_file_sent(&path, None, lane)?;
+        lock()?.lane_file_fetched(&path, lane)?;
     }
     Ok(true)
 }

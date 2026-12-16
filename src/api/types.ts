@@ -155,6 +155,24 @@ export interface SyncStatus {
   lastSuccessAt: IsoUtc | null;
   /** Other devices whose changes haven't all reached this one yet. */
   behind?: SyncBehind[];
+  /** Book files copied to each place that it isn't confirmed to have yet. */
+  uploads?: SyncUploads[];
+}
+
+/** A sync place's book files still to be confirmed (sync plan step 2). */
+export interface SyncUploads {
+  /** "iCloud Drive", "Dropbox", "Your synced folder". */
+  place: string;
+  /** A folder a cloud app keeps, rather than a service TBV talks to. */
+  syncedFolder: boolean;
+  /** A folder no cloud app keeps: books are copied there, not to a cloud. */
+  plainFolder: boolean;
+  /** Copied there and not confirmed yet. */
+  waiting: number;
+  /** Of those, copied over a day ago. */
+  stuck: number;
+  /** False where this device can't ask the folder's cloud app. */
+  canCheck: boolean;
 }
 
 /** Another device with changes this one hasn't received. */

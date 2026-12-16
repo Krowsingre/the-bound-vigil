@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, isApp, isWeb } from "../api";
 import type { CloudSpace, DeviceSpace, HomeStatus, ProviderView, Space, SupabaseProject, SupabaseUsage, SyncOverview } from "../api/types";
 import { relativeTime } from "../lib/format";
-import { behindText } from "../shell/SyncMenu";
+import { behindText, uploadsText } from "../shell/SyncMenu";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { ProgressBar } from "../components/ProgressBar";
 import { useToast } from "../components/Toast";
@@ -180,6 +180,7 @@ export function DeskSync() {
           </div>
         )}
         {inUse && !!overview?.status.behind?.length && <p className="settings-row-hint">{behindText(overview.status.behind)}</p>}
+        {inUse && !!uploadsText(overview?.status.uploads) && <p className="settings-row-hint">{uploadsText(overview?.status.uploads)}</p>}
         <div className="at-buttons at-card-actions">
           {inUse ? (
             <>

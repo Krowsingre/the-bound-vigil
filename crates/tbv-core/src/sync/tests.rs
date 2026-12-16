@@ -1776,7 +1776,8 @@ mod tidying {
         let icloud = FakeRemote::default();
         let supabase = Short::default();
         let pc = Device::new();
-        pc.add_second_place();
+        // The second place is a service here, which confirms what it lists.
+        pc.lib().set_sync_also(Some(&Provider::Supabase)).unwrap();
         // At first only Supabase gets book files, and this computer lets its copy go.
         pc.set_options(json!({ "bookFiles": false, "alsoBookFiles": true }));
         let dracula = pc.import("Dracula");
@@ -2293,4 +2294,157 @@ fn inventory_at_full_size() {
     println!("folder listing {N}: {listing:?}; keeping: {keeping:?}; whole look (list + keep + compare): {whole:?}; {}", found.note());
     assert_eq!(found.listed, N);
     assert!(found.missing.is_empty());
+}
+
+fn confirmed_how(device: &Device, path: &str) -> Option<String> {
+    device.lib().conn.query_row("SELECT confirmed_how FROM sync_files WHERE path = ?1", [path], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn a_service_confirms_what_it_lists_and_a_missing_file_loses_it() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    let notes = inventory_notes(&a, &cloud);
+    assert!(notes[0].0.contains("1 newly confirmed"), "{notes:?}");
+    let path = cloud.0.lock().unwrap().files.keys().find(|p| p.starts_with("books/")).cloned().unwrap();
+    assert_eq!(confirmed_how(&a, &path).as_deref(), Some("listed"));
+    assert!(a.lib().file_in_cloud(&id).unwrap());
+    assert!(a.lib().uploads_waiting().unwrap()[0].waiting == 0);
+
+    // Gone from the place: the next whole listing takes the confirmation
+    // away, so this device's copy can't be removed, and nothing is sent again.
+    cloud.0.lock().unwrap().files.remove(&path);
+    a.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    let notes = inventory_notes(&a, &cloud);
+    assert!(notes[0].0.contains("1 no longer confirmed"), "{notes:?}");
+    assert_eq!(confirmed_how(&a, &path), None);
+    assert!(!a.lib().file_in_cloud(&id).unwrap());
+    assert!(a.lib().remove_download(&id).is_err());
+    let waiting = &a.lib().uploads_waiting().unwrap()[0];
+    assert_eq!((waiting.place.as_str(), waiting.synced_folder, waiting.waiting, waiting.stuck), ("Supabase", false, 1, 0));
+    assert!(!cloud.0.lock().unwrap().files.contains_key(&path), "not copied again");
+}
+
+/// What the stand-in cloud app answers, by file name (unknown if not here).
+static UPLOAD_ANSWERS: Mutex<Vec<(String, files::UploadState)>> = Mutex::new(Vec::new());
+
+fn answer_uploads(paths: &[std::path::PathBuf]) -> Vec<files::UploadState> {
+    let answers = UPLOAD_ANSWERS.lock().unwrap();
+    paths
+        .iter()
+        .map(|p| {
+            let name = p.file_name().unwrap().to_string_lossy();
+            answers.iter().find(|(n, _)| *n == name).map(|(_, a)| *a).unwrap_or(files::UploadState::Unknown)
+        })
+        .collect()
+}
+
+#[test]
+fn a_synced_folder_asks_its_cloud_app_about_waiting_files_only() {
+    use files::UploadState::*;
+    files::set_upload_checker(answer_uploads);
+    UPLOAD_ANSWERS.lock().unwrap().extend([
+        ("aa.epub".to_string(), Uploaded),
+        ("bb.epub".to_string(), Waiting),
+        ("cc.epub".to_string(), NotCloud),
+        ("gg.epub".to_string(), Uploaded),
+    ]);
+    let chosen = tempfile::tempdir().unwrap();
+    let books = chosen.path().join("The Bound Vigil").join("books");
+    fs::create_dir_all(&books).unwrap();
+    for name in ["aa", "bb", "cc", "dd", "gg"] {
+        fs::write(books.join(format!("{name}.epub")), b"book").unwrap();
+    }
+    // iCloud took this one off the computer, which it only does once it's uploaded.
+    fs::write(books.join(".ee.epub.icloud"), b"").unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "custom".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    {
+        let lib = a.lib();
+        for (name, at) in [("aa", "2099"), ("bb", "2099"), ("cc", "2099"), ("dd", "2099"), ("ee", "2099"), ("ff", "2000")] {
+            lib.conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, ?2)", [format!("books/{name}.epub"), format!("{at}-01-01T00:00:00.000Z")]).unwrap();
+        }
+        // Already confirmed: not asked about again.
+        lib.conn
+            .execute("INSERT INTO sync_files (path, uploaded_at, confirmed_at, confirmed_how) VALUES ('books/gg.epub', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'uploaded')", [])
+            .unwrap();
+    }
+    // The folder's listing is only this computer's copy: it confirms nothing.
+    let mut remote = FakeRemote::default();
+    for name in ["aa", "bb", "cc", "dd", "ee", "gg"] {
+        remote.0.lock().unwrap().files.insert(format!("books/{name}.epub"), b"book".to_vec());
+    }
+    let found = super::inventory::take(&|| Ok(a.lib()), &mut remote, Lane::Main, &SyncReport { files_sent: 1, ..Default::default() }).unwrap().unwrap();
+    assert_eq!(found.confirmed, 0);
+    assert_eq!(confirmed_how(&a, "books/aa.epub"), None);
+
+    let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
+    assert!(note.contains("asked its cloud app about 6"), "{note}");
+    assert_eq!(confirmed_how(&a, "books/aa.epub").as_deref(), Some("uploaded"));
+    assert_eq!(confirmed_how(&a, "books/cc.epub").as_deref(), Some("folder"));
+    assert_eq!(confirmed_how(&a, "books/ee.epub").as_deref(), Some("uploaded"));
+    for waiting in ["books/bb.epub", "books/dd.epub", "books/ff.epub"] {
+        assert_eq!(confirmed_how(&a, waiting), None, "{waiting}: waiting or unknown stays waiting");
+    }
+    let status = a.lib().uploads_waiting().unwrap();
+    assert_eq!(status.len(), 1);
+    let s = &status[0];
+    assert_eq!((s.place.as_str(), s.synced_folder, s.plain_folder, s.waiting, s.stuck, s.can_check), ("Your synced folder", true, true, 3, 1, true));
+    assert!(note.contains("1 of them copied over a day ago"), "{note}");
+
+    // Next time only the three still waiting are asked about.
+    let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
+    assert!(note.contains("asked its cloud app about 3"), "{note}");
+    // A reset forgets the counts.
+    a.lib().reset_sync("test").unwrap();
+    assert!(a.lib().uploads_waiting().unwrap().is_empty());
+}
+
+#[test]
+fn a_named_cloud_folder_its_app_doesnt_answer_for_keeps_its_copies() {
+    files::set_upload_checker(answer_uploads);
+    UPLOAD_ANSWERS.lock().unwrap().push(("hh.epub".to_string(), files::UploadState::NotCloud));
+    let chosen = tempfile::tempdir().unwrap();
+    let books = chosen.path().join("The Bound Vigil").join("books");
+    fs::create_dir_all(&books).unwrap();
+    fs::write(books.join("hh.epub"), b"book").unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "gdrive".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES ('books/hh.epub', '2099-01-01T00:00:00.000Z')", []).unwrap();
+    let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
+    assert!(note.contains("can't ask"), "{note}");
+    assert_eq!(confirmed_how(&a, "books/hh.epub"), None);
+    let s = &a.lib().uploads_waiting().unwrap()[0];
+    assert_eq!((s.place.as_str(), s.plain_folder, s.waiting, s.can_check), ("Google Drive", false, 1, false));
+}
+
+/// Timing for the first check on embre's computer (about 9,000 books waiting
+/// for iCloud), with a stand-in cloud app that answers at once, so this is
+/// TBV's own share: `cargo test -p tbv-core --release -- --ignored upload_check_at_full_size --nocapture`.
+#[test]
+#[ignore]
+fn upload_check_at_full_size() {
+    use std::time::Instant;
+    const N: usize = 9_000;
+    files::set_upload_checker(answer_uploads);
+    let chosen = tempfile::tempdir().unwrap();
+    let books = chosen.path().join("The Bound Vigil").join("books");
+    fs::create_dir_all(&books).unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "icloud".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    {
+        let lib = a.lib();
+        let tx = lib.conn.unchecked_transaction().unwrap();
+        for i in 0..N {
+            fs::write(books.join(format!("{i:016x}.epub")), [0u8; 16]).unwrap();
+            tx.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-12-16T00:00:00.000Z')", [format!("books/{i:016x}.epub")]).unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let started = Instant::now();
+    let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
+    println!("check of {N} waiting files: {:?}; {note}", started.elapsed());
 }

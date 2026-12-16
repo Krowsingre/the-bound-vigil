@@ -258,7 +258,7 @@ fn keep(library: &Arc<Mutex<Library>>, mut cloud: Option<Cloud>) -> tbv_core::Re
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 pub fn status(library: &Library, busy: bool) -> SyncStatus {
-    let mut status = library.sync_status().unwrap_or(SyncStatus { state: SyncState::Error, last_success_at: None, behind: Vec::new() });
+    let mut status = library.sync_status().unwrap_or(SyncStatus { state: SyncState::Error, last_success_at: None, behind: Vec::new(), uploads: Vec::new() });
     if (busy || RUNNING.load(Ordering::Relaxed)) && status.state != SyncState::Disabled {
         status.state = SyncState::Syncing;
     }
