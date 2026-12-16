@@ -38,6 +38,7 @@ import {
 } from "./compendiumView";
 import { SortIcon, sortEntries } from "../components/SortIcon";
 import { SeriesSwitch } from "../library/LibraryToolbar";
+import { ViewButton } from "../library/ViewSheet";
 import type { SeriesGrouping } from "../library/libraryView";
 
 const flip = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
@@ -371,15 +372,28 @@ export function CollectionView({
                   />
                 )}
               </div>
-              {canStack && <SeriesSwitch grouping={grouping} onChange={changeGrouping} />}
+              {canStack && !narrow && <SeriesSwitch grouping={grouping} onChange={changeGrouping} />}
             </div>
           </div>
         )}
-        {own?.kind !== "reading_list" && detail.books.length > 0 && (
+        {/* Phones: layout and series grouping in the View sheet (12 December update plan). */}
+        {narrow && (own?.kind !== "reading_list" && detail.books.length > 0 || canStack) && (
+          <ViewButton
+            layouts={own?.kind !== "reading_list" && detail.books.length > 0
+              ? [{ value: "grid" as const, label: "Grid", icon: "grid" as const }, { value: "list" as const, label: "List", icon: "list" as const }]
+              : []}
+            layout={layout}
+            onLayout={setLayout}
+            grouping={canStack ? grouping : undefined}
+            onGrouping={canStack ? changeGrouping : undefined}
+          />
+        )}
+        {!narrow && own?.kind !== "reading_list" && detail.books.length > 0 && (
           <div className="layout-switch" role="radiogroup" aria-label="Layout">
             {(
               [
-                ["grid", "Covers", "grid"],
+                // "Grid" (embre, 11 December; it was Covers).
+                ["grid", "Grid", "grid"],
                 ["list", "List", "list"],
               ] as const
             ).map(([value, label, icon]) => (

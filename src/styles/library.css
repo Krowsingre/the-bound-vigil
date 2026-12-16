@@ -3112,3 +3112,28 @@ button.missing-cover:disabled {
 .copy-cover-dialog p {
   margin: 0;
 }
+
+/* The phone's View button, at the lower right (12 December update plan,
+   toolbar option 2). It stays above the player bar and the home bar, and the
+   page keeps room at its end so it never covers the last covers for good. */
+.view-fab {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: calc(var(--tabbar-h, 0px) + 16px);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font: 500 .875rem / 1 var(--font-sans);
+}
+.has-player .view-fab { bottom: calc(var(--player-h, 0px) + var(--tabbar-h, 0px) + 12px); }
+.has-view-button .main { padding-bottom: calc(var(--tabbar-h, 0px) + 76px); }
+.has-view-button .has-player .main,
+.has-view-button .app.has-player .main { padding-bottom: calc(var(--tabbar-h, 0px) + var(--player-h, 0px) + 76px); }
