@@ -265,6 +265,20 @@ pub(crate) fn author_key(authors: &[String]) -> String {
         .to_lowercase()
 }
 
+/// Device setting: TBV's own copies of books gone from the library that
+/// couldn't be erased yet (a JSON list of paths).
+const LEFTOVER_COPIES: &str = "files.leftover_copies";
+
+/// Removes a copy of a book from this device. Already gone is fine; any
+/// other failure is said plainly, with the reason Windows gave.
+fn remove_copy(copy: &std::path::Path) -> Result<()> {
+    match fs::remove_file(copy) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Error::Unsuitable(format!("TBV couldn't delete the downloaded file, so it's still on this device ({e}). Close any program using it and try again."))),
+    }
+}
+
 impl Library {
     /// Every tag in the library, A to Z, with how many books have it.
     pub fn all_tags(&self) -> Result<Vec<TagCount>> {
@@ -438,7 +452,7 @@ impl Library {
         tx.execute("UPDATE local_files SET path = NULL WHERE book_id = ?1", params![book_id])?;
         tx.commit()?;
         if let Some(copy) = copy {
-            let _ = fs::remove_file(copy);
+            self.erase_copy(&copy)?;
         }
         Ok(())
     }
@@ -486,7 +500,7 @@ impl Library {
         )?;
         tx.commit()?;
         if let Some(copy) = copy {
-            let _ = fs::remove_file(copy);
+            self.erase_copy(&copy)?;
         }
         Ok(())
     }
@@ -650,13 +664,47 @@ impl Library {
                 "This book's file isn't in the cloud yet, so this device's copy is the only one. Turn on Sync book files and sync first.".into(),
             ));
         }
-        let copy = self.own_copy(book_id)?;
+        // The file goes first: if it can't be removed (open in another
+        // program, or no permission), the download stays and that's said.
+        if let Some(copy) = self.own_copy(book_id)? {
+            remove_copy(std::path::Path::new(&copy))?;
+        }
         self.conn.execute(
             "UPDATE local_files SET path = NULL WHERE book_id = ?1",
             params![book_id],
         )?;
-        if let Some(copy) = copy {
-            let _ = fs::remove_file(copy);
+        Ok(())
+    }
+
+    /// Copies of books that are gone from the library but couldn't be
+    /// erased at the time: tried again now. How many are still left.
+    pub fn erase_leftover_copies(&self) -> Result<usize> {
+        let left: Vec<String> = self.setting(LEFTOVER_COPIES)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        // A copy a book uses again (it was added back since) stays.
+        let mut in_use = self.conn.prepare("SELECT 1 FROM local_files WHERE path = ?1")?;
+        let mut kept = Vec::new();
+        for path in left {
+            if !in_use.exists(params![path])? && remove_copy(std::path::Path::new(&path)).is_err() {
+                kept.push(path);
+            }
+        }
+        drop(in_use);
+        let left = kept;
+        self.set_setting(LEFTOVER_COPIES, &serde_json::to_string(&left)?)?;
+        Ok(left.len())
+    }
+
+    /// Erases TBV's own copy of a book that has left the library; one that
+    /// can't be erased now is noted and tried again later, so it doesn't
+    /// quietly stay on the disk.
+    fn erase_copy(&self, copy: &str) -> Result<()> {
+        if remove_copy(std::path::Path::new(copy)).is_err() {
+            let mut left: Vec<String> = self.setting(LEFTOVER_COPIES)?.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+            let path = copy.to_string();
+            if !left.contains(&path) {
+                left.push(path);
+            }
+            self.set_setting(LEFTOVER_COPIES, &serde_json::to_string(&left)?)?;
         }
         Ok(())
     }
@@ -1325,6 +1373,32 @@ mod tests {
             .books
             .remove(0);
         assert_eq!(after.availability, crate::model::Availability::Cloud);
+    }
+
+    #[test]
+    fn a_copy_that_cannot_be_deleted_is_said_and_tried_again_later() {
+        let (dir, library) = open_temp_library();
+        // A folder in a file's place can't be removed as a file.
+        let stuck = dir.path().join("stuck.epub");
+        std::fs::create_dir(&stuck).unwrap();
+        let said = remove_copy(&stuck).unwrap_err().to_string();
+        assert!(said.contains("couldn't delete the downloaded file"), "{said}");
+        assert!(remove_copy(&dir.path().join("gone.epub")).is_ok(), "already gone is fine");
+
+        library.erase_copy(&stuck.to_string_lossy()).unwrap();
+        assert_eq!(library.erase_leftover_copies().unwrap(), 1, "still there, still noted");
+        std::fs::remove_dir(&stuck).unwrap();
+        assert_eq!(library.erase_leftover_copies().unwrap(), 0, "gone, so forgotten");
+    }
+
+    #[test]
+    fn a_leftover_copy_a_book_uses_again_is_kept() {
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "a", "Carmilla", "Le Fanu", "");
+        let copy: String = library.conn.query_row("SELECT path FROM local_files WHERE book_id = ?1", params![a], |r| r.get(0)).unwrap();
+        library.set_setting(LEFTOVER_COPIES, &serde_json::to_string(&[&copy]).unwrap()).unwrap();
+        assert_eq!(library.erase_leftover_copies().unwrap(), 0, "no longer waiting to be erased");
+        assert!(std::path::Path::new(&copy).exists(), "the book's download stays");
     }
 
     #[test]
