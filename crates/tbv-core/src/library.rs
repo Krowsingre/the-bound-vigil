@@ -1030,6 +1030,23 @@ const MIGRATIONS: &[&str] = &[
         DELETE FROM status_marks WHERE book_id = NEW.id;
     END;
     "#,
+    // v65: what each sync place really holds, listed at the end of a sync
+    // (sync plan step 1, 16 December). Only watched and logged for now.
+    r#"
+    CREATE TABLE sync_inventory (
+        lane TEXT NOT NULL,
+        path TEXT NOT NULL,
+        bytes INTEGER,
+        PRIMARY KEY (lane, path)
+    );
+    CREATE TABLE sync_inventory_runs (
+        lane TEXT PRIMARY KEY,
+        listed_at TEXT NOT NULL,
+        complete INTEGER NOT NULL,
+        files INTEGER NOT NULL,
+        problem TEXT
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
