@@ -2320,7 +2320,7 @@ fn a_service_confirms_what_it_lists_and_a_missing_file_loses_it() {
     a.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
     let notes = inventory_notes(&a, &cloud);
     assert!(notes[0].0.contains("1 no longer confirmed"), "{notes:?}");
-    assert_eq!(confirmed_how(&a, &path), None);
+    assert_eq!(confirmed_how(&a, &path).as_deref(), Some("differs"));
     assert!(!a.lib().file_in_cloud(&id).unwrap());
     assert!(a.lib().remove_download(&id).is_err());
     let waiting = &a.lib().uploads_waiting().unwrap()[0];
@@ -2386,9 +2386,11 @@ fn a_synced_folder_asks_its_cloud_app_about_waiting_files_only() {
     assert_eq!(confirmed_how(&a, "books/aa.epub").as_deref(), Some("uploaded"));
     assert_eq!(confirmed_how(&a, "books/cc.epub").as_deref(), Some("folder"));
     assert_eq!(confirmed_how(&a, "books/ee.epub").as_deref(), Some("uploaded"));
-    for waiting in ["books/bb.epub", "books/dd.epub", "books/ff.epub"] {
+    for waiting in ["books/bb.epub", "books/dd.epub"] {
         assert_eq!(confirmed_how(&a, waiting), None, "{waiting}: waiting or unknown stays waiting");
     }
+    // Not in the folder's listing at all: marked, so nothing can confirm it.
+    assert_eq!(confirmed_how(&a, "books/ff.epub").as_deref(), Some("differs"));
     let status = a.lib().uploads_waiting().unwrap();
     assert_eq!(status.len(), 1);
     let s = &status[0];
@@ -2447,4 +2449,50 @@ fn upload_check_at_full_size() {
     let started = Instant::now();
     let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
     println!("check of {N} waiting files: {:?}; {note}", started.elapsed());
+}
+
+#[test]
+fn a_file_the_listing_found_missing_isnt_confirmed_by_its_cloud_app_alone() {
+    files::set_upload_checker(answer_uploads);
+    UPLOAD_ANSWERS.lock().unwrap().push(("ii.epub".to_string(), files::UploadState::Uploaded));
+    let chosen = tempfile::tempdir().unwrap();
+    let books = chosen.path().join("The Bound Vigil").join("books");
+    fs::create_dir_all(&books).unwrap();
+    fs::write(books.join("ii.epub"), b"book").unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "icloud".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES ('books/ii.epub', '2099-01-01T00:00:00.000Z')", []).unwrap();
+    let look = |remote: &mut FakeRemote| {
+        a.lib().conn.execute("DELETE FROM sync_inventory_runs", []).unwrap();
+        super::inventory::take(&|| Ok(a.lib()), remote, Lane::Main, &SyncReport::default()).unwrap().unwrap();
+        super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap();
+    };
+    // The listing lacks it: the cloud app's "uploaded" isn't enough.
+    look(&mut FakeRemote::default());
+    assert_eq!(confirmed_how(&a, "books/ii.epub").as_deref(), Some("differs"));
+    assert!(!a.lib().conn.query_row("SELECT confirmed_at IS NOT NULL FROM sync_files WHERE path = 'books/ii.epub'", [], |r| r.get::<_, bool>(0)).unwrap());
+    // Listed again: now its cloud app's word counts.
+    let mut remote = FakeRemote::default();
+    remote.0.lock().unwrap().files.insert("books/ii.epub".into(), b"book".to_vec());
+    look(&mut remote);
+    assert_eq!(confirmed_how(&a, "books/ii.epub").as_deref(), Some("uploaded"));
+}
+
+#[test]
+fn a_place_no_longer_counts_as_holding_a_copy_it_hasnt_confirmed() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    a.lib().note_book_holdings().unwrap();
+    let held = |a: &Device| -> bool {
+        a.lib().conn.query_row("SELECT COALESCE(MAX(held), 0) FROM book_holders WHERE device_id = 'place:supabase' AND book_id = ?1", [&id], |r| r.get(0)).unwrap()
+    };
+    assert!(held(&a));
+    // As an earlier version noted from the copy alone, before it was confirmed.
+    a.lib().conn.execute("UPDATE sync_files SET confirmed_at = NULL, confirmed_how = NULL", []).unwrap();
+    a.lib().note_book_holdings().unwrap();
+    assert!(!held(&a));
 }

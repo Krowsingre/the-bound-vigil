@@ -193,6 +193,19 @@ impl Library {
                 ),
                 params![id, now],
             )?;
+            // One this device copied there that the place hasn't confirmed
+            // (or no longer does) isn't held there, whatever an earlier
+            // version noted from the copy alone (sync step 2).
+            self.conn.execute(
+                &format!(
+                    "UPDATE book_holders SET held = 0, updated_at = ?2 WHERE device_id = ?1 AND held = 1
+                     AND book_id IN (SELECT b.id FROM books b JOIN {} sf
+                       ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format
+                       WHERE sf.uploaded_at IS NOT NULL AND sf.confirmed_at IS NULL)",
+                    lane.files_table()
+                ),
+                params![id, now],
+            )?;
             // A place is named once it's known to hold something.
             let holds: bool = self.conn.query_row("SELECT EXISTS (SELECT 1 FROM book_holders WHERE device_id = ?1)", params![id], |r| r.get(0))?;
             if holds {

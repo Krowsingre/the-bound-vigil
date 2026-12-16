@@ -229,7 +229,11 @@ impl Library {
                 "UPDATE {table} SET confirmed_at = ?2, confirmed_how = 'listed'
                  WHERE path = ?1 AND uploaded_at IS NOT NULL AND confirmed_at IS NULL"
             ))?;
-            let mut unconfirm = tx.prepare(&format!("UPDATE {table} SET confirmed_at = NULL, confirmed_how = NULL WHERE path = ?1 AND confirmed_at IS NOT NULL"))?;
+            let mut unconfirm = tx.prepare(&format!("UPDATE {table} SET confirmed_at = NULL WHERE path = ?1 AND confirmed_at IS NOT NULL"))?;
+            // Marked, so a synced folder's cloud app saying "uploaded" can't
+            // confirm a file the listing found missing or at another size.
+            let mut mark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = 'differs' WHERE path = ?1 AND confirmed_at IS NULL"))?;
+            let mut unmark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = NULL WHERE path = ?1 AND confirmed_how = 'differs'"))?;
             for (path, here) in recorded {
                 let good = match (there.get(path), here) {
                     (None, _) => false,
@@ -238,11 +242,13 @@ impl Library {
                     (Some(_), _) => true,
                 };
                 if good {
+                    unmark.execute(params![path])?;
                     if by_listing {
                         confirmed += confirm.execute(params![path, now])?;
                     }
                 } else {
                     unconfirmed += unconfirm.execute(params![path])?;
+                    mark.execute(params![path])?;
                 }
             }
         }
@@ -251,13 +257,14 @@ impl Library {
     }
 
     /// Book files copied to `lane`'s place and not confirmed yet, with when
-    /// they were copied.
-    fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String)>> {
+    /// they were copied, and whether the last listing found them missing or
+    /// at another size (never confirmed by a cloud app's word alone).
+    fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String, bool)>> {
         let sql = format!(
-            "SELECT path, uploaded_at FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
+            "SELECT path, uploaded_at, confirmed_how IS 'differs' FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
             lane.files_table()
         );
-        Ok(self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+        Ok(self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Marks files the place is now known to have.
@@ -397,14 +404,14 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
     // can't be told apart from one still uploading, so its copies are kept.
     let own_folder = matches!(&place, Provider::Folder { service, .. } if service == "custom");
     let mut can_check = true;
-    let mut still: Vec<&(String, String)> = waiting.iter().collect();
+    let mut still: Vec<&(String, String, bool)> = waiting.iter().collect();
     let mut newly = 0;
     let started = Instant::now();
     if synced_folder && !waiting.is_empty() {
         // Asked with the library unlocked: thousands of files can take a while.
         let answers = folder_root(&place).and_then(|root| {
             let paths: Vec<std::path::PathBuf> =
-                waiting.iter().map(|(path, _)| path.split('/').filter(|p| !p.is_empty() && *p != "..").fold(root.clone(), |acc, p| acc.join(p))).collect();
+                waiting.iter().map(|(path, _, _)| path.split('/').filter(|p| !p.is_empty() && *p != "..").fold(root.clone(), |acc, p| acc.join(p))).collect();
             super::files::upload_states(&paths)
         });
         match answers {
@@ -421,6 +428,8 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
                         other => other,
                     };
                     match answer {
+                        // The listing found this one missing or at another size.
+                        _ if file.2 => still.push(file),
                         UploadState::Uploaded => confirmed.push((file.0.as_str(), "uploaded")),
                         UploadState::NotCloud => confirmed.push((file.0.as_str(), "folder")),
                         UploadState::Waiting | UploadState::Unknown => still.push(file),
@@ -435,7 +444,7 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
     }
     let took = started.elapsed();
     let since = (chrono::Utc::now() - chrono::Duration::hours(STUCK_AFTER_HOURS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    let stuck = still.iter().filter(|(_, at)| *at < since).count();
+    let stuck = still.iter().filter(|(_, at, _)| *at < since).count();
     let l = lock()?;
     let status = UploadsWaiting {
         place: name.clone(),
