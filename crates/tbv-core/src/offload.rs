@@ -55,6 +55,8 @@ impl Library {
 
     /// The background pass: offloads what's been idle long enough, when the switch is on.
     pub fn offload_if_on(&self) -> Result<OffloadReport> {
+        // Copies of removed books that couldn't be erased before get another try.
+        let _ = self.erase_leftover_copies();
         let settings = self.offload_settings()?;
         if !settings.on || settings.days == 0 {
             return Ok(OffloadReport::default());
@@ -102,7 +104,11 @@ impl Library {
                 continue;
             }
             if !dry_run {
-                self.remove_download(&book_id)?;
+                // One that can't be removed now (open elsewhere) stays, and
+                // the rest still go.
+                if self.remove_download(&book_id).is_err() {
+                    continue;
+                }
                 self.conn.execute("DELETE FROM phone_visits WHERE book_id = ?1", params![book_id])?;
             }
             report.count += 1;
