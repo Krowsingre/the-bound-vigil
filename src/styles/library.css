@@ -3113,27 +3113,179 @@ button.missing-cover:disabled {
   margin: 0;
 }
 
-/* The phone's View button, at the lower right (12 December update plan,
-   toolbar option 2). It stays above the player bar and the home bar, and the
-   page keeps room at its end so it never covers the last covers for good. */
-.view-fab {
-  position: fixed;
-  right: max(16px, env(safe-area-inset-right));
-  bottom: calc(var(--tabbar-h, 0px) + 16px);
-  z-index: 30;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* Phones (embre's concepts, 16 December): the title with Books / Documents as
+   underlined tabs beside it, then Sort, Select and View as three equal
+   buttons, each opening a panel that hangs from it, and a line with the count
+   and the sort in use. Computers keep the pill and their own toolbar, and so does Compendium
+   on phones (embre, 16 December: keep it for now). */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px) {
+  .library-head:not(.compendium-head) > .library-title-row:has(> .segmented.page-switch) { align-items: flex-end; }
+  /* The tabs' underline sits on the header's own line. */
+  .library-head:not(.compendium-head):has(> .library-title-row > .page-switch) { padding-bottom: 0; }
+  .library-head:not(.compendium-head) > .library-title-row:has(> .page-switch) .library-title { padding-bottom: 10px; }
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch {
+    padding: 0;
+    gap: 18px;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button {
+    height: auto;
+    min-width: 0;
+    padding: 0 2px 12px;
+    border-radius: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font: 500 17px var(--font-sans);
+  }
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button[aria-checked="true"],
+  .library-head:not(.compendium-head) > .library-title-row > .segmented.page-switch button[aria-pressed="true"] {
+    background: transparent;
+    color: var(--text);
+    font-weight: 700;
+    border-bottom-color: var(--accent);
+  }
+  .library-head:not(.compendium-head) > .library-title-row > .page-switch .page-switch-count { display: none; }
+}
+
+.phone-toolbar {
+  position: relative;
+  margin: 14px 0 6px;
+}
+.phone-tools {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.phone-tool {
   min-height: 44px;
-  padding: 0 16px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
-  font: 500 .875rem / 1 var(--font-sans);
+  font: 400 15px var(--font-sans);
 }
-.has-player .view-fab { bottom: calc(var(--player-h, 0px) + var(--tabbar-h, 0px) + 12px); }
-.has-view-button .main { padding-bottom: calc(var(--tabbar-h, 0px) + 76px); }
-.has-view-button .has-player .main,
-.has-view-button .app.has-player .main { padding-bottom: calc(var(--tabbar-h, 0px) + var(--player-h, 0px) + 76px); }
+.phone-tool.is-open {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.phone-panel {
+  position: absolute;
+  top: 56px;
+  z-index: 40;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg, 0 12px 32px rgb(0 0 0 / .18));
+}
+/* The caret points at the button that opened it. */
+.phone-panel::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  width: 12px;
+  height: 12px;
+  border-left: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+.phone-panel.is-sort { left: 0; width: min(100%, 300px); }
+.phone-panel.is-sort::before { left: 40px; }
+.phone-panel.is-select { right: 0; width: 68%; }
+.phone-panel.is-select::before { left: calc(26% - 6px); }
+.phone-panel.is-view { left: 0; right: 0; padding: 12px; }
+.phone-panel.is-view::before { right: calc((100% - 20px) / 6 - 6px); }
+.phone-panel-list { display: flex; flex-direction: column; }
+.phone-panel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: 400 16px var(--font-sans);
+  text-align: left;
+}
+.phone-panel-row + .phone-panel-row { border-top: 1px solid var(--border); border-radius: 0; }
+.phone-panel-row[aria-checked="true"] {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 700;
+}
+.phone-panel-row[aria-checked="true"] + .phone-panel-row { border-top-color: transparent; }
+.phone-panel-row:disabled { color: var(--text-muted); }
+.phone-panel-mark { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
+.phone-panel-reversed { font: 500 12px var(--font-sans); color: var(--text-muted); }
+.phone-panel-view { display: flex; flex-direction: column; }
+.phone-segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 4px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.phone-segmented button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: 400 16px var(--font-sans);
+}
+.phone-segmented button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  font-weight: 700;
+}
+.phone-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 400 16px var(--font-sans);
+  text-align: left;
+}
+.phone-switch-row[aria-checked="true"] .switch { background: var(--accent); box-shadow: none; }
+.phone-switch-row[aria-checked="true"] .switch-knob { transform: translateX(18px); }
+.phone-panel-rule { height: 1px; margin: 2px 0; background: var(--border); }
+.phone-count { font-weight: 600; }
+.phone-count-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  color: var(--text-muted);
+  font: 400 14px var(--font-sans);
+}
+.phone-hidden-filters {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font: 400 14px var(--font-sans);
+}
+.phone-hidden-clear {
+  flex: none;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: 600 14px var(--font-sans);
+}

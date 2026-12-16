@@ -115,7 +115,6 @@ export function Library({
   intro,
   switcher,
   paired = null,
-  onPairing,
   onOpenSeries,
   seriesBack,
   onShowAllSeries,
@@ -144,7 +143,6 @@ export function Library({
   switcher?: React.ReactNode;
   /** Resonance: only audiobooks with (true) or without (false) their ebook. */
   paired?: boolean | null;
-  onPairing?: (value: boolean | null) => void;
   onOpenSeries?: (name: string) => void;
   seriesBack?: () => void;
   onShowAllSeries?: () => void;
@@ -870,7 +868,6 @@ export function Library({
     watch.observe(target);
     return () => watch.disconnect();
   }, [hasMore, later.length]);
-  const counts = facets?.counts ?? null;
   const filtered =
     view.formats.length > 0 || view.location !== null || view.tags.length > 0 || view.genres.length > 0 || view.languages.length > 0 || onlyDownloadable || view.authors.length > 0 || view.series.length > 0 || view.narrators.length > 0 || view.hideRead || view.onlyRead || view.ratings.length > 0 || excludeCount(exclude) > 0;
   /** Filters other than the Downloaded and Finished buttons. */
@@ -1485,19 +1482,9 @@ export function Library({
 
       {!seriesBack && !showPinned && <LibraryToolbar
         view={view}
-        counts={scope ? null : counts}
         listedLabel={scope?.listedLabel}
-        formats={facets?.formats ?? []}
-        tags={facets?.tags ?? []}
-        genres={facets?.genres ?? []}
-        languages={facets?.languages ?? []}
-        authors={facets?.authors ?? undefined}
-        narrators={facets?.narrators ?? undefined}
         allLabel={kind === "books" ? undefined : `All ${words.many}`}
         allowSeries={!albums}
-        seriesNames={facets?.seriesNames ?? []}
-        paired={paired}
-        onPairing={onPairing}
         continuous={scrollLibrary}
         pages={!endless && page ? { page: page.page, count: pageCount(page.total, page.pageSize, slots), onPage: (p) => onChange({ page: p }) } : null}
         onFindAlike={canFindAlike && !narrow ? () => setFindingAlike(selected ? [...selected.values()] : []) : undefined}
@@ -1508,6 +1495,9 @@ export function Library({
         }}
         selecting={selected !== null}
         onSelecting={(on) => setSelected(on ? new Map() : null)}
+        total={page?.total ?? null}
+        noun={{ one: words.one, many: words.many }}
+        onSelectAll={() => void chooseAll()}
         onChange={onChange}
       />}
 
