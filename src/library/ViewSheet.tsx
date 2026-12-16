@@ -11,11 +11,12 @@ import type { SeriesGrouping } from "./libraryView";
 
 export type ViewLayout<L extends string> = { value: L; label: string; icon: IconName };
 
-/** Series grouping in words. "Series first" is embre's name for it (11 December). */
-const GROUPINGS: { value: SeriesGrouping; label: string; hint: string }[] = [
-  { value: "individual", label: "Individual", hint: "Every book on its own." },
-  { value: "mixed", label: "Mixed stacks", hint: "Each series stacked into one card, in the sort you chose, among the single books." },
-  { value: "seriesFirst", label: "Series first", hint: "The series stacks come ahead of the single books, still in the sort you chose." },
+/** Ways to arrange books, in embre's words ("Series first", 11 December), with the
+ * icons from the approved View sheet picture. */
+const GROUPINGS: { value: SeriesGrouping; label: string; icon: IconName }[] = [
+  { value: "individual", label: "Individual", icon: "booksApart" },
+  { value: "mixed", label: "Mixed stacks", icon: "stacksMixed" },
+  { value: "seriesFirst", label: "Series first", icon: "stacksFirst" },
 ];
 
 export function ViewButton<L extends string>({ layouts, layout, onLayout, grouping, onGrouping }: {
@@ -54,16 +55,16 @@ export function ViewButton<L extends string>({ layouts, layout, onLayout, groupi
             </section>
           )}
           {grouping && onGrouping && (
-            <section className="view-sheet-group" aria-label="Series">
-              <h3 className="mobile-book-menu-group-title">Series</h3>
-              <div className="view-sheet-choices" role="radiogroup" aria-label="Series">
+            <section className="view-sheet-group" aria-label="Arrange books">
+              <h3 className="mobile-book-menu-group-title">Arrange books</h3>
+              <div className="view-sheet-choices is-stacked" role="radiogroup" aria-label="Arrange books">
                 {GROUPINGS.map((g) => (
                   <button key={g.value} type="button" role="radio" aria-checked={grouping === g.value} onClick={() => onGrouping(g.value)}>
-                    {g.label}
+                    <Icon name={g.icon} size={26} />
+                    <span>{g.label}</span>
                   </button>
                 ))}
               </div>
-              <p className="view-sheet-hint">{GROUPINGS.find((g) => g.value === grouping)?.hint}</p>
             </section>
           )}
         </BottomSheet>

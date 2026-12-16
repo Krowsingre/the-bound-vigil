@@ -120,6 +120,10 @@ const paths = {
   circle: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z",
   // Two overlapping squares.
   squares: "M4.5 4.5h10v10h-10zM9.5 9.5h10v10h-10z",
+  // The View sheet's three ways to arrange books (12 December update plan).
+  booksApart: "M4 6.5h4v11H4zM10 6.5h4v11h-4zM16 6.5h4v11h-4z",
+  stacksMixed: "M3.5 6.5h5v11h-5zM11 8.5h5v9h-5zM13.5 8.5V6h5v9H16",
+  stacksFirst: "M3.5 8.5h5v9h-5zM6 8.5V6h5v9H8.5M15 6.5h5v11h-5z",
   layers: "M12 3.5 3 8.5l9 5 9-5zM3 12.5l9 5 9-5M3 16.5l9 5 9-5",
   pictureInPicture: "M4.5 5h15a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5v-11A1.5 1.5 0 0 1 4.5 5zM12.5 12.5h5.5v4h-5.5z",
   mediaServer: "M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM8 21h8M12 17v4M10 8.5v5l4-2.5z",

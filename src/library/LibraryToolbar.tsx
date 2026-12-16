@@ -136,7 +136,7 @@ export function LibraryToolbar({
     }
   };
   /** A group of the filter menu, under a heading that folds it away. */
-  const group = (name: string, on: number, entries: MenuEntry[]): MenuEntry[] =>
+  const group = (name: string, on: number, entries: MenuEntry[], value?: string): MenuEntry[] =>
     entries.length
       ? [
           "divider",
@@ -144,7 +144,8 @@ export function LibraryToolbar({
             heading: (
               <button type="button" className="menu-fold" aria-expanded={opened.has(name)} onClick={() => fold(name)}>
                 <strong>{name}</strong>
-                {on > 0 && <span className="tab-count num">{on}</span>}
+                {on > 0 && !value && <span className="tab-count num">{on}</span>}
+                {value && <span className="menu-fold-value">{value}</span>}
                 <Icon name={opened.has(name) ? "chevronUp" : "chevronDown"} size={14} />
               </button>
             ),
@@ -201,7 +202,7 @@ export function LibraryToolbar({
   const all = (list: FilterList, known: string[]) => [...new Set([...known, ...fv[list], ...fv.exclude[list]])];
   const names = (list: "authors" | "narrators", heading: string, known: string[]): MenuEntry[] =>
     group(heading, onIn(list), all(list, known).map((name) => item(list, name, personName(name))));
-  const searchable = (list: "series" | "tags", heading: string, known: string[]): MenuEntry[] => {
+  const searchable = (list: "series" | "tags", heading: string, known: string[], value?: string): MenuEntry[] => {
     const values = all(list, known);
     if (!values.length) return [];
     return group(heading, onIn(list), [
@@ -209,7 +210,7 @@ export function LibraryToolbar({
         value={find[list]} onValue={(value) => setFind({ ...find, [list]: value })} /> },
       ...values.filter((value) => value.toLowerCase().includes(find[list].trim().toLowerCase()))
         .map((value) => item(list, value, value)),
-    ]);
+    ], value);
   };
   // A shelf is chosen in Filter, so it counts there too.
   const filterBadge = filterCount + (fv.tab !== "all" ? 1 : 0);
@@ -225,24 +226,20 @@ export function LibraryToolbar({
     change({ ...NO_FILTERS, audioType: fv.audioType, tab: "all", page: 0 });
   };
 
-  // Put quick filters first, then shelves and metadata filters.
-  // The two Hide options are plain on/off; every other option takes three clicks.
+  // The phone's Filter sheet, as in the approved picture (12 December): two
+  // switches, then Shelf, Series and More filters, each showing what's chosen.
+  const shelfValue = fv.tab === "all"
+    ? leftOut.length ? leftOut.map((shelf) => `Not ${tabName(shelf)}`).join(", ") : "All shelves"
+    : [tabName(fv.tab), ...leftOut.map((shelf) => `Not ${tabName(shelf)}`)].join(", ");
+  const seriesOn = onIn("series");
+  const seriesValue = !seriesOn ? "Any series"
+    : seriesOn === 1 ? (fv.series[0] ?? `Not ${fv.exclude.series[0]}`) : `${seriesOn} series`;
   const filterItems: MenuEntry[] = [
-    { label: "Hide finished books", checked: fv.hideRead, onSelect: () => change({ hideRead: !fv.hideRead, page: 0 }) },
-    { label: "Hide not on device", checked: fv.location === "on_device", onSelect: () => change({ location: fv.location === "on_device" ? null : "on_device", page: 0 }) },
+    // Resonance only: paired books, not paired, or either (three clicks).
     ...(onPairing ? ([
       { label: "Paired", checked: fPaired === true, excluded: fPaired === false,
         onSelect: () => changePairing(fPaired === null ? true : fPaired ? false : null) },
     ] as MenuEntry[]) : []),
-    "divider",
-    ...(filterBadge ? [{ label: "Clear filters", icon: "close", onSelect: clearFilters } as MenuEntry] : []),
-    ...(filterBadge ? [{ heading: <span className="menu-tip">
-      {[fv.tab !== "all" ? tabName(fv.tab) : "", ...leftOut.map((shelf) => `Not ${tabName(shelf)}`),
-        fv.hideRead ? "Hide finished" : "", fv.location ? "Hide not on device" : "",
-        paired !== null ? fPaired ? "Paired" : "Not paired" : "",
-        ...(["series", "tags", "genres", "formats", "languages", "authors", "narrators"] as const)
-          .flatMap((key) => [...fv[key], ...fv.exclude[key].map((value) => `Not ${value}`)]).map(personName)].filter(Boolean).join(" · ")}
-    </span> } as MenuEntry] : []),
     ...group(
       "Shelf",
       (fv.tab === "all" ? 0 : 1) + leftOut.length,
@@ -254,8 +251,9 @@ export function LibraryToolbar({
           onSelect: () => change({ tab, exclude: { ...fv.exclude, shelves: [] }, page: 0 }) };
         return { label: tabName(tab), hint, checked: fv.tab === tab, excluded: leftOut.includes(shelf), onSelect: () => cycleShelf(shelf) };
       }),
+      shelfValue,
     ),
-    ...searchable("series", "Series", seriesNames),
+    ...searchable("series", "Series", seriesNames, seriesValue),
     ...group("More filters", onIn("tags") + onIn("genres") + onIn("languages") + onIn("formats") + onIn("authors") + onIn("narrators"), [
       ...searchable("tags", "Tags", tags),
       ...group("Genres", onIn("genres"), all("genres", genres).map((g) => item("genres", g, g))),
@@ -270,7 +268,7 @@ export function LibraryToolbar({
 
   // Sort, and on a computer Downloaded and Finished: when the toolbar scrolls out of
   // view they move up beside Find alike, and come back with it (embre, 5 December).
-  const sortMenu = (className: string) => (
+  const sortMenu = (className: string, named = false) => (
           <Menu
             label={`Sort by ${sortLabel}${view.reverse ? ", reversed" : ""}`}
             className={className}
@@ -278,6 +276,8 @@ export function LibraryToolbar({
               <>
                 <SortIcon reversed={view.reverse} className="toolbar-icon" />
                 <Icon name="chevronDown" size={12} className="toolbar-chevron" />
+                {/* A phone names the sort beside it (approved toolbar picture, 12 December). */}
+                {named && <span className="toolbar-sort-name">{sortLabel}</span>}
               </>
             }
             items={() => {
@@ -341,7 +341,7 @@ export function LibraryToolbar({
   );
 
   return (
-    <div className="library-toolbar is-compact">
+    <div className={`library-toolbar is-compact${narrow ? " is-phone" : ""}`}>
       {/* On a computer, Select and then Find alike (words only) sit at the left of the
           search bar in the top row (embre, 21 November). */}
       {headerSlot && view.tab !== "collections" && createPortal(
@@ -367,7 +367,7 @@ export function LibraryToolbar({
         {/* On a computer Downloaded and Finished join Sort in the one bar, as the layout
             buttons are joined (embre, 5 December). */}
         {(narrow || (view.tab !== "collections" && !tucked) || !headerSlot) && <div className="toolbar-group" role="group" aria-label="Sort, filter and select">
-        {view.tab !== "collections" && !tucked && sortMenu("toolbar-button")}
+        {view.tab !== "collections" && !tucked && sortMenu(narrow ? "toolbar-button phone-sort" : "toolbar-button", narrow)}
         {view.tab !== "collections" && !narrow && !tucked && stateButtons("toolbar-button")}
         {/* On a computer the side filter replaces Filter (embre, 5 December); the phone keeps it. */}
         {narrow && <button
@@ -391,7 +391,12 @@ export function LibraryToolbar({
               <button type="button" className="btn btn-primary" onClick={applyDraft}>Apply filters</button>
             </>}
           >
-            <MenuRows entries={filterItems.filter((entry) => entry === "divider" || !("label" in entry) || entry.label !== "Clear filters")} />
+            <div className="filter-sheet-switches">
+              <SwitchRow label="Hide finished books" on={fv.hideRead} onToggle={() => change({ hideRead: !fv.hideRead, page: 0 })} />
+              <SwitchRow label="On this device only" on={fv.location === "on_device"}
+                onToggle={() => change({ location: fv.location === "on_device" ? null : "on_device", page: 0 })} />
+            </div>
+            <MenuRows entries={filterItems[0] === "divider" ? filterItems.slice(1) : filterItems} />
           </BottomSheet>
         )}
         {view.tab !== "collections" && !headerSlot && selectButton("toolbar-button")}
@@ -516,6 +521,16 @@ export function SeriesSwitch({ grouping, onChange }: { grouping: SeriesGrouping;
  * closes it. On a computer the page makes room for it; on a phone it lies over
  * the books.
  */
+/** An on/off row at the top of the phone's Filter sheet. */
+function SwitchRow({ label, on, onToggle }: { label: string; on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className="filter-switch-row" onClick={onToggle}>
+      <span>{label}</span>
+      <span className="switch" aria-hidden><span className="switch-knob" /></span>
+    </button>
+  );
+}
+
 /** The filter choices as rows, in the phone's Filter sheet. */
 function MenuRows({ entries }: { entries: MenuEntry[] }) {
   return (

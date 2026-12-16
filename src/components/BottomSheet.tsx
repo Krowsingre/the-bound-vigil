@@ -26,7 +26,22 @@ export function BottomSheet({ title, onClose, footer, className, children }: {
       if (event.target === event.currentTarget) onClose();
     }}>
       <section ref={panel} className={`mobile-book-menu bottom-sheet${className ? ` ${className}` : ""}`} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}
-        onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            onClose();
+            return;
+          }
+          // Tab stays inside the sheet while it's open, as in the book menu.
+          if (event.key !== "Tab") return;
+          const focusable = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(
+            'button:not(:disabled), input:not(:disabled), [tabindex="0"]',
+          ));
+          const index = focusable.indexOf(document.activeElement as HTMLElement);
+          if (index < 0 || (!event.shiftKey && index === focusable.length - 1) || (event.shiftKey && index === 0)) {
+            event.preventDefault();
+            focusable[event.shiftKey ? focusable.length - 1 : 0]?.focus();
+          }
+        }}>
         <span className="mobile-book-menu-grab" aria-hidden="true" />
         <header className="mobile-book-menu-header">
           <div className="mobile-book-menu-heading"><h2 id={id}>{title}</h2></div>

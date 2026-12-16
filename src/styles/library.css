@@ -3137,3 +3137,84 @@ button.missing-cover:disabled {
 .has-view-button .main { padding-bottom: calc(var(--tabbar-h, 0px) + 76px); }
 .has-view-button .has-player .main,
 .has-view-button .app.has-player .main { padding-bottom: calc(var(--tabbar-h, 0px) + var(--player-h, 0px) + 76px); }
+
+/* Phones: the toolbar from the approved picture (12 December): the sort and
+   its name at the left, Filter (with its count) and Select at the right, flat
+   in one row between the lines. */
+.library-toolbar.is-compact.is-phone .toolbar-controls { flex: 1; min-width: 0; }
+.library-toolbar.is-compact.is-phone .toolbar-group {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button,
+.library-toolbar.is-compact.is-phone .toolbar-group > * + *,
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group > * + .toolbar-button {
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  margin: 0;
+}
+.library-toolbar.is-compact.is-phone .toolbar-group > :first-child { margin-right: auto; }
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .phone-sort {
+  width: auto;
+  max-width: none;
+  justify-content: flex-start;
+  gap: 6px;
+  padding-left: 0;
+  color: var(--text);
+}
+.toolbar-sort-name { font: 400 15px var(--font-sans); color: var(--text-muted); white-space: nowrap; }
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button.is-on { color: var(--text); border: 0; }
+.library-toolbar.is-compact.is-phone .toolbar-button .tab-count {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 11px;
+  line-height: 18px;
+}
+.library-toolbar.is-compact.is-phone .toolbar-divider { display: none; }
+
+/* Phones: Books / Documents (and Resonance's switch) as tabs beside the
+   page's name, the chosen one underlined. */
+.segmented.page-switch.is-tabs {
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  gap: 18px;
+}
+.segmented.page-switch.is-tabs button {
+  box-shadow: none;
+  outline-offset: 2px;
+  height: 40px;
+  min-width: 0;
+  padding: 0 2px;
+  border-radius: 0;
+  background: none;
+  color: var(--text-muted);
+  font: 400 17px var(--font-sans);
+  border-bottom: 2px solid transparent;
+}
+.segmented.page-switch.is-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.segmented.page-switch.is-tabs button { flex: none; }
+.segmented.page-switch.is-tabs button:disabled { opacity: .45; }
+.segmented.page-switch.is-tabs button[aria-pressed="true"],
+.segmented.page-switch.is-tabs button[aria-checked="true"] {
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button.is-lit,
+.library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button.is-lit:hover { background: none; color: var(--text); }
