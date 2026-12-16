@@ -12,6 +12,7 @@
 pub mod contents;
 pub mod files;
 pub mod holdings;
+pub mod inventory;
 pub mod moving;
 pub mod places;
 pub mod supabase;
@@ -3063,6 +3064,9 @@ pub enum SyncEvent {
     Change { lane: Lane, direction: Direction, what: String },
     /// A place has finished, well or not.
     Finished { lane: Lane, problem: Option<String> },
+    /// What a look at the place's books folder found, for the log (see
+    /// `inventory`), or why the look didn't finish.
+    Inventory { lane: Lane, note: String, problem: bool },
 }
 
 /// How many changes of each page Sync activity names.
@@ -3232,7 +3236,7 @@ fn run_both(lock: Lock, mut main: Option<&mut dyn Remote>, mut also: Option<&mut
     // directly, without being kept on this computer. And the folder place
     // (iCloud Drive, say) gets every book file the other place has that it
     // hasn't, so it holds the whole library.
-    if let (Some(m), Some(a)) = (main, also) {
+    if let (Some(m), Some(a)) = (main.as_deref_mut(), also.as_deref_mut()) {
         match (m.covers_follow_files(), a.covers_follow_files()) {
             (false, true) => {
                 if let Some(outcome) = &mut second {
@@ -3253,7 +3257,24 @@ fn run_both(lock: Lock, mut main: Option<&mut dyn Remote>, mut also: Option<&mut
             _ => {}
         }
     }
+    // Last, a look at what each place really holds (sync plan step 1): only
+    // logged, and never a reason for the sync to fail.
+    if let (Some(remote), Some(outcome)) = (main.as_deref_mut(), first.as_mut()) {
+        step(outcome, |r| inventory(lock, tell, remote, &options, Lane::Main, r));
+    }
+    if let (Some(remote), Some(outcome)) = (also.as_deref_mut(), second.as_mut()) {
+        step(outcome, |r| inventory(lock, tell, remote, &also_options, Lane::Also, r));
+    }
     (first, second)
+}
+
+fn inventory(lock: Lock, tell: Tell, remote: &mut dyn Remote, _options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
+    match inventory::take(lock, remote, lane, report) {
+        Some(Ok(found)) => tell(SyncEvent::Inventory { lane, note: found.note(), problem: false }),
+        Some(Err(problem)) => tell(SyncEvent::Inventory { lane, note: problem, problem: true }),
+        None => {}
+    }
+    Ok(())
 }
 
 /// Copies the files of books chosen for the phone from the other place to

@@ -2192,3 +2192,99 @@ fn changes_from_a_newer_tbv_are_kept_and_taken_in_after_updating() {
     let left: Vec<String> = library.conn.prepare("SELECT kind FROM sync_parked").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
     assert_eq!(left, ["from_the_future"]);
 }
+
+/// What `sync_watched` told about the place's books folder.
+fn inventory_notes(device: &Device, cloud: &FakeRemote) -> Vec<(String, bool)> {
+    let heard = Mutex::new(Vec::new());
+    let tell = |e: SyncEvent| heard.lock().unwrap().push(e);
+    let epoch = device.lib().sync_epoch();
+    sync_watched(&device.library, Some(&mut cloud.clone()), None, epoch, &tell).unwrap();
+    heard
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| match e {
+            SyncEvent::Inventory { note, problem, .. } => Some((note, problem)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_sync_looks_at_what_the_place_really_holds_and_only_logs_it() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    a.import("Dracula");
+    // Files went up, so the place is listed straight after.
+    let notes = inventory_notes(&a, &cloud);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].0.starts_with("listed 1 book files") && notes[0].0.contains("0 recorded but not there"), "{notes:?}");
+    // Nothing sent and listed under an hour ago: no second look.
+    assert!(inventory_notes(&a, &cloud).is_empty());
+
+    // The file goes missing from the place; an hour later the look says so,
+    // and nothing is sent again because of it.
+    let path = cloud.0.lock().unwrap().files.keys().find(|p| p.starts_with("books/")).cloned().unwrap();
+    cloud.0.lock().unwrap().files.remove(&path);
+    a.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    let notes = inventory_notes(&a, &cloud);
+    assert!(notes[0].0.contains("1 recorded but not there") && notes[0].0.contains(&path), "{notes:?}");
+    assert!(!cloud.0.lock().unwrap().files.contains_key(&path), "step 1 only watches");
+    let kept: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_inventory", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 0);
+}
+
+#[test]
+fn a_look_that_fails_keeps_the_last_listing_and_tries_again() {
+    let a = Device::new();
+    let mut lib = a.lib();
+    lib.keep_inventory(Lane::Main, &[("x.epub".into(), Some(3))]).unwrap();
+    assert!(!lib.inventory_due(Lane::Main, false).unwrap());
+    lib.inventory_failed(Lane::Main, "the network went away").unwrap();
+    assert!(lib.inventory_due(Lane::Main, false).unwrap(), "an unfinished look is due again");
+    let kept: i64 = lib.conn.query_row("SELECT COUNT(*) FROM sync_inventory WHERE lane = 'main'", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 1, "the last good listing stays");
+    assert!(lib.inventory_due(Lane::Also, false).unwrap(), "a place never listed is due");
+}
+
+/// Timing at the size of embre's library (12,500 books), on a folder place:
+/// `cargo test -p tbv-core --release -- --ignored inventory_at_full_size --nocapture`.
+#[test]
+#[ignore]
+fn inventory_at_full_size() {
+    use std::time::Instant;
+    const N: usize = 12_500;
+    let chosen = tempfile::tempdir().unwrap();
+    let folder = chosen.path().join("The Bound Vigil");
+    fs::create_dir_all(folder.join("books")).unwrap();
+    for i in 0..N {
+        fs::write(folder.join(format!("books/{i:016x}.epub")), [0u8; 16]).unwrap();
+    }
+    let a = Device::new();
+    {
+        let lib = a.lib();
+        let tx = lib.conn.unchecked_transaction().unwrap();
+        for i in 0..N {
+            tx.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-12-16T00:00:00Z')", [format!("books/{i:016x}.epub")]).unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let mut store = files::FolderStore::open(chosen.path()).unwrap();
+    let started = Instant::now();
+    let listed = files::Store::list_sizes(&mut store, "books/").unwrap();
+    let listing = started.elapsed();
+    let started = Instant::now();
+    a.lib().keep_inventory(Lane::Main, &listed).unwrap();
+    let keeping = started.elapsed();
+    let mut remote = FakeRemote::default();
+    for (name, _) in &listed {
+        remote.0.lock().unwrap().files.insert(format!("books/{name}"), vec![0; 16]);
+    }
+    let started = Instant::now();
+    let found = super::inventory::take(&|| Ok(a.lib()), &mut remote, Lane::Main, &SyncReport { files_sent: 1, ..Default::default() }).unwrap().unwrap();
+    let whole = started.elapsed();
+    println!("folder listing {N}: {listing:?}; keeping: {keeping:?}; whole look (list + keep + compare): {whole:?}; {}", found.note());
+    assert_eq!(found.listed, N);
+    assert!(found.missing.is_empty());
+}
