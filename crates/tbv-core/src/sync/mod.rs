@@ -1732,7 +1732,7 @@ impl Library {
         self.sync_epoch += 1;
         self.conn.execute_batch(
             "UPDATE sync_clock SET pushed = 0;
-             DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files;
+             DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files; DELETE FROM sync_inventory WHERE lane = 'main'; DELETE FROM sync_inventory_runs WHERE lane = 'main';
              DELETE FROM sync_parked WHERE lane = 'main';",
         )?;
         for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key()] {
@@ -1784,7 +1784,7 @@ impl Library {
         self.note_restart(Lane::Also, reason)?;
         self.sync_epoch += 1;
         self.conn.execute_batch(
-            "DELETE FROM sync_clock_also; DELETE FROM sync_files_also;
+            "DELETE FROM sync_clock_also; DELETE FROM sync_files_also; DELETE FROM sync_inventory WHERE lane = 'also'; DELETE FROM sync_inventory_runs WHERE lane = 'also';
              DELETE FROM sync_waiting WHERE lane = 'also'; DELETE FROM sync_conflicts WHERE lane = 'also';
              DELETE FROM sync_parked WHERE lane = 'also';",
         )?;
@@ -3259,10 +3259,10 @@ fn run_both(lock: Lock, mut main: Option<&mut dyn Remote>, mut also: Option<&mut
     }
     // Last, a look at what each place really holds (sync plan step 1): only
     // logged, and never a reason for the sync to fail.
-    if let (Some(remote), Some(outcome)) = (main.as_deref_mut(), first.as_mut()) {
+    if let (Some(remote), Some(outcome)) = (main, first.as_mut()) {
         step(outcome, |r| inventory(lock, tell, remote, &options, Lane::Main, r));
     }
-    if let (Some(remote), Some(outcome)) = (also.as_deref_mut(), second.as_mut()) {
+    if let (Some(remote), Some(outcome)) = (also, second.as_mut()) {
         step(outcome, |r| inventory(lock, tell, remote, &also_options, Lane::Also, r));
     }
     (first, second)

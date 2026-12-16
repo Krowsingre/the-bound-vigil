@@ -2246,6 +2246,12 @@ fn a_look_that_fails_keeps_the_last_listing_and_tries_again() {
     let kept: i64 = lib.conn.query_row("SELECT COUNT(*) FROM sync_inventory WHERE lane = 'main'", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, 1, "the last good listing stays");
     assert!(lib.inventory_due(Lane::Also, false).unwrap(), "a place never listed is due");
+    // A new place (a reset) starts with no listing at all.
+    lib.keep_inventory(Lane::Main, &[("x.epub".into(), Some(3))]).unwrap();
+    lib.reset_sync("test").unwrap();
+    assert!(lib.inventory_due(Lane::Main, false).unwrap());
+    let kept: i64 = lib.conn.query_row("SELECT COUNT(*) FROM sync_inventory", [], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 0);
 }
 
 /// Timing at the size of embre's library (12,500 books), on a folder place:
