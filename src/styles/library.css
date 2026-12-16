@@ -3185,36 +3185,5 @@ button.missing-cover:disabled {
 }
 .library-toolbar.is-compact.is-phone .toolbar-divider { display: none; }
 
-/* Phones: Books / Documents (and Resonance's switch) as tabs beside the
-   page's name, the chosen one underlined. */
-.segmented.page-switch.is-tabs {
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  gap: 18px;
-}
-.segmented.page-switch.is-tabs button {
-  box-shadow: none;
-  outline-offset: 2px;
-  height: 40px;
-  min-width: 0;
-  padding: 0 2px;
-  border-radius: 0;
-  background: none;
-  color: var(--text-muted);
-  font: 400 17px var(--font-sans);
-  border-bottom: 2px solid transparent;
-}
-.segmented.page-switch.is-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.segmented.page-switch.is-tabs button { flex: none; }
-.segmented.page-switch.is-tabs button:disabled { opacity: .45; }
-.segmented.page-switch.is-tabs button[aria-pressed="true"],
-.segmented.page-switch.is-tabs button[aria-checked="true"] {
-  background: none;
-  color: var(--text);
-  font-weight: 600;
-  border-bottom-color: var(--accent);
-}
 .library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button.is-lit,
 .library-toolbar.is-compact.is-phone .toolbar-controls .toolbar-group .toolbar-button.is-lit:hover { background: none; color: var(--text); }

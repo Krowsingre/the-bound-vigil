@@ -221,7 +221,7 @@ export function Audiobooks({
           paired={sideFiltered || (seriesBack && !onShowAllSeries) || pairing === "all" ? null : pairing === "paired"}
           onPairing={(value) => choosePairing(value === null ? "all" : value ? "paired" : "alone")}
           switcher={!seriesBack && (
-            <div className={`segmented page-switch${narrow ? " is-tabs" : ""}`} role="group" aria-label="Audio type">
+            <div className="segmented page-switch" role="group" aria-label="Audio type">
               {AUDIO_VIEWS.map(({ type, label }) => (
                 <button
                   key={type}

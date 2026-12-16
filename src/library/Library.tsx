@@ -83,10 +83,8 @@ export function PageSwitch<T extends string>({
   options: { value: T; label: string; count?: number | null }[];
   onChange: (value: T) => void;
 }) {
-  // Phones show it as tabs beside the page's name (approved picture, 12 December).
-  const narrow = useNarrow();
   return (
-    <div className={`segmented page-switch${narrow ? " is-tabs" : ""}`} role="radiogroup" aria-label={label}>
+    <div className="segmented page-switch" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button key={o.value} type="button" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>
           {o.label}
