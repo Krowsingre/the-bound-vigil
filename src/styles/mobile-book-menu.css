@@ -264,3 +264,6 @@
 .view-sheet-choices.is-stacked button { flex-direction: column; gap: 6px; min-height: 72px; min-width: 0; }
 .view-sheet .view-sheet-group + .view-sheet-group { border-top: 0; padding-top: 2px; }
 .view-sheet-choices button[aria-checked="true"] { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+/* The row carries the switch's state; its track shows it. */
+.filter-switch-row[aria-checked="true"] .switch { background: var(--accent); box-shadow: none; }
+.filter-switch-row[aria-checked="true"] .switch-knob { transform: translateX(18px); }
