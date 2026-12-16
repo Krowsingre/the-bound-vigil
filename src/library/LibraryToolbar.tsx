@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { phoneChoiceShown } from "../home/bookActions";
 import type { Shelf, ShelfCounts, SortOrder } from "../api/types";
 import { SortIcon, sortEntries } from "../components/SortIcon";
@@ -7,12 +7,13 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { formatLabel } from "../lib/queryBooks";
 import { languageName } from "../lib/language";
 import { PHONE_LIST, useNarrow } from "../lib/useNarrow";
-import { pageScroller } from "../lib/pageScroller";
 import { createPortal } from "react-dom";
 import { PageNumbers } from "./Pagination";
 import { personName } from "../lib/authorNames";
 import { excludeCount, NO_FILTERS, SHELVES, SORTS, TABS, type Layout, type SeriesGrouping, type LibraryTab, type LibraryView } from "./libraryView";
 import { SearchBox } from "../components/SearchBox";
+import { BottomSheet } from "../components/BottomSheet";
+import { ViewButton } from "./ViewSheet";
 
 type FilterList = "formats" | "tags" | "genres" | "languages" | "authors" | "series" | "narrators";
 
@@ -34,6 +35,12 @@ const LAYOUTS: { layout: Layout; label: string; icon: "grid" | "list" | "rows" }
   { layout: "compact", label: "Compact list", icon: "rows" },
 ];
 
+
+// A phone shows Grid or a plain List (the compact rows).
+const PHONE_LAYOUTS: { value: Layout; label: string; icon: "grid" | "rows" }[] = [
+  { value: "grid", label: "Grid", icon: "grid" },
+  { value: "compact", label: "List", icon: "rows" },
+];
 
 const OPENED_KEY = "tbv.filters.opened";
 
@@ -105,6 +112,10 @@ export function LibraryToolbar({
   const [opened, setOpened] = useState(readOpened);
   // Filter opens a panel at the right, like Compendium's, and the books beside it change as you choose (embre, 2 December).
   const [panel, setPanel] = useState(false);
+  // On a phone the Filter sheet changes nothing until Apply; dismissed, the
+  // filters stay as they were (12 December update plan).
+  const [draft, setDraft] = useState<Partial<LibraryView>>({});
+  const [draftPaired, setDraftPaired] = useState<boolean | null | undefined>(undefined);
   // iPhone, portrait iPad and a Duo that's closed or upright: Covers is one on/off button.
   const phoneList = useNarrow(PHONE_LIST);
   const narrow = useNarrow();
@@ -112,7 +123,6 @@ export function LibraryToolbar({
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setSlot(document.getElementById("header-page-start")), []);
   const headerSlot = narrow ? null : slot;
-  const covers = view.layout === "grid";
   const [find, setFind] = useState({ series: "", tags: "" });
   const fold = (name: string) => {
     const next = new Set(opened);
@@ -142,47 +152,53 @@ export function LibraryToolbar({
           ...(opened.has(name) ? entries : []),
         ]
       : [];
-  const onIn = (list: FilterList) => view[list].length + view.exclude[list].length;
+  // While the phone's Filter sheet is open, its choices are a draft.
+  const staging = narrow && panel;
+  const fv: LibraryView = staging ? { ...view, ...draft, exclude: { ...view.exclude, ...(draft.exclude ?? {}) } } : view;
+  const change = (next: Partial<LibraryView>) => (staging ? setDraft((d) => ({ ...d, ...next })) : onChange(next));
+  const fPaired = staging && draftPaired !== undefined ? draftPaired : paired;
+  const changePairing = (next: boolean | null) => (staging ? setDraftPaired(next) : onPairing?.(next));
+  const onIn = (list: FilterList) => fv[list].length + fv.exclude[list].length;
   const filterCount =
-    view.formats.length +
-    (view.location ? 1 : 0) +
-    view.tags.length +
-    view.genres.length +
-    view.languages.length +
-    view.authors.length +
-    view.series.length +
-    view.narrators.length +
-    (view.hideRead ? 1 : 0) +
-    (paired === null ? 0 : 1) +
-    excludeCount(view.exclude);
+    fv.formats.length +
+    (fv.location ? 1 : 0) +
+    fv.tags.length +
+    fv.genres.length +
+    fv.languages.length +
+    fv.authors.length +
+    fv.series.length +
+    fv.narrators.length +
+    (fv.hideRead ? 1 : 0) +
+    (fPaired === null ? 0 : 1) +
+    excludeCount(fv.exclude);
   // Each option takes three clicks (embre, 2 December): only books with it, then books
   // without it, then off again.
   const toggleValue = (list: FilterList, value: string) => {
-    const included = view[list];
-    const excluded = view.exclude[list];
+    const included = fv[list];
+    const excluded = fv.exclude[list];
     const without = (values: string[]) => values.filter((item) => item !== value);
     const on = included.includes(value);
     const off = excluded.includes(value);
-    onChange({
+    change({
       [list]: on ? without(included) : off ? included : [...included, value],
-      exclude: { ...view.exclude, [list]: on ? [...without(excluded), value] : without(excluded) },
+      exclude: { ...fv.exclude, [list]: on ? [...without(excluded), value] : without(excluded) },
       page: 0,
     });
   };
   const item = (list: FilterList, value: string, label: string): MenuEntry => ({
     label,
-    checked: view[list].includes(value),
-    excluded: view.exclude[list].includes(value),
+    checked: fv[list].includes(value),
+    excluded: fv.exclude[list].includes(value),
     onSelect: () => toggleValue(list, value),
   });
-  const leftOut = view.exclude.shelves ?? [];
+  const leftOut = fv.exclude.shelves ?? [];
   const cycleShelf = (shelf: Shelf) => {
     const others = leftOut.filter((s) => s !== shelf);
-    if (view.tab === shelf) onChange({ tab: "all", exclude: { ...view.exclude, shelves: [...others, shelf] }, page: 0 });
-    else if (leftOut.includes(shelf)) onChange({ exclude: { ...view.exclude, shelves: others }, page: 0 });
-    else onChange({ tab: shelf, exclude: { ...view.exclude, shelves: others }, page: 0 });
+    if (fv.tab === shelf) change({ tab: "all", exclude: { ...fv.exclude, shelves: [...others, shelf] }, page: 0 });
+    else if (leftOut.includes(shelf)) change({ exclude: { ...fv.exclude, shelves: others }, page: 0 });
+    else change({ tab: shelf, exclude: { ...fv.exclude, shelves: others }, page: 0 });
   };
-  const all = (list: FilterList, known: string[]) => [...new Set([...known, ...view[list], ...view.exclude[list]])];
+  const all = (list: FilterList, known: string[]) => [...new Set([...known, ...fv[list], ...fv.exclude[list]])];
   const names = (list: "authors" | "narrators", heading: string, known: string[]): MenuEntry[] =>
     group(heading, onIn(list), all(list, known).map((name) => item(list, name, personName(name))));
   const searchable = (list: "series" | "tags", heading: string, known: string[]): MenuEntry[] => {
@@ -196,42 +212,47 @@ export function LibraryToolbar({
     ]);
   };
   // A shelf is chosen in Filter, so it counts there too.
-  const filterBadge = filterCount + (view.tab !== "all" ? 1 : 0);
+  const filterBadge = filterCount + (fv.tab !== "all" ? 1 : 0);
 
 
+  const applyDraft = () => {
+    if (Object.keys(draft).length) onChange({ ...draft, page: 0 });
+    if (draftPaired !== undefined) onPairing?.(draftPaired);
+    setPanel(false);
+  };
   const clearFilters = () => {
-    onPairing?.(null);
-    onChange({ ...NO_FILTERS, audioType: view.audioType, tab: "all", page: 0 });
+    changePairing(null);
+    change({ ...NO_FILTERS, audioType: fv.audioType, tab: "all", page: 0 });
   };
 
   // Put quick filters first, then shelves and metadata filters.
   // The two Hide options are plain on/off; every other option takes three clicks.
   const filterItems: MenuEntry[] = [
-    { label: "Hide finished books", checked: view.hideRead, onSelect: () => onChange({ hideRead: !view.hideRead, page: 0 }) },
-    { label: "Hide not on device", checked: view.location === "on_device", onSelect: () => onChange({ location: view.location === "on_device" ? null : "on_device", page: 0 }) },
+    { label: "Hide finished books", checked: fv.hideRead, onSelect: () => change({ hideRead: !fv.hideRead, page: 0 }) },
+    { label: "Hide not on device", checked: fv.location === "on_device", onSelect: () => change({ location: fv.location === "on_device" ? null : "on_device", page: 0 }) },
     ...(onPairing ? ([
-      { label: "Paired", checked: paired === true, excluded: paired === false,
-        onSelect: () => onPairing(paired === null ? true : paired ? false : null) },
+      { label: "Paired", checked: fPaired === true, excluded: fPaired === false,
+        onSelect: () => changePairing(fPaired === null ? true : fPaired ? false : null) },
     ] as MenuEntry[]) : []),
     "divider",
     ...(filterBadge ? [{ label: "Clear filters", icon: "close", onSelect: clearFilters } as MenuEntry] : []),
     ...(filterBadge ? [{ heading: <span className="menu-tip">
-      {[view.tab !== "all" ? tabName(view.tab) : "", ...leftOut.map((shelf) => `Not ${tabName(shelf)}`),
-        view.hideRead ? "Hide finished" : "", view.location ? "Hide not on device" : "",
-        paired !== null ? paired ? "Paired" : "Not paired" : "",
+      {[fv.tab !== "all" ? tabName(fv.tab) : "", ...leftOut.map((shelf) => `Not ${tabName(shelf)}`),
+        fv.hideRead ? "Hide finished" : "", fv.location ? "Hide not on device" : "",
+        paired !== null ? fPaired ? "Paired" : "Not paired" : "",
         ...(["series", "tags", "genres", "formats", "languages", "authors", "narrators"] as const)
-          .flatMap((key) => [...view[key], ...view.exclude[key].map((value) => `Not ${value}`)]).map(personName)].filter(Boolean).join(" · ")}
+          .flatMap((key) => [...fv[key], ...fv.exclude[key].map((value) => `Not ${value}`)]).map(personName)].filter(Boolean).join(" · ")}
     </span> } as MenuEntry] : []),
     ...group(
       "Shelf",
-      (view.tab === "all" ? 0 : 1) + leftOut.length,
+      (fv.tab === "all" ? 0 : 1) + leftOut.length,
       TABS.filter(({ tab }) => tab !== "send_to_device" || phoneChoiceShown()).map(({ tab }): MenuEntry => {
         const hint = counts?.[COUNT_OF[tab]] !== undefined ? String(counts[COUNT_OF[tab]]) : undefined;
         const shelf = SHELVES.find((s) => s === tab);
         // All books and Collections are places to go; each shelf takes three clicks like the rest.
-        if (!shelf) return { label: tabName(tab), hint, checked: view.tab === tab && (tab !== "all" || !leftOut.length),
-          onSelect: () => onChange({ tab, exclude: { ...view.exclude, shelves: [] }, page: 0 }) };
-        return { label: tabName(tab), hint, checked: view.tab === tab, excluded: leftOut.includes(shelf), onSelect: () => cycleShelf(shelf) };
+        if (!shelf) return { label: tabName(tab), hint, checked: fv.tab === tab && (tab !== "all" || !leftOut.length),
+          onSelect: () => change({ tab, exclude: { ...fv.exclude, shelves: [] }, page: 0 }) };
+        return { label: tabName(tab), hint, checked: fv.tab === tab, excluded: leftOut.includes(shelf), onSelect: () => cycleShelf(shelf) };
       }),
     ),
     ...searchable("series", "Series", seriesNames),
@@ -355,26 +376,25 @@ export function LibraryToolbar({
           aria-label="Filter"
           title="Filter"
           aria-pressed={panel}
-          onClick={() => setPanel(!panel)}
+          onClick={() => { setDraft({}); setDraftPaired(undefined); setPanel(!panel); }}
         >
           <Icon name="filter" size={16} />
           {filterBadge > 0 && <span className="tab-count num">{filterBadge}</span>}
         </button>}
-        {panel && narrow && <FilterPanel entries={filterItems} side={false} onClose={() => setPanel(false)} />}
-        {view.tab !== "collections" && !headerSlot && selectButton("toolbar-button")}
-        {view.tab !== "collections" && phoneList && (
-          // Covers on shows the covers; off shows the plain list.
-          <button
-            type="button"
-            className={`toolbar-button covers-button${covers ? " is-lit" : ""}`}
-            aria-label="Covers"
-            aria-pressed={covers}
-            title="Covers"
-            onClick={() => onChange({ layout: covers ? "compact" : "grid", page: 0 })}
+        {panel && narrow && (
+          <BottomSheet
+            title="Filters"
+            className="filter-sheet"
+            onClose={() => setPanel(false)}
+            footer={<>
+              <button type="button" className="btn btn-quiet" disabled={!filterBadge} onClick={clearFilters}>Reset filters</button>
+              <button type="button" className="btn btn-primary" onClick={applyDraft}>Apply filters</button>
+            </>}
           >
-            <Icon name="grid" size={16} />
-          </button>
+            <MenuRows entries={filterItems.filter((entry) => entry === "divider" || !("label" in entry) || entry.label !== "Clear filters")} />
+          </BottomSheet>
         )}
+        {view.tab !== "collections" && !headerSlot && selectButton("toolbar-button")}
         </div>}
         {view.tab === "collections" && <span className="tabs-menu">{tabName(view.tab)}</span>}
         {view.tab !== "collections" && (
@@ -390,10 +410,21 @@ export function LibraryToolbar({
             )}
             {/* Series stacks each series into one card; Series first, joined to it, puts the stacks
                 ahead of single books and only works while Series is on (embre, 20 November). */}
-            {allowSeries && <SeriesSwitch grouping={view.seriesGrouping} onChange={(seriesGrouping) => onChange({ seriesGrouping, page: 0 })} />}
-            {!phoneList && <div className="layout-pages">
+            {allowSeries && !narrow && <SeriesSwitch grouping={view.seriesGrouping} onChange={(seriesGrouping) => onChange({ seriesGrouping, page: 0 })} />}
+            {/* Phones: layout and series grouping live in the View sheet, opened from the
+                lower right (12 December update plan, toolbar option 2). */}
+            {narrow && (
+              <ViewButton
+                layouts={phoneList ? PHONE_LAYOUTS : LAYOUTS.map((l) => ({ value: l.layout, label: l.label, icon: l.icon }))}
+                layout={phoneList && view.layout !== "grid" ? "compact" : view.layout}
+                onLayout={(layout) => onChange({ layout, page: 0 })}
+                grouping={allowSeries ? view.seriesGrouping : undefined}
+                onGrouping={allowSeries ? (seriesGrouping) => onChange({ seriesGrouping, page: 0 }) : undefined}
+              />
+            )}
+            {!phoneList && (!narrow || onContinuous) && <div className="layout-pages">
             <div className="layout-switch" role="radiogroup" aria-label="Layout">
-              {LAYOUTS.map((l) => (
+              {!narrow && LAYOUTS.map((l) => (
                 <button
                   key={l.layout}
                   type="button"
@@ -485,54 +516,11 @@ export function SeriesSwitch({ grouping, onChange }: { grouping: SeriesGrouping;
  * closes it. On a computer the page makes room for it; on a phone it lies over
  * the books.
  */
-function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: boolean; onClose: () => void }) {
-  const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
-  const self = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const page = document.querySelector(".library");
-    const update = () => {
-      const box = pageScroller(page)?.getBoundingClientRect();
-      if (!box) return setPlace({});
-      setPlace({ top: box.top + 12, bottom: Math.max(12, window.innerHeight - box.bottom + 12), right: Math.max(12, window.innerWidth - box.right + 16) });
-    };
-    update();
-    // The page makes room for the panel, so no book is hidden under it.
-    if (side) page?.classList.add("has-filter-panel");
-    window.addEventListener("resize", update);
-    return () => {
-      page?.classList.remove("has-filter-panel");
-      window.removeEventListener("resize", update);
-    };
-  }, [side]);
-  // Clicking anywhere off the panel closes it (embre, 3 December), except the Filter
-  // button (it closes it itself) and menus or windows opened over the page.
-  useEffect(() => {
-    const away = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (!target || self.current?.contains(target)) return;
-      if (target.closest('.toolbar-button[aria-label="Filter"], .menu, [role="menu"], .dialog-backdrop')) return;
-      onClose();
-    };
-    document.addEventListener("pointerdown", away, true);
-    return () => document.removeEventListener("pointerdown", away, true);
-  }, [onClose]);
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && self.current?.contains(document.activeElement)) onClose();
-    };
-    document.addEventListener("keydown", key);
-    return () => document.removeEventListener("keydown", key);
-  }, [onClose]);
-  return createPortal(
-    <aside ref={self} className={`filter-panel${side ? "" : " is-over"}`} aria-label="Filters" style={place}>
-      <div className="filter-panel-head">
-        <h2>Filters</h2>
-        <button type="button" className="icon-btn" aria-label="Close filters" title="Close" onClick={onClose}>
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-      <div className="filter-panel-body">
-        {entries.map((entry, i) => {
+/** The filter choices as rows, in the phone's Filter sheet. */
+function MenuRows({ entries }: { entries: MenuEntry[] }) {
+  return (
+    <div className="filter-panel-body">
+      {entries.map((entry, i) => {
           if (entry === "divider") return <div key={i} className="menu-divider" role="separator" />;
           if (!("label" in entry)) return <div key={i} className="menu-heading">{entry.heading}</div>;
           const three = entry.checked !== undefined;
@@ -557,9 +545,7 @@ function FilterPanel({ entries, side, onClose }: { entries: MenuEntry[]; side: b
             </button>
           );
         })}
-      </div>
-    </aside>,
-    document.body,
+    </div>
   );
 }
 
