@@ -4,9 +4,10 @@
 // Phones only; the computer keeps its own toolbar.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { personName } from "../lib/authorNames";
 import type { SortOrder } from "../api/types";
 import { Icon } from "../components/Icon";
-import { excludeCount, NO_FILTERS, type Layout, type LibraryView, type SeriesGrouping } from "./libraryView";
+import { excludeCount, NO_FILTERS, TABS, type Layout, type LibraryView, type SeriesGrouping } from "./libraryView";
 
 /** The sorts a phone offers (embre: Recent split into Last read and Recently added; no Custom). */
 export const PHONE_SORTS: { sort: SortOrder; label: string }[] = [
@@ -26,6 +27,7 @@ export function PhoneToolbar({
   total,
   noun,
   allowSeries,
+  selecting,
   onSelecting,
   onSelectAll,
 }: {
@@ -39,19 +41,12 @@ export function PhoneToolbar({
   noun: { one: string; many: string };
   /** Group series: left out where series can't stack. */
   allowSeries: boolean;
+  /** While choosing, Select reads Done and ends it. */
+  selecting: boolean;
   onSelecting: (on: boolean) => void;
   onSelectAll: () => void;
 }) {
   const [open, setOpen] = useState<Open>(null);
-  // A phone has no way to see or undo the other filters (shelves, tags, series and the
-  // rest, left from a computer-sized screen), so they're cleared rather than hiding
-  // books without a word. Hide finished books and Downloaded only stay.
-  useEffect(() => {
-    const hidden = view.tab !== "all" || view.onlyRead || view.location === "cloud_only" || excludeCount(view.exclude) > 0 ||
-      [view.formats, view.tags, view.genres, view.languages, view.authors, view.series, view.narrators, view.ratings].some((list) => list.length > 0);
-    if (hidden) onChange({ ...NO_FILTERS, downloadable: view.downloadable, hideRead: view.hideRead, location: view.location === "on_device" ? "on_device" : null, tab: "all", page: 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const root = useRef<HTMLDivElement>(null);
   // A tap anywhere else, or Escape, closes the panel.
   useEffect(() => {
@@ -81,6 +76,20 @@ export function PhoneToolbar({
       {label}
     </button>
   );
+  // Filters a phone has no buttons for (an author tapped in a book's menu, or ones left
+  // from a computer-sized screen) are named under the buttons with a way to clear them,
+  // so books never go missing without a word. Hide finished and Downloaded only stay.
+  const hidden = [
+    ...(view.tab !== "all" ? [TABS.find((t) => t.tab === view.tab)?.label ?? ""] : []),
+    ...(view.onlyRead ? ["Finished only"] : []),
+    ...(view.location === "cloud_only" ? ["Only on the cloud"] : []),
+    ...[view.authors, view.narrators].flat().map(personName),
+    ...[view.series, view.tags, view.genres, view.formats, view.languages].flat(),
+    ...view.ratings.map((r) => `${r}★`),
+    ...(excludeCount(view.exclude) > 0 ? [`${excludeCount(view.exclude)} left out`] : []),
+  ].filter(Boolean);
+  const clearHidden = () =>
+    onChange({ ...NO_FILTERS, downloadable: view.downloadable, hideRead: view.hideRead, location: view.location === "on_device" ? "on_device" : null, tab: "all", page: 0 });
   const grouped = view.seriesGrouping !== "individual";
   const layout: Layout = view.layout === "grid" ? "grid" : "compact";
 
@@ -153,10 +162,20 @@ export function PhoneToolbar({
     <div className="phone-toolbar" ref={root}>
       <div className="phone-tools" role="toolbar" aria-label="Sort, select and view">
         {button("sort", "Sort")}
-        {button("select", "Select")}
+        {selecting ? (
+          <button type="button" className="phone-tool is-open" aria-pressed onClick={() => { setOpen(null); onSelecting(false); }}>
+            Done
+          </button>
+        ) : button("select", "Select")}
         {button("view", "View")}
       </div>
       {open && <div className={`phone-panel is-${open}`} role="dialog" aria-label={open[0].toUpperCase() + open.slice(1)}>{panel}</div>}
+      {hidden.length > 0 && (
+        <div className="phone-hidden-filters">
+          <span>Showing only: {hidden.join(", ")}</span>
+          <button type="button" className="phone-hidden-clear" onClick={clearHidden}>Show all</button>
+        </div>
+      )}
       <div className="phone-count-line">
         <span className="phone-count num">
           {total == null ? "" : `${total.toLocaleString()} ${total === 1 ? noun.one : noun.many}`}

@@ -146,6 +146,7 @@ export function LibraryToolbar({
         total={total}
         noun={noun}
         allowSeries={allowSeries}
+        selecting={selecting}
         onSelecting={onSelecting}
         onSelectAll={() => onSelectAll?.()}
       />
