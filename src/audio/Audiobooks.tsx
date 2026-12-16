@@ -37,18 +37,6 @@ const AUDIO_VIEWS: { type: AudioType; label: string }[] = [
   { type: "other", label: "Other" },
 ];
 
-type Pairing = "all" | "paired" | "alone";
-const PAIRING_KEY = "tbv.audiobooks.pairing";
-
-function readPairing(): Pairing {
-  try {
-    const saved = localStorage.getItem(PAIRING_KEY);
-    return saved === "paired" || saved === "alone" ? saved : "all";
-  } catch {
-    return "all";
-  }
-}
-
 export function Audiobooks({
   view,
   search,
@@ -83,23 +71,15 @@ export function Audiobooks({
 }) {
   const player = usePlayer();
   const [chosen, setChosen] = useState<string | null>(null);
-  // Resonance's switch: every audiobook, the ones paired with their ebook, or the ones on their own.
-  const [pairing, setPairing] = useState(readPairing);
-  const choosePairing = (next: Pairing) => {
-    setPairing(next);
-    onChange({ page: 0 });
-    try {
-      localStorage.setItem(PAIRING_KEY, next);
-    } catch {
-      // Remembered until TBV closes.
-    }
-  };
   const [listening, setListening] = useState<BookPreview[] | null>(null);
   const [reload, setReload] = useState(0);
   // Bumped when the list changes something, such as an item's type, so the tab counts are read again.
   const [libraryChanges, setLibraryChanges] = useState(0);
   // Resonance always shows one kind of audio, Audiobooks to start (embre, 20 November).
   const audioType: AudioType = view.audioType ?? "audiobook";
+  // Phones show every kind of audio in one list, with no sections (embre, 16 December).
+  const phone = useNarrow();
+  const shownType: AudioType | null = phone ? null : audioType;
   useEffect(() => {
     if (!view.audioType && !seriesBack) onChange({ audioType: "audiobook", page: view.page });
   }, [view.audioType, seriesBack]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -136,14 +116,13 @@ export function Audiobooks({
         kind: "audiobooks",
         shelf: "all",
         sort: "recently_opened",
-        paired: pairing === "all" ? null : pairing === "paired",
         search: null,
         formats: [],
         location: view.location,
         downloadable: onlyDownloadable,
         hideRead: view.hideRead,
         onlyRead: view.onlyRead,
-        audioType,
+        audioType: shownType,
         page: 0,
         pageSize: 1,
         omitFacets: true,
@@ -155,13 +134,13 @@ export function Audiobooks({
     return () => {
       current = false;
     };
-  }, [refreshKey, reload, player.playing, pairing, view.location, onlyDownloadable, view.hideRead, view.onlyRead, audioType]);
+  }, [refreshKey, reload, player.playing, view.location, onlyDownloadable, view.hideRead, view.onlyRead, shownType]);
 
   // The side bar is always there (embre, 20 November): the item chosen, else the one playing
   // (if it's on this tab and in the library, not played from a server), else the last listened
   // to, else the first in the list.
   const [firstShown, setFirstShown] = useState<string | null>(null);
-  const playingHere = player.book && !isServerBook(player.book.book.id) && (player.book.book.audioType ?? "audiobook") === audioType ? player.book.book.id : null;
+  const playingHere = player.book && !isServerBook(player.book.book.id) && (phone || (player.book.book.audioType ?? "audiobook") === audioType) ? player.book.book.id : null;
   const lastListened = listening?.[0] ?? null;
   const shown = chosen ?? playingHere ?? lastListened?.id ?? firstShown ?? null;
   // A new tab starts from its own last listened item.
@@ -218,9 +197,7 @@ export function Audiobooks({
           onShowAllSeries={onShowAllSeries}
           restoreScroll={restoreScroll}
           onScrollRestored={onScrollRestored}
-          paired={sideFiltered || (seriesBack && !onShowAllSeries) || pairing === "all" ? null : pairing === "paired"}
-          onPairing={(value) => choosePairing(value === null ? "all" : value ? "paired" : "alone")}
-          switcher={!seriesBack && (
+          switcher={!seriesBack && !phone && (
             <div className="segmented page-switch" role="group" aria-label="Audio type">
               {AUDIO_VIEWS.map(({ type, label }) => (
                 <button
@@ -238,7 +215,7 @@ export function Audiobooks({
               ))}
             </div>
           )}
-          view={view}
+          view={phone ? { ...view, audioType: null } : view}
           search={search}
           refreshKey={refreshKey + reload}
           onChange={onChange}

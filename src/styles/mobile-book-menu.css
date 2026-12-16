@@ -194,39 +194,3 @@
   border-top: 1px solid var(--sheet-divider, var(--border));
   margin: 0 7px;
 }
-
-/* The phone's Filter and View sheets (12 December update plan): the book
-   menu's sheet, with buttons kept in reach under the scrolling part. */
-.bottom-sheet-body { flex: 0 1 auto; padding-bottom: 6px; }
-.bottom-sheet-body .menu-item { width: 100%; }
-.bottom-sheet-body .menu-heading input[type="search"] { width: 100%; }
-.bottom-sheet-footer {
-  flex: none;
-  display: flex;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--sheet-divider, var(--border));
-}
-.bottom-sheet-footer .btn { flex: 1; min-height: 44px; }
-.view-sheet-group { padding: 4px 4px 10px; }
-.view-sheet-group + .view-sheet-group { border-top: 1px solid var(--sheet-divider, var(--border)); padding-top: 10px; }
-.view-sheet-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.view-sheet-choices button {
-  flex: 1 1 0;
-  min-width: 6.5rem;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--text);
-  font: 500 .875rem / 1.2 var(--font-sans);
-}
-.view-sheet-choices button[aria-checked="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-.view-sheet-hint { margin: 6px 2px 0; color: var(--text-muted); font-size: .75rem; }
