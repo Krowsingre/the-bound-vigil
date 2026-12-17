@@ -291,8 +291,10 @@ impl ServerImports {
                 }
             }
             if let Err(e) = found {
+                let said = problem(e);
+                crate::errlog::write("commune", &format!("{}: couldn't list what was chosen: {said}", server.name));
                 if let Ok(mut p) = me.problem.lock() {
-                    *p = Some(problem(e));
+                    *p = Some(said);
                 }
             }
             me.changed();
@@ -370,6 +372,7 @@ impl ServerImports {
             self.changed();
             self.tell(app, true);
             if let Some(found) = self.look_first(library, &mut open, &file) {
+                crate::errlog::write("commune", &format!("{} from {}: already in the Archive as {} ({}), not downloaded", file.name, file.server_name, found.title, found.how));
                 if let Ok(mut queue) = self.queue.lock() {
                     queue.in_archive(file.id, &found.title, &found.book_id, &found.how);
                 }
@@ -389,6 +392,10 @@ impl ServerImports {
                 // A file that didn't come down waits in Downloads too, to be tried again
                 // (download manager, step 5); one tried again from there says how it went.
                 let row = crate::downloads::other_id("commune", &format!("{}:{}", file.batch, file.id));
+                match &outcome {
+                    Err(why) => crate::errlog::write("commune", &format!("{} from {}: didn't come down: {why}", file.name, file.server_name)),
+                    Ok(_) => {}
+                }
                 match &outcome {
                     Err(why) if queue.file(file.id).is_some() => {
                         crate::downloads::note(&serde_json::json!({ "kind": "trackedStart", "id": row, "name": file.name, "from": "commune", "retry": { "file": file.id, "server": file.server_name } }));
@@ -472,6 +479,9 @@ impl ServerImports {
             let hold: Hold = Arc::new(Handed { owner: self.clone(), app: app.clone(), ids: r.ids.clone() });
             let (me, told, ids) = (self.clone(), app.clone(), r.ids);
             let settled = Box::new(move |import: u64, result: &ImportResult| {
+                if let ImportResult::Failed { reason, .. } = result {
+                    crate::errlog::write("commune", &format!("a downloaded file couldn't be added: {reason}"));
+                }
                 if let Ok(mut queue) = me.queue.lock() {
                     queue.settled(&ids, outcome_of(import, result));
                 }

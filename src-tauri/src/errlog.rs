@@ -1,16 +1,16 @@
-//! TBV's error log (embre, 2 December): TBV closed itself with nothing on
-//! record, so it now writes down what goes wrong, and every way it closes,
-//! in a small text file beside the library ("Logs/TBV log.txt" in TBV's
-//! data folder). Errors from the pages (sent with `log_error`), crashes in
-//! TBV's own code, and each start and close go in, one line each with the
-//! time. The file is kept under 2 MB: when it's full it becomes
-//! "TBV log (older).txt" and a fresh one starts.
+//! TBV's logs (embre, 2 December; one file per kind since 17 December): what
+//! goes wrong and every way TBV closes, in text files in "Logs" in TBV's data
+//! folder, one per function so each is easy to read: Crash, Startup (starts,
+//! opening again, closing), Sync, Import, Downloads, Nexus, Commune and
+//! Screen errors (from the pages). One line each with the time. Each file is
+//! kept under 2 MB: when it's full it becomes "<name> (older).txt" and a fresh
+//! one starts.
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-static FILE: OnceLock<PathBuf> = OnceLock::new();
+static DIR: OnceLock<PathBuf> = OnceLock::new();
 static WRITING: Mutex<()> = Mutex::new(());
 const MOST_BYTES: u64 = 2 * 1024 * 1024;
 /// One entry's longest text (a page error with its whole stack fits).
@@ -20,7 +20,7 @@ const MOST_CHARS: usize = 20_000;
 pub fn start(data_dir: &std::path::Path, version: &str) {
     let dir = data_dir.join("Logs");
     let _ = fs::create_dir_all(&dir);
-    let _ = FILE.set(dir.join("TBV log.txt"));
+    let _ = DIR.set(dir);
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
@@ -34,20 +34,36 @@ pub fn start(data_dir: &std::path::Path, version: &str) {
     write("start", &format!("TBV {version} started on {}", std::env::consts::OS));
 }
 
-/// The log file, once started.
+/// Which file a kind of entry goes in.
+fn file_for(kind: &str) -> &'static str {
+    match kind {
+        "crash" => "Crash",
+        "start" | "open" | "close" => "Startup",
+        "sync" => "Sync",
+        "import" => "Import",
+        "downloads" => "Downloads",
+        "nexus" => "Nexus",
+        "commune" => "Commune",
+        _ => "Screen errors",
+    }
+}
+
+/// The Startup log, always written first, so the Logs folder can be shown.
 pub fn path() -> Option<PathBuf> {
-    FILE.get().cloned()
+    DIR.get().map(|dir| dir.join("Startup.txt"))
 }
 
 /// Adds one entry. Never fails: a log that can't be written is skipped.
 pub fn write(kind: &str, text: &str) {
-    let Some(file) = FILE.get() else { return };
+    let Some(dir) = DIR.get() else { return };
+    let name = file_for(kind);
+    let file = dir.join(format!("{name}.txt"));
     let Ok(_writing) = WRITING.lock() else { return };
-    if fs::metadata(file).is_ok_and(|m| m.len() > MOST_BYTES) {
-        let _ = fs::rename(file, file.with_file_name("TBV log (older).txt"));
+    if fs::metadata(&file).is_ok_and(|m| m.len() > MOST_BYTES) {
+        let _ = fs::rename(&file, dir.join(format!("{name} (older).txt")));
     }
     let text: String = text.chars().take(MOST_CHARS).collect();
-    if let Ok(mut out) = OpenOptions::new().create(true).append(true).open(file) {
+    if let Ok(mut out) = OpenOptions::new().create(true).append(true).open(&file) {
         let _ = writeln!(out, "{} [{kind}] {}", tbv_core::time::now_utc(), text.trim_end());
         let _ = out.sync_data();
     }
@@ -60,7 +76,7 @@ pub fn log_error(kind: String, message: String) {
     write(if kind.is_empty() { "page" } else { &kind }, &message);
 }
 
-/// Where the log is, for Attunement › About.
+/// A file in the Logs folder, so Attunement › About can show the folder.
 #[tauri::command]
 pub fn log_file() -> Option<String> {
     path().map(|p| p.display().to_string())
