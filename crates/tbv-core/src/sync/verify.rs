@@ -203,6 +203,40 @@ pub fn check_copy(remote: &mut dyn Remote, path: &str, book_id: &str, local: Opt
     verdict
 }
 
+/// Right after a book file is sent: where the place keeps a fingerprint,
+/// it's compared with the file sent, so the copy counts as checked without
+/// asking again later (embre, 17 December). Places without one are checked
+/// before anything is removed. Never fails the sync.
+pub(crate) fn after_upload(lock: super::Lock, remote: &mut dyn Remote, lane: Lane, path: &str, sent: &Path) {
+    let _ = (|| -> Result<()> {
+        if !path.starts_with("books/") {
+            return Ok(());
+        }
+        let Some(theirs) = remote.fingerprint(path)? else { return Ok(()) };
+        let (id, place) = {
+            let l = lock()?;
+            let Some((id, _)) = l.book_for_cloud_path(path)? else { return Ok(()) };
+            let Some((_, place, _)) = l.check_places()?.into_iter().find(|(at, ..)| *at == lane) else { return Ok(()) };
+            (id, place)
+        };
+        let verdict = match theirs {
+            Fingerprint::Sha256(h) if h.eq_ignore_ascii_case(book_id_hex(&id)) => Verdict::Same("sha256"),
+            Fingerprint::Sha256(_) => Verdict::Differs,
+            Fingerprint::DropboxHash(h) if dropbox_hash(sent)?.eq_ignore_ascii_case(&h) => Verdict::Same("service"),
+            Fingerprint::QuickXor(h) if quick_xor_hash(sent)? == h => Verdict::Same("service"),
+            Fingerprint::Md5(h) if md5_hash(sent)?.eq_ignore_ascii_case(&h) => Verdict::Same("service"),
+            // Worked out differently, online only, or not there yet: checked
+            // again before anything is removed.
+            _ => return Ok(()),
+        };
+        let l = lock()?;
+        match verdict {
+            Verdict::Same(how) => l.note_verified(&place, &id, how),
+            _ => l.note_not_the_book(&place, &id, path, lane),
+        }
+    })();
+}
+
 /// What checking found, for the person and the Sync log.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct VerifyReport {

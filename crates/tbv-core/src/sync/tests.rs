@@ -17,12 +17,27 @@ struct Cloud {
     pushes: u32,
     /// How often the books folder was listed.
     book_lists: u32,
+    /// Gives each file's SHA-256, as Google Drive and OneDrive can.
+    fingerprints: bool,
 }
 
 #[derive(Clone, Default)]
 struct FakeRemote(Arc<Mutex<Cloud>>);
 
 impl Remote for FakeRemote {
+    fn fingerprint(&mut self, path: &str) -> Result<Option<verify::Fingerprint>> {
+        let cloud = self.0.lock().unwrap();
+        if !cloud.fingerprints {
+            return Ok(None);
+        }
+        Ok(Some(match cloud.files.get(path) {
+            Some(bytes) => {
+                use sha2::Digest;
+                verify::Fingerprint::Sha256(hex::encode(sha2::Sha256::digest(bytes)))
+            }
+            None => verify::Fingerprint::Missing,
+        }))
+    }
     fn push(&mut self, records: &[Record]) -> Result<()> {
         let mut cloud = self.0.lock().unwrap();
         cloud.pushes += 1;
@@ -2786,4 +2801,19 @@ fn a_download_goes_only_once_the_cloud_copy_is_checked_byte_for_byte() {
     assert!(!pc.lib().file_in_cloud(&bad).unwrap());
     // Checked once: not asked about again.
     assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
+}
+
+
+#[test]
+fn a_book_sent_to_a_place_with_fingerprints_is_checked_as_it_goes() {
+    let cloud = FakeRemote::default();
+    cloud.0.lock().unwrap().fingerprints = true;
+    let pc = Device::new();
+    pc.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    pc.set_options(json!({ "bookFiles": true }));
+    let book = pc.import("Dracula");
+    pc.sync(&cloud);
+    // Checked when sent: nothing more to ask before its download goes.
+    assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
+    pc.lib().remove_download(&book).unwrap();
 }

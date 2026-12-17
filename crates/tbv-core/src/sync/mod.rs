@@ -4093,6 +4093,7 @@ fn send(
                 library.lane_file_sent(&path, None, lane)?;
                 library.end_upload_pause(lane)?;
                 drop(library);
+                verify::after_upload(lock, remote, lane, &path, &local);
                 failures.sent();
                 report.files_sent += 1;
                 file(Direction::Up, &path, &what, bytes, true, None);
