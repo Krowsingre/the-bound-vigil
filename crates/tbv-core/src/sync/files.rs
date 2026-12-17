@@ -409,10 +409,11 @@ fn is_device(name: &str) -> bool {
 /// copies aren't, so watching the folder never sets off sync by itself.
 pub fn is_news_from_elsewhere(path: &Path, mine: &str) -> bool {
     let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let Some(at) = parts.iter().rposition(|p| p == "changes" || p == "devices") else { return false };
+    let Some(at) = parts.iter().rposition(|p| p == "changes" || p == "devices" || p == "snapshots") else { return false };
     let rest = &parts[at + 1..];
     let (device, file) = match (parts[at].as_str(), rest) {
-        ("changes", [device, file]) => (device.as_str(), file.as_str()),
+        // A snapshot can arrive after the note that points at it.
+        ("changes" | "snapshots", [device, file]) => (device.as_str(), file.as_str()),
         ("devices", [file]) => (file.strip_suffix(".json").unwrap_or(""), file.as_str()),
         _ => return false,
     };
@@ -1308,6 +1309,8 @@ pub(crate) mod tests {
         assert!(!is_news_from_elsewhere(&root.join("devices/device-b (1).json"), "device-a"));
         assert!(!is_news_from_elsewhere(&root.join("covers/abc.jpg"), "device-a"));
         assert!(!is_news_from_elsewhere(&root.join("changes/device-b"), "device-a"));
+        assert!(is_news_from_elsewhere(&root.join("snapshots/device-b/0000001000.json"), "device-a"));
+        assert!(!is_news_from_elsewhere(&root.join("snapshots/device-a/0000001000.json"), "device-a"));
     }
 
     #[test]
