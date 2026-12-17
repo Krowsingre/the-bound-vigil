@@ -1361,7 +1361,10 @@ fn covers_travel_before_book_files_and_despite_them() {
     let (a, b) = (Device::new(), Device::new());
     a.set_options(json!({ "bookFiles": true }));
     let book = a.import("Frankenstein");
-    assert!(sync_once(&a.library, &mut BooksFail(cloud.clone())).is_err(), "the book file couldn't go");
+    // The book file couldn't go: noted and tried again a day later, while the rest syncs.
+    let report = sync_once(&a.library, &mut BooksFail(cloud.clone())).unwrap();
+    assert_eq!(report.skipped_files.len(), 1, "{:?}", report.skipped_files);
+    assert!(!cloud.0.lock().unwrap().files.keys().any(|p| p.starts_with("books/")));
     assert!(cloud.0.lock().unwrap().files.keys().any(|p| p.starts_with("covers/")), "its cover went first");
 
     // Another device shows the cover of a book it doesn't have.
@@ -1795,6 +1798,25 @@ mod tidying {
         icloud.0.lock().unwrap().files.clear();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
         assert!(!files(&icloud).contains(&book_path(&dracula)));
+    }
+
+    #[test]
+    fn a_folder_copy_of_another_size_is_replaced_from_the_other_place() {
+        let icloud = FakeRemote::default();
+        let supabase = Short::default();
+        let pc = Device::new();
+        pc.lib().set_sync_also(Some(&Provider::Supabase)).unwrap();
+        pc.set_options(json!({ "bookFiles": false, "alsoBookFiles": true }));
+        let dracula = pc.import("Dracula");
+        let epoch = pc.lib().sync_epoch();
+        sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        pc.lib().remove_download(&dracula).unwrap();
+        // A cut-short file of the same name sits in the folder.
+        icloud.0.lock().unwrap().files.insert(book_path(&dracula), b"half a book".to_vec());
+        pc.set_options(json!({ "bookFiles": true, "alsoBookFiles": true }));
+        sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        let there = icloud.0.lock().unwrap().files.get(&book_path(&dracula)).cloned().unwrap();
+        assert_eq!(there, supabase.0.0.lock().unwrap().files.get(&book_path(&dracula)).cloned().unwrap(), "replaced by the whole book");
     }
 
     #[test]
@@ -2495,4 +2517,141 @@ fn a_place_no_longer_counts_as_holding_a_copy_it_hasnt_confirmed() {
     a.lib().conn.execute("UPDATE sync_files SET confirmed_at = NULL, confirmed_how = NULL", []).unwrap();
     a.lib().note_book_holdings().unwrap();
     assert!(!held(&a));
+}
+
+type FailsFor = Box<dyn Fn(&str) -> Option<Error> + Send>;
+
+/// A place where uploads fail as `fails` says, by path.
+struct Failing {
+    inner: FakeRemote,
+    fails: FailsFor,
+    tried: Arc<Mutex<Vec<String>>>,
+}
+
+impl Remote for Failing {
+    fn push(&mut self, records: &[Record]) -> Result<()> {
+        self.inner.push(records)
+    }
+    fn pull(&mut self, after: &str, limit: usize) -> Result<Page> {
+        self.inner.pull(after, limit)
+    }
+    fn upload(&mut self, path: &str, file: &Path) -> Result<()> {
+        if path.starts_with("books/") {
+            self.tried.lock().unwrap().push(path.to_string());
+        }
+        match (self.fails)(path) {
+            Some(e) => Err(e),
+            None => self.inner.upload(path, file),
+        }
+    }
+    fn download(&mut self, path: &str, to: &Path) -> Result<bool> {
+        self.inner.download(path, to)
+    }
+    fn list(&mut self, folder: &str) -> Result<Vec<String>> {
+        self.inner.list(folder)
+    }
+    fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
+        self.inner.list_sizes(folder)
+    }
+    fn remove(&mut self, path: &str) -> Result<()> {
+        self.inner.remove(path)
+    }
+}
+
+fn failing(inner: &FakeRemote, fails: impl Fn(&str) -> Option<Error> + Send + 'static) -> (Failing, Arc<Mutex<Vec<String>>>) {
+    let tried = Arc::new(Mutex::new(Vec::new()));
+    (Failing { inner: inner.clone(), fails: Box::new(fails), tried: tried.clone() }, tried)
+}
+
+#[test]
+fn one_file_that_fails_doesnt_stop_the_rest() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    let ids: Vec<String> = ["Dracula", "Carmilla", "Frankenstein"].iter().map(|t| a.import(t)).collect();
+    let bad = crate::ids::cloud_book_path(&ids[0], "epub");
+    let bad_too = bad.clone();
+    let (mut remote, _) = failing(&cloud, move |p| (p == bad_too).then(|| Error::Cloud("the connection was reset".into())));
+    let report = sync_once(&a.library, &mut remote).unwrap();
+    assert_eq!(report.skipped_files.len(), 1);
+    let sent: Vec<String> = cloud.0.lock().unwrap().files.keys().filter(|p| p.starts_with("books/")).cloned().collect();
+    assert_eq!(sent.len(), 2, "the other two went: {sent:?}");
+    // Noted, and tried again a day later, not at the next sync.
+    let (mut remote, tried) = failing(&cloud, |_| None);
+    sync_once(&a.library, &mut remote).unwrap();
+    assert!(tried.lock().unwrap().is_empty());
+    a.lib().conn.execute("UPDATE sync_files SET failed_at = '2000-01-01T00:00:00.000Z' WHERE path = ?1", [&bad]).unwrap();
+    sync_once(&a.library, &mut remote).unwrap();
+    assert_eq!(*tried.lock().unwrap(), [bad]);
+}
+
+#[test]
+fn a_full_place_pauses_its_uploads_and_says_so() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    a.set_options(json!({ "bookFiles": true }));
+    for t in ["Dracula", "Carmilla", "Frankenstein"] {
+        a.import(t);
+    }
+    let (mut remote, tried) = failing(&cloud, |p| p.starts_with("books/").then(|| Error::Rejected("your Supabase is full".into())));
+    sync_once(&a.library, &mut remote).unwrap();
+    assert_eq!(tried.lock().unwrap().len(), 1, "no more are tried once it's full");
+    let pauses = a.lib().sync_status().unwrap().upload_pauses;
+    assert_eq!(pauses.len(), 1);
+    assert_eq!((pauses[0].place.as_str(), pauses[0].reason.as_str()), ("Supabase", "your Supabase is full"));
+    // Not held against the file: it isn't marked as failed.
+    let failed: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_files WHERE failed_at IS NOT NULL", [], |r| r.get(0)).unwrap();
+    assert_eq!(failed, 0);
+    // While paused, nothing is tried; once the time's up, uploads go again and the pause ends.
+    sync_once(&a.library, &mut remote).unwrap();
+    assert_eq!(tried.lock().unwrap().len(), 1);
+    a.lib().set_setting("sync.upload_pause.main", r#"{"place":"Supabase","reason":"x","until":"2000-01-01T00:00:00.000Z"}"#).unwrap();
+    let (mut remote, tried) = failing(&cloud, |_| None);
+    sync_once(&a.library, &mut remote).unwrap();
+    assert_eq!(tried.lock().unwrap().len(), 3);
+    assert!(a.lib().sync_status().unwrap().upload_pauses.is_empty());
+}
+
+#[test]
+fn files_failing_one_after_another_stop_sending_for_this_sync() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    for i in 0..7 {
+        a.import(&format!("Book {i}"));
+    }
+    let (mut remote, tried) = failing(&cloud, |p| p.starts_with("books/").then(|| Error::Cloud("status 500".into())));
+    assert!(sync_once(&a.library, &mut remote).is_err());
+    assert_eq!(tried.lock().unwrap().len(), 5);
+}
+
+#[test]
+fn a_downloaded_file_that_isnt_the_book_is_never_added() {
+    let cloud = FakeRemote::default();
+    let (a, b) = (Device::new(), Device::new());
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    b.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    b.sync(&cloud);
+    // Something else sits under its name in the place.
+    let path = crate::ids::cloud_book_path(&id, "epub");
+    let other = tempfile::tempdir().unwrap();
+    let file = other.path().join("Carmilla.epub");
+    write_test_epub(&file, "Carmilla", "Le Fanu", true);
+    cloud.0.lock().unwrap().files.insert(path.clone(), fs::read(&file).unwrap());
+    b.lib().conn.execute("INSERT OR REPLACE INTO sync_files (path, uploaded_at, confirmed_at, confirmed_how) VALUES (?1, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'listed')", [&path]).unwrap();
+    let books_before = b.lib().library_page(&crate::model::LibraryQuery::default()).unwrap().books.len();
+    let err = download_book(&b.library, &mut cloud.clone(), &id).unwrap_err().to_string();
+    assert!(err.contains("fingerprint"), "{err}");
+    assert_eq!(b.lib().library_page(&crate::model::LibraryQuery::default()).unwrap().books.len(), books_before, "Carmilla wasn't added");
+    assert_eq!(b.lib().book(&id).unwrap().unwrap().availability, Availability::Cloud);
+    assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
+    // A listing of the place, which has no copy here to compare sizes with,
+    // doesn't take it back.
+    b.lib().conn.execute("DELETE FROM sync_inventory_runs", []).unwrap();
+    super::inventory::take(&|| Ok(b.lib()), &mut cloud.clone(), Lane::Main, &SyncReport::default()).unwrap().unwrap();
+    assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
+    assert!(!b.lib().file_in_cloud(&id).unwrap());
 }

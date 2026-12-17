@@ -1053,7 +1053,8 @@ const MIGRATIONS: &[&str] = &[
     // folder, its cloud app says it's uploaded ('listed', 'uploaded', or
     // 'folder' for a plain folder with no cloud app, 'fetched' when downloaded
     // from a service; 'differs' with no date: the listing found it missing or at
-    // another size, so a cloud app's word alone can't confirm it). Every
+    // another size, so a cloud app's word alone can't confirm it; 'wrong': its
+    // fingerprint wasn't the book's when fetched, 0.251.13). Every
     // place is listed again at the next sync so what's already there is confirmed.
     r#"
     ALTER TABLE sync_files ADD COLUMN confirmed_at TEXT;

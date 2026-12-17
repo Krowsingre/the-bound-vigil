@@ -180,7 +180,7 @@ export function DeskSync() {
           </div>
         )}
         {inUse && !!overview?.status.behind?.length && <p className="settings-row-hint">{behindText(overview.status.behind)}</p>}
-        {inUse && !!uploadsText(overview?.status.uploads) && <p className="settings-row-hint">{uploadsText(overview?.status.uploads)}</p>}
+        {inUse && !!uploadsText(overview?.status.uploads, false, overview?.status.uploadPauses) && <p className="settings-row-hint">{uploadsText(overview?.status.uploads, false, overview?.status.uploadPauses)}</p>}
         <div className="at-buttons at-card-actions">
           {inUse ? (
             <>

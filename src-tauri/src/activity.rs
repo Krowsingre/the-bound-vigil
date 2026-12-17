@@ -230,7 +230,8 @@ pub fn hear(event: SyncEvent) {
             | SyncEvent::File { lane, .. }
             | SyncEvent::Change { lane, .. }
             | SyncEvent::Finished { lane, .. }
-            | SyncEvent::Inventory { lane, .. } => *lane,
+            | SyncEvent::Inventory { lane, .. }
+            | SyncEvent::Uploads { lane, .. } => *lane,
         };
         let mut finished_file = None;
         if let Some(place) = a.places.iter_mut().find(|p| p.lane == lane) {
@@ -284,6 +285,10 @@ pub fn hear(event: SyncEvent) {
                 SyncEvent::Inventory { note, problem, .. } => {
                     let place_name = if lane == Lane::Also { "second place" } else { "sync place" };
                     crate::errlog::write("sync", &format!("inventory of the {place_name}{}: {note}", if problem { " (not finished)" } else { "" }));
+                }
+                SyncEvent::Uploads { note, .. } => {
+                    let place_name = if lane == Lane::Also { "second place" } else { "sync place" };
+                    crate::errlog::write("sync", &format!("sending to the {place_name}: {note}"));
                 }
             }
         }
