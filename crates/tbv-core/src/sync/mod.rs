@@ -1269,6 +1269,8 @@ const ERASE: &str = "sync.erase";
 const BATCH: usize = 200;
 /// A file that wouldn't upload is tried again after this long.
 const RETRY_FILE_HOURS: i64 = 24;
+/// Why a file fetched from a place wasn't taken: its fingerprint isn't the book's.
+pub const WRONG_FILE: &str = "the file in the sync place isn't the book that was asked for (its fingerprint doesn't match)";
 
 const DEVICE_ID: &str = "sync.device_id";
 const CURSOR: &str = "sync.cursor";
@@ -1601,6 +1603,7 @@ impl Library {
             last_success_at: self.setting(LAST_SUCCESS)?,
             behind: self.behind()?,
             uploads: self.uploads_waiting()?,
+            upload_pauses: self.upload_pauses()?,
         })
     }
 
@@ -1736,7 +1739,7 @@ impl Library {
              DELETE FROM sync_waiting WHERE lane = 'main'; DELETE FROM sync_conflicts WHERE lane = 'main'; DELETE FROM sync_files; DELETE FROM sync_inventory WHERE lane = 'main'; DELETE FROM sync_inventory_runs WHERE lane = 'main';
              DELETE FROM sync_parked WHERE lane = 'main';",
         )?;
-        for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key(), inventory::uploads_key(Lane::Main)] {
+        for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key(), inventory::uploads_key(Lane::Main), pause_key(Lane::Main)] {
             self.put_setting(key, None)?;
         }
         Ok(())
@@ -1789,7 +1792,7 @@ impl Library {
              DELETE FROM sync_waiting WHERE lane = 'also'; DELETE FROM sync_conflicts WHERE lane = 'also';
              DELETE FROM sync_parked WHERE lane = 'also';",
         )?;
-        for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key(), inventory::uploads_key(Lane::Also)] {
+        for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key(), inventory::uploads_key(Lane::Also), pause_key(Lane::Also)] {
             self.put_setting(key, None)?;
         }
         Ok(())
@@ -2600,6 +2603,17 @@ impl Library {
         Ok(())
     }
 
+    /// The place's copy turned out not to be the book: it stops counting as
+    /// confirmed, and no cloud app's word can confirm it again until a
+    /// listing finds it at the right size or it's sent again.
+    pub(crate) fn lane_file_differs(&self, remote: &str, lane: Lane) -> Result<()> {
+        self.conn.execute(
+            &format!("UPDATE {} SET confirmed_at = NULL, confirmed_how = 'differs' WHERE path = ?1", lane.files_table()),
+            params![remote],
+        )?;
+        Ok(())
+    }
+
     /// A book file was fetched from `lane`'s place. From a service, that
     /// confirms the place has it. A synced folder's file may only be a copy
     /// on this computer, so its cloud app is asked as for any other.
@@ -2878,6 +2892,12 @@ impl Library {
 
     /// Adopts a book file fetched from the cloud, then removes the download.
     pub fn adopt_download(&mut self, book_id: &str, download: &Path, format: &str) -> Result<()> {
+        // Its fingerprint is checked before anything is added (sync step 3), so
+        // a wrong file never reaches the library as some other book.
+        if crate::ids::book_id_for_file(download)? != book_id {
+            let _ = fs::remove_file(download);
+            return Err(Error::Unsuitable(WRONG_FILE.into()));
+        }
         let named = download.with_extension(format);
         fs::rename(download, &named)?;
         let result = self.import_download(&named);
@@ -2885,7 +2905,7 @@ impl Library {
         match Some(result) {
             Some(ImportResult::AlreadyInLibrary { book_id: got, .. } | ImportResult::Imported { book_id: got, .. }) if got == book_id => Ok(()),
             Some(ImportResult::Failed { reason, .. }) => Err(Error::Unsuitable(reason)),
-            _ => Err(Error::Unsuitable("the downloaded file isn't the book that was asked for".into())),
+            _ => Err(Error::Unsuitable(WRONG_FILE.into())),
         }
     }
 }
@@ -3082,6 +3102,9 @@ pub enum SyncEvent {
     /// What a look at the place's books folder found, for the log (see
     /// `inventory`), or why the look didn't finish.
     Inventory { lane: Lane, note: String, problem: bool },
+    /// Uploads to a place stopped for a while, or one file was skipped (sync
+    /// step 4), for the log.
+    Uploads { lane: Lane, note: String },
 }
 
 /// How many changes of each page Sync activity names.
@@ -3316,20 +3339,29 @@ fn fill_folder(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn
     }
     // Files are matched by book, so ones still under their names from before
     // 0.107 count too.
-    let keyed = |names: Vec<String>| -> HashSet<String> { names.iter().map(|n| cloud_file_key(n)).collect() };
-    let there = keyed(target.list("books/")?);
-    let mut elsewhere: Option<HashSet<String>> = None;
+    let keyed = |names: Vec<(String, Option<u64>)>| -> HashMap<String, Option<u64>> { names.into_iter().map(|(n, size)| (cloud_file_key(&n), size)).collect() };
+    let there = keyed(target.list_sizes("books/")?);
+    let mut elsewhere: Option<HashMap<String, Option<u64>>> = None;
     let mut wanted = Vec::new();
     for gap in gaps {
-        if there.contains(&cloud_file_key(&gap.path)) {
-            lock()?.lane_file_sent(&gap.path, None, lane)?;
-            continue;
+        let key = cloud_file_key(&gap.path);
+        if let Some(size_there) = there.get(&key) {
+            // Already there, unless both places give sizes and they differ
+            // (sync step 3): then the other place's copy is passed on.
+            if size_there.is_some() && elsewhere.is_none() {
+                elsewhere = Some(keyed(source.list_sizes("books/")?));
+            }
+            let other = elsewhere.as_ref().and_then(|e| e.get(&key)).copied().flatten();
+            if !matches!((size_there, other), (Some(a), Some(b)) if *a != b) {
+                lock()?.lane_file_sent(&gap.path, None, lane)?;
+                continue;
+            }
         }
         // Only listed once something is missing from the folder.
         if elsewhere.is_none() {
-            elsewhere = Some(keyed(source.list("books/")?));
+            elsewhere = Some(keyed(source.list_sizes("books/")?));
         }
-        if elsewhere.as_ref().is_some_and(|e| e.contains(&cloud_file_key(&gap.path))) {
+        if elsewhere.as_ref().is_some_and(|e| e.contains_key(&key)) {
             wanted.push(gap);
         } else {
             lock()?.lane_file_sent(&gap.path, Some("not in either sync place"), lane)?;
@@ -3348,6 +3380,11 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
         tell(SyncEvent::File { lane, direction: Direction::Up, path: path.to_string(), what: what.to_string(), bytes: 0, done, problem });
     };
     let small_dir = lock()?.paths.covers_dir.join(SMALL_COVERS);
+    if let Some(pause) = lock()?.upload_pause(lane)? {
+        tell(SyncEvent::Uploads { lane, note: format!("{} books wait to be copied: uploads to {} are paused until {} ({})", wanted.len(), pause.place, pause.until, pause.reason) });
+        return Ok(());
+    }
+    let mut failures = Failures { lane, in_a_row: 0 };
     for relay in wanted {
         if winding_down() {
             break;
@@ -3374,23 +3411,31 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
                     continue;
                 }
             }
+            // The other place's copy must be this book before it's passed on (sync step 3).
+            if crate::ids::book_id_for_file(&temp).ok().as_deref() != Some(relay.book_id.as_str()) {
+                let _ = fs::remove_file(&temp);
+                lock()?.lane_file_sent(&relay.path, Some(WRONG_FILE), lane)?;
+                file(&relay.path, &what, true, Some(WRONG_FILE.to_string()));
+                continue;
+            }
             let sent = target.upload(&relay.path, &temp);
             let _ = fs::remove_file(&temp);
             match sent {
                 Ok(()) => {
-                    lock()?.lane_file_sent(&relay.path, None, lane)?;
+                    let library = lock()?;
+                    library.lane_file_sent(&relay.path, None, lane)?;
+                    library.end_upload_pause(lane)?;
+                    drop(library);
+                    failures.sent();
                     report.files_sent += 1;
                     file(&relay.path, &what, true, None);
                 }
-                Err(Error::Rejected(why)) => {
-                    lock()?.lane_file_sent(&relay.path, Some(&why), lane)?;
-                    report.skipped_files.push(format!("{what}: {why}"));
-                    file(&relay.path, &what, true, Some(why));
-                    continue;
-                }
                 Err(e) => {
                     file(&relay.path, &what, true, Some(e.to_string()));
-                    return Err(e);
+                    if failures.handle(lock, tell, &relay.path, &what, e, report)? {
+                        continue;
+                    }
+                    break;
                 }
             }
         }
@@ -3400,8 +3445,12 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
                 let small = if target.covers_follow_files() { small_cover(&cover, &small_dir) } else { cover };
                 match target.upload(&cover_path, &small) {
                     Ok(()) => lock()?.lane_file_sent(&cover_path, None, lane)?,
-                    Err(Error::Rejected(why)) => lock()?.lane_file_sent(&cover_path, Some(&why), lane)?,
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        let what = format!("The cover of {}", lock()?.file_named(&relay.path));
+                        if !failures.handle(lock, tell, &cover_path, &what, e, report)? {
+                            break;
+                        }
+                    }
                 }
             }
         }
@@ -3578,6 +3627,9 @@ fn collect_from_phone(lock: Lock, tell: Tell, remote: &mut dyn Remote, _: &SyncO
                     library.lane_file_sent(&path, None, lane)?;
                     library.collected_from_phone(&book_id)
                 });
+                if matches!(&result, Err(Error::Unsuitable(why)) if why == WRONG_FILE) {
+                    library.lane_file_differs(&path, lane)?;
+                }
                 drop(library);
                 let _ = fs::remove_file(&target);
                 result.map(|_| true)
@@ -3835,6 +3887,130 @@ fn small_cover(cover: &Path, dir: &Path) -> PathBuf {
 }
 
 /// Uploads files in turn, telling the page about each.
+/// What to do after one file couldn't be sent (sync step 4).
+#[derive(Debug, PartialEq)]
+enum AfterFailure {
+    /// The place itself can't take files now (full, or asked TBV to slow
+    /// down): no more are sent to it until the time given, in minutes.
+    Pause(String, i64),
+    /// This file's own trouble: noted, tried again a day later, and the next
+    /// file goes.
+    Skip(String),
+    /// Signed out or offline: the sync stops, as before, and says why.
+    Stop,
+}
+
+/// How many files in a row can fail on their own before it's taken as the
+/// place's trouble rather than theirs.
+const SKIPS_IN_A_ROW: u32 = 5;
+
+fn after_failure(error: &Error) -> AfterFailure {
+    match error {
+        Error::SignedOut | Error::Offline(_) => AfterFailure::Stop,
+        Error::Rejected(why) if why.ends_with(" is full") => AfterFailure::Pause(why.clone(), 60),
+        Error::Rejected(why) => AfterFailure::Skip(why.clone()),
+        Error::Io(io) if io.kind() == std::io::ErrorKind::StorageFull => {
+            AfterFailure::Pause("the disk that holds the sync folder is full".into(), 60)
+        }
+        // Each service already waits as long as it's told a few times over;
+        // this is when it still says so.
+        Error::Cloud(why) if why.contains("status 429") || why.contains("status 503") => {
+            AfterFailure::Pause(format!("it asked TBV to slow down ({why})"), 15)
+        }
+        other => AfterFailure::Skip(other.to_string()),
+    }
+}
+
+fn pause_key(lane: Lane) -> &'static str {
+    match lane {
+        Lane::Main => "sync.upload_pause.main",
+        Lane::Also => "sync.upload_pause.also",
+    }
+}
+
+/// Uploads to a place stopped until a time, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadPause {
+    /// "Dropbox", "iCloud Drive"…
+    pub place: String,
+    pub reason: String,
+    pub until: String,
+}
+
+impl Library {
+    /// The pause on uploads to `lane`'s place, while it lasts.
+    pub(crate) fn upload_pause(&self, lane: Lane) -> Result<Option<UploadPause>> {
+        let Some(saved) = self.setting(pause_key(lane))? else { return Ok(None) };
+        Ok(serde_json::from_str::<UploadPause>(&saved).ok().filter(|p| p.until > now_utc()))
+    }
+
+    fn pause_uploads(&self, lane: Lane, reason: &str, minutes: i64) -> Result<UploadPause> {
+        let place = self.lane_place(lane)?.as_ref().and_then(holdings::place_name_of).unwrap_or_else(|| "The sync place".into());
+        let until = (Utc::now() + Duration::minutes(minutes)).to_rfc3339_opts(SecondsFormat::Millis, true);
+        let pause = UploadPause { place, reason: reason.to_string(), until };
+        self.set_setting(pause_key(lane), &serde_json::to_string(&pause)?)?;
+        Ok(pause)
+    }
+
+    fn end_upload_pause(&self, lane: Lane) -> Result<()> {
+        self.put_setting(pause_key(lane), None)
+    }
+
+    /// Places whose uploads are paused now, for Sync to show.
+    pub fn upload_pauses(&self) -> Result<Vec<UploadPause>> {
+        let mut out = Vec::new();
+        for lane in [Lane::Main, Lane::Also] {
+            if self.lane_place(lane)?.is_some() {
+                out.extend(self.upload_pause(lane)?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Keeps count of files failing in a row while a queue is sent, and decides
+/// what each failure means for the rest of it.
+struct Failures {
+    lane: Lane,
+    in_a_row: u32,
+}
+
+impl Failures {
+    /// After `error` on `path`: Ok(true) to go on with the next file,
+    /// Ok(false) to stop sending to this place for now, Err to stop the sync.
+    fn handle(&mut self, lock: Lock, tell: Tell, path: &str, what: &str, error: Error, report: &mut SyncReport) -> Result<bool> {
+        let lane = self.lane;
+        match after_failure(&error) {
+            AfterFailure::Stop => Err(error),
+            AfterFailure::Pause(reason, minutes) => {
+                let pause = lock()?.pause_uploads(lane, &reason, minutes)?;
+                tell(SyncEvent::Uploads { lane, note: format!("uploads to {} paused until {}: {reason}", pause.place, pause.until) });
+                Ok(false)
+            }
+            AfterFailure::Skip(why) => {
+                // A file the place turned away (too big, say) is its own trouble
+                // however many there are; others count towards the place's.
+                if !matches!(error, Error::Rejected(_)) {
+                    self.in_a_row += 1;
+                    if self.in_a_row >= SKIPS_IN_A_ROW {
+                        tell(SyncEvent::Uploads { lane, note: format!("{SKIPS_IN_A_ROW} files in a row couldn't be sent, so sending stopped for this sync: {why}") });
+                        return Err(error);
+                    }
+                }
+                lock()?.lane_file_sent(path, Some(&why), lane)?;
+                report.skipped_files.push(format!("{what}: {why}"));
+                tell(SyncEvent::Uploads { lane, note: format!("{what} ({path}) couldn't be sent and will be tried again in a day: {why}") });
+                Ok(true)
+            }
+        }
+    }
+
+    fn sent(&mut self) {
+        self.in_a_row = 0;
+    }
+}
+
 fn send(
     lock: Lock,
     tell: Tell,
@@ -3843,6 +4019,14 @@ fn send(
     report: &mut SyncReport,
     to_send: Vec<Upload>,
 ) -> Result<()> {
+    if to_send.is_empty() {
+        return Ok(());
+    }
+    if let Some(pause) = lock()?.upload_pause(lane)? {
+        tell(SyncEvent::Uploads { lane, note: format!("{} files wait: uploads to {} are paused until {} ({})", to_send.len(), pause.place, pause.until, pause.reason) });
+        return Ok(());
+    }
+    let mut failures = Failures { lane, in_a_row: 0 };
     let file = |direction: Direction, path: &str, what: &str, bytes: u64, done: bool, problem: Option<String>| {
         tell(SyncEvent::File { lane, direction, path: path.to_string(), what: what.to_string(), bytes, done, problem });
     };
@@ -3863,18 +4047,19 @@ fn send(
         };
         match remote.upload(&path, &local) {
             Ok(()) => {
-                lock()?.lane_file_sent(&path, None, lane)?;
+                let library = lock()?;
+                library.lane_file_sent(&path, None, lane)?;
+                library.end_upload_pause(lane)?;
+                drop(library);
+                failures.sent();
                 report.files_sent += 1;
                 file(Direction::Up, &path, &what, bytes, true, None);
             }
-            Err(Error::Rejected(why)) => {
-                lock()?.lane_file_sent(&path, Some(&why), lane)?;
-                report.skipped_files.push(format!("{}: {why}", local.file_name().unwrap_or_default().to_string_lossy()));
-                file(Direction::Up, &path, &what, bytes, true, Some(why));
-            }
             Err(e) => {
                 file(Direction::Up, &path, &what, bytes, true, Some(e.to_string()));
-                return Err(e);
+                if !failures.handle(lock, tell, &path, &what, e, report)? {
+                    break;
+                }
             }
         }
     }
@@ -3953,6 +4138,10 @@ pub fn download_book_from(library: &Mutex<Library>, remote: &mut dyn Remote, boo
     let format = found.rsplit('.').next().unwrap_or("epub").to_string();
     let result = lock()?.adopt_download(book_id, &target, &format);
     let _ = fs::remove_file(&target);
+    if matches!(&result, Err(Error::Unsuitable(why)) if why == WRONG_FILE) {
+        // That place's copy no longer counts as this book's.
+        lock()?.lane_file_differs(&found, lane)?;
+    }
     result?;
     // The cloud has it, so this copy can be removed again later, and it isn't sent back up.
     lock()?.lane_file_fetched(&found, lane)?;

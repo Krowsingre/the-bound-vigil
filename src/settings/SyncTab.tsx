@@ -229,7 +229,7 @@ export function SyncTab({ onRestored, onOpenPlaces }: { onRestored: () => void; 
                 </div>
               )}
               {showing && !!overview?.status.behind?.length && <p className="muted">{behindText(overview.status.behind)}</p>}
-              {showing && !!uploadsText(overview?.status.uploads) && <p className="muted">{uploadsText(overview?.status.uploads)}</p>}
+              {showing && !!uploadsText(overview?.status.uploads, false, overview?.status.uploadPauses) && <p className="muted">{uploadsText(overview?.status.uploads, false, overview?.status.uploadPauses)}</p>}
               <div className="connection-actions">
                 {showing && (
                   <button type="button" className="btn btn-primary" disabled={state === "syncing"} onClick={() => void api.syncNow()}>

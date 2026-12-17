@@ -242,6 +242,9 @@ pub struct SyncStatus {
     /// Book files copied to each place that it isn't confirmed to have yet.
     #[serde(default)]
     pub uploads: Vec<crate::sync::inventory::UploadsWaiting>,
+    /// Places whose uploads are paused for a while (full, or asked TBV to slow down).
+    #[serde(default)]
+    pub upload_pauses: Vec<crate::sync::UploadPause>,
 }
 
 /// Reading activity is only reported once reading sessions are recorded.

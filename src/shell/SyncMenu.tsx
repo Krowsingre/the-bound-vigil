@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { useEffect, useState } from "react";
-import type { Profile, SyncActivity, SyncBehind, SyncStatus, SyncUploads } from "../api/types";
+import type { Profile, SyncActivity, SyncBehind, SyncStatus, SyncUploadPause, SyncUploads } from "../api/types";
 import { ProgressBar } from "../components/ProgressBar";
 import { percentOf, runProgress } from "../sync/progress";
 import { Icon } from "../components/Icon";
@@ -39,8 +39,12 @@ const books = (n: number) => `${n.toLocaleString()} ${n === 1 ? "book" : "books"
  * What's still to be confirmed at each place (sync plan step 2). `short`:
  * only books waiting over a day, for the sync menu.
  */
-export function uploadsText(uploads: SyncUploads[] | undefined, short = false): string {
+export function uploadsText(uploads: SyncUploads[] | undefined, short = false, pauses?: SyncUploadPause[]): string {
   const lines: string[] = [];
+  for (const p of pauses ?? []) {
+    const at = new Date(p.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    lines.push(`Uploads to ${p.place} are paused until ${at}: ${p.reason}. Everything else keeps syncing.`);
+  }
   for (const u of uploads ?? []) {
     const place = u.place.startsWith("Your ") ? u.place.replace("Your ", "your ") : u.place;
     if (u.stuck > 0) {
@@ -115,8 +119,8 @@ export function SyncMenu({
       ? "Some changes need you to choose. See Sync & Accounts."
       : behind
       ? behindText(behind)
-      : uploadsText(sync?.uploads, true)
-      ? uploadsText(sync?.uploads, true)
+      : uploadsText(sync?.uploads, true, sync?.uploadPauses)
+      ? uploadsText(sync?.uploads, true, sync?.uploadPauses)
       : sync?.lastSuccessAt
       ? `Last synced ${relativeTime(sync.lastSuccessAt)}`
       : "Not synced yet";

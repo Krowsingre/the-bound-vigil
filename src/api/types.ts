@@ -157,6 +157,16 @@ export interface SyncStatus {
   behind?: SyncBehind[];
   /** Book files copied to each place that it isn't confirmed to have yet. */
   uploads?: SyncUploads[];
+  /** Places whose uploads are paused for a while (full, or asked TBV to slow down). */
+  uploadPauses?: SyncUploadPause[];
+}
+
+/** Uploads to a place stopped until a time (sync plan step 4). */
+export interface SyncUploadPause {
+  place: string;
+  /** "your Dropbox is full", "it asked TBV to slow down (…)". */
+  reason: string;
+  until: IsoUtc;
 }
 
 /** A sync place's book files still to be confirmed (sync plan step 2). */
