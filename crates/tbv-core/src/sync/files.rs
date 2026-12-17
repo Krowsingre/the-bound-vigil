@@ -9,7 +9,10 @@
 //! The Bound Vigil/
 //!   library.json              marks the folder as a TBV library, with its wake-up name
 //!   changes/<device>/0000000001.json   a batch of records, never changed
-//!   devices/<device>.json     how many batches the device has written, and its book count
+//!   devices/<device>.json     how many batches the device has written, how far it has
+//!                             read the others, its packed snapshot, and its book count
+//!   snapshots/<device>/0000008974.json   the latest of everything in that device's
+//!                             batches up to that one (sync step 5)
 //!   books/<hash>.epub         book files (when Sync book files is on)
 //!   covers/<hash>.jpg         covers, and collection pictures under pictures/
 //! ```
@@ -29,6 +32,16 @@ pub const LIBRARY_FOLDER: &str = "The Bound Vigil";
 const MARKER: &str = "library.json";
 const CHANGES: &str = "changes/";
 const DEVICES: &str = "devices/";
+/// Each device's packed change files: `snapshots/<device>/<last batch>.json`.
+const SNAPSHOTS: &str = "snapshots/";
+/// A device packs its own change files once this many aren't packed yet.
+const PACK_AFTER: usize = 1000;
+/// A packed snapshot stays this long, checked, before its change files go.
+const PRUNE_AFTER_DAYS: i64 = 7;
+/// At most this many change files are deleted in one sync.
+const PRUNE_PER_SYNC: usize = 500;
+/// Reading a snapshot rather than this many waiting change files or more.
+const SNAPSHOT_RATHER: u64 = 100;
 /// Each device's note of book files it couldn't find: `missing/<device>.json`.
 const MISSING: &str = "missing/";
 /// How long a device's note of a missing file counts.
@@ -116,7 +129,7 @@ fn refresh(path: &Path) {
 /// Whether a path is sync bookkeeping that must be read fresh: the change
 /// folders and the devices' notes.
 fn kept_fresh(path: &str) -> bool {
-    path.starts_with(CHANGES) || path.starts_with(DEVICES) || path.starts_with(MISSING)
+    path.starts_with(CHANGES) || path.starts_with(DEVICES) || path.starts_with(MISSING) || path.starts_with(SNAPSHOTS)
 }
 
 /// iCloud's stand-in for a file it hasn't brought down.
@@ -311,7 +324,7 @@ struct Batch {
 
 /// What a device tells the others: how far its changes go, and how many
 /// books it has, so another device can tell when it's behind.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct DeviceNote {
     written: u64,
     books: u64,
@@ -321,6 +334,45 @@ struct DeviceNote {
     /// TBV's version on that device (empty before 0.107).
     #[serde(default)]
     version: String,
+    /// How far the device has read each other device's batches (0.251.15 on).
+    #[serde(default)]
+    read: BTreeMap<String, u64>,
+    /// The last of its own batches packed into a snapshot it has checked.
+    #[serde(default)]
+    packed: u64,
+    /// When that snapshot was checked.
+    #[serde(default)]
+    packed_at: String,
+}
+
+/// A device's batches up to `through`, packed: the latest record of each
+/// thing they changed (a deletion stays a deletion).
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    through: u64,
+    records: Vec<Record>,
+}
+
+fn snapshot_path(device: &str, through: u64) -> String {
+    format!("{SNAPSHOTS}{device}/{}", batch_name(through))
+}
+
+/// Whether TBV `version` reads snapshots (0.251.15 on).
+fn reads_snapshots(version: &str) -> bool {
+    let mut parts = version.split('.').map(|p| p.parse::<u64>().unwrap_or(0));
+    let v = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    v >= (0, 251, 15)
+}
+
+/// The latest record of each thing in `records`, in order: a later one
+/// wins over an earlier one with the same time, as reading them in turn would.
+fn latest_of(into: &mut BTreeMap<(String, String), Record>, records: Vec<Record>) {
+    for record in records {
+        let key = (record.kind.clone(), record.key.clone());
+        if into.get(&key).is_none_or(|had| record.changed_at >= had.changed_at) {
+            into.insert(key, record);
+        }
+    }
 }
 
 /// A device that hasn't synced for this many days doesn't hold up renaming
@@ -357,10 +409,11 @@ fn is_device(name: &str) -> bool {
 /// copies aren't, so watching the folder never sets off sync by itself.
 pub fn is_news_from_elsewhere(path: &Path, mine: &str) -> bool {
     let parts: Vec<String> = path.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    let Some(at) = parts.iter().rposition(|p| p == "changes" || p == "devices") else { return false };
+    let Some(at) = parts.iter().rposition(|p| p == "changes" || p == "devices" || p == "snapshots") else { return false };
     let rest = &parts[at + 1..];
     let (device, file) = match (parts[at].as_str(), rest) {
-        ("changes", [device, file]) => (device.as_str(), file.as_str()),
+        // A snapshot can arrive after the note that points at it.
+        ("changes" | "snapshots", [device, file]) => (device.as_str(), file.as_str()),
         ("devices", [file]) => (file.strip_suffix(".json").unwrap_or(""), file.as_str()),
         _ => return false,
     };
@@ -375,11 +428,15 @@ pub struct FileRemote<S: Store> {
     next: Option<u64>,
     /// The library's wake-up name, once read.
     wake: Option<String>,
+    /// How far this device has read the others, as of its last pull.
+    read: Option<BTreeMap<String, u64>>,
+    /// This device's checked snapshot and when it was checked, once known.
+    packed: Option<(u64, String)>,
 }
 
 impl<S: Store> FileRemote<S> {
     pub fn new(store: S, device: String) -> Self {
-        Self { store, device, next: None, wake: None }
+        Self { store, device, next: None, wake: None, read: None, packed: None }
     }
 
     /// Makes sure the place is a TBV library, marking it as one if it's new.
@@ -402,9 +459,105 @@ impl<S: Store> FileRemote<S> {
             return Ok(n);
         }
         let mine = self.store.list(&format!("{CHANGES}{}/", self.device))?;
-        let n = mine.iter().filter_map(|name| batch_number(name)).max().unwrap_or(0) + 1;
+        // Packed batches may be gone; numbering carries on past them.
+        let packed = self.store.list(&format!("{SNAPSHOTS}{}/", self.device))?;
+        let n = mine.iter().chain(&packed).filter_map(|name| batch_number(name)).max().unwrap_or(0) + 1;
         self.next = Some(n);
         Ok(n)
+    }
+}
+
+impl<S: Store> FileRemote<S> {
+    /// The other devices' notes, by device.
+    fn notes(&mut self) -> Result<BTreeMap<String, DeviceNote>> {
+        let mut notes = BTreeMap::new();
+        for name in self.store.list(DEVICES)? {
+            let Some(device) = name.strip_suffix(".json") else { continue };
+            if device == self.device || !is_device(device) {
+                continue;
+            }
+            if let Some(note) = self.store.read(&format!("{DEVICES}{name}"))?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok()) {
+                notes.insert(device.to_string(), note);
+            }
+        }
+        Ok(notes)
+    }
+
+    /// This device's own note, as the place has it.
+    fn own_note(&mut self) -> Result<Option<DeviceNote>> {
+        let path = format!("{DEVICES}{}.json", self.device);
+        Ok(self.store.read(&path)?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok()))
+    }
+
+    /// A device's snapshot through `through`, if it's there and whole.
+    fn snapshot(&mut self, device: &str, through: u64) -> Result<Option<Snapshot>> {
+        let Some(bytes) = self.store.read(&snapshot_path(device, through))? else { return Ok(None) };
+        Ok(serde_json::from_slice::<Snapshot>(&bytes).ok().filter(|s| s.through == through))
+    }
+
+    /// Packs this device's batches past its last snapshot into a new one,
+    /// once there are enough, and keeps it only if reading it back gives
+    /// exactly what was written. How many batches it packed.
+    fn pack(&mut self, own: &[u64], packed: u64) -> Result<usize> {
+        let waiting: Vec<u64> = own.iter().copied().filter(|&n| n > packed).collect();
+        let Some(&through) = waiting.last() else { return Ok(0) };
+        // Only an unbroken run is packed: a gap is a batch still on its way.
+        if waiting.len() < PACK_AFTER || waiting.len() as u64 != through - packed {
+            return Ok(0);
+        }
+        let mut latest = BTreeMap::new();
+        if packed > 0 {
+            let Some(before) = self.snapshot(&self.device.clone(), packed)? else { return Ok(0) };
+            latest_of(&mut latest, before.records);
+        }
+        for n in &waiting {
+            let path = format!("{CHANGES}{}/{}", self.device, batch_name(*n));
+            let Some(batch) = self.store.read(&path)?.and_then(|b| serde_json::from_slice::<Batch>(&b).ok()) else { return Ok(0) };
+            latest_of(&mut latest, batch.records);
+        }
+        let mut records: Vec<Record> = latest.into_values().collect();
+        records.sort_by(|a, b| (&a.changed_at, &a.kind, &a.key).cmp(&(&b.changed_at, &b.kind, &b.key)));
+        let bytes = serde_json::to_vec(&Snapshot { through, records })?;
+        let path = snapshot_path(&self.device, through);
+        self.store.write(&path, &bytes)?;
+        // Checked before anything depends on it: read back, byte for byte.
+        if self.store.read(&path)?.as_deref() != Some(bytes.as_slice()) {
+            let _ = self.store.remove(&path);
+            return Err(Error::Unsuitable("the snapshot read back differently from what was written, so it was let go".into()));
+        }
+        self.packed = Some((through, crate::time::now_utc()));
+        Ok(waiting.len())
+    }
+
+    /// Deletes this device's packed batches (and older snapshots) once the
+    /// snapshot has stood for a week and every device that synced lately
+    /// reads snapshots and has read past it. How many files went.
+    fn prune(&mut self, own: &[u64]) -> Result<usize> {
+        let Some((packed, packed_at)) = self.packed.clone() else { return Ok(0) };
+        let week = (chrono::Utc::now() - chrono::Duration::days(PRUNE_AFTER_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        if packed == 0 || packed_at.is_empty() || packed_at > week {
+            return Ok(0);
+        }
+        let lately = (chrono::Utc::now() - chrono::Duration::days(OLD_DEVICE_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        for note in self.notes()?.values() {
+            if note.at >= lately && (!reads_snapshots(&note.version) || note.read.get(&self.device).copied().unwrap_or(0) < packed) {
+                return Ok(0);
+            }
+        }
+        let mut gone = 0;
+        for n in own.iter().copied().filter(|&n| n <= packed).take(PRUNE_PER_SYNC) {
+            self.store.remove(&format!("{CHANGES}{}/{}", self.device, batch_name(n)))?;
+            gone += 1;
+        }
+        if gone < PRUNE_PER_SYNC {
+            for name in self.store.list(&format!("{SNAPSHOTS}{}/", self.device))? {
+                if batch_number(&name).is_some_and(|n| n < packed) {
+                    self.store.remove(&format!("{SNAPSHOTS}{}/{name}", self.device))?;
+                    gone += 1;
+                }
+            }
+        }
+        Ok(gone)
     }
 }
 
@@ -444,19 +597,45 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let mut devices: Vec<String> = self.store.list(CHANGES)?.into_iter().map(|d| d.trim_end_matches('/').to_string()).collect();
         devices.retain(|d| *d != self.device && is_device(d));
         devices.sort();
+        // A device's checked snapshot stands in for its packed batches: for
+        // one new here, or away while they were deleted, or far behind.
+        let notes = self.notes()?;
         // Every device's waiting batches first, so the count is known before reading.
-        let mut waiting: Vec<(String, Vec<u64>)> = Vec::new();
+        let mut waiting: Vec<(String, Option<u64>, Vec<u64>)> = Vec::new();
         for device in devices {
             let done = read.get(&device).copied().unwrap_or(0);
             let mut numbers: Vec<u64> =
                 self.store.list(&format!("{CHANGES}{device}/"))?.iter().filter_map(|name| batch_number(name)).filter(|&n| n > done).collect();
             numbers.sort_unstable();
-            waiting.push((device, numbers));
+            let packed = notes.get(&device).map(|n| n.packed).unwrap_or(0);
+            let snapshot = (packed > done && (numbers.first() != Some(&(done + 1)) || packed - done >= SNAPSHOT_RATHER)).then_some(packed);
+            waiting.push((device, snapshot, numbers));
         }
-        let total = waiting.iter().map(|(_, n)| n.len()).sum::<usize>() as u32;
+        let total = waiting
+            .iter()
+            .map(|(_, s, n)| match s {
+                Some(through) => 1 + n.iter().filter(|&&b| b > *through).count(),
+                None => n.len(),
+            })
+            .sum::<usize>() as u32;
         let mut opened = 0u32;
-        'devices: for (device, numbers) in waiting {
+        'devices: for (device, snapshot, numbers) in waiting {
+            if let Some(through) = snapshot {
+                if records.len() >= limit {
+                    break 'devices;
+                }
+                opened += 1;
+                reading(opened, total);
+                // One that can't be read yet leaves the batches to read, as before.
+                if let Some(packed) = self.snapshot(&device, through)? {
+                    records.extend(packed.records);
+                    read.insert(device.clone(), through);
+                }
+            }
             for n in numbers {
+                if read.get(&device).is_some_and(|&done| n <= done) {
+                    continue;
+                }
                 if records.len() >= limit {
                     break 'devices;
                 }
@@ -473,6 +652,7 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 read.insert(device.clone(), n);
             }
         }
+        self.read = Some(read.clone());
         Ok(Page { records, cursor: serde_json::to_string(&read)? })
     }
 
@@ -505,10 +685,15 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let path = format!("{DEVICES}{}.json", self.device);
         let before = self.store.read(&path)?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok());
         let version = env!("CARGO_PKG_VERSION");
-        if before.is_some_and(|b| b.written == written && b.books == books && b.label == label && b.version == version) {
+        let read = self.read.clone().or_else(|| before.as_ref().map(|b| b.read.clone())).unwrap_or_default();
+        let (packed, packed_at) =
+            self.packed.clone().or_else(|| before.as_ref().map(|b| (b.packed, b.packed_at.clone()))).unwrap_or_default();
+        if before.as_ref().is_some_and(|b| {
+            b.written == written && b.books == books && b.label == label && b.version == version && b.read == read && b.packed == packed
+        }) {
             return Ok(());
         }
-        let note = DeviceNote { written, books, label: label.into(), at: crate::time::now_utc(), version: version.into() };
+        let note = DeviceNote { written, books, label: label.into(), at: crate::time::now_utc(), version: version.into(), read, packed, packed_at };
         self.store.write(&path, &serde_json::to_vec(&note)?)
     }
 
@@ -586,6 +771,27 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             }
         }
         Ok(renamed)
+    }
+
+    fn tidy_changes(&mut self) -> Result<Option<String>> {
+        if self.packed.is_none() {
+            let note = self.own_note()?;
+            self.packed = Some(note.map(|n| (n.packed, n.packed_at)).unwrap_or_default());
+        }
+        let packed = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
+        let mut own: Vec<u64> = self.store.list(&format!("{CHANGES}{}/", self.device))?.iter().filter_map(|n| batch_number(n)).collect();
+        own.sort_unstable();
+        let started = std::time::Instant::now();
+        let newly = self.pack(&own, packed)?;
+        if newly > 0 {
+            let through = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
+            return Ok(Some(format!(
+                "packed {newly} change files into a checked snapshot (through {through}) in {} ms; they're deleted once every device has read past them, after a week",
+                started.elapsed().as_millis()
+            )));
+        }
+        let gone = self.prune(&own)?;
+        Ok((gone > 0).then(|| format!("deleted {gone} packed change files every device has read past ({} ms)", started.elapsed().as_millis())))
     }
 
     fn behind(&mut self, cursor: &str) -> Result<Vec<super::Behind>> {
@@ -856,6 +1062,171 @@ pub(crate) mod tests {
         Record { kind: "book".into(), key: format!("[\"sha256:{n}\"]"), data: None, changed_at: IsoUtc::from(format!("2026-10-17T00:00:{n:02}.000Z")) }
     }
 
+    fn changed(n: u32, at: u32) -> Record {
+        Record { changed_at: IsoUtc::from(format!("2026-10-17T00:{:02}:{:02}.000Z", at / 60, at % 60)), ..record(n) }
+    }
+
+    /// Device a writes `count` batches of one record each: twenty things,
+    /// each changed again and again, the last of them deleted.
+    fn busy_device(dir: &Path, count: u32) -> FileRemote<FolderStore> {
+        let mut a = FileRemote::new(FolderStore::open(dir).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        for i in 0..count {
+            let mut r = changed(i % 20, i);
+            if i + 1 == count {
+                r.data = None;
+            } else {
+                r.data = Some(serde_json::from_str(&format!("{{\"n\":{i}}}")).unwrap());
+            }
+            a.push(&[r]).unwrap();
+        }
+        a
+    }
+
+    fn note_as(root: &Path, device: &str, version: &str, read_a: u64) {
+        let note = DeviceNote {
+            written: 0,
+            label: device.into(),
+            at: crate::time::now_utc(),
+            version: version.into(),
+            read: BTreeMap::from([("device-a".to_string(), read_a)]),
+            ..Default::default()
+        };
+        fs::create_dir_all(root.join("devices")).unwrap();
+        fs::write(root.join(format!("devices/{device}.json")), serde_json::to_vec(&note).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_device_packs_its_change_files_and_a_new_device_reads_the_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = busy_device(dir.path(), PACK_AFTER as u32 - 1);
+        assert_eq!(a.tidy_changes().unwrap(), None, "too few to pack yet");
+        a.push(&[changed(5, 5000)]).unwrap();
+        let note = a.tidy_changes().unwrap().unwrap();
+        assert!(note.starts_with("packed 1000 change files"), "{note}");
+        a.note_this_device(1, "PC").unwrap();
+        assert!(root.join("snapshots/device-a/0000001000.json").exists());
+        let own: DeviceNote = serde_json::from_slice(&fs::read(root.join("devices/device-a.json")).unwrap()).unwrap();
+        assert_eq!(own.packed, 1000);
+        // What reading every batch in turn gives…
+        let mut by_batches = BTreeMap::new();
+        for n in 1..=1000 {
+            let batch: Batch = serde_json::from_slice(&fs::read(root.join(format!("changes/device-a/{}", batch_name(n)))).unwrap()).unwrap();
+            latest_of(&mut by_batches, batch.records);
+        }
+        // …a new device gets from one file.
+        let mut c = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-c".into());
+        let mut files = Vec::new();
+        let page = c.pull_reading("", 100_000, &mut |n, of| files.push((n, of))).unwrap();
+        assert_eq!(files, [(1, 1)], "the snapshot, not a thousand change files");
+        assert_eq!(page.records.len(), 20);
+        let mut got = BTreeMap::new();
+        latest_of(&mut got, page.records);
+        assert_eq!(serde_json::to_string(&got.values().collect::<Vec<_>>()).unwrap(), serde_json::to_string(&by_batches.values().collect::<Vec<_>>()).unwrap());
+        assert!(got.values().any(|r| r.data.is_none()), "a deletion stays a deletion");
+        // Newer changes come after it as usual.
+        a.push(&[changed(99, 6000)]).unwrap();
+        let page = c.pull_reading(&page.cursor, 100_000, &mut |_, _| {}).unwrap();
+        assert_eq!(page.records.len(), 1);
+        assert_eq!(page.cursor, r#"{"device-a":1001}"#);
+        // A device only a little behind still reads the batches themselves.
+        let mut b = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-b".into());
+        let mut files = 0;
+        b.pull_reading(r#"{"device-a":990}"#, 100_000, &mut |_, of| files = of).unwrap();
+        assert_eq!(files, 11);
+    }
+
+    #[test]
+    fn packed_change_files_go_only_once_every_device_has_read_past_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = busy_device(dir.path(), PACK_AFTER as u32);
+        a.tidy_changes().unwrap().unwrap();
+        a.note_this_device(1, "PC").unwrap();
+        let batches = || fs::read_dir(root.join("changes/device-a")).unwrap().count();
+        let mine = env!("CARGO_PKG_VERSION");
+        note_as(&root, "device-b", mine, 1000);
+        assert_eq!(a.tidy_changes().unwrap(), None, "the snapshot stands a week first");
+        assert_eq!(batches(), 1000);
+        a.packed = Some((1000, "2026-01-01T00:00:00.000Z".into()));
+        note_as(&root, "device-b", "0.251.14", 1000);
+        assert_eq!(a.tidy_changes().unwrap(), None, "a device that can't read snapshots holds it up");
+        note_as(&root, "device-b", mine, 999);
+        assert_eq!(a.tidy_changes().unwrap(), None, "so does one that hasn't read past it");
+        // Long away: it reads the snapshot when it's back.
+        let away = DeviceNote { version: "0.200.0".into(), at: "2026-01-01T00:00:00.000Z".into(), ..Default::default() };
+        fs::write(root.join("devices/device-old.json"), serde_json::to_vec(&away).unwrap()).unwrap();
+        note_as(&root, "device-b", mine, 1000);
+        assert!(a.tidy_changes().unwrap().unwrap().starts_with("deleted 500"));
+        assert_eq!(batches(), 500, "a few hundred at a time");
+        a.tidy_changes().unwrap().unwrap();
+        assert_eq!(batches(), 0);
+        // Numbering carries on past the deleted files.
+        a.next = None;
+        a.push(&[changed(1, 7000)]).unwrap();
+        assert!(root.join("changes/device-a/0000001001.json").exists());
+        // The device that was away catches up from the snapshot.
+        let mut old = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-old".into());
+        let page = old.pull_reading(r#"{"device-a":10}"#, 100_000, &mut |_, _| {}).unwrap();
+        assert_eq!(page.cursor, r#"{"device-a":1001}"#);
+        assert_eq!(page.records.len(), 21);
+    }
+
+    /// Timing at a size like embre's (9,000 change files from one computer,
+    /// for ~12,500 books): `cargo test --release -- --ignored pack_at_full_size --nocapture`.
+    #[test]
+    #[ignore]
+    fn pack_at_full_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        let filler = "x".repeat(300);
+        let mut i = 0u32;
+        for n in 0..9000u32 {
+            // Mostly small batches, every 50th a big one (an import).
+            let size = if n % 50 == 0 { 200 } else { 4 };
+            let records: Vec<Record> = (0..size)
+                .map(|_| {
+                    i += 1;
+                    let mut r = changed(i % 40_000, i % 3600);
+                    r.data = Some(serde_json::from_str(&format!("{{\"title\":\"{filler}\",\"n\":{i}}}")).unwrap());
+                    r
+                })
+                .collect();
+            a.push(&records).unwrap();
+        }
+        let started = std::time::Instant::now();
+        let mut c = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-c".into());
+        let by_batches = c.pull_reading("", usize::MAX, &mut |_, _| {}).unwrap().records.len();
+        let read_batches = started.elapsed();
+        let started = std::time::Instant::now();
+        println!("{}", a.tidy_changes().unwrap().unwrap());
+        let packed = started.elapsed();
+        a.note_this_device(12_500, "PC").unwrap();
+        let size = fs::metadata(dir.path().join(LIBRARY_FOLDER).join("snapshots/device-a/0000009000.json")).unwrap().len();
+        let started = std::time::Instant::now();
+        let mut d = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-d".into());
+        let by_snapshot = d.pull_reading("", usize::MAX, &mut |_, _| {}).unwrap().records.len();
+        println!(
+            "{i} records in 9,000 files: read {by_batches} in {read_batches:?}; packed in {packed:?} into {:.1} MB; new device read {by_snapshot} in {:?}",
+            size as f64 / 1e6,
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_device_says_how_far_it_has_read_the_others() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut a = busy_device(dir.path(), 3);
+        let mut b = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-b".into());
+        b.pull_reading("", 100, &mut |_, _| {}).unwrap();
+        b.note_this_device(0, "iPhone").unwrap();
+        let notes = a.notes().unwrap();
+        assert_eq!(notes["device-b"].read.get("device-a"), Some(&3));
+        assert!(reads_snapshots("0.251.15") && reads_snapshots("1.0.0") && !reads_snapshots("0.251.14") && !reads_snapshots(""));
+    }
+
     #[test]
     fn a_book_file_a_device_cant_find_is_noted_for_the_others() {
         let dir = tempfile::tempdir().unwrap();
@@ -886,7 +1257,7 @@ pub(crate) mod tests {
         // Another device still on 0.106, seen today.
         fs::create_dir_all(root.join("devices")).unwrap();
         let note = |version: &str, at: &str| {
-            let note = DeviceNote { written: 1, books: 1, label: "iPhone".into(), at: at.into(), version: version.into() };
+            let note = DeviceNote { written: 1, books: 1, label: "iPhone".into(), at: at.into(), version: version.into(), ..Default::default() };
             fs::write(root.join("devices/device-b.json"), serde_json::to_vec(&note).unwrap()).unwrap();
         };
         note("", &crate::time::now_utc());
@@ -938,6 +1309,8 @@ pub(crate) mod tests {
         assert!(!is_news_from_elsewhere(&root.join("devices/device-b (1).json"), "device-a"));
         assert!(!is_news_from_elsewhere(&root.join("covers/abc.jpg"), "device-a"));
         assert!(!is_news_from_elsewhere(&root.join("changes/device-b"), "device-a"));
+        assert!(is_news_from_elsewhere(&root.join("snapshots/device-b/0000001000.json"), "device-a"));
+        assert!(!is_news_from_elsewhere(&root.join("snapshots/device-a/0000001000.json"), "device-a"));
     }
 
     #[test]
