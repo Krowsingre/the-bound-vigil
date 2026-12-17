@@ -1409,6 +1409,9 @@ fn is_missing_parent(error: &rusqlite::Error) -> bool {
     matches!(error, rusqlite::Error::SqliteFailure(e, _) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY)
 }
 
+/// A file's row in a lane's sent list: uploaded, failed, error, how it was confirmed.
+type SentRow = (Option<String>, Option<String>, Option<String>, Option<String>);
+
 impl Library {
     fn put_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
         match value {
@@ -2519,7 +2522,7 @@ impl Library {
         let mut out = Vec::new();
         let sql = format!("SELECT uploaded_at, failed_at, error, confirmed_how FROM {} WHERE path = ?1", lane.files_table());
         for (remote, file) in wanted {
-            let done: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
+            let done: Option<SentRow> =
                 self.conn.query_row(&sql, params![remote], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
             let due = match done {
                 None => true,
