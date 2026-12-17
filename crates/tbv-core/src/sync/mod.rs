@@ -998,6 +998,9 @@ impl Remote for Cloud {
     fn shorten_book_names(&mut self) -> Result<u32> {
         self.remote().shorten_book_names()
     }
+    fn tidy_changes(&mut self) -> Result<Option<String>> {
+        self.remote().tidy_changes()
+    }
     fn note_missing(&mut self, path: &str, missing: bool) -> Result<()> {
         self.remote().note_missing(path, missing)
     }
@@ -1188,6 +1191,14 @@ pub trait Remote: Send {
     /// that synced lately can read short names. How many were renamed.
     fn shorten_book_names(&mut self) -> Result<u32> {
         Ok(0)
+    }
+    /// Packs this device's old change files into a snapshot, checks it, and
+    /// later deletes the packed files once every device has read past them
+    /// (sync step 5). Only a place that keeps changes as files needs it; a
+    /// server keeps only the latest of each thing already. What it did,
+    /// for the log, if anything.
+    fn tidy_changes(&mut self) -> Result<Option<String>> {
+        Ok(None)
     }
     /// Notes in the place that this device couldn't find the book file at
     /// `path` (`missing` true), or has found it again (false), so a computer
@@ -3531,6 +3542,13 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         let library = lock()?;
         (library.listed_books()?, library.device_name()?)
     };
+    // Old change files are packed first, so the note below says so.
+    // Neither is a reason to fail the sync: both are tried again next time.
+    match remote.tidy_changes() {
+        Ok(Some(note)) => tell(SyncEvent::Uploads { lane, note }),
+        Ok(None) => {}
+        Err(e) => tell(SyncEvent::Uploads { lane, note: format!("tidying the change files waits for next time: {e}") }),
+    }
     // Only a help to other devices, so a failure here doesn't fail the sync.
     let _ = remote.note_this_device(books, &label);
     // Book files named before 0.107 get their short names, once it's safe.
