@@ -15,6 +15,8 @@ mod canva;
 mod cloud;
 #[cfg(target_os = "ios")]
 mod cloud_events;
+#[cfg(windows)]
+mod cloud_uploads;
 mod cloud_watch;
 mod folder_access;
 #[cfg(desktop)]
@@ -2867,6 +2869,11 @@ pub fn run() {
             tbv_core::sync::files::set_fetcher(tauri_plugin_tbv_ios::fetch);
             #[cfg(target_os = "ios")]
             tbv_core::sync::files::set_refresher(tauri_plugin_tbv_ios::refresh);
+            // Whether a synced folder's cloud app has uploaded a file (sync step 2).
+            #[cfg(target_os = "ios")]
+            tbv_core::sync::files::set_upload_checker(ios_upload_states);
+            #[cfg(windows)]
+            tbv_core::sync::files::set_upload_checker(cloud_uploads::upload_states);
             // An iPad says it's an iPad, not an iPhone.
             #[cfg(target_os = "ios")]
             std::thread::spawn(|| {
@@ -3567,4 +3574,22 @@ pub fn run() {
                 shared::opened(_app, urls);
             }
         });
+}
+
+/// iCloud's answer on iPhone for each file (see the plugin's `upload_states`).
+#[cfg(target_os = "ios")]
+fn ios_upload_states(paths: &[std::path::PathBuf]) -> Vec<tbv_core::sync::files::UploadState> {
+    use tbv_core::sync::files::UploadState;
+    match tauri_plugin_tbv_ios::upload_states(paths) {
+        Some(states) => states
+            .iter()
+            .map(|s| match s.as_str() {
+                "uploaded" => UploadState::Uploaded,
+                "waiting" => UploadState::Waiting,
+                "notCloud" => UploadState::NotCloud,
+                _ => UploadState::Unknown,
+            })
+            .collect(),
+        None => vec![UploadState::Unknown; paths.len()],
+    }
 }

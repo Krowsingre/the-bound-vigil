@@ -1047,6 +1047,21 @@ const MIGRATIONS: &[&str] = &[
         problem TEXT
     );
     "#,
+    // v66: copied vs confirmed (sync plan step 2, 16 December). `uploaded_at`
+    // only says TBV finished copying a file to the place; `confirmed_at` says
+    // the place really has it: listed by the service, or, for a synced
+    // folder, its cloud app says it's uploaded ('listed', 'uploaded', or
+    // 'folder' for a plain folder with no cloud app, 'fetched' when downloaded
+    // from a service; 'differs' with no date: the listing found it missing or at
+    // another size, so a cloud app's word alone can't confirm it). Every
+    // place is listed again at the next sync so what's already there is confirmed.
+    r#"
+    ALTER TABLE sync_files ADD COLUMN confirmed_at TEXT;
+    ALTER TABLE sync_files ADD COLUMN confirmed_how TEXT;
+    ALTER TABLE sync_files_also ADD COLUMN confirmed_at TEXT;
+    ALTER TABLE sync_files_also ADD COLUMN confirmed_how TEXT;
+    DELETE FROM sync_inventory_runs;
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

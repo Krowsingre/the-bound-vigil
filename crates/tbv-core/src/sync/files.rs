@@ -53,6 +53,58 @@ pub fn set_refresher(refresh: fn(&Path)) {
     let _ = REFRESH.set(refresh);
 }
 
+/// What a synced folder's cloud app says of a file TBV copied there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UploadState {
+    /// The cloud has it.
+    Uploaded,
+    /// Still to go up (or going up now).
+    Waiting,
+    /// No cloud app keeps this folder: the copy is only on this computer's disk.
+    NotCloud,
+    /// The answer couldn't be had: treated as not uploaded.
+    Unknown,
+}
+
+/// Asks the cloud app about files in a synced folder, one answer for each,
+/// in order (the Windows and iPhone apps' own). None where there's no way
+/// to ask, as on a Mac for now.
+static UPLOAD_CHECK: std::sync::OnceLock<UploadChecker> = std::sync::OnceLock::new();
+
+/// Answers for files in a synced folder, one each, in order.
+pub type UploadChecker = fn(&[PathBuf]) -> Vec<UploadState>;
+
+/// How to ask a synced folder's cloud app whether files are uploaded.
+pub fn set_upload_checker(check: UploadChecker) {
+    let _ = UPLOAD_CHECK.set(check);
+}
+
+/// Whether files in a synced folder are uploaded, or None where this device
+/// can't ask. A file iCloud has taken off the device (only its stand-in is
+/// left) is uploaded, since iCloud only does that once the cloud has it. A
+/// file that isn't there at all is Unknown.
+pub fn upload_states(paths: &[PathBuf]) -> Option<Vec<UploadState>> {
+    let check = UPLOAD_CHECK.get()?;
+    let mut out = vec![UploadState::Unknown; paths.len()];
+    let mut ask = Vec::new();
+    let mut at = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        if path.exists() {
+            ask.push(path.clone());
+            at.push(i);
+        } else if stand_in(path).is_some_and(|s| s.exists()) {
+            out[i] = UploadState::Uploaded;
+        }
+    }
+    if !ask.is_empty() {
+        let answers = check(&ask);
+        for (i, answer) in at.into_iter().zip(answers) {
+            out[i] = answer;
+        }
+    }
+    Some(out)
+}
+
 /// Waits for iCloud's answer, but no longer than until Stop is pressed.
 fn refresh(path: &Path) {
     if let Some(&refresh) = REFRESH.get() {

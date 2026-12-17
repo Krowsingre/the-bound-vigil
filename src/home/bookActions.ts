@@ -272,7 +272,7 @@ export function downloadItem(book: BookPreview, actions: BookActions): MenuItem 
   // Gone from this device, but the cloud may still have it.
   if (book.availability === "missing")
     return { label: "Download again", icon: "download", hint: "File missing here", disabled: !actions.download, onSelect: () => actions.download?.(book) };
-  if (!book.inCloud) return { label: "Remove download", icon: "cloudOff", hint: "Not in the cloud yet", disabled: true };
+  if (!book.inCloud) return { label: "Remove download", icon: "cloudOff", hint: "Not confirmed in the cloud yet", disabled: true };
   return { label: "Remove download", icon: "cloudOff", disabled: !actions.removeDownload, onSelect: () => actions.removeDownload?.(book) };
 }
 

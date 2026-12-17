@@ -9,13 +9,31 @@
 //! A place is listed at most once an hour, and again after a sync that sent it
 //! files. A listing that fails part way leaves the last good one as it was,
 //! marked out of date: "couldn't check" never counts as "missing".
+//!
+//! Step 2 (16 December) adds copied vs confirmed. A file TBV finished copying
+//! to a place is only "copied" (`uploaded_at`). It's "confirmed"
+//! (`confirmed_at`) once the place is known to have it:
+//! - Dropbox, Google Drive, OneDrive, WebDAV, MEGA and Supabase: the listing
+//!   above shows it, at the right size. No extra requests.
+//! - A synced folder (iCloud Drive, a Dropbox or OneDrive folder…): its
+//!   listing only shows the copy on this computer, so the cloud app is asked
+//!   about the files still waiting, once a sync, and only those (Windows'
+//!   cloud file state, Apple's "is uploaded"). A folder no cloud app keeps is
+//!   marked as a copy in the folder, never as in the cloud.
+//!
+//! A complete listing without the file takes the confirmation away. When an
+//! answer can't be had the file stays waiting, so anything that would remove
+//! the last copy keeps it. A file still waiting a day later is reported, not
+//! copied again.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use rusqlite::params;
+use serde::{Deserialize, Serialize};
 
-use super::{Lane, Remote, SyncReport};
+use super::files::UploadState;
+use super::{Lane, Provider, Remote, SyncReport};
 use crate::error::Result;
 use crate::library::Library;
 
@@ -24,6 +42,8 @@ pub const FRESH_FOR: Duration = Duration::from_secs(60 * 60);
 /// How many names the log gives for each kind of difference.
 const NAMED: usize = 5;
 const FOLDER: &str = "books/";
+/// How long a copied file can wait for its place before it's reported.
+const STUCK_AFTER_HOURS: i64 = 24;
 
 /// How the latest look at a place went.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +60,10 @@ pub struct Inventory {
     /// Recorded as sent, and the place's file is a different size from the one here.
     pub size_differs: Vec<String>,
     pub took: Duration,
+    /// Files this look confirmed the place has (services, not synced folders).
+    pub confirmed: usize,
+    /// Files that were confirmed and that this look found gone or changed.
+    pub unconfirmed: usize,
 }
 
 impl Inventory {
@@ -61,6 +85,12 @@ impl Inventory {
         if !self.size_differs.is_empty() {
             line.push_str(&format!("; {} a different size from the copy here", self.size_differs.len()));
         }
+        if self.confirmed > 0 {
+            line.push_str(&format!("; {} newly confirmed", self.confirmed));
+        }
+        if self.unconfirmed > 0 {
+            line.push_str(&format!("; {} no longer confirmed", self.unconfirmed));
+        }
         if !self.missing.is_empty() {
             line.push_str(&format!(". Not there: {}", names(&self.missing)));
         }
@@ -75,6 +105,40 @@ fn lane_key(lane: Lane) -> &'static str {
     match lane {
         Lane::Main => "main",
         Lane::Also => "also",
+    }
+}
+
+/// Where a lane's upload counts are kept, for Sync to show.
+pub fn uploads_key(lane: Lane) -> &'static str {
+    match lane {
+        Lane::Main => "sync.uploads.main",
+        Lane::Also => "sync.uploads.also",
+    }
+}
+
+/// Files copied to a place that it isn't confirmed to have yet, for Sync to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadsWaiting {
+    /// "iCloud Drive", "Dropbox", "Your synced folder"…
+    pub place: String,
+    /// A folder a cloud app keeps, rather than a service TBV talks to.
+    pub synced_folder: bool,
+    /// A folder no cloud app keeps: files are copied there, not to a cloud.
+    pub plain_folder: bool,
+    /// Book files copied there and not confirmed yet.
+    pub waiting: u32,
+    /// Of those, ones copied over a day ago.
+    pub stuck: u32,
+    /// False where this device can't ask the folder's cloud app (a Mac, for now).
+    pub can_check: bool,
+}
+
+/// The library folder of a synced-folder place, or None for a service.
+fn folder_root(place: &Provider) -> Option<std::path::PathBuf> {
+    match place {
+        Provider::Folder { path, .. } => super::files::library_root(std::path::Path::new(path)),
+        _ => None,
     }
 }
 
@@ -136,6 +200,112 @@ impl Library {
         Ok(())
     }
 
+    /// The place synced as `lane`, if there is one.
+    pub(crate) fn lane_place(&self, lane: Lane) -> Result<Option<Provider>> {
+        Ok(match lane {
+            Lane::Main => Some(self.sync_provider()?).filter(|p| *p != Provider::Off),
+            Lane::Also => self.sync_also()?,
+        })
+    }
+
+    /// After a whole listing: confirms the copied files a service lists at the
+    /// right size (`by_listing`; never for a synced folder, whose listing is
+    /// only this computer's copy), and takes the confirmation away from any the
+    /// listing lacks or has at another size. Returns (confirmed, unconfirmed).
+    fn confirm_from_listing(
+        &mut self,
+        lane: Lane,
+        listed: &[(String, Option<u64>)],
+        recorded: &HashMap<String, Option<u64>>,
+        by_listing: bool,
+    ) -> Result<(usize, usize)> {
+        let there: HashMap<String, Option<u64>> = listed.iter().map(|(name, bytes)| (format!("{FOLDER}{name}"), *bytes)).collect();
+        let now = crate::time::now_utc();
+        let table = lane.files_table();
+        let tx = self.conn.transaction()?;
+        let (mut confirmed, mut unconfirmed) = (0, 0);
+        {
+            let mut confirm = tx.prepare(&format!(
+                "UPDATE {table} SET confirmed_at = ?2, confirmed_how = 'listed'
+                 WHERE path = ?1 AND uploaded_at IS NOT NULL AND confirmed_at IS NULL"
+            ))?;
+            let mut unconfirm = tx.prepare(&format!("UPDATE {table} SET confirmed_at = NULL WHERE path = ?1 AND confirmed_at IS NOT NULL"))?;
+            // Marked, so a synced folder's cloud app saying "uploaded" can't
+            // confirm a file the listing found missing or at another size.
+            let mut mark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = 'differs' WHERE path = ?1 AND confirmed_at IS NULL"))?;
+            let mut unmark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = NULL WHERE path = ?1 AND confirmed_how = 'differs'"))?;
+            for (path, here) in recorded {
+                let good = match (there.get(path), here) {
+                    (None, _) => false,
+                    (Some(Some(there)), Some(here)) => there == here,
+                    // A size not known on either side isn't held against it.
+                    (Some(_), _) => true,
+                };
+                if good {
+                    unmark.execute(params![path])?;
+                    if by_listing {
+                        confirmed += confirm.execute(params![path, now])?;
+                    }
+                } else {
+                    unconfirmed += unconfirm.execute(params![path])?;
+                    mark.execute(params![path])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok((confirmed, unconfirmed))
+    }
+
+    /// Book files copied to `lane`'s place and not confirmed yet, with when
+    /// they were copied, and whether the last listing found them missing or
+    /// at another size (never confirmed by a cloud app's word alone).
+    fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String, bool)>> {
+        let sql = format!(
+            "SELECT path, uploaded_at, confirmed_how IS 'differs' FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
+            lane.files_table()
+        );
+        Ok(self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Marks files the place is now known to have.
+    fn confirm_files(&mut self, lane: Lane, files: &[(&str, &str)]) -> Result<()> {
+        let now = crate::time::now_utc();
+        let tx = self.conn.transaction()?;
+        {
+            let mut confirm = tx.prepare(&format!(
+                "UPDATE {} SET confirmed_at = ?2, confirmed_how = ?3 WHERE path = ?1 AND uploaded_at IS NOT NULL",
+                lane.files_table()
+            ))?;
+            for (path, how) in files {
+                confirm.execute(params![path, now, how])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Whether any file in `lane`'s place was found to be in a plain folder.
+    fn plain_folder(&self, lane: Lane) -> Result<bool> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {} WHERE confirmed_how = 'folder')", lane.files_table());
+        Ok(self.conn.query_row(&sql, [], |r| r.get(0))?)
+    }
+
+    /// Each place's files still waiting to be confirmed, as the last sync left them.
+    pub fn uploads_waiting(&self) -> Result<Vec<UploadsWaiting>> {
+        let mut out = Vec::new();
+        for lane in [Lane::Main, Lane::Also] {
+            if self.lane_place(lane)?.is_none() {
+                continue;
+            }
+            if let Some(saved) = self.setting(uploads_key(lane))? {
+                if let Ok(waiting) = serde_json::from_str::<UploadsWaiting>(&saved) {
+                    out.push(waiting);
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The book files this device's record says it sent to `lane`'s place,
     /// with the size of the copy here where there is one.
     fn recorded_sent(&self, lane: Lane) -> Result<HashMap<String, Option<u64>>> {
@@ -174,7 +344,7 @@ pub fn compare(listed: &[(String, Option<u64>)], recorded: &HashMap<String, Opti
     size_differs.sort();
     let recorded_paths: HashSet<&String> = recorded.keys().collect();
     let unrecorded = there.keys().filter(|path| !recorded_paths.contains(path)).count();
-    Inventory { listed: there.len(), recorded: recorded.len(), missing, unrecorded, size_differs, took }
+    Inventory { listed: there.len(), recorded: recorded.len(), missing, unrecorded, size_differs, took, confirmed: 0, unconfirmed: 0 }
 }
 
 /// Lists `lane`'s place if it's due, keeps the listing and says how it
@@ -204,12 +374,102 @@ pub(crate) fn take(
     let listed: Vec<(String, Option<u64>)> = listed.into_iter().filter(|(name, _)| !name.is_empty() && !name.ends_with('/')).collect();
     let outcome = lock().and_then(|mut l| {
         l.keep_inventory(lane, &listed)?;
-        l.recorded_sent(lane)
+        let recorded = l.recorded_sent(lane)?;
+        // A synced folder's listing is only the copy on this computer.
+        let by_listing = !matches!(l.lane_place(lane)?, Some(Provider::Folder { .. }));
+        let counts = l.confirm_from_listing(lane, &listed, &recorded, by_listing)?;
+        Ok((recorded, counts))
     });
     Some(match outcome {
-        Ok(recorded) => Ok(compare(&listed, &recorded, took)),
+        Ok((recorded, (confirmed, unconfirmed))) => Ok(Inventory { confirmed, unconfirmed, ..compare(&listed, &recorded, took) }),
         Err(e) => Err(e.to_string()),
     })
+}
+
+/// Once a sync, for every place: asks a synced folder's cloud app about the
+/// book files still waiting (only those), confirms the ones it has, and
+/// counts what's left for Sync to show. A line for the log when something's
+/// waiting or was just confirmed.
+pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<String>> {
+    let (place, waiting) = {
+        let l = lock()?;
+        let Some(place) = l.lane_place(lane)? else { return Ok(None) };
+        (place, l.waiting_files(lane)?)
+    };
+    let name = super::holdings::place_name_of(&place).unwrap_or_else(|| "The sync place".into());
+    let synced_folder = matches!(place, Provider::Folder { .. });
+    // Only a folder the person chose as their own can be a plain folder. One
+    // chosen as iCloud, Dropbox, Google Drive, OneDrive or MEGA that its app
+    // doesn't answer for (Google Drive's and MEGA's apps on Windows don't)
+    // can't be told apart from one still uploading, so its copies are kept.
+    let own_folder = matches!(&place, Provider::Folder { service, .. } if service == "custom");
+    let mut can_check = true;
+    let mut still: Vec<&(String, String, bool)> = waiting.iter().collect();
+    let mut newly = 0;
+    let started = Instant::now();
+    if synced_folder && !waiting.is_empty() {
+        // Asked with the library unlocked: thousands of files can take a while.
+        let answers = folder_root(&place).and_then(|root| {
+            let paths: Vec<std::path::PathBuf> =
+                waiting.iter().map(|(path, _, _)| path.split('/').filter(|p| !p.is_empty() && *p != "..").fold(root.clone(), |acc, p| acc.join(p))).collect();
+            super::files::upload_states(&paths)
+        });
+        match answers {
+            None => can_check = false,
+            Some(answers) => {
+                let mut confirmed: Vec<(&str, &str)> = Vec::new();
+                still.clear();
+                for (file, answer) in waiting.iter().zip(answers) {
+                    let answer = match answer {
+                        UploadState::NotCloud if !own_folder => {
+                            can_check = false;
+                            UploadState::Unknown
+                        }
+                        other => other,
+                    };
+                    match answer {
+                        // The listing found this one missing or at another size.
+                        _ if file.2 => still.push(file),
+                        UploadState::Uploaded => confirmed.push((file.0.as_str(), "uploaded")),
+                        UploadState::NotCloud => confirmed.push((file.0.as_str(), "folder")),
+                        UploadState::Waiting | UploadState::Unknown => still.push(file),
+                    }
+                }
+                newly = confirmed.len();
+                if newly > 0 {
+                    lock()?.confirm_files(lane, &confirmed)?;
+                }
+            }
+        }
+    }
+    let took = started.elapsed();
+    let since = (chrono::Utc::now() - chrono::Duration::hours(STUCK_AFTER_HOURS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    let stuck = still.iter().filter(|(_, at, _)| *at < since).count();
+    let l = lock()?;
+    let status = UploadsWaiting {
+        place: name.clone(),
+        synced_folder,
+        plain_folder: synced_folder && l.plain_folder(lane)?,
+        waiting: still.len() as u32,
+        stuck: stuck as u32,
+        can_check: !synced_folder || can_check,
+    };
+    l.set_setting(uploads_key(lane), &serde_json::to_string(&status)?)?;
+    if newly == 0 && still.is_empty() {
+        return Ok(None);
+    }
+    let mut line = format!("{name}: {} book files copied and not confirmed yet", still.len());
+    if stuck > 0 {
+        line.push_str(&format!(", {stuck} of them copied over a day ago"));
+    }
+    if synced_folder {
+        if can_check {
+            line.push_str(&format!("; asked its cloud app about {} in {:.1} s, {newly} confirmed", waiting.len(), took.as_secs_f64()));
+        } else {
+            line.push_str("; this device can't ask the folder's cloud app, so they stay waiting and the copies here are kept");
+        }
+    }
+    Ok(Some(line))
 }
 
 #[cfg(test)]

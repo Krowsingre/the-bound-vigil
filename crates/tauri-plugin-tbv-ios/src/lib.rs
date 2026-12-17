@@ -475,6 +475,31 @@ pub fn refresh(path: &Path) {
     let _ = path;
 }
 
+#[cfg(target_os = "ios")]
+#[derive(serde::Serialize)]
+struct PathsArgs<'a> {
+    paths: &'a [String],
+}
+
+/// Whether iCloud has uploaded each file, in order: "uploaded", "waiting",
+/// "notCloud" or "unknown" (see the Swift `uploadStates`). None off the
+/// iPhone, or when the phone wouldn't answer.
+pub fn upload_states(paths: &[std::path::PathBuf]) -> Option<Vec<String>> {
+    #[cfg(target_os = "ios")]
+    {
+        let swift = SWIFT.get()?;
+        let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let answer: serde_json::Value = swift.run_mobile_plugin("uploadStates", PathsArgs { paths: &paths }).ok()?;
+        let states: Vec<String> = answer.get("states")?.as_array()?.iter().map(|s| s.as_str().unwrap_or("unknown").to_string()).collect();
+        (states.len() == paths.len()).then_some(states)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = paths;
+        None
+    }
+}
+
 /// What the phone can see of one file in iCloud (see the Swift
 /// `inspectItem`). None off the iPhone.
 pub fn inspect(path: &Path) -> Option<serde_json::Value> {

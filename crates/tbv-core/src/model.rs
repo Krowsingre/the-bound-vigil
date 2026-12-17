@@ -239,6 +239,9 @@ pub struct SyncStatus {
     /// Other devices whose changes haven't all reached this one yet.
     #[serde(default)]
     pub behind: Vec<crate::sync::Behind>,
+    /// Book files copied to each place that it isn't confirmed to have yet.
+    #[serde(default)]
+    pub uploads: Vec<crate::sync::inventory::UploadsWaiting>,
 }
 
 /// Reading activity is only reported once reading sessions are recorded.

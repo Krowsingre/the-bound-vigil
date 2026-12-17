@@ -14,6 +14,10 @@ class PathArgs: Decodable {
   let path: String
 }
 
+class PathsArgs: Decodable {
+  let paths: [String]
+}
+
 class PickArgs: Decodable {
   /// Kept for good (a key file a saved server reads at every sign-in),
   /// rather than only until it's imported.
@@ -518,6 +522,24 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
   /// stand-in, what iCloud says about it, its folder's listing, and iCloud's
   /// own index. For "Check this book's file", so a missing file can be
   /// explained from evidence rather than guessed at.
+  /// Whether iCloud has uploaded each file (sync plan step 2): "uploaded",
+  /// "waiting", "notCloud" (not in iCloud at all) or "unknown", in order.
+  /// Only looks at what iCloud already knows; nothing is brought down.
+  @objc public func uploadStates(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PathsArgs.self)
+    DispatchQueue.global(qos: .utility).async {
+      let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey]
+      let states: [String] = args.paths.map { path in
+        guard let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: keys) else { return "unknown" }
+        guard let ubiquitous = values.isUbiquitousItem else { return "unknown" }
+        if !ubiquitous { return "notCloud" }
+        guard let uploaded = values.ubiquitousItemIsUploaded else { return "unknown" }
+        return uploaded ? "uploaded" : "waiting"
+      }
+      invoke.resolve(["states": states])
+    }
+  }
+
   @objc public func inspectItem(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PathArgs.self)
     let url = URL(fileURLWithPath: args.path)

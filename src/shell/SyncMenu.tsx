@@ -1,6 +1,6 @@
 import { api } from "../api";
 import { useEffect, useState } from "react";
-import type { Profile, SyncActivity, SyncBehind, SyncStatus } from "../api/types";
+import type { Profile, SyncActivity, SyncBehind, SyncStatus, SyncUploads } from "../api/types";
 import { ProgressBar } from "../components/ProgressBar";
 import { percentOf, runProgress } from "../sync/progress";
 import { Icon } from "../components/Icon";
@@ -31,6 +31,34 @@ export function behindText(behind: SyncBehind[]): string {
         `${b.label} (${b.books.toLocaleString()} books) has ${(b.written - b.read).toLocaleString()} ${b.written - b.read === 1 ? "batch" : "batches"} of changes this device hasn't received yet. Its cloud app is still bringing them over.`,
     )
     .join(" ");
+}
+
+const books = (n: number) => `${n.toLocaleString()} ${n === 1 ? "book" : "books"}`;
+
+/**
+ * What's still to be confirmed at each place (sync plan step 2). `short`:
+ * only books waiting over a day, for the sync menu.
+ */
+export function uploadsText(uploads: SyncUploads[] | undefined, short = false): string {
+  const lines: string[] = [];
+  for (const u of uploads ?? []) {
+    const place = u.place.startsWith("Your ") ? u.place.replace("Your ", "your ") : u.place;
+    if (u.stuck > 0) {
+      lines.push(
+        u.syncedFolder
+          ? `${u.place} hasn't uploaded ${books(u.stuck)} TBV copied to it over a day ago. Their copies on this device are kept until it does.`
+          : `${u.place} doesn't have ${books(u.stuck)} TBV sent over a day ago. Their copies on this device are kept.`,
+      );
+    }
+    if (short) continue;
+    if (u.syncedFolder && !u.canCheck && u.waiting > 0) {
+      lines.push(`TBV can't ask ${place}'s app whether books are uploaded, so the ${books(u.waiting)} copied there are kept on this device too.`);
+    } else if (u.waiting > u.stuck) {
+      lines.push(`${books(u.waiting - u.stuck)} copied to ${place} lately ${u.waiting - u.stuck === 1 ? "is" : "are"} waiting to be confirmed.`);
+    }
+    if (u.plainFolder) lines.push("No cloud app keeps this folder, so books are copied to the folder, not to a cloud.");
+  }
+  return lines.join(" ");
 }
 
 /**
@@ -87,6 +115,8 @@ export function SyncMenu({
       ? "Some changes need you to choose. See Sync & Accounts."
       : behind
       ? behindText(behind)
+      : uploadsText(sync?.uploads, true)
+      ? uploadsText(sync?.uploads, true)
       : sync?.lastSuccessAt
       ? `Last synced ${relativeTime(sync.lastSuccessAt)}`
       : "Not synced yet";

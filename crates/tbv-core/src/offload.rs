@@ -139,7 +139,10 @@ mod tests {
         let hex = crate::ids::cloud_name(id).to_string();
         library
             .conn
-            .execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-10-17T00:00:00.000Z')", params![format!("books/{hex}.epub")])
+            .execute(
+                "INSERT INTO sync_files (path, uploaded_at, confirmed_at, confirmed_how) VALUES (?1, '2026-10-17T00:00:00.000Z', '2026-10-17T00:00:00.000Z', 'listed')",
+                params![format!("books/{hex}.epub")],
+            )
             .unwrap();
     }
 
