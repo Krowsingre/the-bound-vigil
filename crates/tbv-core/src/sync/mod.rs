@@ -3789,6 +3789,12 @@ fn files(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions,
         if winding_down() {
             break;
         }
+        // A missing cover may have come down meanwhile because it was shown.
+        if let Some(book_id) = &cover_of {
+            if !replacing.contains_key(book_id) && lock()?.cover_of(book_id)?.is_some() {
+                continue;
+            }
+        }
         file(Direction::Down, &path, &what, 0, false, None);
         let got = fetch(remote, &path, &local);
         let problem = match &got {
@@ -4072,7 +4078,9 @@ fn fetch(remote: &mut dyn Remote, path: &str, to: &Path) -> Result<bool> {
     if let Some(parent) = to.parent() {
         fs::create_dir_all(parent)?;
     }
-    let partial = to.with_extension("partial");
+    // A name of its own, so two fetches of one file (a cover being shown
+    // while sync brings the same one) never write into each other.
+    let partial = to.with_extension(format!("{}.partial", crate::ids::new_record_id()));
     let got = remote.download(path, &partial);
     match got {
         Ok(true) => {
