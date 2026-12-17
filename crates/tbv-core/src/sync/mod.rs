@@ -2603,12 +2603,12 @@ impl Library {
         Ok(())
     }
 
-    /// The place's copy turned out not to be the book: it stops counting as
-    /// confirmed, and no cloud app's word can confirm it again until a
-    /// listing finds it at the right size or it's sent again.
+    /// The place's copy turned out not to be the book (its fingerprint): it
+    /// stops counting as confirmed, and neither a listing nor a cloud app's
+    /// word confirms it again until it's sent again or a good copy is fetched.
     pub(crate) fn lane_file_differs(&self, remote: &str, lane: Lane) -> Result<()> {
         self.conn.execute(
-            &format!("UPDATE {} SET confirmed_at = NULL, confirmed_how = 'differs' WHERE path = ?1", lane.files_table()),
+            &format!("UPDATE {} SET confirmed_at = NULL, confirmed_how = 'wrong' WHERE path = ?1", lane.files_table()),
             params![remote],
         )?;
         Ok(())

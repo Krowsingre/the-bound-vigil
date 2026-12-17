@@ -227,12 +227,14 @@ impl Library {
         {
             let mut confirm = tx.prepare(&format!(
                 "UPDATE {table} SET confirmed_at = ?2, confirmed_how = 'listed'
-                 WHERE path = ?1 AND uploaded_at IS NOT NULL AND confirmed_at IS NULL"
+                 WHERE path = ?1 AND uploaded_at IS NOT NULL AND confirmed_at IS NULL AND confirmed_how IS NOT 'wrong'"
             ))?;
             let mut unconfirm = tx.prepare(&format!("UPDATE {table} SET confirmed_at = NULL WHERE path = ?1 AND confirmed_at IS NOT NULL"))?;
             // Marked, so a synced folder's cloud app saying "uploaded" can't
-            // confirm a file the listing found missing or at another size.
-            let mut mark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = 'differs' WHERE path = ?1 AND confirmed_at IS NULL"))?;
+            // confirm a file the listing found missing or at another size. A
+            // file whose fingerprint was wrong ('wrong') stays so whatever a
+            // listing says, until it's sent again or a good copy is fetched.
+            let mut mark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = 'differs' WHERE path = ?1 AND confirmed_at IS NULL AND confirmed_how IS NOT 'wrong'"))?;
             let mut unmark = tx.prepare(&format!("UPDATE {table} SET confirmed_how = NULL WHERE path = ?1 AND confirmed_how = 'differs'"))?;
             for (path, here) in recorded {
                 let good = match (there.get(path), here) {
@@ -261,7 +263,7 @@ impl Library {
     /// at another size (never confirmed by a cloud app's word alone).
     fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String, bool)>> {
         let sql = format!(
-            "SELECT path, uploaded_at, confirmed_how IS 'differs' FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
+            "SELECT path, uploaded_at, COALESCE(confirmed_how IN ('differs', 'wrong'), 0) FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
             lane.files_table()
         );
         Ok(self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)

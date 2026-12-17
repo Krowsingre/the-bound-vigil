@@ -2647,5 +2647,11 @@ fn a_downloaded_file_that_isnt_the_book_is_never_added() {
     assert!(err.contains("fingerprint"), "{err}");
     assert_eq!(b.lib().library_page(&crate::model::LibraryQuery::default()).unwrap().books.len(), books_before, "Carmilla wasn't added");
     assert_eq!(b.lib().book(&id).unwrap().unwrap().availability, Availability::Cloud);
-    assert_eq!(confirmed_how(&b, &path).as_deref(), Some("differs"));
+    assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
+    // A listing of the place, which has no copy here to compare sizes with,
+    // doesn't take it back.
+    b.lib().conn.execute("DELETE FROM sync_inventory_runs", []).unwrap();
+    super::inventory::take(&|| Ok(b.lib()), &mut cloud.clone(), Lane::Main, &SyncReport::default()).unwrap().unwrap();
+    assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
+    assert!(!b.lib().file_in_cloud(&id).unwrap());
 }
