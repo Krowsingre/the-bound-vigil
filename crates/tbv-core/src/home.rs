@@ -48,7 +48,7 @@ const SUGGESTED_LIMIT: usize = 6;
 
 /// Effective metadata: your edit if there is one, else details fetched online
 /// (or read from the file beyond the basics), else the book's own.
-pub(crate) const BOOK_COLUMNS: &str = r#"
+pub(crate) const BOOK_COLUMNS: &str = concat!(r#"
     SELECT b.id,
            COALESCE(o_title.value, f_title.value, b.title),
            COALESCE(o_authors.value, f_authors.value, b.authors),
@@ -62,10 +62,7 @@ pub(crate) const BOOK_COLUMNS: &str = r#"
            COALESCE(b.stars, b.rating), b.finished_at,
            (SELECT json_group_array(tag) FROM (SELECT t.tag FROM book_tags t
              WHERE t.book_id = b.id AND t.removed_at IS NULL ORDER BY t.tag COLLATE NOCASE)),
-           (EXISTS (SELECT 1 FROM sync_files sf WHERE sf.confirmed_at IS NOT NULL
-             AND sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format)
-            OR EXISTS (SELECT 1 FROM sync_files_also sf WHERE sf.confirmed_at IS NOT NULL
-             AND sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format)),
+           "#, crate::in_cloud_sql!(), r#",
            COALESCE(o_genres.value, f_genres.value),
            (SELECT ab.duration_ms FROM audiobooks ab WHERE ab.book_id = b.id),
            COALESCE((SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'narrators'),
@@ -82,7 +79,7 @@ pub(crate) const BOOK_COLUMNS: &str = r#"
                     (SELECT a.total_progression FROM audiobooks ab JOIN books a ON a.id = ab.book_id
                       WHERE ab.ebook_id = b.id AND a.deleted_at IS NULL LIMIT 1)),
            o_series_list.value
-"#;
+"#);
 
 /// Whether an audiobook has its ebook, or an ebook its audiobook: the same
 /// test as the paired column above, for Resonance's switch.

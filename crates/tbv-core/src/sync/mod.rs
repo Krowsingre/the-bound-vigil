@@ -1464,7 +1464,8 @@ impl Library {
             self.reset_sync(&reason)?;
         }
         self.put_setting(PROVIDER, Some(&serde_json::to_string(provider)?))?;
-        self.drop_also_if_same(provider)
+        self.drop_also_if_same(provider)?;
+        self.note_places()
     }
 
     /// Saves any newer sign-in a cloud service handed back while syncing,
@@ -1533,7 +1534,8 @@ impl Library {
             self.reset_also_sync(&reason)?;
         }
         let json = provider.map(serde_json::to_string).transpose()?;
-        self.put_setting(ALSO, json.as_deref())
+        self.put_setting(ALSO, json.as_deref())?;
+        self.note_places()
     }
 
     /// A connection to the chosen service, if it's ready to use.

@@ -617,14 +617,8 @@ impl Library {
     /// the service, or uploaded by a synced folder's cloud app (or copied to
     /// a folder no cloud app keeps). Only copied there isn't enough.
     pub(crate) fn file_in_cloud(&self, book_id: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM books b JOIN (SELECT path, confirmed_at FROM sync_files
-                  UNION ALL SELECT path, confirmed_at FROM sync_files_also) sf
-                ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format AND sf.confirmed_at IS NOT NULL
-              WHERE b.id = ?1)",
-            params![book_id],
-            |r| r.get(0),
-        )?)
+        let sql = format!("SELECT COALESCE((SELECT {} FROM books b WHERE b.id = ?1), 0)", crate::sync::holdings::IN_CLOUD);
+        Ok(self.conn.query_row(&sql, params![book_id], |r| r.get(0))?)
     }
 
     /// Whether TBV has copied the book's file to a sync place, confirmed or not.

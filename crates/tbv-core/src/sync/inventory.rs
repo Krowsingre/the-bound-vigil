@@ -380,6 +380,11 @@ pub(crate) fn take(
         // A synced folder's listing is only the copy on this computer.
         let by_listing = !matches!(l.lane_place(lane)?, Some(Provider::Folder { .. }));
         let counts = l.confirm_from_listing(lane, &listed, &recorded, by_listing)?;
+        if by_listing {
+            // Every book the service lists, whichever device sent it, goes on
+            // the Location list, so a new device knows what's there (audit, 17 December).
+            l.place_holds_listed(lane, &listed)?;
+        }
         Ok((recorded, counts))
     });
     Some(match outcome {

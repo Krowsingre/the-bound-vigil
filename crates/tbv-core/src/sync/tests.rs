@@ -2693,3 +2693,42 @@ fn a_downloaded_file_that_isnt_the_book_is_never_added() {
     assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
     assert!(!b.lib().file_in_cloud(&id).unwrap());
 }
+
+#[test]
+fn a_new_device_knows_what_a_service_holds_from_the_location_list() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    for d in [&a, &b] {
+        d.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    }
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    // b sent and fetched nothing, yet its own listing puts the book on the
+    // Location list, so b knows the place has it.
+    b.sync(&cloud);
+    assert!(b.lib().file_in_cloud(&id).unwrap());
+    let held: i64 = b.lib().conn.query_row("SELECT held FROM book_holders WHERE device_id = 'place:supabase' AND book_id = ?1", [&id], |r| r.get(0)).unwrap();
+    assert_eq!(held, 1);
+
+    // Gone from the place: b's next whole listing takes it off the list.
+    let path = cloud.0.lock().unwrap().files.keys().find(|p| p.starts_with("books/")).cloned().unwrap();
+    cloud.0.lock().unwrap().files.remove(&path);
+    b.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    b.sync(&cloud);
+    assert!(!b.lib().file_in_cloud(&id).unwrap());
+}
+
+#[test]
+fn a_synced_folder_listing_never_puts_a_book_on_the_location_list() {
+    let chosen = tempfile::tempdir().unwrap();
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "icloud".into(), path: chosen.path().display().to_string() }).unwrap();
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    // Copied, but iCloud hasn't said it's uploaded: not in the cloud.
+    assert!(!a.lib().file_in_cloud(&id).unwrap());
+}
