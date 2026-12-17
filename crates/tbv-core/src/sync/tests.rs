@@ -1537,7 +1537,7 @@ mod tidying {
         let covers = supabase.clone().list("covers/").unwrap();
         for id in [&first, &second] {
             phone.lib().conn.execute("UPDATE local_files SET cover_path = NULL WHERE book_id = ?1", params![id]).unwrap();
-            let got = crate::sync::holdings::cover_on_view(&phone.library, &mut supabase.clone(), Lane::Main, &covers, id).unwrap();
+            let got = crate::sync::holdings::cover_on_view_as(&phone.library, &mut supabase.clone(), Lane::Main, &covers, id, true).unwrap();
             assert!(got.is_some_and(|p| Path::new(&p).exists()));
             tick();
         }
@@ -1546,6 +1546,26 @@ mod tidying {
         assert_eq!(phone.lib().trim_cover_cache(one as u64).unwrap(), 1);
         assert!(phone.lib().cover_here(&first).unwrap().is_none());
         assert!(phone.lib().cover_here(&second).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_computer_keeps_covers_fetched_when_shown_for_good() {
+        let supabase = FakeRemote::default();
+        let pc = Device::new();
+        let book = pc.import("Dracula");
+        pc.sync(&supabase);
+        let new_pc = Device::new();
+        // The new computer has the book listed but no cover yet.
+        sync_once(&new_pc.library, &mut supabase.clone()).unwrap();
+        new_pc.lib().conn.execute("UPDATE local_files SET cover_path = NULL WHERE book_id = ?1", params![book]).unwrap();
+        let covers = supabase.clone().list("covers/").unwrap();
+        let got = crate::sync::holdings::cover_on_view_as(&new_pc.library, &mut supabase.clone(), Lane::Main, &covers, &book, false).unwrap();
+        assert!(got.is_some_and(|p| Path::new(&p).exists()));
+        let cached: i64 = new_pc.lib().conn.query_row("SELECT COUNT(*) FROM cover_cache", [], |r| r.get(0)).unwrap();
+        assert_eq!(cached, 0, "not counted in a phone's room, so never trimmed away");
+        assert!(new_pc.lib().cover_here(&book).unwrap().is_some());
+        // Its sync doesn't fetch it again.
+        assert_eq!(sync_once(&new_pc.library, &mut supabase.clone()).unwrap().files_received, 0);
     }
 
     #[test]

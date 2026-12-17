@@ -1,16 +1,15 @@
 // The iPhone app fetches a cover from the cloud only when it's shown, rather
-// than every cover at each sync. A few come down at a time, each book's is
-// asked for once while TBV is open, and one the cloud hasn't got isn't asked
-// for again for a couple of minutes.
+// than every cover at each sync. A computer does too for any cover it hasn't
+// got yet, so a new one shows what's on screen first while its sync brings
+// the rest (sync step 6, 17 December). A few come down at a time, each
+// book's is asked for once while TBV is open, and one the cloud hasn't got
+// isn't asked for again for a couple of minutes.
 
 import { useEffect, useState } from "react";
 import { api } from "../api";
 
-/** The iPhone app, as `isIOS` in the api says, worked out here so pages tested with a stand-in api are left alone. */
-const onIPhone =
-  typeof window !== "undefined" &&
-  "__TAURI_INTERNALS__" in window &&
-  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+/** The app itself (iPhone or computer), worked out here so pages tested with a stand-in api are left alone. */
+const inApp = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 /** Audiobookshelf books ("abs~…") have their own covers. */
 const fromServer = (bookId: string) => bookId.startsWith("abs~");
 
@@ -54,14 +53,14 @@ export function coverOnView(bookId: string): Promise<string | null> {
 }
 
 /**
- * A cover to show for a book that has none on this device: on iPhone, fetched
- * once `element` comes into view. Null until then, or if there's none.
+ * A cover to show for a book that has none on this device: fetched once
+ * `element` comes into view. Null until then, or if there's none.
  */
 export function useCoverOnView(bookId: string, has: boolean, element: Element | null): string | null {
   const [path, setPath] = useState<string | null>(null);
   useEffect(() => {
     setPath(null);
-    if (!onIPhone || has || !element || fromServer(bookId)) return;
+    if (!inApp || has || !element || fromServer(bookId)) return;
     let current = true;
     const seen = new IntersectionObserver(
       (entries) => {
