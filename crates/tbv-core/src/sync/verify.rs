@@ -24,7 +24,7 @@ use std::sync::Mutex;
 
 use base64::Engine;
 use md5::Md5;
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use sha2::{Digest, Sha256};
 
 use super::{Lane, Remote};
@@ -253,6 +253,27 @@ impl Library {
             }
         }
         Ok(out)
+    }
+
+    /// The book a file in a place's books folder is, with this device's own copy of it.
+    pub(crate) fn book_for_cloud_path(&self, path: &str) -> Result<Option<(String, Option<String>)>> {
+        let key = super::cloud_file_key(path);
+        let Some((hex, format)) = key.rsplit_once('.') else { return Ok(None) };
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM books WHERE substr(id, 8, 16) = ?1 AND lower(format) = ?2 ORDER BY deleted_at IS NOT NULL LIMIT 1",
+                params![hex, format],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => {
+                let local = self.own_copy(&id)?;
+                Ok(Some((id, local)))
+            }
+            None => Ok(None),
+        }
     }
 
     /// Whether `lane`'s place (named `place` on the Location list) holds the book.

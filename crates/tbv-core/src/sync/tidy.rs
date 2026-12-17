@@ -191,6 +191,28 @@ pub fn tidy(
         .map(|p| (p, false))
         .chain(plan.copy_first.iter().map(|p| (p, true)))
         .collect();
+    // A copy goes only once the other place is known to hold the very same
+    // bytes, never on its name or size alone (embre, 17 December; verify.rs).
+    let relied_on: HashSet<&String> = plan.remove.iter().collect();
+    let check = temp.join(".check.download");
+    let source = temp.join(".source.download");
+    let same_there = |from: &mut dyn Remote, to: &mut dyn Remote, path: &str| -> bool {
+        let known = lock(library).ok().and_then(|l| l.book_for_cloud_path(path).ok().flatten());
+        let verdict = match known {
+            Some((id, local)) => super::verify::check_copy(to, path, &id, local.as_deref().map(Path::new), &check),
+            // A book this library doesn't have: the place's own copy says what it is.
+            None => {
+                let _ = fs::remove_file(&source);
+                let verdict = match from.download(path, &source) {
+                    Ok(true) => crate::ids::book_id_for_file(&source).and_then(|id| super::verify::check_copy(to, path, &id, Some(&source), &check)),
+                    _ => Ok(super::verify::Verdict::Missing),
+                };
+                let _ = fs::remove_file(&source);
+                verdict
+            }
+        };
+        matches!(verdict, Ok(super::verify::Verdict::Same(_)))
+    };
     let total = jobs.len() as u32;
     let mut removed: Vec<String> = Vec::new();
     let mut sent: Vec<String> = Vec::new();
@@ -207,12 +229,21 @@ pub fn tidy(
                     report.failed += 1;
                     continue;
                 };
-                if carry(place, &mut **to, path, temp).is_err() {
+                if carry(place, &mut **to, path, temp).is_err() || !same_there(place, &mut **to, path) {
                     report.failed += 1;
                     continue;
                 }
                 sent.push(path.clone());
                 report.copied += 1;
+            } else if relied_on.contains(path) {
+                let Some((to, _)) = other.as_mut() else {
+                    report.failed += 1;
+                    continue;
+                };
+                if !same_there(place, &mut **to, path) {
+                    report.failed += 1;
+                    continue;
+                }
             }
             place.remove(path)?;
             removed.push(path.clone());
