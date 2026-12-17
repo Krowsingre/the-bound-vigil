@@ -13,6 +13,7 @@ pub mod contents;
 pub mod files;
 pub mod holdings;
 pub mod inventory;
+mod listed;
 pub mod moving;
 pub mod places;
 pub mod supabase;
@@ -3231,7 +3232,12 @@ fn step(outcome: &mut Result<SyncReport>, work: impl FnOnce(&mut SyncReport) -> 
 
 type Outcomes = (Option<Result<SyncReport>>, Option<Result<SyncReport>>);
 
-fn run_both(lock: Lock, mut main: Option<&mut dyn Remote>, mut also: Option<&mut dyn Remote>, tell: Tell) -> Outcomes {
+fn run_both(lock: Lock, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, tell: Tell) -> Outcomes {
+    // Each place's books folder is listed once this run, then kept up to date.
+    let mut main_listed = main.map(listed::Listed::new);
+    let mut also_listed = also.map(listed::Listed::new);
+    let mut main: Option<&mut dyn Remote> = main_listed.as_mut().map(|l| l as &mut dyn Remote);
+    let mut also: Option<&mut dyn Remote> = also_listed.as_mut().map(|l| l as &mut dyn Remote);
     let options = match lock().and_then(|l| l.sync_options()) {
         Ok(options) => options,
         Err(e) => return (Some(Err(e)), None),

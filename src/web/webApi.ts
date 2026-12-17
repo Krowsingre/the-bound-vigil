@@ -1407,12 +1407,6 @@ export async function webApi(): Promise<Api> {
       return { saved, folder: "your downloads" };
     },
     // Out of the library everywhere; notes, tags, collections and the cloud file wait for it to come back.
-    removeFromLibrary: async (bookId) => {
-      const b = find(bookId);
-      await library.writeAll([["book", { ...b, deleted_at: now(), forgotten_at: null }]]);
-      await db.deleteFile(`books/${bookId.replace(/^sha256:/, "")}.${b.format}`).catch(() => undefined);
-      await refreshDownloaded();
-    },
     deletedBooks: async () =>
       library
         .rows("books")

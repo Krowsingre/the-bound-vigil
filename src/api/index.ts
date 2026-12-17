@@ -588,7 +588,6 @@ export interface Api {
   /** A book's files: its own first, then copies kept with it. */
   bookFiles(bookId: string): Promise<BookFile[]>;
   /** Takes a book out of the library, keeping its notes and cloud file for when it's imported again. */
-  removeFromLibrary(bookId: string): Promise<void>;
   /** Books waiting in the bin, newest first (Attunement › Management › Deleted books). */
   deletedBooks(): Promise<DeletedBook[]>;
   /** Takes a book out of the bin, back into the library. */
@@ -1593,7 +1592,6 @@ function appApi(): Api {
     keepTogether: async (mainId, otherIds) => (await core).invoke("keep_together", { mainId, otherIds }),
     keepApart: async (bookId) => (await core).invoke("keep_apart", { bookId }),
     bookFiles: async (bookId) => (await core).invoke<BookFile[]>("book_files", { bookId }),
-    removeFromLibrary: async (bookId) => (await core).invoke("remove_from_library", { bookId }),
     deletedBooks: async () => (await core).invoke<DeletedBook[]>("deleted_books"),
     restoreDeleted: async (bookId) => (await core).invoke("restore_deleted", { bookId }),
     deleteNow: async (bookId) => (await core).invoke("delete_now", { bookId }),

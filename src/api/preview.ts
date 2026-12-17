@@ -1397,10 +1397,6 @@ export function previewApi(): Api {
       goneCopies.add(bookId);
     },
     saveCopies: async (bookIds) => ({ saved: bookIds.length, folder: "C:\\Users\\you\\Documents" }),
-    removeFromLibrary: async (bookId) => {
-      find(bookId);
-      books = books.filter((b) => b.id !== bookId);
-    },
     deletedBooks: async () => [...deletedSample],
     restoreDeleted: async (bookId) => {
       deletedSample = deletedSample.filter((b) => b.id !== bookId);

@@ -2003,11 +2003,6 @@ async fn forget_deleted_many(state: State<'_, AppLibrary>, book_ids: Vec<String>
     with_library(state, move |library| library.forget_deleted_many(&book_ids)).await
 }
 
-#[tauri::command]
-async fn remove_from_library(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
-    with_library(state, move |library| library.remove_from_library(&book_id)).await
-}
-
 /// Saves copies of books, named "Title - Author", into a folder. Cloud-only
 /// books are fetched first; the library's own copies are only read.
 #[tauri::command]
@@ -3201,7 +3196,6 @@ pub fn run() {
             remove_download,
             offload_inactive,
             download_sizes,
-            remove_from_library,
             deleted_books,
             restore_deleted,
             delete_now,

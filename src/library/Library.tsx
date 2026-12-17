@@ -24,7 +24,7 @@ import { makeBookActions, phoneChoiceShown, type BookActions } from "../home/boo
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
 import { pageScroller } from "../lib/pageScroller";
-import { TagsDialog, deleteWarning, removeWarning } from "./BookDialogs";
+import { TagsDialog, deleteWarning } from "./BookDialogs";
 import { BookGrid, BookList, BookTable, PhoneList, type LeadCard, type PinnedCard, type Selection } from "./BookViews";
 import { CollectionsTab } from "./CollectionsTab";
 import { LibraryToolbar } from "./LibraryToolbar";
@@ -175,7 +175,7 @@ export function Library({
   /** The books of each series chosen as a stack, by series name. */
   const [stackBooks, setStackBooks] = useState<Map<string, BookPreview[]>>(() => new Map());
   const [tagging, setTagging] = useState(false);
-  const [asking, setAsking] = useState<"remove" | "delete" | "download" | null>(null);
+  const [asking, setAsking] = useState<"delete" | "download" | null>(null);
   const [seriesRemoval, setSeriesRemoval] = useState<{ name: string; books: BookPreview[] } | null>(null);
   /** Remove download: only the books really downloaded here and in the cloud, and what each frees. */
   const [downloadPlan, setDownloadPlan] = useState<{ books: BookPreview[]; sizes: Record<string, number>; kept: number; backupKept?: boolean } | null>(null);
@@ -316,13 +316,13 @@ export function Library({
     // With a search or a filter on, a stack's menu acts on just its books that match, all
     // at once (embre, 5 December); otherwise on the whole series.
     const filteredStack = (searchOrFilterOn(query) || !!scope);
-    // A stack's menu (embre, 3 December): no Select, Tags or Remove from library, and plainer names.
+    // A stack's menu (embre, 3 December): no Select or Tags, and plainer names.
     const plainer: Record<string, string> = {
       "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
       "Mark as unread": "Unread", "Mark as unplayed": "Unplayed", "Mark as dropped": "Dropped",
     };
     const stackEntries = groupActions
-      .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags" && a.label !== "Remove from library"))
+      .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags"))
       .map((a) => (a === "divider" ? a : {
         ...a,
         label: plainer[a.label] ?? a.label,
@@ -1144,7 +1144,7 @@ export function Library({
     }
     return out;
   };
-  const ask = (what: "remove" | "delete" | "download") => (books: BookPreview[], stack?: string) => {
+  const ask = (what: "delete" | "download") => (books: BookPreview[], stack?: string) => {
     setSeriesRemoval(stack ? { name: stack, books } : null);
     if (what === "download") void planDownloads(books);
     else setAsking(what);
@@ -1207,15 +1207,15 @@ export function Library({
       : []),
   ];
 
-  /** Removes downloads, removes from the library, or deletes, one book at a time. */
-  const changeChosen = async (what: "remove" | "delete" | "download") => {
+  /** Removes downloads or deletes, one book at a time. */
+  const changeChosen = async (what: "delete" | "download") => {
     const plan = downloadPlan;
     const list = what === "download" ? plan?.books ?? [] : seriesRemoval?.books ?? chosen;
     setAsking(null);
     setSeriesRemoval(null);
     setDownloadPlan(null);
-    const verb = { remove: "Removing", delete: "Deleting", download: "Removing downloads" }[what];
-    const work = { remove: api.removeFromLibrary, delete: api.deleteBook, download: api.removeDownload }[what];
+    const verb = { delete: "Deleting", download: "Removing downloads" }[what];
+    const work = { delete: api.deleteBook, download: api.removeDownload }[what];
     const failed: BookPreview[] = [];
     let freed = 0;
     for (let i = 0; i < list.length; i++) {
@@ -1236,7 +1236,7 @@ export function Library({
     toast(
       what === "download"
         ? `Removed ${done === 1 ? "1 download" : `${done.toLocaleString()} downloads`}.${freed ? ` Freed ${formatBytes(freed)}.` : ""}${failedNote(failed.length)}`
-        : `${what === "remove" ? "Removed" : "Deleted"} ${n}.${failedNote(failed.length)}`,
+        : `Deleted ${n}.${failedNote(failed.length)}`,
     );
   };
 
@@ -1560,8 +1560,6 @@ export function Library({
               // Only the downloads really here are counted (embre, 1 December).
               download: !downloadPlan ? "" : downloadPlan.books.length === 1 ? `Remove the download of “${downloadPlan.books[0].title}”?`
                 : `Remove ${downloadPlan.books.length.toLocaleString()} downloads?`,
-              remove: seriesRemoval ? `Remove “${seriesRemoval.name}” (${counted(seriesRemoval.books)}) from your library?` :
-                `Remove ${chosen.length === 1 ? `“${chosen[0].title}”` : counted(chosen)} from your library?`,
               delete: seriesRemoval ? `Delete “${seriesRemoval.name}” (${counted(seriesRemoval.books)})?` :
                 `Delete ${chosen.length === 1 ? `“${chosen[0].title}”` : counted(chosen)}?`,
             }[asking]
@@ -1569,9 +1567,9 @@ export function Library({
           body={
             asking === "download"
               ? downloadBody(downloadPlan)
-              : (asking === "remove" ? removeWarning : deleteWarning)((seriesRemoval?.books ?? chosen).length > 1)
+              : deleteWarning((seriesRemoval?.books ?? chosen).length > 1)
           }
-          confirm={{ download: "Remove downloads", remove: "Remove from library", delete: "Delete" }[asking]}
+          confirm={{ download: "Remove downloads", delete: "Delete" }[asking]}
           danger={asking !== "download"}
           onCancel={() => { setAsking(null); setSeriesRemoval(null); setDownloadPlan(null); }}
           onConfirm={() => void changeChosen(asking)}

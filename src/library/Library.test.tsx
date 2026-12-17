@@ -585,7 +585,7 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
   // Not in an item's menu (embre, 3 December).
-  for (const name of ["Select", "Tags", "Remove from library", "Reading status"]) {
+  for (const name of ["Select", "Tags", "Reading status"]) {
     expect(screen.queryByRole("menuitem", { name })).toBeNull();
   }
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove download" }));

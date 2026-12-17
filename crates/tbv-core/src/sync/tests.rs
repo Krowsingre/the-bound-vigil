@@ -15,6 +15,8 @@ struct Cloud {
     seq: i64,
     files: HashMap<String, Vec<u8>>,
     pushes: u32,
+    /// How often the books folder was listed.
+    book_lists: u32,
 }
 
 #[derive(Clone, Default)]
@@ -58,12 +60,14 @@ impl Remote for FakeRemote {
     }
 
     fn list(&mut self, folder: &str) -> Result<Vec<String>> {
-        let cloud = self.0.lock().unwrap();
+        let mut cloud = self.0.lock().unwrap();
+        cloud.book_lists += u32::from(folder == "books/");
         Ok(cloud.files.keys().filter_map(|p| p.strip_prefix(folder)).map(str::to_string).collect())
     }
 
     fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
-        let cloud = self.0.lock().unwrap();
+        let mut cloud = self.0.lock().unwrap();
+        cloud.book_lists += u32::from(folder == "books/");
         Ok(cloud.files.iter().filter_map(|(p, bytes)| Some((p.strip_prefix(folder)?.to_string(), Some(bytes.len() as u64)))).collect())
     }
 
@@ -934,7 +938,22 @@ fn moves_to_supabase() {
 }
 
 #[test]
-fn removing_keeps_the_cloud_file_and_deleting_erases_it() {
+fn a_sync_lists_the_books_folder_once() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    a.import("Carmilla");
+    a.import("Dracula");
+    let report = a.sync(&cloud);
+    assert_eq!(report.files_sent, 4, "two books and their covers");
+    assert_eq!(cloud.0.lock().unwrap().book_lists, 1, "sending and the inventory share one listing");
+    // The listing kept up to date: the inventory saw both books just sent.
+    let listed: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_inventory WHERE path LIKE 'books/%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(listed, 2);
+}
+
+#[test]
+fn deleting_erases_the_cloud_file_and_nothing_else() {
     let cloud = FakeRemote::default();
     let a = Device::new();
     let b = Device::new();
@@ -946,15 +965,14 @@ fn removing_keeps_the_cloud_file_and_deleting_erases_it() {
     let has = |book: &str| cloud.0.lock().unwrap().files.keys().any(|p| p.contains(crate::ids::cloud_name(book)));
     assert!(has(&kept) && has(&gone));
 
-    a.lib().remove_from_library(&kept).unwrap();
     a.lib().delete_book(&gone).unwrap();
     a.sync(&cloud);
-    assert!(has(&kept), "a removed book's file stays in the cloud");
+    assert!(has(&kept), "another book's file stays in the cloud");
     assert!(!has(&gone), "a deleted book's file and cover are erased");
     assert!(a.lib().setting(super::ERASE).unwrap().is_none(), "nothing left to erase");
 
     b.sync(&cloud);
-    assert!(b.lib().book(&kept).unwrap().is_none() && b.lib().book(&gone).unwrap().is_none(), "both leave every device");
+    assert!(b.lib().book(&kept).unwrap().is_some() && b.lib().book(&gone).unwrap().is_none(), "a deleted book leaves every device");
 }
 
 /// A place that can't be reached.
