@@ -3,17 +3,19 @@ name: iPhone app
 on:
   push:
     branches: [main]
-  # GitHub has too few Macs (December 2026), so a pull request asks for one
-  # only when it changes what the iPhone build itself compiles. Screen-only
-  # changes are checked on Linux by CI and still reach TestFlight on main.
+  # A pull request asks for a Mac only when it changes the iPhone's own
+  # files (embre, 17 December: each update was built twice on a Mac). The
+  # library core is checked for the iPhone on Linux by CI, and every merge to
+  # main still builds for TestFlight.
   pull_request:
     paths:
-      - 'src-tauri/**'
-      - 'crates/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'package.json'
-      - 'package-lock.json'
+      # Not version numbers (Cargo.toml, Cargo.lock, tauri.conf.json), which
+      # every update changes.
+      - 'src-tauri/gen/apple/**'
+      - 'src-tauri/Info.ios.plist'
+      - 'crates/tauri-plugin-tbv-ios/ios/**'
+      - 'crates/tauri-plugin-tbv-ios/src/**'
+      - 'crates/tauri-plugin-tbv-ios/build.rs'
       - 'ios-share-extension/**'
       - 'ios-widgets/**'
       - 'scripts/integrate_ios_share_extension.py'

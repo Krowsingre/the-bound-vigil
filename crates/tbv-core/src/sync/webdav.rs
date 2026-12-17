@@ -197,6 +197,56 @@ pub(crate) fn listed_stamps(xml: &str, folder_path: &str) -> Vec<(String, String
     out
 }
 
+/// Each file a PROPFIND answer lists, with its size when the server gives
+/// one; folders are left out.
+pub(crate) fn listed_sizes(xml: &str, folder_path: &str) -> Vec<(String, Option<u64>)> {
+    let mut reader = Reader::from_str(xml);
+    let asked = decode(folder_path).trim_end_matches('/').to_string();
+    let mut inside: Option<Vec<u8>> = None;
+    let (mut href, mut size, mut folder) = (String::new(), String::new(), false);
+    let mut out = Vec::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let name = e.local_name().as_ref().to_ascii_lowercase();
+                if name == b"response" {
+                    href.clear();
+                    size.clear();
+                    folder = false;
+                }
+                if name == b"collection" {
+                    folder = true;
+                }
+                inside = Some(name);
+            }
+            Ok(Event::Empty(e)) => {
+                if e.local_name().as_ref().eq_ignore_ascii_case(b"collection") {
+                    folder = true;
+                }
+            }
+            Ok(Event::End(e)) => {
+                if e.local_name().as_ref().eq_ignore_ascii_case(b"response") && !folder && !href.ends_with('/') {
+                    if let Some(name) = href_name(&href, &asked) {
+                        out.push((name, size.trim().parse().ok()));
+                    }
+                }
+                inside = None;
+            }
+            Ok(Event::Text(t)) => {
+                let text = t.unescape().map(|s| s.into_owned()).unwrap_or_default();
+                match inside.as_deref() {
+                    Some(b"href") => href.push_str(text.trim()),
+                    Some(b"getcontentlength") => size.push_str(text.trim()),
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    out
+}
+
 impl WebDav {
     /// Connects, checks the sign-in, and makes the library folder if needed.
     pub fn open(account: &WebDavAccount) -> Result<Self> {
@@ -381,6 +431,23 @@ impl Store for WebDav {
         Ok(true)
     }
 
+    /// One PROPFIND with sizes, so a listing can confirm a book at the right
+    /// size rather than by its name alone (audit, 17 December).
+    fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
+        let url = self.url(folder);
+        let body = br#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"#;
+        let mut answer = self.send("PROPFIND", &url, Some("1"), body.to_vec())?;
+        match answer.status().as_u16() {
+            200..=299 => {
+                let xml = answer.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string().map_err(transport)?;
+                let asked = url.find("://").and_then(|at| url[at + 3..].find('/').map(|p| url[at + 3 + p..].to_string())).unwrap_or_default();
+                Ok(listed_sizes(&xml, &asked).into_iter().filter(|(n, _)| !n.starts_with('.')).collect())
+            }
+            404 => Ok(Vec::new()),
+            status => Err(Error::Cloud(format!("the server wouldn't list a folder (status {status})"))),
+        }
+    }
+
     fn list(&mut self, folder: &str) -> Result<Vec<String>> {
         let url = self.url(folder);
         let body = br#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>"#;
@@ -400,6 +467,20 @@ impl Store for WebDav {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_listing_gives_each_file_its_size_and_leaves_folders_out() {
+        let xml = r#"<d:multistatus xmlns:d="DAV:">
+          <d:response><d:href>/dav/The%20Bound%20Vigil/books/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+          <d:response><d:href>/dav/The%20Bound%20Vigil/books/aa.epub</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>1234</d:getcontentlength></d:prop></d:propstat></d:response>
+          <d:response><d:href>https://host/dav/The%20Bound%20Vigil/books/bb%20c.pdf</d:href><d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat></d:response>
+          <d:response><d:href>/dav/The%20Bound%20Vigil/books/old/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+        </d:multistatus>"#;
+        assert_eq!(
+            listed_sizes(xml, "/dav/The%20Bound%20Vigil/books/"),
+            vec![("aa.epub".to_string(), Some(1234)), ("bb c.pdf".to_string(), None)]
+        );
+    }
 
     #[test]
     fn sign_ins_and_names_are_written_the_way_servers_expect() {

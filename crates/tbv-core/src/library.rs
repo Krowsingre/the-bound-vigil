@@ -1063,6 +1063,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE sync_files_also ADD COLUMN confirmed_how TEXT;
     DELETE FROM sync_inventory_runs;
     "#,
+    // v67: book copies checked byte for byte in a sync place before this
+    // device's own copy may go (embre, 17 December: nothing is removed on a
+    // size match alone; sync/verify.rs). Kept on this device only.
+    r#"
+    CREATE TABLE verified_copies (
+        place TEXT NOT NULL,
+        book_id TEXT NOT NULL,
+        how TEXT NOT NULL,
+        verified_at TEXT NOT NULL,
+        PRIMARY KEY (place, book_id)
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

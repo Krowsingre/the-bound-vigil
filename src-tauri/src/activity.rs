@@ -186,6 +186,7 @@ pub fn begin(places: Vec<(Lane, ProviderView)>) {
 
 /// A place that couldn't be reached at all, so it never started.
 pub fn unreachable(lane: Lane, provider: ProviderView, problem: String) {
+    crate::errlog::write("sync", &format!("{}: couldn't be reached: {problem}", place_label(lane)));
     change(|a| {
         a.places.retain(|p| p.lane != lane);
         a.places.push(PlaceActivity {
@@ -216,6 +217,11 @@ pub fn end() {
             place.finished = true;
         }
     });
+}
+
+/// The place a sync line is about, for the Sync log.
+fn place_label(lane: Lane) -> &'static str {
+    if lane == Lane::Also { "second sync place" } else { "sync place" }
 }
 
 /// Hears one event from a sync run.
@@ -260,6 +266,14 @@ pub fn hear(event: SyncEvent) {
                     place.bytes_total += bytes;
                 }
                 SyncEvent::File { direction, path, what, bytes, done, problem, .. } => {
+                    if let (true, Some(problem)) = (done, &problem) {
+                        let doing = match direction {
+                            Direction::Up => "send",
+                            Direction::Down => "fetch",
+                            Direction::Erase => "erase",
+                        };
+                        crate::errlog::write("sync", &format!("{}: couldn't {doing} {what} ({path}): {problem}", place_label(lane)));
+                    }
                     let item = FileActivity { lane: Some(lane), direction, path: Some(path), what, bytes, at: now(), problem };
                     if done {
                         place.files_done += 1;
@@ -277,18 +291,24 @@ pub fn hear(event: SyncEvent) {
                     a.changes.truncate(KEEP);
                 }
                 SyncEvent::Finished { problem, .. } => {
+                    match &problem {
+                        Some(problem) => crate::errlog::write("sync", &format!("{}: sync stopped: {problem}", place_label(lane))),
+                        None if place.received + place.sent > 0 => crate::errlog::write(
+                            "sync",
+                            &format!("{}: finished, {} changes received, {} sent, {} files", place_label(lane), place.received, place.sent, place.files_done),
+                        ),
+                        None => {}
+                    }
                     place.finished = true;
                     place.current = None;
                     place.problem = problem;
                 }
                 // Only for the log, for now (sync plan step 1, 16 December).
                 SyncEvent::Inventory { note, problem, .. } => {
-                    let place_name = if lane == Lane::Also { "second place" } else { "sync place" };
-                    crate::errlog::write("sync", &format!("inventory of the {place_name}{}: {note}", if problem { " (not finished)" } else { "" }));
+                    crate::errlog::write("sync", &format!("{}: inventory{}: {note}", place_label(lane), if problem { " (not finished)" } else { "" }));
                 }
                 SyncEvent::Uploads { note, .. } => {
-                    let place_name = if lane == Lane::Also { "second place" } else { "sync place" };
-                    crate::errlog::write("sync", &format!("sending to the {place_name}: {note}"));
+                    crate::errlog::write("sync", &format!("{}: sending: {note}", place_label(lane)));
                 }
             }
         }

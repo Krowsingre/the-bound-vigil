@@ -2003,11 +2003,6 @@ async fn forget_deleted_many(state: State<'_, AppLibrary>, book_ids: Vec<String>
     with_library(state, move |library| library.forget_deleted_many(&book_ids)).await
 }
 
-#[tauri::command]
-async fn remove_from_library(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
-    with_library(state, move |library| library.remove_from_library(&book_id)).await
-}
-
 /// Saves copies of books, named "Title - Author", into a folder. Cloud-only
 /// books are fetched first; the library's own copies are only read.
 #[tauri::command]
@@ -2057,6 +2052,17 @@ async fn offload_inactive(
     kinds: Vec<tbv_core::model::ItemKind>,
     dry_run: bool,
 ) -> CommandResult<tbv_core::offload::OffloadReport> {
+    if !dry_run {
+        // Each one's cloud copy is checked byte for byte first; the rest stay.
+        let library = state.0.clone();
+        let picked = kinds.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let ids = library.lock().map_err(|_| "library is unavailable".to_string())?.offload_candidates(days, &picked).map_err(|e| e.to_string())?;
+            sync::check_before_removing(&library, &ids).map(|_| ()).map_err(|e| e.to_string())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    }
     let report = with_library(state, move |library| library.offload_inactive(days, &kinds, dry_run)).await?;
     if !dry_run && report.count > 0 {
         let _ = app.emit("library-changed", ());
@@ -2066,7 +2072,17 @@ async fn offload_inactive(
 
 #[tauri::command]
 async fn remove_download(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<()> {
-    with_library(state, move |library| library.remove_download(&book_id)).await
+    // Its cloud copy is checked byte for byte first (embre, 17 December).
+    let library = state.0.clone();
+    let id = book_id.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || sync::check_before_removing(&library, &[id]).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())??;
+    let result = with_library(state, move |library| library.remove_download(&book_id)).await;
+    match (result, report.problems.first()) {
+        (Err(e), Some(problem)) => Err(format!("{e} ({problem})")),
+        (result, _) => result,
+    }
 }
 
 /// What removing each book's download would free on this device, in bytes.
@@ -2938,10 +2954,14 @@ pub fn run() {
             {
                 let tidying = library.clone();
                 std::thread::spawn(move || {
-                    if let Ok(library) = tidying.lock() {
+                    let days = tidying.lock().ok().map(|library| {
                         let _ = library.adopt_cover_cache();
-                        let days = library.sync_options().map(|o| o.phone_keep_days).unwrap_or(0);
-                        if days > 0 {
+                        library.sync_options().map(|o| o.phone_keep_days).unwrap_or(0)
+                    });
+                    if let Some(days) = days.filter(|d| *d > 0) {
+                        let old = tidying.lock().ok().and_then(|library| library.old_visits(days).ok()).unwrap_or_default();
+                        let _ = sync::check_before_removing(&tidying, &old);
+                        if let Ok(library) = tidying.lock() {
                             let _ = library.drop_old_visits(days);
                         }
                     }
@@ -2955,6 +2975,8 @@ pub fn run() {
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_secs(120));
                     loop {
+                        let due = offloading.lock().ok().and_then(|library| library.offload_if_on_candidates().ok()).unwrap_or_default();
+                        let _ = sync::check_before_removing(&offloading, &due);
                         let done = offloading.lock().ok().and_then(|library| library.offload_if_on().ok());
                         if done.is_some_and(|d| d.count > 0) {
                             let _ = telling.emit("library-changed", ());
@@ -3201,7 +3223,6 @@ pub fn run() {
             remove_download,
             offload_inactive,
             download_sizes,
-            remove_from_library,
             deleted_books,
             restore_deleted,
             delete_now,

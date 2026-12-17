@@ -17,6 +17,7 @@
 //!   covers/<hash>.jpg         covers, and collection pictures under pictures/
 //! ```
 
+use super::verify::Fingerprint;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -133,6 +134,24 @@ fn kept_fresh(path: &str) -> bool {
 }
 
 /// iCloud's stand-in for a file it hasn't brought down.
+/// Whether Windows says the cloud app keeps this file online only (a
+/// placeholder whose bytes come down when it's read).
+fn online_only(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const OFFLINE: u32 = 0x1000;
+        const RECALL_ON_OPEN: u32 = 0x40000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+        fs::metadata(path).is_ok_and(|m| m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 fn stand_in(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_string_lossy();
     Some(path.with_file_name(format!(".{name}.icloud")))
@@ -242,6 +261,10 @@ pub trait Store {
     fn read_range(&mut self, _path: &str, _start: u64, _end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         Err(Error::Unsuitable("This place can't play a file without downloading it.".into()))
     }
+    /// The service's own fingerprint of a file (see `Remote::fingerprint`).
+    fn fingerprint(&mut self, _path: &str) -> Result<Option<Fingerprint>> {
+        Ok(None)
+    }
     /// Whether another device has written here since the last time this was
     /// asked, found out cheaply from the service. The first ask only notes
     /// how things stand. None when this place can't tell: a folder on this
@@ -299,6 +322,9 @@ impl<T: Store + ?Sized> Store for Box<T> {
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         (**self).read_range(path, start, end)
     }
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        (**self).fingerprint(path)
+    }
     fn news(&mut self, mine: &str) -> Result<Option<bool>> {
         (**self).news(mine)
     }
@@ -355,6 +381,12 @@ struct Snapshot {
 
 fn snapshot_path(device: &str, through: u64) -> String {
     format!("{SNAPSHOTS}{device}/{}", batch_name(through))
+}
+
+/// The cursor's note of how many records of a device's snapshot were taken
+/// so far, while it's read a page at a time.
+fn partial_key(device: &str, through: u64) -> String {
+    format!("{device}@{through}")
 }
 
 /// Whether TBV `version` reads snapshots (0.251.15 on).
@@ -432,11 +464,13 @@ pub struct FileRemote<S: Store> {
     read: Option<BTreeMap<String, u64>>,
     /// This device's checked snapshot and when it was checked, once known.
     packed: Option<(u64, String)>,
+    /// The snapshot being read page by page: device, through, its records.
+    reading: Option<(String, u64, Vec<Record>)>,
 }
 
 impl<S: Store> FileRemote<S> {
     pub fn new(store: S, device: String) -> Self {
-        Self { store, device, next: None, wake: None, read: None, packed: None }
+        Self { store, device, next: None, wake: None, read: None, packed: None, reading: None }
     }
 
     /// Makes sure the place is a TBV library, marking it as one if it's new.
@@ -626,10 +660,25 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 }
                 opened += 1;
                 reading(opened, total);
-                // One that can't be read yet leaves the batches to read, as before.
-                if let Some(packed) = self.snapshot(&device, through)? {
-                    records.extend(packed.records);
+                // Taken a page at a time, like change files, so the library
+                // isn't locked for one huge step, and an interrupted read
+                // starts again where it stopped (audit, 17 December).
+                let partial = partial_key(&device, through);
+                let from = read.get(&partial).copied().unwrap_or(0) as usize;
+                if !self.reading.as_ref().is_some_and(|(d, t, _)| *d == device && *t == through) {
+                    // One that can't be read yet leaves the batches to read, as before.
+                    self.reading = self.snapshot(&device, through)?.map(|packed| (device.clone(), through, packed.records));
+                }
+                if let Some((_, _, all)) = &self.reading {
+                    let to = all.len().min(from + (limit - records.len()));
+                    records.extend(all.get(from..to).unwrap_or_default().iter().cloned());
+                    if to < all.len() {
+                        read.insert(partial, to as u64);
+                        break 'devices;
+                    }
+                    read.remove(&partial);
                     read.insert(device.clone(), through);
+                    self.reading = None;
                 }
             }
             for n in numbers {
@@ -652,7 +701,8 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 read.insert(device.clone(), n);
             }
         }
-        self.read = Some(read.clone());
+        // Other devices see only how far whole files were read.
+        self.read = Some(read.iter().filter(|(k, _)| !k.contains('@')).map(|(k, v)| (k.clone(), *v)).collect());
         Ok(Page { records, cursor: serde_json::to_string(&read)? })
     }
 
@@ -678,6 +728,10 @@ impl<S: Store + Send> Remote for FileRemote<S> {
 
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         self.store.read_range(path, start, end)
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        self.store.fingerprint(path)
     }
 
     fn note_this_device(&mut self, books: u64, label: &str) -> Result<()> {
@@ -949,6 +1003,21 @@ impl Store for FolderStore {
         Ok(true)
     }
 
+    /// The folder copy's own SHA-256, read here, unless the cloud app keeps
+    /// it online only (reading it would bring it all down): then it's in the
+    /// cloud, and whether it's uploaded is the cloud app's word.
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        let at = self.at(path);
+        if stand_in(&at).is_some_and(|s| s.exists()) || online_only(&at) {
+            return Ok(Some(Fingerprint::CloudOnly));
+        }
+        if !at.is_file() {
+            return Ok(Some(Fingerprint::Missing));
+        }
+        let id = crate::ids::book_id_for_file(&at)?;
+        Ok(Some(Fingerprint::Sha256(crate::ids::book_id_hex(&id).to_string())))
+    }
+
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {
         let (from, to) = (self.at(from), self.at(to));
         if to.exists() {
@@ -1135,6 +1204,24 @@ pub(crate) mod tests {
         let mut files = 0;
         b.pull_reading(r#"{"device-a":990}"#, 100_000, &mut |_, of| files = of).unwrap();
         assert_eq!(files, 11);
+
+        // Read a page at a time: 20 records in pages of 8, and a fresh start
+        // part way (a sync that was stopped) carries on from the cursor.
+        let mut d = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-d".into());
+        let first = d.pull_reading("", 8, &mut |_, _| {}).unwrap();
+        assert_eq!(first.records.len(), 8);
+        assert_eq!(first.cursor, r#"{"device-a@1000":8}"#);
+        let mut again = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-d".into());
+        let second = again.pull_reading(&first.cursor, 8, &mut |_, _| {}).unwrap();
+        assert_eq!(second.cursor, r#"{"device-a@1000":16}"#);
+        let third = again.pull_reading(&second.cursor, 8, &mut |_, _| {}).unwrap();
+        assert_eq!(third.records.len(), 5, "the last 4 of the snapshot, then the newer batch");
+        assert_eq!(third.cursor, r#"{"device-a":1001}"#);
+        let mut paged = BTreeMap::new();
+        latest_of(&mut paged, first.records.into_iter().chain(second.records).chain(third.records.into_iter().take(4)).collect());
+        assert_eq!(serde_json::to_string(&paged.values().collect::<Vec<_>>()).unwrap(), serde_json::to_string(&got.values().collect::<Vec<_>>()).unwrap());
+        // Others see only whole files read.
+        assert_eq!(again.read.as_ref().unwrap().get("device-a"), Some(&1001));
     }
 
     #[test]

@@ -163,7 +163,7 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.251.15");
+  const [version, setVersion] = useState("0.251.16");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
@@ -203,9 +203,10 @@ export function DeskAbout({ onOpenPlan }: { onOpenPlan?: () => void } = {}) {
             Show…
           </button>
         </AtRow>
-        {/* What went wrong, and how TBV closed each time (embre, 2 December). */}
+        {/* What went wrong, and how TBV closed each time (embre, 2 December),
+            one file per function in the Logs folder (embre, 17 December). */}
         {logFile && !phone && (
-          <AtRow label="Error log">
+          <AtRow label="Logs">
             <ShowButton path={logFile} />
           </AtRow>
         )}

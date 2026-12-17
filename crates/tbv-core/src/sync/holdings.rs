@@ -22,6 +22,23 @@ use crate::ids::book_id_hex;
 use crate::library::Library;
 use crate::time::now_utc;
 
+/// SQL: whether book `b` is in the cloud, by the synced Location list: one of
+/// this device's sync places holds it (whichever device found that out), or
+/// this device sent or fetched it and the place confirmed it.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! in_cloud_sql {
+    () => {
+        "(EXISTS (SELECT 1 FROM book_holders h WHERE h.book_id = b.id AND h.held = 1
+      AND h.device_id IN (SELECT j.value FROM json_each(COALESCE((SELECT value FROM device_settings WHERE key = 'holdings.places'), '[]')) j))
+    OR EXISTS (SELECT 1 FROM sync_files sf WHERE sf.confirmed_at IS NOT NULL
+      AND sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format)
+    OR EXISTS (SELECT 1 FROM sync_files_also sf WHERE sf.confirmed_at IS NOT NULL
+      AND sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format))"
+    };
+}
+pub(crate) const IN_CLOUD: &str = crate::in_cloud_sql!();
+
 /// How much room covers fetched on a phone may take: about 200 MB.
 pub const COVER_CACHE_BYTES: u64 = 200 * 1024 * 1024;
 
@@ -92,7 +109,7 @@ fn place_of(provider: &Provider) -> Option<(String, String)> {
 
 impl Library {
     /// This device's sync places, with the place each one is.
-    fn places(&self) -> Result<Vec<(Lane, String, String)>> {
+    pub(crate) fn places(&self) -> Result<Vec<(Lane, String, String)>> {
         let mut out = Vec::new();
         for (lane, provider) in [(Lane::Main, Some(self.sync_provider()?)), (Lane::Also, self.sync_also()?)] {
             if let Some((id, name)) = provider.as_ref().and_then(place_of) {
@@ -181,6 +198,7 @@ impl Library {
             [],
         )?;
         tx.commit()?;
+        self.note_places()?;
         for (lane, id, name) in self.places()? {
             self.conn.execute(
                 &format!(
@@ -213,6 +231,72 @@ impl Library {
             }
         }
         Ok(changed)
+    }
+
+    /// Keeps this device's place ids where SQL can read them, so "in the
+    /// cloud" (home.rs, `file_in_cloud`) goes by the synced Location list.
+    pub(crate) fn note_places(&self) -> Result<()> {
+        let ids: Vec<String> = self.places()?.into_iter().map(|(_, id, _)| id).collect();
+        self.conn.execute(
+            "INSERT INTO device_settings (key, value) VALUES ('holdings.places', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+            params![serde_json::to_string(&ids)?],
+        )?;
+        Ok(())
+    }
+
+    /// After a whole listing of a service's books folder (never a synced
+    /// folder, whose listing is only this computer's copy): the place holds
+    /// the books listed at their size, and no others, whichever device sent
+    /// them. Only rows that change are written. Returns (held, not held).
+    pub(crate) fn place_holds_listed(&self, lane: Lane, listed: &[(String, Option<u64>)]) -> Result<(usize, usize)> {
+        let Some((_, place, name)) = self.places()?.into_iter().find(|(l, ..)| *l == lane) else { return Ok((0, 0)) };
+        let there: HashMap<String, Option<u64>> =
+            listed.iter().map(|(file, bytes)| (super::cloud_file_key(file), *bytes)).collect();
+        let books: Vec<(String, String, i64, Option<bool>)> = self
+            .conn
+            .prepare(
+                "SELECT b.id, b.format, b.file_size, h.held FROM books b
+                 LEFT JOIN book_holders h ON h.book_id = b.id AND h.device_id = ?1
+                 WHERE b.deleted_at IS NULL",
+            )?
+            .query_map(params![place], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // Copies found not to be the book stay off the list until replaced.
+        let wrong: HashSet<String> = self
+            .conn
+            .prepare(&format!("SELECT path FROM {} WHERE confirmed_how = 'wrong'", lane.files_table()))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .map(|p| p.map(|p| super::cloud_file_key(&p)))
+            .collect::<rusqlite::Result<_>>()?;
+        let now = now_utc();
+        let (mut held, mut gone) = (0, 0);
+        let tx = self.conn.unchecked_transaction()?;
+        for (id, format, size, was) in books {
+            let key = format!("{}.{}", crate::ids::cloud_name(&id), format.to_ascii_lowercase());
+            let has = match there.get(&key) {
+                _ if wrong.contains(&key) => false,
+                None => false,
+                Some(Some(bytes)) => *bytes == size as u64,
+                Some(None) => true,
+            };
+            if has && was != Some(true) {
+                held += 1;
+                tx.execute(
+                    "INSERT INTO book_holders (device_id, book_id, held, updated_at) VALUES (?1, ?2, 1, ?3)
+                     ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at",
+                    params![place, id, now],
+                )?;
+            } else if !has && was == Some(true) {
+                gone += 1;
+                tx.execute("UPDATE book_holders SET held = 0, updated_at = ?3 WHERE device_id = ?1 AND book_id = ?2", params![place, id, now])?;
+            }
+        }
+        tx.commit()?;
+        if held > 0 {
+            self.name_holder(&place, &name, "place")?;
+        }
+        Ok((held, gone))
     }
 
     /// Tidying took these copies out of the place synced as `lane`.
@@ -304,18 +388,23 @@ impl Library {
         }
     }
 
-    /// Removes the books this phone fetched just to open, once they've gone
-    /// unopened for `days`. Their files stay in the cloud. Returns how many.
-    pub fn drop_old_visits(&self, days: u32) -> Result<u32> {
+    /// The books this phone fetched just to open that have gone unopened for `days`.
+    pub fn old_visits(&self, days: u32) -> Result<Vec<String>> {
         let cutoff = (chrono::Utc::now() - chrono::Duration::days(days.into())).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        let old: Vec<String> = self
+        Ok(self
             .conn
             .prepare(
                 "SELECT v.book_id FROM phone_visits v LEFT JOIN books b ON b.id = v.book_id
                  WHERE MAX(v.fetched_at, COALESCE(b.last_opened_at, '')) < ?1",
             )?
             .query_map(params![cutoff], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Removes the books this phone fetched just to open, once they've gone
+    /// unopened for `days`. Their files stay in the cloud. Returns how many.
+    pub fn drop_old_visits(&self, days: u32) -> Result<u32> {
+        let old = self.old_visits(days)?;
         let mut dropped = 0;
         for book_id in old {
             // One whose cloud copy isn't known stays; the rest go.

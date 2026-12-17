@@ -13,6 +13,8 @@ pub mod contents;
 pub mod files;
 pub mod holdings;
 pub mod inventory;
+mod listed;
+pub mod verify;
 pub mod moving;
 pub mod places;
 pub mod supabase;
@@ -962,6 +964,9 @@ impl Remote for Cloud {
     fn push(&mut self, records: &[Record]) -> Result<()> {
         self.remote().push(records)
     }
+    fn fingerprint(&mut self, path: &str) -> Result<Option<verify::Fingerprint>> {
+        self.remote().fingerprint(path)
+    }
     fn pull(&mut self, after: &str, limit: usize) -> Result<Page> {
         self.remote().pull(after, limit)
     }
@@ -1164,6 +1169,12 @@ pub trait Remote: Send {
     /// the cloud doesn't have it.
     fn read_range(&mut self, _path: &str, _start: u64, _end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         Err(Error::Unsuitable("This place can't play a file without downloading it.".into()))
+    }
+    /// The place's own fingerprint of the file at `path`, without bringing
+    /// it down (verify.rs). None where the place keeps none: the file is then
+    /// fetched back and checked.
+    fn fingerprint(&mut self, _path: &str) -> Result<Option<verify::Fingerprint>> {
+        Ok(None)
     }
     /// True where room is short (Supabase's free plan): a book's cover is
     /// only sent along with its file, for a phone that can download it.
@@ -1398,6 +1409,9 @@ fn is_missing_parent(error: &rusqlite::Error) -> bool {
     matches!(error, rusqlite::Error::SqliteFailure(e, _) if e.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY)
 }
 
+/// A file's row in a lane's sent list: uploaded, failed, error, how it was confirmed.
+type SentRow = (Option<String>, Option<String>, Option<String>, Option<String>);
+
 impl Library {
     fn put_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
         match value {
@@ -1463,7 +1477,8 @@ impl Library {
             self.reset_sync(&reason)?;
         }
         self.put_setting(PROVIDER, Some(&serde_json::to_string(provider)?))?;
-        self.drop_also_if_same(provider)
+        self.drop_also_if_same(provider)?;
+        self.note_places()
     }
 
     /// Saves any newer sign-in a cloud service handed back while syncing,
@@ -1532,7 +1547,8 @@ impl Library {
             self.reset_also_sync(&reason)?;
         }
         let json = provider.map(serde_json::to_string).transpose()?;
-        self.put_setting(ALSO, json.as_deref())
+        self.put_setting(ALSO, json.as_deref())?;
+        self.note_places()
     }
 
     /// A connection to the chosen service, if it's ready to use.
@@ -2504,16 +2520,18 @@ impl Library {
         let retry_after = (Utc::now() - Duration::hours(RETRY_FILE_HOURS)).to_rfc3339_opts(SecondsFormat::Millis, true);
         let wanted = self.files_kept(options, covers_follow_files)?;
         let mut out = Vec::new();
-        let sql = format!("SELECT uploaded_at, failed_at, error FROM {} WHERE path = ?1", lane.files_table());
+        let sql = format!("SELECT uploaded_at, failed_at, error, confirmed_how FROM {} WHERE path = ?1", lane.files_table());
         for (remote, file) in wanted {
-            let done: Option<(Option<String>, Option<String>, Option<String>)> =
-                self.conn.query_row(&sql, params![remote], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+            let done: Option<SentRow> =
+                self.conn.query_row(&sql, params![remote], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
             let due = match done {
                 None => true,
+                // The place's copy was found not to be the book: sent again over it.
+                Some((.., Some(how))) if how == "wrong" => true,
                 Some((Some(_), ..)) => false,
                 // Turned away as too big before big files went to Supabase in pieces: try now.
-                Some((None, _, Some(error))) if error == "too big for this Supabase plan's file size limit" => true,
-                Some((None, failed, _)) => failed.is_none_or(|f| f < retry_after),
+                Some((None, _, Some(error), _)) if error == "too big for this Supabase plan's file size limit" => true,
+                Some((None, failed, ..)) => failed.is_none_or(|f| f < retry_after),
             };
             if due && file.exists() {
                 out.push((remote, file));
@@ -2612,6 +2630,12 @@ impl Library {
             params![remote, error.is_none().then(|| now.clone()), error.map(|_| now.clone()), error],
         )?;
         Ok(())
+    }
+
+    /// Whether the place's copy of `remote` is known not to be the book.
+    pub(crate) fn lane_file_wrong(&self, remote: &str, lane: Lane) -> Result<bool> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {} WHERE path = ?1 AND confirmed_how = 'wrong')", lane.files_table());
+        Ok(self.conn.query_row(&sql, params![remote], |r| r.get(0))?)
     }
 
     /// The place's copy turned out not to be the book (its fingerprint): it
@@ -3231,7 +3255,12 @@ fn step(outcome: &mut Result<SyncReport>, work: impl FnOnce(&mut SyncReport) -> 
 
 type Outcomes = (Option<Result<SyncReport>>, Option<Result<SyncReport>>);
 
-fn run_both(lock: Lock, mut main: Option<&mut dyn Remote>, mut also: Option<&mut dyn Remote>, tell: Tell) -> Outcomes {
+fn run_both(lock: Lock, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, tell: Tell) -> Outcomes {
+    // Each place's books folder is listed once this run, then kept up to date.
+    let mut main_listed = main.map(listed::Listed::new);
+    let mut also_listed = also.map(listed::Listed::new);
+    let mut main: Option<&mut dyn Remote> = main_listed.as_mut().map(|l| l as &mut dyn Remote);
+    let mut also: Option<&mut dyn Remote> = also_listed.as_mut().map(|l| l as &mut dyn Remote);
     let options = match lock().and_then(|l| l.sync_options()) {
         Ok(options) => options,
         Err(e) => return (Some(Err(e)), None),
@@ -3679,8 +3708,10 @@ fn already_there(lock: Lock, remote: &mut dyn Remote, lane: Lane, books: Vec<(St
     let mut left = Vec::new();
     for book in books {
         let name = book.0.trim_start_matches("books/");
+        // A copy known not to be the book is sent over, whatever its size.
+        let wrong = lock()?.lane_file_wrong(&book.0, lane)?;
         match there.get(name) {
-            Some(size) if size.is_none_or(|size| size == book.3) => lock()?.lane_file_sent(&book.0, None, lane)?,
+            Some(size) if !wrong && size.is_none_or(|size| size == book.3) => lock()?.lane_file_sent(&book.0, None, lane)?,
             _ => left.push(book),
         }
     }
@@ -4075,6 +4106,7 @@ fn send(
                 library.lane_file_sent(&path, None, lane)?;
                 library.end_upload_pause(lane)?;
                 drop(library);
+                verify::after_upload(lock, remote, lane, &path, &local);
                 failures.sent();
                 report.files_sent += 1;
                 file(Direction::Up, &path, &what, bytes, true, None);
@@ -4171,6 +4203,14 @@ pub fn download_book_from(library: &Mutex<Library>, remote: &mut dyn Remote, boo
     result?;
     // The cloud has it, so this copy can be removed again later, and it isn't sent back up.
     lock()?.lane_file_fetched(&found, lane)?;
+    // Its bytes were just checked against the book's id: the place holds
+    // the very same file (verify.rs).
+    {
+        let l = lock()?;
+        if let Some((_, place, _)) = l.check_places()?.into_iter().find(|(at, ..)| *at == lane) {
+            l.note_verified(&place, book_id, "fetched")?;
+        }
+    }
     if found != path && found.ends_with(&format!(".{format}")) && cloud_file_key(&found) == cloud_file_key(&path) {
         lock()?.lane_file_fetched(&path, lane)?;
     }

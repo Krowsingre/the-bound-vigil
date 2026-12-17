@@ -429,34 +429,6 @@ impl Library {
         Ok(path.filter(|p| Path::new(p).starts_with(&self.paths.books_dir)))
     }
 
-    /// Takes a book out of the library on every device, keeping everything
-    /// else: its highlights, notes, tags and collections wait, hidden, and its
-    /// file stays in the cloud, so importing the book again brings it all
-    /// back. TBV's own copy on this device is removed.
-    pub fn remove_from_library(&self, book_id: &str) -> Result<()> {
-        if !self.book_exists(book_id)? {
-            return Ok(());
-        }
-        // Copies kept with it are files of the same book, so they go too.
-        let kept: Vec<String> = {
-            let mut statement = self.conn.prepare("SELECT id FROM books WHERE same_as = ?1 AND deleted_at IS NULL")?;
-            let rows = statement.query_map(params![book_id], |r| r.get(0))?;
-            rows.collect::<std::result::Result<_, _>>()?
-        };
-        for id in kept {
-            self.remove_from_library(&id)?;
-        }
-        let copy = self.own_copy(book_id)?;
-        let tx = self.conn.unchecked_transaction()?;
-        tx.execute("UPDATE books SET deleted_at = ?2, forgotten_at = NULL WHERE id = ?1", params![book_id, now_utc()])?;
-        tx.execute("UPDATE local_files SET path = NULL WHERE book_id = ?1", params![book_id])?;
-        tx.commit()?;
-        if let Some(copy) = copy {
-            self.erase_copy(&copy)?;
-        }
-        Ok(())
-    }
-
     /// Deletes a book for good, on every device. Its highlights and notes go
     /// with it, and its file and cover are erased from the cloud at the next
     /// sync. TBV's own copy on this device is removed; the file you imported
@@ -645,14 +617,8 @@ impl Library {
     /// the service, or uploaded by a synced folder's cloud app (or copied to
     /// a folder no cloud app keeps). Only copied there isn't enough.
     pub(crate) fn file_in_cloud(&self, book_id: &str) -> Result<bool> {
-        Ok(self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM books b JOIN (SELECT path, confirmed_at FROM sync_files
-                  UNION ALL SELECT path, confirmed_at FROM sync_files_also) sf
-                ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format AND sf.confirmed_at IS NOT NULL
-              WHERE b.id = ?1)",
-            params![book_id],
-            |r| r.get(0),
-        )?)
+        let sql = format!("SELECT COALESCE((SELECT {} FROM books b WHERE b.id = ?1), 0)", crate::sync::holdings::IN_CLOUD);
+        Ok(self.conn.query_row(&sql, params![book_id], |r| r.get(0))?)
     }
 
     /// Whether TBV has copied the book's file to a sync place, confirmed or not.
@@ -672,6 +638,11 @@ impl Library {
     pub fn remove_download(&self, book_id: &str) -> Result<()> {
         if self.setting(crate::reader::BACKUP_BOOK)?.as_deref() == Some(book_id) {
             return Err(Error::Unsuitable("This download is protected on this device.".into()));
+        }
+        if self.file_in_cloud(book_id)? && !self.copy_verified(book_id)? {
+            return Err(Error::Unsuitable(
+                "TBV hasn't been able to check the cloud copy of this book byte for byte yet, so this device's copy is kept. Try again when your sync place can be reached.".into(),
+            ));
         }
         if !self.file_in_cloud(book_id)? {
             if self.file_copied(book_id)? {
@@ -1333,7 +1304,7 @@ mod tests {
 
         // Deleting the collection, then another book returning, starts it afresh.
         library.delete_collection(PREVIOUSLY_DELETED).unwrap();
-        library.remove_from_library(&b).unwrap();
+        library.delete_book(&b).unwrap();
         library.import_files(&[dir.path().join("b.epub")]);
         assert_eq!(members(&library), vec![b.clone()]);
 
@@ -1343,27 +1314,6 @@ mod tests {
         let skipped = library.import_files(&[dir.path().join("a.epub")]).remove(0);
         assert!(matches!(&skipped, ImportResult::SkippedDeleted { title, .. } if title == "Carmilla"), "{skipped:?}");
         assert_eq!(library.library_page(&LibraryQuery::default()).unwrap().total, 2);
-    }
-
-    #[test]
-    fn removing_a_book_keeps_its_notes_and_tags_for_when_it_comes_back() {
-        let (dir, mut library) = open_temp_library();
-        let a = add(&mut library, dir.path(), "a", "Carmilla", "Le Fanu", "");
-        library.add_tag(std::slice::from_ref(&a), "Gothic").unwrap();
-        library.save_book_note(&a, None, "Laura narrates.").unwrap();
-        let notes = |l: &Library| l.notes_page(&Default::default()).unwrap().notes.len();
-        assert_eq!(notes(&library), 1);
-        let copy = library.own_copy(&a).unwrap().unwrap();
-        library.remove_from_library(&a).unwrap();
-        assert!(!Path::new(&copy).exists());
-        assert!(dir.path().join("a.epub").exists(), "the original file is never touched");
-        assert_eq!(library.library_page(&LibraryQuery::default()).unwrap().total, 0);
-        assert!(library.all_tags().unwrap().is_empty(), "hidden while it's out");
-        assert_eq!(notes(&library), 0);
-        let again = library.import_files(&[dir.path().join("a.epub")]).remove(0);
-        assert!(matches!(again, ImportResult::Imported { .. }), "{again:?}");
-        assert_eq!(library.all_tags().unwrap().len(), 1, "its tag is back");
-        assert_eq!(notes(&library), 1, "and its note");
     }
 
     #[test]
@@ -1381,6 +1331,10 @@ mod tests {
         assert!(refused.contains("hasn't confirmed"), "{refused}");
         assert!(!library.library_page(&LibraryQuery::default()).unwrap().books[0].in_cloud);
         library.conn.execute("UPDATE sync_files SET confirmed_at = uploaded_at, confirmed_how = 'listed'", []).unwrap();
+        // Confirmed, but not checked byte for byte yet: still kept.
+        let refused = library.remove_download(&a).unwrap_err().to_string();
+        assert!(refused.contains("byte for byte"), "{refused}");
+        library.note_verified("lane:main", &a, "test").unwrap();
         let before = library
             .library_page(&LibraryQuery::default())
             .unwrap()

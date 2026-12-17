@@ -81,7 +81,7 @@ export function detailsLabel(book: BookPreview): string {
 /**
  * The "…" menu for a book, and its right-click menu, on every device (embre, 3 December):
  * open it, view or edit its info, rate it; organize it; look it up; then hide, ignore or
- * delete it. Select, Find alike, Tags and Remove from library aren't here.
+ * delete it. Select, Find alike and Tags aren't here.
  */
 export function bookMenuParts(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[])) {
   // Edit info and Find info online step with Previous and Next through the list the book

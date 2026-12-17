@@ -15,12 +15,29 @@ struct Cloud {
     seq: i64,
     files: HashMap<String, Vec<u8>>,
     pushes: u32,
+    /// How often the books folder was listed.
+    book_lists: u32,
+    /// Gives each file's SHA-256, as Google Drive and OneDrive can.
+    fingerprints: bool,
 }
 
 #[derive(Clone, Default)]
 struct FakeRemote(Arc<Mutex<Cloud>>);
 
 impl Remote for FakeRemote {
+    fn fingerprint(&mut self, path: &str) -> Result<Option<verify::Fingerprint>> {
+        let cloud = self.0.lock().unwrap();
+        if !cloud.fingerprints {
+            return Ok(None);
+        }
+        Ok(Some(match cloud.files.get(path) {
+            Some(bytes) => {
+                use sha2::Digest;
+                verify::Fingerprint::Sha256(hex::encode(sha2::Sha256::digest(bytes)))
+            }
+            None => verify::Fingerprint::Missing,
+        }))
+    }
     fn push(&mut self, records: &[Record]) -> Result<()> {
         let mut cloud = self.0.lock().unwrap();
         cloud.pushes += 1;
@@ -58,12 +75,14 @@ impl Remote for FakeRemote {
     }
 
     fn list(&mut self, folder: &str) -> Result<Vec<String>> {
-        let cloud = self.0.lock().unwrap();
+        let mut cloud = self.0.lock().unwrap();
+        cloud.book_lists += u32::from(folder == "books/");
         Ok(cloud.files.keys().filter_map(|p| p.strip_prefix(folder)).map(str::to_string).collect())
     }
 
     fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
-        let cloud = self.0.lock().unwrap();
+        let mut cloud = self.0.lock().unwrap();
+        cloud.book_lists += u32::from(folder == "books/");
         Ok(cloud.files.iter().filter_map(|(p, bytes)| Some((p.strip_prefix(folder)?.to_string(), Some(bytes.len() as u64)))).collect())
     }
 
@@ -934,7 +953,22 @@ fn moves_to_supabase() {
 }
 
 #[test]
-fn removing_keeps_the_cloud_file_and_deleting_erases_it() {
+fn a_sync_lists_the_books_folder_once() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    a.import("Carmilla");
+    a.import("Dracula");
+    let report = a.sync(&cloud);
+    assert_eq!(report.files_sent, 4, "two books and their covers");
+    assert_eq!(cloud.0.lock().unwrap().book_lists, 1, "sending and the inventory share one listing");
+    // The listing kept up to date: the inventory saw both books just sent.
+    let listed: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_inventory WHERE path LIKE 'books/%'", [], |r| r.get(0)).unwrap();
+    assert_eq!(listed, 2);
+}
+
+#[test]
+fn deleting_erases_the_cloud_file_and_nothing_else() {
     let cloud = FakeRemote::default();
     let a = Device::new();
     let b = Device::new();
@@ -946,15 +980,14 @@ fn removing_keeps_the_cloud_file_and_deleting_erases_it() {
     let has = |book: &str| cloud.0.lock().unwrap().files.keys().any(|p| p.contains(crate::ids::cloud_name(book)));
     assert!(has(&kept) && has(&gone));
 
-    a.lib().remove_from_library(&kept).unwrap();
     a.lib().delete_book(&gone).unwrap();
     a.sync(&cloud);
-    assert!(has(&kept), "a removed book's file stays in the cloud");
+    assert!(has(&kept), "another book's file stays in the cloud");
     assert!(!has(&gone), "a deleted book's file and cover are erased");
     assert!(a.lib().setting(super::ERASE).unwrap().is_none(), "nothing left to erase");
 
     b.sync(&cloud);
-    assert!(b.lib().book(&kept).unwrap().is_none() && b.lib().book(&gone).unwrap().is_none(), "both leave every device");
+    assert!(b.lib().book(&kept).unwrap().is_some() && b.lib().book(&gone).unwrap().is_none(), "a deleted book leaves every device");
 }
 
 /// A place that can't be reached.
@@ -1050,6 +1083,7 @@ fn each_place_has_its_own_file_switches() {
     assert_eq!(pc.sync_both(&icloud, &supabase).files_sent, 1, "only the second place needed it");
 
     // A file in either place is enough to remove this device's copy, and to get it back.
+    check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
     pc.lib().remove_download(&book).unwrap();
     icloud.0.lock().unwrap().files.clear();
     let mut first = icloud.clone();
@@ -1452,7 +1486,7 @@ mod tidying {
         out
     }
 
-    fn book_path(id: &str) -> String {
+    pub(super) fn book_path(id: &str) -> String {
         format!("books/{}.epub", crate::ids::cloud_name(id))
     }
 
@@ -1466,6 +1500,7 @@ mod tidying {
         let kept = pc.import("Dracula");
         let read = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&kept).unwrap();
         pc.lib().remove_download(&read).unwrap();
         let phone = Device::new();
@@ -1577,6 +1612,7 @@ mod tidying {
         let here = pc.import("Dracula");
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         // iCloud already has Carmilla; a book from another device is only in Supabase.
         let carmilla = supabase.0.lock().unwrap().files[&book_path(&gone)].clone();
@@ -1678,6 +1714,7 @@ mod tidying {
         assert_eq!(covers(&supabase.0), 2);
 
         // Carmilla's file leaves this computer: tidying removes its copy and its cover.
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&carmilla).unwrap();
         let icloud = FakeRemote::default();
         let plan = plan_tidy(&pc.library, &mut supabase.clone(), Some(&mut icloud.clone())).unwrap();
@@ -1775,6 +1812,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         assert!(files(&icloud).contains(&book_path(&dracula)));
         assert!(!files(&supabase.0).contains(&book_path(&dracula)));
@@ -1806,6 +1844,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         assert!(files(&supabase.0).contains(&book_path(&dracula)));
         assert!(!files(&icloud).contains(&book_path(&dracula)));
@@ -1830,6 +1869,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         // A cut-short file of the same name sits in the folder.
         icloud.0.lock().unwrap().files.insert(book_path(&dracula), b"half a book".to_vec());
@@ -1850,6 +1890,7 @@ mod tidying {
         let only_here = pc.import("Vampyre");
         pc.sync(&icloud);
         icloud.0.lock().unwrap().files.remove(&book_path(&only_here));
+        check_copies(&pc, icloud.clone(), None);
         pc.lib().remove_download(&only_cloud).unwrap();
         icloud.0.lock().unwrap().files.insert("books/abc/part1.mp3".into(), vec![1]);
 
@@ -1872,6 +1913,7 @@ mod tidying {
         let here = pc.import("Dracula");
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         supabase.0.lock().unwrap().files.insert("books/stranger.mp3".into(), vec![1, 2, 3]);
 
@@ -1900,6 +1942,7 @@ mod tidying {
         pc.set_options(json!({ "bookFiles": true }));
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         let plan = plan_tidy(&pc.library, &mut supabase.clone(), None).unwrap();
         assert_eq!(plan.lose, [book_path(&gone)]);
@@ -2674,4 +2717,112 @@ fn a_downloaded_file_that_isnt_the_book_is_never_added() {
     super::inventory::take(&|| Ok(b.lib()), &mut cloud.clone(), Lane::Main, &SyncReport::default()).unwrap().unwrap();
     assert_eq!(confirmed_how(&b, &path).as_deref(), Some("wrong"));
     assert!(!b.lib().file_in_cloud(&id).unwrap());
+}
+
+#[test]
+fn a_new_device_knows_what_a_service_holds_from_the_location_list() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    for d in [&a, &b] {
+        d.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    }
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    // b sent and fetched nothing, yet its own listing puts the book on the
+    // Location list, so b knows the place has it.
+    b.sync(&cloud);
+    assert!(b.lib().file_in_cloud(&id).unwrap());
+    let held: i64 = b.lib().conn.query_row("SELECT held FROM book_holders WHERE device_id = 'place:supabase' AND book_id = ?1", [&id], |r| r.get(0)).unwrap();
+    assert_eq!(held, 1);
+
+    // Gone from the place: b's next whole listing takes it off the list.
+    let path = cloud.0.lock().unwrap().files.keys().find(|p| p.starts_with("books/")).cloned().unwrap();
+    cloud.0.lock().unwrap().files.remove(&path);
+    b.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    b.sync(&cloud);
+    assert!(!b.lib().file_in_cloud(&id).unwrap());
+}
+
+#[test]
+fn a_synced_folder_listing_never_puts_a_book_on_the_location_list() {
+    let chosen = tempfile::tempdir().unwrap();
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "icloud".into(), path: chosen.path().display().to_string() }).unwrap();
+    a.set_options(json!({ "bookFiles": true }));
+    let id = a.import("Dracula");
+    a.sync(&cloud);
+    // Copied, but iCloud hasn't said it's uploaded: not in the cloud.
+    assert!(!a.lib().file_in_cloud(&id).unwrap());
+}
+
+
+/// Checks every book's cloud copy byte for byte, as TBV does before it
+/// removes a download (verify.rs).
+fn check_copies<R: Remote + 'static>(device: &Device, main: R, also: Option<Box<dyn Remote>>) -> verify::VerifyReport {
+    let ids: Vec<String> = device.lib().conn.prepare("SELECT id FROM books").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    let temp = tempfile::tempdir().unwrap();
+    let (mut main, mut also) = (Some(Box::new(main) as Box<dyn Remote>), also);
+    let mut open = |lane: Lane| -> Result<Option<Box<dyn Remote>>> {
+        Ok(match lane {
+            Lane::Main => main.take(),
+            Lane::Also => also.take(),
+        })
+    };
+    verify::verify_before_removing(&device.library, &ids, &mut open, &temp.path().join("check")).unwrap()
+}
+
+#[test]
+fn a_download_goes_only_once_the_cloud_copy_is_checked_byte_for_byte() {
+    let cloud = FakeRemote::default();
+    let pc = Device::new();
+    pc.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    pc.set_options(json!({ "bookFiles": true }));
+    let good = pc.import("Dracula");
+    let bad = pc.import("Carmilla");
+    pc.sync(&cloud);
+    // Listed at the right size: in the cloud, but not checked yet.
+    assert!(pc.lib().file_in_cloud(&good).unwrap());
+    assert!(pc.lib().remove_download(&good).unwrap_err().to_string().contains("byte for byte"));
+    // Carmilla's copy in the place gets spoiled, at the same size.
+    let path = tidying::book_path(&bad);
+    {
+        let mut c = cloud.0.lock().unwrap();
+        let bytes = c.files.get_mut(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+    }
+    let report = check_copies(&pc, cloud.clone(), None);
+    assert_eq!((report.checked, report.same, report.differs), (2, 1, 1), "{report:?}");
+    pc.lib().remove_download(&good).unwrap();
+    assert!(pc.lib().remove_download(&bad).is_err(), "the only good copy stays");
+    assert!(!pc.lib().file_in_cloud(&bad).unwrap());
+    // Checked once: not asked about again.
+    assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
+    // A listing at the right size doesn't put the spoiled copy back on the list…
+    pc.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    pc.sync(&cloud);
+    // …and that sync sent the good copy over it, which then checks out.
+    let here = fs::read(pc.lib().own_copy(&bad).unwrap().unwrap()).unwrap();
+    assert_eq!(cloud.0.lock().unwrap().files[&path], here, "the good copy was sent over the spoiled one");
+    let report = check_copies(&pc, cloud.clone(), None);
+    assert_eq!((report.checked, report.same), (1, 1), "{report:?}");
+    pc.lib().remove_download(&bad).unwrap();
+}
+
+
+#[test]
+fn a_book_sent_to_a_place_with_fingerprints_is_checked_as_it_goes() {
+    let cloud = FakeRemote::default();
+    cloud.0.lock().unwrap().fingerprints = true;
+    let pc = Device::new();
+    pc.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    pc.set_options(json!({ "bookFiles": true }));
+    let book = pc.import("Dracula");
+    pc.sync(&cloud);
+    // Checked when sent: nothing more to ask before its download goes.
+    assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
+    pc.lib().remove_download(&book).unwrap();
 }
