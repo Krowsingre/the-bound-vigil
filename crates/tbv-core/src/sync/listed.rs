@@ -84,6 +84,9 @@ impl Remote for Listed<'_> {
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         self.inner.read_range(path, start, end)
     }
+    fn fingerprint(&mut self, path: &str) -> Result<Option<super::verify::Fingerprint>> {
+        self.inner.fingerprint(path)
+    }
     fn covers_follow_files(&self) -> bool {
         self.inner.covers_follow_files()
     }

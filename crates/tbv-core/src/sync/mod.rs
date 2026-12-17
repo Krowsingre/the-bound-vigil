@@ -14,6 +14,7 @@ pub mod files;
 pub mod holdings;
 pub mod inventory;
 mod listed;
+pub mod verify;
 pub mod moving;
 pub mod places;
 pub mod supabase;
@@ -963,6 +964,9 @@ impl Remote for Cloud {
     fn push(&mut self, records: &[Record]) -> Result<()> {
         self.remote().push(records)
     }
+    fn fingerprint(&mut self, path: &str) -> Result<Option<verify::Fingerprint>> {
+        self.remote().fingerprint(path)
+    }
     fn pull(&mut self, after: &str, limit: usize) -> Result<Page> {
         self.remote().pull(after, limit)
     }
@@ -1165,6 +1169,12 @@ pub trait Remote: Send {
     /// the cloud doesn't have it.
     fn read_range(&mut self, _path: &str, _start: u64, _end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         Err(Error::Unsuitable("This place can't play a file without downloading it.".into()))
+    }
+    /// The place's own fingerprint of the file at `path`, without bringing
+    /// it down (verify.rs). None where the place keeps none: the file is then
+    /// fetched back and checked.
+    fn fingerprint(&mut self, _path: &str) -> Result<Option<verify::Fingerprint>> {
+        Ok(None)
     }
     /// True where room is short (Supabase's free plan): a book's cover is
     /// only sent along with its file, for a phone that can download it.
@@ -4179,6 +4189,14 @@ pub fn download_book_from(library: &Mutex<Library>, remote: &mut dyn Remote, boo
     result?;
     // The cloud has it, so this copy can be removed again later, and it isn't sent back up.
     lock()?.lane_file_fetched(&found, lane)?;
+    // Its bytes were just checked against the book's id: the place holds
+    // the very same file (verify.rs).
+    {
+        let l = lock()?;
+        if let Some((_, place, _)) = l.check_places()?.into_iter().find(|(at, ..)| *at == lane) {
+            l.note_verified(&place, book_id, "fetched")?;
+        }
+    }
     if found != path && found.ends_with(&format!(".{format}")) && cloud_file_key(&found) == cloud_file_key(&path) {
         lock()?.lane_file_fetched(&path, lane)?;
     }

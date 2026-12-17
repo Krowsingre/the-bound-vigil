@@ -11,6 +11,7 @@ use ureq::{Agent, Body};
 
 use super::cloud::{self, agent, read_json, signed_out, transport, wait_if_busy, CloudAccount, Http, Service};
 use super::files::Store;
+use super::verify::Fingerprint;
 use crate::error::{Error, Result};
 
 const API: &str = "https://api.dropboxapi.com/2";
@@ -333,6 +334,15 @@ impl Store for Dropbox {
 
     fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
         self.list_entries(folder)
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        let (status, body) = self.rpc("/files/get_metadata", &json!({ "path": dropbox_path(path) }))?;
+        match status {
+            200..=299 => Ok(body.get("content_hash").and_then(Value::as_str).map(|h| Fingerprint::DropboxHash(h.to_string()))),
+            409 if not_found(&body) => Ok(Some(Fingerprint::Missing)),
+            _ => Err(problem(status, &body, "describe a file")),
+        }
     }
 
     fn remove(&mut self, path: &str) -> Result<()> {

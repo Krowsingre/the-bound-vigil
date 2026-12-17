@@ -101,7 +101,7 @@ impl Inventory {
     }
 }
 
-fn lane_key(lane: Lane) -> &'static str {
+pub(crate) fn lane_key(lane: Lane) -> &'static str {
     match lane {
         Lane::Main => "main",
         Lane::Also => "also",

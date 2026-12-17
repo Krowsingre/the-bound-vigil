@@ -64,13 +64,46 @@ impl Library {
         self.offload_inactive(Some(settings.days), &settings.kinds(), false)
     }
 
+    /// What the background pass would offload now, to check first.
+    pub fn offload_if_on_candidates(&self) -> Result<Vec<String>> {
+        let settings = self.offload_settings()?;
+        if !settings.on || settings.days == 0 {
+            return Ok(Vec::new());
+        }
+        self.offload_candidates(Some(settings.days), &settings.kinds())
+    }
+
     /// Offloads the inactive downloads of these kinds: those idle for at
     /// least `days`, or all of them (`None`, Free up now). With `dry_run`,
-    /// only says how many there are and how much room they take.
+    /// only says how many there are and how much room they take. Each one's
+    /// cloud copy must have been checked byte for byte first
+    /// (`offload_candidates`, then sync::verify); the rest stay.
     pub fn offload_inactive(&self, days: Option<u32>, kinds: &[ItemKind], dry_run: bool) -> Result<OffloadReport> {
         let mut report = OffloadReport::default();
+        for (book_id, bytes) in self.offload_scan(days, kinds)? {
+            if !dry_run {
+                // One that can't be removed now (open elsewhere, or its cloud
+                // copy not checked yet) stays, and the rest still go.
+                if self.remove_download(&book_id).is_err() {
+                    continue;
+                }
+                self.conn.execute("DELETE FROM phone_visits WHERE book_id = ?1", params![book_id])?;
+            }
+            report.count += 1;
+            report.bytes += bytes;
+        }
+        Ok(report)
+    }
+
+    /// The books `offload_inactive` would remove, to check their cloud copies first.
+    pub fn offload_candidates(&self, days: Option<u32>, kinds: &[ItemKind]) -> Result<Vec<String>> {
+        Ok(self.offload_scan(days, kinds)?.into_iter().map(|(id, _)| id).collect())
+    }
+
+    fn offload_scan(&self, days: Option<u32>, kinds: &[ItemKind]) -> Result<Vec<(String, u64)>> {
+        let mut out = Vec::new();
         if kinds.is_empty() {
-            return Ok(report);
+            return Ok(out);
         }
         let of_kind = kinds.iter().map(|k| format!("({})", kind_condition(*k))).collect::<Vec<_>>().join(" OR ");
         let sql = format!(
@@ -103,18 +136,9 @@ impl Library {
             if !self.file_in_cloud(&book_id)? {
                 continue;
             }
-            if !dry_run {
-                // One that can't be removed now (open elsewhere) stays, and
-                // the rest still go.
-                if self.remove_download(&book_id).is_err() {
-                    continue;
-                }
-                self.conn.execute("DELETE FROM phone_visits WHERE book_id = ?1", params![book_id])?;
-            }
-            report.count += 1;
-            report.bytes += meta.len();
+            out.push((book_id, meta.len()));
         }
-        Ok(report)
+        Ok(out)
     }
 }
 
@@ -144,6 +168,8 @@ mod tests {
                 params![format!("books/{hex}.epub")],
             )
             .unwrap();
+        // And checked byte for byte (verify.rs).
+        library.note_verified("lane:main", id, "test").unwrap();
     }
 
     fn age(library: &Library, id: &str, days: u64) {

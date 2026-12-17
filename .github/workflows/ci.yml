@@ -39,6 +39,31 @@ jobs:
       - name: Build the web version
         run: npm run build:web
 
+  # A pull request no longer builds the whole iPhone app on a Mac unless it
+  # changes the iPhone's own files (embre, 17 December): the library core is
+  # checked for the iPhone here instead, and main still builds for TestFlight.
+  iphone-core:
+    name: Library core for the iPhone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: iphone-core
+      - name: Stand-in compiler (nothing is linked in a check)
+        run: |
+          mkdir -p "$RUNNER_TEMP/fakecc" "$RUNNER_TEMP/sdk"
+          printf '%s\n' '#!/bin/sh' 'out=""' 'while [ $# -gt 0 ]; do' '  case "$1" in' '    -o) out="$2"; shift;;' '    -o*) out="${1#-o}";;' '    -Fo*) out="${1#-Fo}";;' '  esac' '  shift' 'done' 'if [ -n "$out" ]; then gcc -c -x c /dev/null -o "$out"; fi' 'exit 0' > "$RUNNER_TEMP/fakecc/cc"
+          chmod +x "$RUNNER_TEMP/fakecc/cc"
+      - name: Check the library core for the iPhone
+        run: |
+          export CC_aarch64_apple_ios="$RUNNER_TEMP/fakecc/cc" CXX_aarch64_apple_ios="$RUNNER_TEMP/fakecc/cc"
+          export SDKROOT="$RUNNER_TEMP/sdk" IPHONEOS_DEPLOYMENT_TARGET=14.0
+          cargo check -p tbv-core --target aarch64-apple-ios
+
   speech:
     name: Read-along with real speech
     runs-on: ubuntu-latest

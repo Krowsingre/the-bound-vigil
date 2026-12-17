@@ -639,6 +639,11 @@ impl Library {
         if self.setting(crate::reader::BACKUP_BOOK)?.as_deref() == Some(book_id) {
             return Err(Error::Unsuitable("This download is protected on this device.".into()));
         }
+        if self.file_in_cloud(book_id)? && !self.copy_verified(book_id)? {
+            return Err(Error::Unsuitable(
+                "TBV hasn't been able to check the cloud copy of this book byte for byte yet, so this device's copy is kept. Try again when your sync place can be reached.".into(),
+            ));
+        }
         if !self.file_in_cloud(book_id)? {
             if self.file_copied(book_id)? {
                 return Err(Error::Unsuitable(
@@ -1326,6 +1331,10 @@ mod tests {
         assert!(refused.contains("hasn't confirmed"), "{refused}");
         assert!(!library.library_page(&LibraryQuery::default()).unwrap().books[0].in_cloud);
         library.conn.execute("UPDATE sync_files SET confirmed_at = uploaded_at, confirmed_how = 'listed'", []).unwrap();
+        // Confirmed, but not checked byte for byte yet: still kept.
+        let refused = library.remove_download(&a).unwrap_err().to_string();
+        assert!(refused.contains("byte for byte"), "{refused}");
+        library.note_verified("lane:main", &a, "test").unwrap();
         let before = library
             .library_page(&LibraryQuery::default())
             .unwrap()

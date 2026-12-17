@@ -17,6 +17,7 @@
 //!   covers/<hash>.jpg         covers, and collection pictures under pictures/
 //! ```
 
+use super::verify::Fingerprint;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -133,6 +134,24 @@ fn kept_fresh(path: &str) -> bool {
 }
 
 /// iCloud's stand-in for a file it hasn't brought down.
+/// Whether Windows says the cloud app keeps this file online only (a
+/// placeholder whose bytes come down when it's read).
+fn online_only(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const OFFLINE: u32 = 0x1000;
+        const RECALL_ON_OPEN: u32 = 0x40000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x400000;
+        fs::metadata(path).is_ok_and(|m| m.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 fn stand_in(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_string_lossy();
     Some(path.with_file_name(format!(".{name}.icloud")))
@@ -242,6 +261,10 @@ pub trait Store {
     fn read_range(&mut self, _path: &str, _start: u64, _end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         Err(Error::Unsuitable("This place can't play a file without downloading it.".into()))
     }
+    /// The service's own fingerprint of a file (see `Remote::fingerprint`).
+    fn fingerprint(&mut self, _path: &str) -> Result<Option<Fingerprint>> {
+        Ok(None)
+    }
     /// Whether another device has written here since the last time this was
     /// asked, found out cheaply from the service. The first ask only notes
     /// how things stand. None when this place can't tell: a folder on this
@@ -298,6 +321,9 @@ impl<T: Store + ?Sized> Store for Box<T> {
     }
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         (**self).read_range(path, start, end)
+    }
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        (**self).fingerprint(path)
     }
     fn news(&mut self, mine: &str) -> Result<Option<bool>> {
         (**self).news(mine)
@@ -704,6 +730,10 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         self.store.read_range(path, start, end)
     }
 
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        self.store.fingerprint(path)
+    }
+
     fn note_this_device(&mut self, books: u64, label: &str) -> Result<()> {
         let written = self.next_number()? - 1;
         let path = format!("{DEVICES}{}.json", self.device);
@@ -971,6 +1001,21 @@ impl Store for FolderStore {
         }
         patiently(|| fs::copy(&from, to))?;
         Ok(true)
+    }
+
+    /// The folder copy's own SHA-256, read here, unless the cloud app keeps
+    /// it online only (reading it would bring it all down): then it's in the
+    /// cloud, and whether it's uploaded is the cloud app's word.
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        let at = self.at(path);
+        if stand_in(&at).is_some_and(|s| s.exists()) || online_only(&at) {
+            return Ok(Some(Fingerprint::CloudOnly));
+        }
+        if !at.is_file() {
+            return Ok(Some(Fingerprint::Missing));
+        }
+        let id = crate::ids::book_id_for_file(&at)?;
+        Ok(Some(Fingerprint::Sha256(crate::ids::book_id_hex(&id).to_string())))
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {

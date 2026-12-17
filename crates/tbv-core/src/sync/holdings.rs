@@ -109,7 +109,7 @@ fn place_of(provider: &Provider) -> Option<(String, String)> {
 
 impl Library {
     /// This device's sync places, with the place each one is.
-    fn places(&self) -> Result<Vec<(Lane, String, String)>> {
+    pub(crate) fn places(&self) -> Result<Vec<(Lane, String, String)>> {
         let mut out = Vec::new();
         for (lane, provider) in [(Lane::Main, Some(self.sync_provider()?)), (Lane::Also, self.sync_also()?)] {
             if let Some((id, name)) = provider.as_ref().and_then(place_of) {
@@ -380,18 +380,23 @@ impl Library {
         }
     }
 
-    /// Removes the books this phone fetched just to open, once they've gone
-    /// unopened for `days`. Their files stay in the cloud. Returns how many.
-    pub fn drop_old_visits(&self, days: u32) -> Result<u32> {
+    /// The books this phone fetched just to open that have gone unopened for `days`.
+    pub fn old_visits(&self, days: u32) -> Result<Vec<String>> {
         let cutoff = (chrono::Utc::now() - chrono::Duration::days(days.into())).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-        let old: Vec<String> = self
+        Ok(self
             .conn
             .prepare(
                 "SELECT v.book_id FROM phone_visits v LEFT JOIN books b ON b.id = v.book_id
                  WHERE MAX(v.fetched_at, COALESCE(b.last_opened_at, '')) < ?1",
             )?
             .query_map(params![cutoff], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Removes the books this phone fetched just to open, once they've gone
+    /// unopened for `days`. Their files stay in the cloud. Returns how many.
+    pub fn drop_old_visits(&self, days: u32) -> Result<u32> {
+        let old = self.old_visits(days)?;
         let mut dropped = 0;
         for book_id in old {
             // One whose cloud copy isn't known stays; the rest go.

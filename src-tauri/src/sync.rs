@@ -236,6 +236,30 @@ impl supabase::SessionKeeper for LibraryKeeper {
     }
 }
 
+/// Before downloads go (Remove download, Offload, a phone's opened-only
+/// books): checks their cloud copies byte for byte (verify.rs), asking the
+/// places with the library unlocked. What it found goes in the Sync log.
+pub fn check_before_removing(library: &Arc<Mutex<Library>>, ids: &[String]) -> tbv_core::Result<core_sync::verify::VerifyReport> {
+    if ids.is_empty() {
+        return Ok(Default::default());
+    }
+    let busy = || tbv_core::Error::Unsuitable("TBV is busy. Try again.".into());
+    let temp = library.lock().map_err(|_| busy())?.paths().books_dir.join(".checking.download");
+    let mut open = |lane: Lane| -> tbv_core::Result<Option<Box<dyn core_sync::Remote>>> {
+        let l = library.lock().map_err(|_| busy())?;
+        let cloud = match lane {
+            Lane::Main => connect(library, &l)?,
+            Lane::Also => connect_also(library, &l)?,
+        };
+        Ok(cloud.map(|c| Box::new(c) as Box<dyn core_sync::Remote>))
+    };
+    let report = core_sync::verify::verify_before_removing(library, ids, &mut open, &temp)?;
+    if let Some(note) = report.note() {
+        crate::errlog::write("sync", &note);
+    }
+    Ok(report)
+}
+
 /// The chosen service's connection, with a Supabase sign-in kept up to date.
 pub fn connect(library: &Arc<Mutex<Library>>, l: &Library) -> tbv_core::Result<Option<Cloud>> {
     keep(library, l.connect()?)

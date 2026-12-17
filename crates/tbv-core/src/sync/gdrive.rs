@@ -16,6 +16,7 @@ use ureq::{Agent, Body};
 
 use super::cloud::{self, agent, read_json, signed_out, transport, wait_if_busy, CloudAccount, Http, Service};
 use super::files::{Store, LIBRARY_FOLDER};
+use super::verify::Fingerprint;
 use crate::error::{Error, Result};
 use crate::oauth::percent_encode;
 
@@ -391,6 +392,25 @@ impl Store for GoogleDrive {
 
     fn list_sizes(&mut self, folder: &str) -> Result<Vec<(String, Option<u64>)>> {
         self.children(folder)
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        for attempt in 0..2 {
+            let Some(id) = self.file_id(path)? else { return Ok(Some(Fingerprint::Missing)) };
+            let (status, body) = self.json(Method::GET, &format!("{FILES}/{id}?fields=sha256Checksum,md5Checksum"), None)?;
+            match status {
+                200..=299 => {
+                    let text = |name: &str| body.get(name).and_then(Value::as_str).map(str::to_string);
+                    return Ok(text("sha256Checksum").map(Fingerprint::Sha256).or_else(|| text("md5Checksum").map(Fingerprint::Md5)));
+                }
+                404 if attempt == 0 => {
+                    self.ids.remove(path.trim_matches('/'));
+                }
+                404 => return Ok(Some(Fingerprint::Missing)),
+                _ => return Err(problem(status, &body, "describe a file")),
+            }
+        }
+        Ok(Some(Fingerprint::Missing))
     }
 
     fn remove(&mut self, path: &str) -> Result<()> {

@@ -12,6 +12,7 @@ use ureq::{Agent, Body};
 
 use super::cloud::{self, agent, read_json, signed_out, transport, wait_if_busy, CloudAccount, Http, Service};
 use super::files::Store;
+use super::verify::Fingerprint;
 use crate::error::{Error, Result};
 use crate::oauth::percent_encode;
 
@@ -277,6 +278,19 @@ impl Store for OneDrive {
                 Err(problem(status, &body, "erase a file"))
             }
         }
+    }
+
+    fn fingerprint(&mut self, path: &str) -> Result<Option<Fingerprint>> {
+        let (status, meta) = read_json(self.send(Method::GET, &format!("{}?$select=file", item(path)), &[], Vec::new())?)?;
+        if status == 404 {
+            return Ok(Some(Fingerprint::Missing));
+        }
+        if !(200..300).contains(&status) {
+            return Err(problem(status, &meta, "describe a file"));
+        }
+        let hashes = meta.pointer("/file/hashes");
+        let text = |name: &str| hashes.and_then(|h| h.get(name)).and_then(Value::as_str).map(str::to_string);
+        Ok(text("sha256Hash").map(Fingerprint::Sha256).or_else(|| text("quickXorHash").map(Fingerprint::QuickXor)))
     }
 
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {

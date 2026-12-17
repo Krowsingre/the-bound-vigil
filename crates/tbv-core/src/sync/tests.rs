@@ -1068,6 +1068,7 @@ fn each_place_has_its_own_file_switches() {
     assert_eq!(pc.sync_both(&icloud, &supabase).files_sent, 1, "only the second place needed it");
 
     // A file in either place is enough to remove this device's copy, and to get it back.
+    check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
     pc.lib().remove_download(&book).unwrap();
     icloud.0.lock().unwrap().files.clear();
     let mut first = icloud.clone();
@@ -1470,7 +1471,7 @@ mod tidying {
         out
     }
 
-    fn book_path(id: &str) -> String {
+    pub(super) fn book_path(id: &str) -> String {
         format!("books/{}.epub", crate::ids::cloud_name(id))
     }
 
@@ -1484,6 +1485,7 @@ mod tidying {
         let kept = pc.import("Dracula");
         let read = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&kept).unwrap();
         pc.lib().remove_download(&read).unwrap();
         let phone = Device::new();
@@ -1595,6 +1597,7 @@ mod tidying {
         let here = pc.import("Dracula");
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         // iCloud already has Carmilla; a book from another device is only in Supabase.
         let carmilla = supabase.0.lock().unwrap().files[&book_path(&gone)].clone();
@@ -1696,6 +1699,7 @@ mod tidying {
         assert_eq!(covers(&supabase.0), 2);
 
         // Carmilla's file leaves this computer: tidying removes its copy and its cover.
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&carmilla).unwrap();
         let icloud = FakeRemote::default();
         let plan = plan_tidy(&pc.library, &mut supabase.clone(), Some(&mut icloud.clone())).unwrap();
@@ -1793,6 +1797,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         assert!(files(&icloud).contains(&book_path(&dracula)));
         assert!(!files(&supabase.0).contains(&book_path(&dracula)));
@@ -1824,6 +1829,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         assert!(files(&supabase.0).contains(&book_path(&dracula)));
         assert!(!files(&icloud).contains(&book_path(&dracula)));
@@ -1848,6 +1854,7 @@ mod tidying {
         let dracula = pc.import("Dracula");
         let epoch = pc.lib().sync_epoch();
         sync_both_since(&pc.library, &mut icloud.clone(), Some(&mut supabase.clone()), epoch).unwrap();
+        check_copies(&pc, icloud.clone(), Some(Box::new(supabase.clone())));
         pc.lib().remove_download(&dracula).unwrap();
         // A cut-short file of the same name sits in the folder.
         icloud.0.lock().unwrap().files.insert(book_path(&dracula), b"half a book".to_vec());
@@ -1868,6 +1875,7 @@ mod tidying {
         let only_here = pc.import("Vampyre");
         pc.sync(&icloud);
         icloud.0.lock().unwrap().files.remove(&book_path(&only_here));
+        check_copies(&pc, icloud.clone(), None);
         pc.lib().remove_download(&only_cloud).unwrap();
         icloud.0.lock().unwrap().files.insert("books/abc/part1.mp3".into(), vec![1]);
 
@@ -1890,6 +1898,7 @@ mod tidying {
         let here = pc.import("Dracula");
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         supabase.0.lock().unwrap().files.insert("books/stranger.mp3".into(), vec![1, 2, 3]);
 
@@ -1918,6 +1927,7 @@ mod tidying {
         pc.set_options(json!({ "bookFiles": true }));
         let gone = pc.import("Carmilla");
         pc.sync(&supabase);
+        check_copies(&pc, supabase.clone(), None);
         pc.lib().remove_download(&gone).unwrap();
         let plan = plan_tidy(&pc.library, &mut supabase.clone(), None).unwrap();
         assert_eq!(plan.lose, [book_path(&gone)]);
@@ -2731,4 +2741,49 @@ fn a_synced_folder_listing_never_puts_a_book_on_the_location_list() {
     a.sync(&cloud);
     // Copied, but iCloud hasn't said it's uploaded: not in the cloud.
     assert!(!a.lib().file_in_cloud(&id).unwrap());
+}
+
+
+/// Checks every book's cloud copy byte for byte, as TBV does before it
+/// removes a download (verify.rs).
+fn check_copies<R: Remote + 'static>(device: &Device, main: R, also: Option<Box<dyn Remote>>) -> verify::VerifyReport {
+    let ids: Vec<String> = device.lib().conn.prepare("SELECT id FROM books").unwrap().query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    let temp = tempfile::tempdir().unwrap();
+    let (mut main, mut also) = (Some(Box::new(main) as Box<dyn Remote>), also);
+    let mut open = |lane: Lane| -> Result<Option<Box<dyn Remote>>> {
+        Ok(match lane {
+            Lane::Main => main.take(),
+            Lane::Also => also.take(),
+        })
+    };
+    verify::verify_before_removing(&device.library, &ids, &mut open, &temp.path().join("check")).unwrap()
+}
+
+#[test]
+fn a_download_goes_only_once_the_cloud_copy_is_checked_byte_for_byte() {
+    let cloud = FakeRemote::default();
+    let pc = Device::new();
+    pc.lib().set_sync_provider(&Provider::Supabase).unwrap();
+    pc.set_options(json!({ "bookFiles": true }));
+    let good = pc.import("Dracula");
+    let bad = pc.import("Carmilla");
+    pc.sync(&cloud);
+    // Listed at the right size: in the cloud, but not checked yet.
+    assert!(pc.lib().file_in_cloud(&good).unwrap());
+    assert!(pc.lib().remove_download(&good).unwrap_err().to_string().contains("byte for byte"));
+    // Carmilla's copy in the place gets spoiled, at the same size.
+    let path = tidying::book_path(&bad);
+    {
+        let mut c = cloud.0.lock().unwrap();
+        let bytes = c.files.get_mut(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+    }
+    let report = check_copies(&pc, cloud.clone(), None);
+    assert_eq!((report.checked, report.same, report.differs), (2, 1, 1), "{report:?}");
+    pc.lib().remove_download(&good).unwrap();
+    assert!(pc.lib().remove_download(&bad).is_err(), "the only good copy stays");
+    assert!(!pc.lib().file_in_cloud(&bad).unwrap());
+    // Checked once: not asked about again.
+    assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
 }
