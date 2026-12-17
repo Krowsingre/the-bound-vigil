@@ -410,10 +410,24 @@ impl Library {
 }
 
 /// Fetches a book's cover from the place synced as `lane` because it's
-/// being shown, and keeps it with the other covers fetched that way.
+/// being shown: on a phone, kept with the other covers fetched that way; on
+/// a computer, kept for good, so a new computer shows what's on screen
+/// first while its sync brings the rest.
 /// `in_cloud` is what's in the place's covers/ folder. None if the place
 /// hasn't got one.
 pub fn cover_on_view(library: &Mutex<Library>, remote: &mut dyn Remote, lane: Lane, in_cloud: &[String], book_id: &str) -> Result<Option<String>> {
+    cover_on_view_as(library, remote, lane, in_cloud, book_id, covers_on_view())
+}
+
+/// As `cover_on_view`, as a phone (`phone`) or a computer would.
+pub(crate) fn cover_on_view_as(
+    library: &Mutex<Library>,
+    remote: &mut dyn Remote,
+    lane: Lane,
+    in_cloud: &[String],
+    book_id: &str,
+    phone: bool,
+) -> Result<Option<String>> {
     let lock = || library.lock().map_err(|_| Error::Unsuitable("the library is unavailable".into()));
     let dir = {
         let library = lock()?;
@@ -433,7 +447,11 @@ pub fn cover_on_view(library: &Mutex<Library>, remote: &mut dyn Remote, lane: La
     let library = lock()?;
     library.lane_file_sent(&path, None, lane)?;
     library.set_cover(book_id, &local)?;
-    library.cover_cached(book_id, bytes)?;
-    library.trim_cover_cache(COVER_CACHE_BYTES)?;
+    // A phone keeps such covers in a room of their own; a computer keeps
+    // every cover, as if its sync had brought it (sync step 6).
+    if phone {
+        library.cover_cached(book_id, bytes)?;
+        library.trim_cover_cache(COVER_CACHE_BYTES)?;
+    }
     Ok(Some(local.display().to_string()))
 }

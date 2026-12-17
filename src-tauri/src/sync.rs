@@ -554,7 +554,8 @@ const COVER_LIST_FOR: Duration = Duration::from_secs(10 * 60);
 /// How old a list may be before a cover missing from it is looked for again.
 const COVER_RECHECK: Duration = Duration::from_secs(60);
 
-/// A phone: fetches a book's cover because it's being shown, from the first
+/// Fetches a book's cover because it's being shown (a phone, or a computer still
+/// bringing its covers down), from the first
 /// place that has it. None if neither has one.
 pub fn cover_on_view(library: &Arc<Mutex<Library>>, book_id: &str) -> tbv_core::Result<Option<String>> {
     if let Some(cover) = library.lock().map_err(|_| Error::Unsuitable("the library is unavailable".into()))?.cover_here(book_id)? {
