@@ -195,6 +195,10 @@ pub fn tidy(
     // bytes, never on its name or size alone (embre, 17 December; verify.rs).
     let relied_on: HashSet<&String> = plan.remove.iter().collect();
     let check = temp.join(".check.download");
+    // A removal this computer's own copy backs needs nothing from the other place.
+    let kept_here = |path: &str| -> bool {
+        lock(library).ok().and_then(|l| l.book_for_cloud_path(path).ok().flatten()).is_some_and(|(_, local)| local.is_some_and(|p| Path::new(&p).exists()))
+    };
     let source = temp.join(".source.download");
     let same_there = |from: &mut dyn Remote, to: &mut dyn Remote, path: &str| -> bool {
         let known = lock(library).ok().and_then(|l| l.book_for_cloud_path(path).ok().flatten());
@@ -235,7 +239,7 @@ pub fn tidy(
                 }
                 sent.push(path.clone());
                 report.copied += 1;
-            } else if relied_on.contains(path) {
+            } else if relied_on.contains(path) && !kept_here(path) {
                 let Some((to, _)) = other.as_mut() else {
                     report.failed += 1;
                     continue;

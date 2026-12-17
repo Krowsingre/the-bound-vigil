@@ -2517,16 +2517,18 @@ impl Library {
         let retry_after = (Utc::now() - Duration::hours(RETRY_FILE_HOURS)).to_rfc3339_opts(SecondsFormat::Millis, true);
         let wanted = self.files_kept(options, covers_follow_files)?;
         let mut out = Vec::new();
-        let sql = format!("SELECT uploaded_at, failed_at, error FROM {} WHERE path = ?1", lane.files_table());
+        let sql = format!("SELECT uploaded_at, failed_at, error, confirmed_how FROM {} WHERE path = ?1", lane.files_table());
         for (remote, file) in wanted {
-            let done: Option<(Option<String>, Option<String>, Option<String>)> =
-                self.conn.query_row(&sql, params![remote], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()?;
+            let done: Option<(Option<String>, Option<String>, Option<String>, Option<String>)> =
+                self.conn.query_row(&sql, params![remote], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).optional()?;
             let due = match done {
                 None => true,
+                // The place's copy was found not to be the book: sent again over it.
+                Some((.., Some(how))) if how == "wrong" => true,
                 Some((Some(_), ..)) => false,
                 // Turned away as too big before big files went to Supabase in pieces: try now.
-                Some((None, _, Some(error))) if error == "too big for this Supabase plan's file size limit" => true,
-                Some((None, failed, _)) => failed.is_none_or(|f| f < retry_after),
+                Some((None, _, Some(error), _)) if error == "too big for this Supabase plan's file size limit" => true,
+                Some((None, failed, ..)) => failed.is_none_or(|f| f < retry_after),
             };
             if due && file.exists() {
                 out.push((remote, file));
@@ -2625,6 +2627,12 @@ impl Library {
             params![remote, error.is_none().then(|| now.clone()), error.map(|_| now.clone()), error],
         )?;
         Ok(())
+    }
+
+    /// Whether the place's copy of `remote` is known not to be the book.
+    pub(crate) fn lane_file_wrong(&self, remote: &str, lane: Lane) -> Result<bool> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {} WHERE path = ?1 AND confirmed_how = 'wrong')", lane.files_table());
+        Ok(self.conn.query_row(&sql, params![remote], |r| r.get(0))?)
     }
 
     /// The place's copy turned out not to be the book (its fingerprint): it
@@ -3697,8 +3705,10 @@ fn already_there(lock: Lock, remote: &mut dyn Remote, lane: Lane, books: Vec<(St
     let mut left = Vec::new();
     for book in books {
         let name = book.0.trim_start_matches("books/");
+        // A copy known not to be the book is sent over, whatever its size.
+        let wrong = lock()?.lane_file_wrong(&book.0, lane)?;
         match there.get(name) {
-            Some(size) if size.is_none_or(|size| size == book.3) => lock()?.lane_file_sent(&book.0, None, lane)?,
+            Some(size) if !wrong && size.is_none_or(|size| size == book.3) => lock()?.lane_file_sent(&book.0, None, lane)?,
             _ => left.push(book),
         }
     }

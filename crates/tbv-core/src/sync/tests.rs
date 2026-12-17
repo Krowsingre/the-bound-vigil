@@ -2801,6 +2801,15 @@ fn a_download_goes_only_once_the_cloud_copy_is_checked_byte_for_byte() {
     assert!(!pc.lib().file_in_cloud(&bad).unwrap());
     // Checked once: not asked about again.
     assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
+    // A listing at the right size doesn't put the spoiled copy back on the list…
+    pc.lib().conn.execute("UPDATE sync_inventory_runs SET listed_at = '2000-01-01T00:00:00.000Z'", []).unwrap();
+    pc.sync(&cloud);
+    // …and that sync sent the good copy over it, which then checks out.
+    let here = fs::read(pc.lib().own_copy(&bad).unwrap().unwrap()).unwrap();
+    assert_eq!(cloud.0.lock().unwrap().files[&path], here, "the good copy was sent over the spoiled one");
+    let report = check_copies(&pc, cloud.clone(), None);
+    assert_eq!((report.checked, report.same), (1, 1), "{report:?}");
+    pc.lib().remove_download(&bad).unwrap();
 }
 
 

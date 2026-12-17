@@ -262,12 +262,20 @@ impl Library {
             )?
             .query_map(params![place], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .collect::<rusqlite::Result<_>>()?;
+        // Copies found not to be the book stay off the list until replaced.
+        let wrong: HashSet<String> = self
+            .conn
+            .prepare(&format!("SELECT path FROM {} WHERE confirmed_how = 'wrong'", lane.files_table()))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .map(|p| p.map(|p| super::cloud_file_key(&p)))
+            .collect::<rusqlite::Result<_>>()?;
         let now = now_utc();
         let (mut held, mut gone) = (0, 0);
         let tx = self.conn.unchecked_transaction()?;
         for (id, format, size, was) in books {
             let key = format!("{}.{}", crate::ids::cloud_name(&id), format.to_ascii_lowercase());
             let has = match there.get(&key) {
+                _ if wrong.contains(&key) => false,
                 None => false,
                 Some(Some(bytes)) => *bytes == size as u64,
                 Some(None) => true,
