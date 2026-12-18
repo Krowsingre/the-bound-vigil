@@ -37,6 +37,7 @@ import { createPositionSaver } from "./positionSaver";
 import { StructuredViewer } from "./StructuredViewer";
 import { PictureViewer } from "./PictureViewer";
 import type { StructuredContent } from "./structuredContent";
+import { useReaderStatusBar } from "./statusBar";
 import { useReaderEngine, type ReadingDirection, type TextSelection } from "./useReaderEngine";
 import { TranslateChoices, TranslateSheet, useBookTranslation } from "./TranslateBook";
 import { writesAcross } from "./translation";
@@ -415,6 +416,7 @@ export function Reader({
 
   const theme = resolveTheme(settings.theme, prefersDark);
   const colors = PAGE_COLORS[theme];
+  useReaderStatusBar(colors.background);
 
   // Set below; the page engine reports zooming before that's defined.
   const changeSettingsRef = useRef<(change: Partial<ReaderSettings>) => void>(() => {});
