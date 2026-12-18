@@ -93,6 +93,22 @@ pub fn set_upload_checker(check: UploadChecker) {
     let _ = UPLOAD_CHECK.set(check);
 }
 
+/// What the cloud app's last answers came down to, for the Sync log (set
+/// by the checker, taken once).
+static UPLOAD_NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Notes why the last check answered as it did.
+pub fn note_upload_check(note: String) {
+    if let Ok(mut n) = UPLOAD_NOTE.lock() {
+        *n = note;
+    }
+}
+
+/// The last check's note, once.
+pub(crate) fn take_upload_note() -> String {
+    UPLOAD_NOTE.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default()
+}
+
 /// Whether files in a synced folder are uploaded, or None where this device
 /// can't ask. A file iCloud has taken off the device (only its stand-in is
 /// left) is uploaded, since iCloud only does that once the cloud has it. A

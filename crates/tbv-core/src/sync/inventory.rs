@@ -64,6 +64,8 @@ pub struct Inventory {
     pub confirmed: usize,
     /// Files that were confirmed and that this look found gone or changed.
     pub unconfirmed: usize,
+    /// Books an iPhone or iPad newly saw in iCloud Drive, so held there.
+    pub seen: usize,
 }
 
 impl Inventory {
@@ -90,6 +92,9 @@ impl Inventory {
         }
         if self.unconfirmed > 0 {
             line.push_str(&format!("; {} no longer confirmed", self.unconfirmed));
+        }
+        if self.seen > 0 {
+            line.push_str(&format!("; {} now known to be in iCloud for every device", self.seen));
         }
         if !self.missing.is_empty() {
             line.push_str(&format!(". Not there: {}", names(&self.missing)));
@@ -346,8 +351,13 @@ pub fn compare(listed: &[(String, Option<u64>)], recorded: &HashMap<String, Opti
     size_differs.sort();
     let recorded_paths: HashSet<&String> = recorded.keys().collect();
     let unrecorded = there.keys().filter(|path| !recorded_paths.contains(path)).count();
-    Inventory { listed: there.len(), recorded: recorded.len(), missing, unrecorded, size_differs, took, confirmed: 0, unconfirmed: 0 }
+    Inventory { listed: there.len(), recorded: recorded.len(), missing, unrecorded, size_differs, took, confirmed: 0, unconfirmed: 0, seen: 0 }
 }
+
+/// Whether this device's iCloud Drive folder only shows other devices' files
+/// once iCloud's servers have them (iPhone and iPad; a computer's folder can
+/// hold copies still waiting to go up).
+const ICLOUD_SHOWS_ONLY_UPLOADED: bool = cfg!(target_os = "ios");
 
 /// Lists `lane`'s place if it's due, keeps the listing and says how it
 /// compares, for the log. Never fails the sync: a listing that doesn't
@@ -380,15 +390,20 @@ pub(crate) fn take(
         // A synced folder's listing is only the copy on this computer.
         let by_listing = !matches!(l.lane_place(lane)?, Some(Provider::Folder { .. }));
         let counts = l.confirm_from_listing(lane, &listed, &recorded, by_listing)?;
+        let mut seen = 0;
         if by_listing {
             // Every book the service lists, whichever device sent it, goes on
             // the Location list, so a new device knows what's there (audit, 17 December).
             l.place_holds_listed(lane, &listed)?;
+        } else if ICLOUD_SHOWS_ONLY_UPLOADED && matches!(l.lane_place(lane)?, Some(Provider::Folder { ref service, .. }) if service == "icloud") {
+            // On an iPhone or iPad, iCloud Drive only shows another device's
+            // file once its servers have it: those count for every device.
+            seen = l.place_holds_seen(lane, &listed)?;
         }
-        Ok((recorded, counts))
+        Ok((recorded, counts, seen))
     });
     Some(match outcome {
-        Ok((recorded, (confirmed, unconfirmed))) => Ok(Inventory { confirmed, unconfirmed, ..compare(&listed, &recorded, took) }),
+        Ok((recorded, (confirmed, unconfirmed), seen)) => Ok(Inventory { confirmed, unconfirmed, seen, ..compare(&listed, &recorded, took) }),
         Err(e) => Err(e.to_string()),
     })
 }
@@ -490,6 +505,10 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
                 waiting.len(),
                 took.as_secs_f64()
             ));
+            let note = super::files::take_upload_note();
+            if !note.is_empty() {
+                line.push_str(&format!("; {note}"));
+            }
         } else {
             line.push_str("; this device can't ask the folder's cloud app, so they stay waiting and the copies here are kept");
         }
