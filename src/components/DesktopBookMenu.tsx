@@ -121,7 +121,7 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
         />
       </div>
       <div className="book-desktop-footer">
-        <MenuList className="book-desktop-list" label="File actions" items={footer} style={{}} onClose={onClose} />
+        <MenuList className="book-desktop-list" label="File actions" items={hintsBelow(footer) as MenuItem[]} style={{}} onClose={onClose} />
       </div>
     </div>
   );

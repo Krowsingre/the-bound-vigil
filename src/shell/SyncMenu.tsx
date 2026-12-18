@@ -47,7 +47,10 @@ export function uploadsText(uploads: SyncUploads[] | undefined, short = false, p
   }
   for (const u of uploads ?? []) {
     const place = u.place.startsWith("Your ") ? u.place.replace("Your ", "your ") : u.place;
-    if (u.stuck > 0) {
+    if (u.stuck > 0 && short) {
+      // The sync menu keeps it to a few words; Attunement › Sync says the rest (embre, 18 December).
+      lines.push(`${books(u.stuck)} waiting on ${u.place}.`);
+    } else if (u.stuck > 0) {
       lines.push(
         u.syncedFolder
           ? `${u.place} hasn't uploaded ${books(u.stuck)} TBV copied to it over a day ago. Their copies on this device are kept until it does.`
