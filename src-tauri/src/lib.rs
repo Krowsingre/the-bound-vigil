@@ -2544,6 +2544,11 @@ async fn mark_series_book_read(state: State<'_, AppLibrary>, name: String, key: 
 }
 
 #[tauri::command]
+async fn link_series_book(state: State<'_, AppLibrary>, name: String, key: String, book_id: Option<String>) -> CommandResult<tbv_core::series::SeriesReview> {
+    with_library(state, move |library| library.link_series_book(&name, &key, book_id.as_deref())).await
+}
+
+#[tauri::command]
 async fn add_series_book(
     state: State<'_, AppLibrary>,
     name: String,
@@ -3302,6 +3307,7 @@ pub fn run() {
             top_favourites,
             set_top_favourite,
             mark_series_book_read,
+            link_series_book,
             add_series_book,
             remove_series_book,
             approve_series_matches,

@@ -1075,6 +1075,10 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (place, book_id)
     );
     "#,
+    // v68: listed books of a series the person said are already in the
+    // library ("Already in my Archive", embre 18 December): a JSON object of
+    // list key to book id. Synced with the rest of the series list.
+    "ALTER TABLE series_lists ADD COLUMN owned TEXT NOT NULL DEFAULT '{}';",
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

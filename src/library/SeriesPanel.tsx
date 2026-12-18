@@ -19,6 +19,7 @@ import { previewCover } from "../components/CoverPreview";
 import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 import { SearchBox } from "../components/SearchBox";
+import { ExistingSeriesBook, type ExistingBookAction } from "./ExistingSeriesBook";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
 
@@ -147,6 +148,10 @@ export function SeriesPanel({
   const [showRemoved, setShowRemoved] = useState(false);
   // Adding a book: one the list is missing, or one already in the Archive (embre, 2 December).
   const [adding, setAdding] = useState<null | "missing" | { title: string; position: number | null }>(null);
+  // "Already in my Archive": the listed book the person says they have (embre, 18 December).
+  const [existing, setExisting] = useState<{ book: SeriesNews; action: ExistingBookAction } | null>(null);
+  const listingOf = (m: MissingBook): SeriesNews =>
+    newsFor.get(m.key) ?? { series: name, key: m.key, title: m.title, position: m.position, authors: m.authors, coverUrl: m.coverUrl, foundAt: "", links: m.links };
   const addFromArchive = (book: BookPreview, position: number | null) =>
     void run(async () => {
       await api.editDetails([book.id], placeChanges(bulkPlaces(book, name, position, true)));
@@ -245,7 +250,8 @@ export function SeriesPanel({
                   series={name}
                   isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
-                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
+                  onExisting={api.linkSeriesBook && !m.removed ? () => setExisting({ book: listingOf(m), action: "match" }) : undefined}
+                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onExisting: api.linkSeriesBook && !m.removed ? (action) => setExisting({ book: listingOf(m), action }) : undefined, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
                   onHide={(hidden) => void run(() => api.hideSeriesBook(name, m.key, hidden))}
                   onRead={(read) => void run(() => api.markSeriesBookRead(name, m.key, read))}
                   onNotInSeries={m.source === "you" ? undefined : (removed) => void run(() => api.removeListedSeriesBook(name, m.key, removed))}
@@ -255,6 +261,14 @@ export function SeriesPanel({
             </ul>
           )}
         </div>
+      )}
+      {existing && (
+        <ExistingSeriesBook
+          listing={existing.book}
+          action={existing.action}
+          onClose={() => setExisting(null)}
+          onDone={() => void run(() => api.seriesReview(name), true).then(() => lookForSeriesMatches({ quiet: true }))}
+        />
       )}
     </section>
   );
@@ -376,6 +390,7 @@ function MissingCard({
   onRead,
   onRemove,
   onNotInSeries,
+  onExisting,
   menu,
 }: {
   book: MissingBook;
@@ -392,6 +407,8 @@ function MissingCard({
   onRemove?: () => void;
   /** For books found online: says it isn't in the series at all, or puts it back. */
   onNotInSeries?: (removed: boolean) => void;
+  /** "Already in my Archive": pick the copy already in the library. */
+  onExisting?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   useWatch(); // shown again when the watch list changes
@@ -438,6 +455,18 @@ function MissingCard({
           >
             <Icon name="check" size={14} />
           </button>
+          {onExisting && (
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={busy}
+              title="Already in my Archive: pick your copy"
+              aria-label={`${book.title} is already in my Archive`}
+              onClick={onExisting}
+            >
+              <Icon name="bookClosed" size={14} />
+            </button>
+          )}
           {canWatch() && !book.read && (
             <button
               type="button"
