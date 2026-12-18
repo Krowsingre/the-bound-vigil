@@ -44,6 +44,7 @@ import { askOathkin } from "../library/SendToOathkin";
 import { useNarrow } from "../lib/useNarrow";
 import { ListCard } from "./CollectionCards";
 import { coverKey, readCoverPicks, setCoverPick } from "./coverPicks";
+import { matchesTerms, searchTerms } from "../lib/searchWords";
 
 type Tab = "all" | "collections" | "reading_lists";
 /** Compendium's two sides (embre, 2026-10-23): your compendiums, or series alone. */
@@ -461,7 +462,9 @@ export function Collections({
   );
 
   const q = filter.trim().toLocaleLowerCase();
-  const matches = (...texts: (string | null | undefined)[]) => !q || texts.some((t) => t?.toLocaleLowerCase().includes(q));
+  // Every word typed must be in the name, description or authors (embre, 18 December).
+  const terms = searchTerms(q);
+  const matches = (...texts: (string | null | undefined)[]) => matchesTerms(terms, ...texts);
 
   const hiddenCard = !!hiddenCount && tab !== "reading_lists" && matches("Hidden");
   const adobeCard = !!adobeLocked && adobeLocked.length > 0 && tab !== "reading_lists" && matches(ADOBE_NAME, "adobe acsm drm");

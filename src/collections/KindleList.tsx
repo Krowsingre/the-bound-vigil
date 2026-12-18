@@ -17,6 +17,7 @@ import { useToast } from "../components/Toast";
 import { hashOf } from "../lib/format";
 import { CoverStrip } from "./CollectionCards";
 import { bookCount } from "./collectionInfo";
+import { matchesTerms, searchTerms } from "../lib/searchWords";
 
 export const KINDLE_NAME = "Kindle, not in library";
 const AT_ONCE = 120;
@@ -68,8 +69,11 @@ export function KindleView({ onBack, onChanged, onDiscover, filter }: { onBack: 
     return () => void (live = false);
   }, [removed, reload, toast]);
   useEffect(() => setShown(AT_ONCE), [removed, filter]);
-  const q = filter.trim().toLowerCase();
-  const matching = useMemo(() => (list ?? []).filter((p) => !q || p.title.toLowerCase().includes(q) || p.author.toLowerCase().includes(q)), [list, q]);
+  const q = filter.trim();
+  const matching = useMemo(() => {
+    const terms = searchTerms(q);
+    return (list ?? []).filter((p) => matchesTerms(terms, p.title, p.author));
+  }, [list, q]);
 
   const change = (p: KindlePurchase) =>
     api.setKindleRemoved([p.asin], !removed).then(

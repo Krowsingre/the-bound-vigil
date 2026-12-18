@@ -12,6 +12,7 @@ import { authorLine } from "../lib/format";
 import { Badge } from "./badges";
 import { useNarrow } from "../lib/useNarrow";
 import { bookCount } from "./collectionInfo";
+import { searchTerms } from "../lib/searchWords";
 
 export const WATCH_NEWS_INFO = {
   name: "Coming soon",
@@ -26,7 +27,7 @@ export function WatchNewsView({ onBack, onOpenLink, search = "" }: { onBack: () 
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   const everything = [...news].sort((a, b) => b.foundAt.localeCompare(a.foundAt));
   // The top bar's search searches only this page while it's open (embre, 12 December).
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchTerms(search);
   const list = words.length
     ? everything.filter((n) => words.every((w) => `${n.title} ${n.authors.join(" ")} ${n.inSeries ?? ""}`.toLowerCase().includes(w)))
     : everything;

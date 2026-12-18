@@ -27,6 +27,7 @@ import { useNarrow } from "../lib/useNarrow";
 import { DetailsDialog } from "./WritingDialogs";
 import { bookTypeLabel } from "./bookType";
 import { Dialog } from "../components/Dialog";
+import { matchesTerms, searchTerms } from "../lib/searchWords";
 
 export type Projects = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; list: WritingProject[] };
 
@@ -253,9 +254,9 @@ export function ScribeBooks({
     else sorted.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     // A sort chosen twice is turned round (embre, 4 December).
     if (prefs.reverse) sorted.reverse();
-    const q = search.trim().toLowerCase();
-    const matches = (p: WritingProject) => [p.title, p.author ?? "", p.series ?? ""].some((t) => t.toLowerCase().includes(q));
-    return shelve(sorted).filter((s) => !q || (s.kind === "book" ? matches(s.book) : s.editions.some((e) => matches(e.book))));
+    const terms = searchTerms(search);
+    const matches = (p: WritingProject) => matchesTerms(terms, p.title, p.author, p.series);
+    return shelve(sorted).filter((s) => s.kind === "book" ? matches(s.book) : s.editions.some((e) => matches(e.book)));
   }, [list, search, prefs.sort, prefs.reverse]);
   const openShelf = shelves.find((s): s is Extract<Shelf, { kind: "linked" }> => s.kind === "linked" && s.group === openGroup) ?? null;
 

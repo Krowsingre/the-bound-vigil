@@ -197,7 +197,8 @@ impl Library {
         }
         tags.sort_by_key(|t| t.to_lowercase());
 
-        let search = clean(query.search.as_deref()).map(|s| s.to_lowercase());
+        // Each word typed is found on its own, anywhere in the note (embre, 18 December).
+        let search = clean(query.search.as_deref()).map(|s| crate::browse::search_terms(&s)).filter(|t| !t.is_empty());
         let mut notes: Vec<NoteItem> = all
             .into_iter()
             .filter(|n| in_tab(n.kind, query.tab))
@@ -219,7 +220,7 @@ impl Library {
                     return true;
                 };
                 let book = n.book.as_ref();
-                [
+                let text = [
                     Some(n.excerpt.as_str()),
                     n.note.as_deref(),
                     n.title.as_deref(),
@@ -233,7 +234,10 @@ impl Library {
                     book.into_iter()
                         .flat_map(|b| b.authors.iter().map(String::as_str)),
                 )
-                .any(|text| text.to_lowercase().contains(search.as_str()))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .to_lowercase();
+                crate::browse::matches_terms(&text, search)
             })
             .collect();
 

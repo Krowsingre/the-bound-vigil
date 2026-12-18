@@ -14,6 +14,7 @@ import { useToast } from "../components/Toast";
 import { hashOf } from "../lib/format";
 import { CoverStrip } from "./CollectionCards";
 import { bookCount } from "./collectionInfo";
+import { matchesTerms, searchTerms } from "../lib/searchWords";
 
 export const KOBO_NAME = "Locked by Kobo";
 
@@ -56,8 +57,11 @@ export function KoboCard({ books, layout, onOpen }: { books: KoboLockedBook[]; l
 }
 
 export function KoboView({ books, filter, onBack }: { books: KoboLockedBook[]; filter: string; onBack: () => void }) {
-  const q = filter.trim().toLowerCase();
-  const matching = useMemo(() => books.filter((b) => !q || b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q)), [books, q]);
+  const q = filter.trim();
+  const matching = useMemo(() => {
+    const terms = searchTerms(q);
+    return books.filter((b) => matchesTerms(terms, b.title, b.author));
+  }, [books, q]);
   return (
     <div className="collection-view kindle-view">
       <header className="collection-hero kindle-hero">

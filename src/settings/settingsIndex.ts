@@ -1,3 +1,4 @@
+import { searchTerms } from "../lib/searchWords";
 // The pages inside Settings, and what the settings search can find.
 
 import type { IconName } from "../components/Icon";
@@ -626,7 +627,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
 
 /** Entries whose names or words contain every word searched for. */
 export function searchSettings(query: string): SettingsEntry[] {
-  const words = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchTerms(query);
   if (!words.length) return [];
   return SETTINGS_ENTRIES.filter((e) => {
     const page = SETTINGS_TABS.find((t) => t.tab === e.tab)?.label ?? "";
