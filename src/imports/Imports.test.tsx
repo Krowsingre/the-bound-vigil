@@ -4,8 +4,10 @@ import { ToastProvider } from "../components/Toast";
 import { BookDialogsHost } from "../library/BookDialogs";
 import { Imports } from "./Imports";
 
-const { getLibrary, deleteBook, bookFiles } = vi.hoisted(() => ({ getLibrary: vi.fn(), deleteBook: vi.fn(), bookFiles: vi.fn() }));
-vi.mock("../api", () => ({ isWeb: false, api: { getLibrary, deleteBook, bookFiles } }));
+const { getLibrary, deleteBook, bookFiles, allowBlockedOnce, importAgain } = vi.hoisted(() => ({
+  getLibrary: vi.fn(), deleteBook: vi.fn(), bookFiles: vi.fn(), allowBlockedOnce: vi.fn(), importAgain: vi.fn(),
+}));
+vi.mock("../api", () => ({ isWeb: false, api: { getLibrary, deleteBook, bookFiles, allowBlockedOnce, importAgain, coverUrl: (p: string) => p } }));
 vi.mock("./LocalSendRows", () => ({ LocalSendRows: () => null }));
 vi.mock("./ServerRows", () => ({ ServerRows: () => null }));
 
@@ -71,4 +73,36 @@ test("does not offer to bin linked files from a single import row", async () => 
   expect(await screen.findByText(/Review the book's linked files/)).toBeTruthy();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(deleteBook).not.toHaveBeenCalled();
+});
+
+test("another copy of a book you have shows your copy's cover, Add anyway and Read yours", async () => {
+  const yours = { ...existing, title: "Dracula", format: "mobi", coverPath: "/covers/dracula.jpg", availability: "cloud" as const };
+  getLibrary.mockResolvedValue({ books: [yours] });
+  allowBlockedOnce.mockResolvedValue(undefined);
+  importAgain.mockResolvedValue(true);
+  const onOpenBook = vi.fn();
+  const noop = () => {};
+  const skipped: ImportsView = {
+    ...view, total: 1, done: 1, added: 0, already: 0, failed: 0, skippedInArchive: 1,
+    finished: [item(7, {
+      outcome: "skippedInArchive", path: "/source/dracula.epub", bookId: "sha256:new", title: "Dracula", format: "epub",
+      archiveId: yours.id, archiveTitle: "Dracula", how: "Same title and author",
+    })],
+  };
+  render(<ToastProvider><Imports embedded view={skipped}
+    onCancel={noop} onClear={noop} onImportBooks={noop} onImportFolder={noop} onOpenBook={onOpenBook} /></ToastProvider>);
+
+  expect(screen.getByText(/1 already in your Archive as another copy, skipped/)).toBeTruthy();
+  const li = (await screen.findByText(/Already in your Archive as Dracula \(MOBI\)/)).closest("li")!;
+  const row = within(li);
+  expect(row.getByText(/same title and author · this one is EPUB/)).toBeTruthy();
+  // The cover of the book you have, looked up in the library (cloud-only too).
+  await waitFor(() => expect(li.querySelector(".import-match-cover img")?.getAttribute("src")).toBe("/covers/dracula.jpg"));
+  expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ ids: [yours.id] }));
+
+  fireEvent.click(row.getByRole("button", { name: "Read yours" }));
+  expect(onOpenBook).toHaveBeenCalledWith(yours.id);
+  fireEvent.click(row.getByRole("button", { name: "Add anyway" }));
+  await waitFor(() => expect(importAgain).toHaveBeenCalledWith(7));
+  expect(allowBlockedOnce).toHaveBeenCalledWith("sha256:new");
 });

@@ -42,10 +42,22 @@ pub enum FileOutcome {
     Added { title: String, book_id: String },
     #[serde(rename_all = "camelCase")]
     Already { title: String, book_id: String },
-    /// Left out: deleted before, or by a blocked author. Its file is kept
-    /// for "Add anyway", which `import` (the import queue's row) brings in.
+    /// Left out: deleted before, by a blocked author, or looking like a book
+    /// already in the Archive. Its file is kept for "Add anyway", which
+    /// `import` (the import queue's row) brings in. `blocked` means "Add
+    /// anyway" lets it in once (rather than forgetting a deletion);
+    /// `archive_id` is the book in the Archive it looks like.
     #[serde(rename_all = "camelCase")]
-    Skipped { title: String, book_id: String, path: String, import: u64, blocked: bool, reason: String },
+    Skipped {
+        title: String,
+        book_id: String,
+        path: String,
+        import: u64,
+        blocked: bool,
+        reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        archive_id: Option<String>,
+    },
     NotABook,
     /// Down, but the import couldn't add it. The file is kept, so trying
     /// again adds it without downloading it again.

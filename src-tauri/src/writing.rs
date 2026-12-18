@@ -245,7 +245,7 @@ pub async fn save_writing_epub(
             let folder = Arc::new(TempFolder::new(&downloads).map_err(|e| e.to_string())?);
             let file = folder.path().join(&name);
             std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-            imports.add_holding(&app, &library, vec![file], Some(folder));
+            imports.add_own_export(&app, &library, vec![file], Some(folder));
         }
         Ok(())
     })

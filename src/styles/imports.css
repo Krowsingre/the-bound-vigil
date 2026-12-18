@@ -79,6 +79,28 @@
   color: var(--text-muted);
 }
 
+/* A copy of a book you have: on a narrow screen the buttons go under the words. */
+.import-row.is-match {
+  flex-wrap: wrap;
+}
+
+.import-row.is-match .import-text {
+  flex: 1 1 220px;
+}
+
+.import-row.is-match .import-book-actions {
+  margin-left: auto;
+}
+
+.import-match-cover {
+  flex: none;
+  width: 34px;
+}
+
+.import-match-cover .cover-s {
+  width: 34px;
+}
+
 .import-book-actions {
   display: flex;
   align-items: center;

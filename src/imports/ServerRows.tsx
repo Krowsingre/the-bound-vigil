@@ -5,7 +5,7 @@
 // its row says Added only once the import says it's in. Several "Bring in"s
 // each fold under a summary line.
 
-import type { ServerBatch } from "../api/types";
+import type { BookPreview, ServerBatch } from "../api/types";
 import { api } from "../api";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
@@ -13,6 +13,7 @@ import { formatBytes } from "../settings/controls";
 import type { ServerQueue } from "./serverQueue";
 import { bookName, bookStage, countsText, serverBooks, stageText, type ServerBook } from "./serverBooks";
 import { useImportActions } from "./importActions";
+import { ArchiveMatchCover, useArchiveBooks } from "./archiveMatch";
 
 /** How long something took, in words: "45 s", "3 min 20 s", "1 h 5 min". */
 export function took(from: string | null, to: string | null): string | null {
@@ -25,7 +26,14 @@ export function took(from: string | null, to: string | null): string | null {
 
 
 
-function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: string) => void }) {
+/** The book in the Archive a server book looks like, if any. */
+function matchOf(stage: ReturnType<typeof bookStage>): string | undefined {
+  if (stage.kind === "inArchive") return stage.bookId;
+  if (stage.kind === "skipped") return stage.archiveId;
+  return undefined;
+}
+
+function BookRow({ book, onOpenBook, archive }: { book: ServerBook; onOpenBook: (bookId: string) => void; archive: Map<string, BookPreview> }) {
   const { overridden, addAnyway, deleteImported } = useImportActions();
   const stage = bookStage(book.parts);
   const size = book.parts.reduce((n, f) => n + f.size, 0);
@@ -40,9 +48,14 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
     });
     if (books[0]) await deleteImported(books[0]);
   };
+  const matchId = matchOf(stage);
   return (
-    <li className={`import-row is-${t.tone === "now" ? "current" : t.tone}`}>
-      <Icon name={t.tone === "bad" ? "warning" : t.tone === "ok" || t.tone === "same" ? "check" : t.tone === "wait" ? "clock" : "download"} size={18} />
+    <li className={`import-row is-${t.tone === "now" ? "current" : t.tone}${matchId ? " is-match" : ""}`}>
+      {matchId ? (
+        <ArchiveMatchCover book={archive.get(matchId)} title={stage.kind === "inArchive" ? stage.title : name} />
+      ) : (
+        <Icon name={t.tone === "bad" ? "warning" : t.tone === "ok" || t.tone === "same" ? "check" : t.tone === "wait" ? "clock" : "download"} size={18} />
+      )}
       <div className="import-text">
         <span className="import-name" title={book.parts.map((f) => f.remote).join("\n")}>
           {name}
@@ -70,10 +83,17 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
         </>
       )}
       {stage.kind === "skipped" && (
-        <button type="button" className="btn btn-quiet" disabled={overridden.has(stage.import)}
-          onClick={() => void addAnyway(stage.import, stage.bookId, stage.path, stage.blocked)}>
-          {overridden.has(stage.import) ? "Adding…" : "Add anyway"}
-        </button>
+        <div className="import-book-actions">
+          <button type="button" className="btn btn-quiet" disabled={overridden.has(stage.import)}
+            onClick={() => void addAnyway(stage.import, stage.bookId, stage.path, stage.blocked)}>
+            {overridden.has(stage.import) ? "Adding…" : "Add anyway"}
+          </button>
+          {stage.archiveId && archive.has(stage.archiveId) && (
+            <button type="button" className="btn btn-quiet" title="Opens the book already in your Archive" onClick={() => onOpenBook(stage.archiveId!)}>
+              Read yours
+            </button>
+          )}
+        </div>
       )}
       {stage.kind === "inArchive" && (
         <div className="import-book-actions">
@@ -103,10 +123,12 @@ function BookRow({ book, onOpenBook }: { book: ServerBook; onOpenBook: (bookId: 
 }
 
 function BookList({ books, onOpenBook }: { books: ServerBook[]; onOpenBook: (bookId: string) => void }) {
+  // Covers of the books already in the Archive that these look like.
+  const archive = useArchiveBooks(books.flatMap((b) => matchOf(bookStage(b.parts)) ?? []));
   return (
     <ul className="imports-list">
       {books.map((b) => (
-        <BookRow key={b.key} book={b} onOpenBook={onOpenBook} />
+        <BookRow key={b.key} book={b} onOpenBook={onOpenBook} archive={archive} />
       ))}
     </ul>
   );

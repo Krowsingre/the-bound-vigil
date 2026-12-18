@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter};
 use tbv_core::ids::{book_id_for_file_with_progress, CANCELLED};
 use tbv_core::library::{find_book_files, stage_source, ImportPlan, Staged};
 use tbv_core::model::ImportResult;
+use tbv_core::servers::precheck::ArchiveIndex;
 use tbv_core::servers::TempFolder;
 use tbv_core::{Library, SUPPORTED_FORMATS};
 
@@ -59,6 +60,8 @@ pub struct ImportsView {
     pub skipped_deleted: usize,
     /// Left out because their author is blocked.
     pub skipped_blocked: usize,
+    /// Left out because they look like a book already in the Archive.
+    pub skipped_in_archive: usize,
     /// Deleted before, and brought back into Previously deleted.
     pub returned: usize,
     pub unsupported: usize,
@@ -113,6 +116,9 @@ struct Queue {
     settled: HashMap<u64, Settled>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
+    /// Books made in Scribe and added on purpose: never held back as a
+    /// copy of a book already in the Archive.
+    own_exports: std::collections::HashSet<u64>,
     /// The batch under way, for the error log: when it started, how many
     /// books it has had, and the slowest one (seconds, name).
     batch: Option<(Instant, usize, f64, String)>,
@@ -220,6 +226,18 @@ pub struct Imports {
     queue: Mutex<Queue>,
     /// When the page was last told, so a fast import doesn't flood it.
     told: Mutex<Option<Instant>>,
+    /// The Archive, looked up for each new book: is it one already here, in
+    /// another copy or format? Built from the library's list of books (never
+    /// the files), kept for a while, and each book on its way in is added.
+    archive: Mutex<Option<(Instant, Arc<Mutex<ArchiveIndex>>)>>,
+}
+
+/// How long the Archive's lookup is used before it's built again.
+const ARCHIVE_FOR: Duration = Duration::from_secs(120);
+
+/// Left out, its file kept so "Add anyway" can still bring it in.
+pub(crate) fn kept_for_add_anyway(result: &ImportResult) -> bool {
+    matches!(result, ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. } | ImportResult::SkippedInArchive { .. })
 }
 
 /// How often the page hears about progress, at most.
@@ -254,6 +272,7 @@ impl Imports {
                         Some(ImportResult::AlreadyInLibrary { .. }) => view.already += 1,
                         Some(ImportResult::SkippedDeleted { .. }) => view.skipped_deleted += 1,
                         Some(ImportResult::SkippedBlocked { .. }) => view.skipped_blocked += 1,
+                        Some(ImportResult::SkippedInArchive { .. }) => view.skipped_in_archive += 1,
                         Some(ImportResult::Unsupported { .. }) => view.unsupported += 1,
                         Some(ImportResult::Failed { reason, .. }) => {
                             view.failed += 1;
@@ -345,6 +364,12 @@ impl Imports {
         self.add_holding_into(app, library, paths, hold, None, None)
     }
 
+    /// As `add_holding`, for a book made in Scribe and added on purpose: it's
+    /// never held back as a copy of one already in the Archive.
+    pub fn add_own_export(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, paths: Vec<PathBuf>, hold: Option<Arc<TempFolder>>) -> usize {
+        self.add_files(app, library, paths, hold, None, None, true)
+    }
+
     /// As `add_holding`, putting every book in `collection` too, and keeping
     /// on each the details `sent` with it from Oathkin.
     pub fn add_holding_into(
@@ -356,13 +381,27 @@ impl Imports {
         collection: Option<Arc<IntoCollection>>,
         sent: Option<Arc<tbv_core::sent::SentBooks>>,
     ) -> usize {
+        self.add_files(app, library, paths, hold, collection, sent, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_files(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        library: &Arc<Mutex<Library>>,
+        paths: Vec<PathBuf>,
+        hold: Option<Arc<TempFolder>>,
+        collection: Option<Arc<IntoCollection>>,
+        sent: Option<Arc<tbv_core::sent::SentBooks>>,
+        own: bool,
+    ) -> usize {
         let books_dir = match library.lock() {
             Ok(l) => l.books_dir().to_path_buf(),
             Err(_) => return 0,
         };
         let hold = hold.map(|h| h as Hold);
         let files = find_book_files(&paths, &books_dir).into_iter().map(|f| (f, hold.clone())).collect();
-        self.enqueue_with(app, library, files, None, false, None, collection, None, sent, false)
+        self.enqueue_with(app, library, files, None, false, None, collection, None, sent, false, own)
     }
 
     /// Queues one source, and calls `settled` once its import is over (Kobo,
@@ -373,7 +412,7 @@ impl Imports {
 
     /// Queues one book that came down from a server, telling `settled` how it went.
     pub(crate) fn queue_from_server(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, path: PathBuf, hold: Hold, settled: Settled) -> bool {
-        self.enqueue_with(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled), None, true) == 1
+        self.enqueue_with(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled), None, true, false) == 1
     }
 
     /// The browser retains the file until the library has a successful import.
@@ -385,7 +424,7 @@ impl Imports {
     /// as the cloud, keeps the copy that came, so it isn't downloaded again.
     /// From another TBV, each keeps the details `sent` with it (embre, 3 December).
     pub(crate) fn queue_received(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, sent: Option<Arc<tbv_core::sent::SentBooks>>) -> usize {
-        self.enqueue_with(app, library, sources, None, true, None, None, None, sent, false)
+        self.enqueue_with(app, library, sources, None, true, None, None, None, sent, false, false)
     }
 
     fn enqueue_sources(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>) -> usize {
@@ -394,11 +433,11 @@ impl Imports {
 
     #[allow(clippy::too_many_arguments)]
     fn enqueue(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, settled: Option<Settled>) -> usize {
-        self.enqueue_with(app, library, sources, download, adopt, series, collection, settled, None, false)
+        self.enqueue_with(app, library, sources, download, adopt, series, collection, settled, None, false, false)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn enqueue_with(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>, sent: Option<Arc<tbv_core::sent::SentBooks>>, from_server: bool) -> usize {
+    fn enqueue_with(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, sources: Vec<(PathBuf, Option<Hold>)>, download: Option<String>, adopt: bool, series: Option<String>, collection: Option<Arc<IntoCollection>>, mut settled: Option<Settled>, sent: Option<Arc<tbv_core::sent::SentBooks>>, from_server: bool, own: bool) -> usize {
         let added = sources.len();
         let start = {
             let Ok(mut queue) = self.queue.lock() else { return 0 };
@@ -419,6 +458,9 @@ impl Imports {
                 }
                 if adopt {
                     queue.adopting.insert(id);
+                }
+                if own {
+                    queue.own_exports.insert(id);
                 }
                 if let Some(hold) = hold {
                     queue.holds.insert(id, hold);
@@ -473,6 +515,7 @@ impl Imports {
                 queue.collections.retain(|id, _| left.contains(id));
                 queue.sent.retain(|id, _| left.contains(id));
                 queue.settled.retain(|id, _| left.contains(id));
+                queue.own_exports.retain(|id| left.contains(id));
                 queue.browser_downloads.retain(|id, download| {
                     if left.contains(id) { return true; }
                     downloads.push(download.clone());
@@ -499,6 +542,7 @@ impl Imports {
                 queue.collections.retain(|id, _| !done.contains(id));
                 queue.sent.retain(|id, _| !done.contains(id));
                 queue.settled.retain(|id, _| !done.contains(id));
+                queue.own_exports.retain(|id| !done.contains(id));
                 done.iter().filter_map(|id| queue.holds.remove(id)).collect()
             }
             Err(_) => Vec::new(),
@@ -513,14 +557,15 @@ impl Imports {
     pub fn import_again(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, id: u64) -> bool {
         let source = self.queue.lock().ok().and_then(|mut queue| {
             let path = queue.items.iter()
-                .find(|i| i.id == id && matches!(i.result, Some(ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. })))
+                .find(|i| i.id == id && i.result.as_ref().is_some_and(kept_for_add_anyway))
                 .map(|i| PathBuf::from(&i.path))?;
             // It still goes in the collection its import was for.
             let from_server = queue.items.iter().any(|i| i.id == id && i.from_server);
-            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id), queue.settled.remove(&id), from_server))
+            let own = queue.own_exports.remove(&id);
+            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id), queue.settled.remove(&id), from_server, own))
         });
-        let Some((source, collection, sent, settled, from_server)) = source else { return false };
-        self.enqueue_with(app, library, vec![source], None, false, None, collection, settled, sent, from_server) == 1
+        let Some((source, collection, sent, settled, from_server, own)) = source else { return false };
+        self.enqueue_with(app, library, vec![source], None, false, None, collection, settled, sent, from_server, own) == 1
     }
 
     fn work(&self, app: &AppHandle, library: &Arc<Mutex<Library>>) {
@@ -559,7 +604,7 @@ impl Imports {
                     }
                 }
                 // Kept for "Add anyway".
-                (Some(sent), ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) => {
+                (Some(sent), r) if kept_for_add_anyway(r) => {
                     if let Ok(mut queue) = self.queue.lock() {
                         queue.sent.insert(id, sent);
                     }
@@ -576,7 +621,7 @@ impl Imports {
                     }
                 }
                 // Kept for "Add anyway", which brings it into the same collection.
-                (Some(collection), ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) => {
+                (Some(collection), r) if kept_for_add_anyway(r) => {
                     if let Ok(mut queue) = self.queue.lock() {
                         queue.collections.insert(id, collection);
                     }
@@ -595,7 +640,7 @@ impl Imports {
             if let Some(mut settled) = settled {
                 settled(id, &result);
                 // Kept for "Add anyway", which tells it again.
-                if matches!(result, ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. }) {
+                if kept_for_add_anyway(&result) {
                     if let Ok(mut queue) = self.queue.lock() {
                         queue.settled.insert(id, settled);
                     }
@@ -613,6 +658,7 @@ impl Imports {
                     ImportResult::Unsupported { .. } => (None, Some("That file format isn't supported.".into())),
                     ImportResult::SkippedDeleted { .. } => (None, Some("This book was previously deleted.".into())),
                     ImportResult::SkippedBlocked { author, .. } => (None, Some(format!("Imports from {author} are blocked."))),
+                    ImportResult::SkippedInArchive { archive_title, .. } => (None, Some(format!("Already in your Archive as {archive_title}. Add anyway on the Imports page brings it in."))),
                 };
                 crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id, error });
             }
@@ -627,7 +673,7 @@ impl Imports {
             }
             // A book skipped as deleted before keeps its file until the list is
             // cleared, so "Add anyway" can still bring it in.
-            let keep = matches!(result, ImportResult::SkippedDeleted { .. } | ImportResult::SkippedBlocked { .. });
+            let keep = kept_for_add_anyway(&result);
             self.update(id, |item| {
                 item.stage = Stage::Done;
                 item.bytes_read = item.bytes;
@@ -719,15 +765,81 @@ impl Imports {
         self.update(id, |item| item.stage = Stage::Adding);
         self.tell(app, false);
         let adopt = self.queue.lock().is_ok_and(|queue| queue.adopting.contains(&id));
+        let staged_id = book_id.clone();
         let job = match steps.locked("checking", library, |l| l.import_plan_taking(&staged.file, &staged.format, book_id, adopt))?? {
             ImportPlan::Finished(result) => return Ok(result),
             ImportPlan::Prepare(job) => job,
         };
         let paths = steps.locked("paths", library, |l| l.paths().clone())?;
+        // Another copy or format of a book already in the Archive, cloud-only
+        // ones too, waits on the Imports page for "Add anyway" (embre, 18 December).
+        let own = self.queue.lock().is_ok_and(|queue| queue.own_exports.contains(&id));
+        let archive = if job.is_new() && !own {
+            let at = Instant::now();
+            let archive = self.archive(library);
+            steps.note("looking in the Archive", at);
+            archive
+        } else {
+            None
+        };
         let at = Instant::now();
-        let prepared = job.prepare(&paths)?;
+        let claimed = archive.clone();
+        let forget = |done: &tbv_core::Result<ImportResult>| {
+            // It never got in: a later copy isn't held back for it.
+            if !matches!(done, Ok(ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. })) {
+                if let Some(mut index) = claimed.as_ref().and_then(|a| a.lock().ok()) {
+                    index.forget_pending(&staged_id);
+                }
+            }
+        };
+        let prepared = job.prepare_checking(&paths, |format, details, title| {
+            let archive = archive?;
+            let mut index = archive.lock().ok()?;
+            let book_id = staged_id.as_str();
+            loop {
+                let Some(found) = index.from_details(format, details) else {
+                    // On its way in: a second copy in this import is caught.
+                    index.add(book_id, format, details, title);
+                    return None;
+                };
+                // Built a little while ago: a book deleted since doesn't count.
+                // One still on its way in (not written down yet) does.
+                let pending = index.is_pending(&found.book_id);
+                let here = pending || library.lock().ok().and_then(|l| l.has_book(&found.book_id).ok()).unwrap_or(true);
+                if here {
+                    return Some(found);
+                }
+                index.remove(&found.book_id);
+            }
+        });
+        let prepared = match prepared {
+            Ok(prepared) => prepared,
+            Err(e) => {
+                let failed = Err(e);
+                forget(&failed);
+                return failed;
+            }
+        };
         steps.note("copying in", at);
-        steps.locked("adding", library, |l| l.finish_import(prepared))?
+        let done = steps.locked("adding", library, |l| l.finish_import(prepared)).and_then(|r| r);
+        forget(&done);
+        done
+    }
+
+    /// The Archive's lookup, built on a reading connection so the library is
+    /// only held for a moment. None if it can't be read just now (the book
+    /// then comes in as before).
+    fn archive(&self, library: &Mutex<Library>) -> Option<Arc<Mutex<ArchiveIndex>>> {
+        let mut kept = self.archive.lock().ok()?;
+        if let Some((at, index)) = kept.as_ref() {
+            if at.elapsed() < ARCHIVE_FOR {
+                return Some(index.clone());
+            }
+        }
+        let reader = library.lock().ok()?.open_reader().ok()?;
+        let index = Arc::new(Mutex::new(reader.archive_index().ok()?));
+        *kept = Some((Instant::now(), index.clone()));
+        Some(index)
     }
 
     fn update(&self, id: u64, change: impl FnOnce(&mut ImportItem)) {
