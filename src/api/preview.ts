@@ -789,6 +789,11 @@ export function previewApi(): Api {
       }
       return seriesReviewOf(name);
     },
+    linkSeriesBook: async (name, key, bookId) => {
+      const saved = seriesLists.get(name.toLowerCase());
+      if (saved) bookId ? saved.hidden.add(key) : saved.hidden.delete(key);
+      return seriesReviewOf(name);
+    },
     markSeriesBookRead: async (name, key, read) => {
       const saved = seriesLists.get(name.toLowerCase());
       if (saved) read ? saved.read.add(key) : saved.read.delete(key);

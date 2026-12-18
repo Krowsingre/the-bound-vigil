@@ -674,6 +674,8 @@ export interface Api {
   removeListedSeriesBook(name: string, key: string, removed: boolean): Promise<SeriesReview>;
   /** Marks a missing book as read somewhere else, or not. */
   markSeriesBookRead(name: string, key: string, read: boolean): Promise<SeriesReview>;
+  /** Says a listed book is one already in the library (a book id), or takes that back (null). */
+  linkSeriesBook?(name: string, key: string, bookId: string | null): Promise<SeriesReview>;
   /** Adds a book no source knows to the series' list. */
   addSeriesBook(name: string, title: string, position: number | null, authors: string[]): Promise<SeriesReview>;
   /** Takes a book added by hand off the list. */
@@ -1700,6 +1702,7 @@ function appApi(): Api {
     hideSeriesBook: async (name, key, hidden) => (await core).invoke<SeriesReview>("hide_series_book", { name, key, hidden }),
     removeListedSeriesBook: async (name, key, removed) => (await core).invoke<SeriesReview>("remove_listed_series_book", { name, key, removed }),
     markSeriesBookRead: async (name, key, read) => (await core).invoke<SeriesReview>("mark_series_book_read", { name, key, read }),
+    linkSeriesBook: async (name, key, bookId) => (await core).invoke<SeriesReview>("link_series_book", { name, key, bookId }),
     addSeriesBook: async (name, title, position, authors) => (await core).invoke<SeriesReview>("add_series_book", { name, title, position, authors }),
     removeSeriesBook: async (name, key) => (await core).invoke<SeriesReview>("remove_series_book", { name, key }),
     approveSeriesMatches: async (name, approvals) => (await core).invoke<SeriesReview>("approve_series_matches", { name, approvals }),
