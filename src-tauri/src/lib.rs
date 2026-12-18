@@ -191,6 +191,15 @@ where
     .map_err(|e| e.to_string())?
 }
 
+/// The reader hides the status bar on iPhone and iPad while held sideways.
+#[tauri::command]
+async fn set_status_bar_hidden(hidden: bool) {
+    #[cfg(target_os = "ios")]
+    let _ = tauri::async_runtime::spawn_blocking(move || tauri_plugin_tbv_ios::set_status_bar_hidden(hidden)).await;
+    #[cfg(not(target_os = "ios"))]
+    let _ = hidden;
+}
+
 #[tauri::command]
 async fn native_read_aloud(request: serde_json::Value) -> CommandResult<serde_json::Value> {
     #[cfg(target_os = "ios")]
@@ -3056,6 +3065,7 @@ pub fn run() {
             widgets::widget_links,
             widgets::widget_refresh,
             native_read_aloud,
+            set_status_bar_hidden,
             look_up::look_up_word,
             look_up::translate_text,
             look_up::apple_translate_ready,

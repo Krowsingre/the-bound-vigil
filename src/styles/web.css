@@ -361,6 +361,14 @@
   padding-right: env(safe-area-inset-right);
 }
 
+/* In a book, the strip under the clock takes the page's colour, not the
+   app's; held sideways the reader hides the clock (statusBar.ts). */
+.is-ios-app.is-reading body,
+.is-ios-app.is-reading #root {
+  background: var(--reader-top-bg, var(--bg));
+  background-image: none;
+}
+
 /* A phone held sideways keeps the phone layout (see useNarrow.ts), with more
    covers to a row and a menu of pages wide enough for its captions. A tablet
    held sideways has the computer's layout (embre, 3 December). */
