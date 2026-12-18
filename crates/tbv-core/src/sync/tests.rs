@@ -2593,6 +2593,42 @@ fn a_place_no_longer_counts_as_holding_a_copy_only_an_old_version_noted() {
     assert!(!held(&a));
 }
 
+#[test]
+fn what_an_iphone_sees_in_icloud_counts_for_every_device_but_its_own_waiting_copies() {
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "icloud".into(), path: "/nowhere/iCloudDrive".into() }).unwrap();
+    let theirs = a.import("Dracula");
+    let mine = a.import("Carmilla");
+    let name = |id: &str| -> (String, u64) {
+        let (format, size): (String, i64) = a.lib().conn.query_row("SELECT format, file_size FROM books WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        (crate::ids::cloud_book_path(id, &format), size as u64)
+    };
+    let (their_path, their_size) = name(&theirs);
+    let (my_path, my_size) = name(&mine);
+    // This device copied Carmilla there; iCloud hasn't said it went up.
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-12-18T00:00:00.000Z')", [&my_path]).unwrap();
+    let listed = vec![
+        (their_path.trim_start_matches("books/").to_string(), Some(their_size)),
+        (my_path.trim_start_matches("books/").to_string(), Some(my_size)),
+    ];
+    let held = |id: &str| -> bool {
+        a.lib().conn.query_row("SELECT COALESCE(MAX(held), 0) FROM book_holders WHERE device_id = 'place:icloud' AND book_id = ?1", [id], |r| r.get(0)).unwrap()
+    };
+    assert_eq!(a.lib().place_holds_seen(Lane::Main, &listed).unwrap(), 1);
+    assert!(held(&theirs), "another device's book iCloud shows here is in iCloud");
+    assert!(!held(&mine), "this device's own copy may not have gone up yet");
+    // Seen again: nothing new to write.
+    assert_eq!(a.lib().place_holds_seen(Lane::Main, &listed).unwrap(), 0);
+    // A different size isn't the book.
+    a.lib().conn.execute("DELETE FROM book_holders", []).unwrap();
+    let wrong_size = vec![(their_path.trim_start_matches("books/").to_string(), Some(their_size + 1))];
+    assert_eq!(a.lib().place_holds_seen(Lane::Main, &wrong_size).unwrap(), 0);
+    // Missing from a listing never takes a mark away.
+    a.lib().place_holds_seen(Lane::Main, &listed).unwrap();
+    a.lib().place_holds_seen(Lane::Main, &[]).unwrap();
+    assert!(held(&theirs));
+}
+
 type FailsFor = Box<dyn Fn(&str) -> Option<Error> + Send>;
 
 /// A place where uploads fail as `fails` says, by path.

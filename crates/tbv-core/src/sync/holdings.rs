@@ -317,6 +317,65 @@ impl Library {
         Ok((held, gone))
     }
 
+    /// After a whole listing of an iCloud Drive folder on an iPhone or iPad:
+    /// iCloud only shows a device a file another device put there once its
+    /// servers have it, so every book listed at its size is held there,
+    /// whichever device sent it. The only exceptions are this device's own
+    /// copies that iCloud hasn't said are uploaded yet. Marks are only ever
+    /// added: a book missing from the listing may just not have arrived yet
+    /// (embre, 18 December: the computer's check said waiting for books
+    /// Explorer showed as uploaded). Returns how many were newly marked.
+    pub(crate) fn place_holds_seen(&self, lane: Lane, listed: &[(String, Option<u64>)]) -> Result<usize> {
+        let Some((_, place, name)) = self.places()?.into_iter().find(|(l, ..)| *l == lane) else { return Ok(0) };
+        let there: HashMap<String, Option<u64>> =
+            listed.iter().map(|(file, bytes)| (super::cloud_file_key(file), *bytes)).collect();
+        let books: Vec<(String, String, i64)> = self
+            .conn
+            .prepare(
+                "SELECT b.id, b.format, b.file_size FROM books b
+                 WHERE b.deleted_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM book_holders h WHERE h.book_id = b.id AND h.device_id = ?1 AND h.held = 1)",
+            )?
+            .query_map(params![place], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        // This device's own copies not confirmed yet (or found wrong or
+        // different) may be sitting here without having gone up.
+        let own: HashSet<String> = self
+            .conn
+            .prepare(&format!(
+                "SELECT path FROM {} WHERE (uploaded_at IS NOT NULL AND confirmed_at IS NULL) OR confirmed_how IN ('wrong', 'differs')",
+                lane.files_table()
+            ))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .map(|p| p.map(|p| super::cloud_file_key(&p)))
+            .collect::<rusqlite::Result<_>>()?;
+        let now = now_utc();
+        let mut held = 0;
+        let tx = self.conn.unchecked_transaction()?;
+        for (id, format, size) in books {
+            let key = format!("{}.{}", crate::ids::cloud_name(&id), format.to_ascii_lowercase());
+            let has = match there.get(&key) {
+                _ if own.contains(&key) => false,
+                None => false,
+                Some(Some(bytes)) => *bytes == size as u64,
+                Some(None) => true,
+            };
+            if has {
+                held += 1;
+                tx.execute(
+                    "INSERT INTO book_holders (device_id, book_id, held, updated_at) VALUES (?1, ?2, 1, ?3)
+                     ON CONFLICT (device_id, book_id) DO UPDATE SET held = 1, updated_at = excluded.updated_at",
+                    params![place, id, now],
+                )?;
+            }
+        }
+        tx.commit()?;
+        if held > 0 {
+            self.name_holder(&place, &name, "place")?;
+        }
+        Ok(held)
+    }
+
     /// Tidying took these copies out of the place synced as `lane`.
     pub(crate) fn place_dropped(&self, paths: &[String], lane: Lane) -> Result<()> {
         let Some((_, id, _)) = self.places()?.into_iter().find(|(l, ..)| *l == lane) else { return Ok(()) };
