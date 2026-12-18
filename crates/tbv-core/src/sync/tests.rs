@@ -2581,6 +2581,12 @@ fn a_place_no_longer_counts_as_holding_a_copy_only_an_old_version_noted() {
     a.lib().conn.execute("UPDATE sync_files SET confirmed_at = NULL, confirmed_how = NULL", []).unwrap();
     a.lib().note_book_holdings().unwrap();
     assert!(held(&a), "another device's confirmation stands");
+    // Unless a listing finds the copy missing or at another size.
+    a.lib().conn.execute("UPDATE sync_files SET confirmed_how = 'differs'", []).unwrap();
+    a.lib().note_book_holdings().unwrap();
+    assert!(!held(&a), "a disproved copy isn't held, whoever marked it");
+    a.lib().conn.execute("UPDATE sync_files SET confirmed_how = NULL", []).unwrap();
+    a.lib().conn.execute("UPDATE book_holders SET held = 1 WHERE device_id = 'place:supabase'", []).unwrap();
     // As an earlier version noted from the copy alone, before confirming began.
     a.lib().conn.execute("UPDATE book_holders SET updated_at = '2026-12-01T00:00:00.000Z' WHERE device_id = 'place:supabase'", []).unwrap();
     a.lib().note_book_holdings().unwrap();

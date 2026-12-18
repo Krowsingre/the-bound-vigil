@@ -221,14 +221,23 @@ impl Library {
             // from before confirming began: one since then is another
             // device's confirmation (a phone that asked iCloud), and taking
             // it away greyed out Remove download and sent the mark back and
-            // forth at every sync (embre, 18 December).
+            // forth at every sync (embre, 18 December). A copy the listing
+            // found missing or at another size, or whose fingerprint wasn't
+            // the book's, isn't held there whoever marked it, and its byte
+            // check no longer counts.
+            let disproved = format!(
+                "SELECT b.id FROM books b JOIN {} sf ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format
+                 WHERE sf.confirmed_at IS NULL AND sf.confirmed_how IN ('differs', 'wrong')",
+                lane.files_table()
+            );
+            self.conn.execute(&format!("DELETE FROM verified_copies WHERE book_id IN ({disproved})"), [])?;
             self.conn.execute(
                 &format!(
                     "UPDATE book_holders SET held = 0, updated_at = ?2 WHERE device_id = ?1 AND held = 1
-                     AND updated_at < '{CONFIRMING_SINCE}'
+                     AND (book_id IN ({disproved}) OR (updated_at < '{CONFIRMING_SINCE}'
                      AND book_id IN (SELECT b.id FROM books b JOIN {} sf
                        ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format
-                       WHERE sf.uploaded_at IS NOT NULL AND sf.confirmed_at IS NULL)",
+                       WHERE sf.uploaded_at IS NOT NULL AND sf.confirmed_at IS NULL)))",
                     lane.files_table()
                 ),
                 params![id, now],
