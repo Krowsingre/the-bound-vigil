@@ -39,6 +39,10 @@ macro_rules! in_cloud_sql {
 }
 pub(crate) const IN_CLOUD: &str = crate::in_cloud_sql!();
 
+/// When places' copies began to be confirmed (0.251.12): a "held" mark
+/// written since then came from a confirmation, not from a copy alone.
+const CONFIRMING_SINCE: &str = "2026-12-16T00:00:00.000Z";
+
 /// How much room covers fetched on a phone may take: about 200 MB.
 pub const COVER_CACHE_BYTES: u64 = 200 * 1024 * 1024;
 
@@ -213,13 +217,27 @@ impl Library {
             )?;
             // One this device copied there that the place hasn't confirmed
             // (or no longer does) isn't held there, whatever an earlier
-            // version noted from the copy alone (sync step 2).
+            // version noted from the copy alone (sync step 2). Only a mark
+            // from before confirming began: one since then is another
+            // device's confirmation (a phone that asked iCloud), and taking
+            // it away greyed out Remove download and sent the mark back and
+            // forth at every sync (embre, 18 December). A copy the listing
+            // found missing or at another size, or whose fingerprint wasn't
+            // the book's, isn't held there whoever marked it, and its byte
+            // check no longer counts.
+            let disproved = format!(
+                "SELECT b.id FROM books b JOIN {} sf ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format
+                 WHERE sf.confirmed_at IS NULL AND sf.confirmed_how IN ('differs', 'wrong')",
+                lane.files_table()
+            );
+            self.conn.execute(&format!("DELETE FROM verified_copies WHERE book_id IN ({disproved})"), [])?;
             self.conn.execute(
                 &format!(
                     "UPDATE book_holders SET held = 0, updated_at = ?2 WHERE device_id = ?1 AND held = 1
+                     AND (book_id IN ({disproved}) OR (updated_at < '{CONFIRMING_SINCE}'
                      AND book_id IN (SELECT b.id FROM books b JOIN {} sf
                        ON sf.path = 'books/' || substr(b.id, 8, 16) || '.' || b.format
-                       WHERE sf.uploaded_at IS NOT NULL AND sf.confirmed_at IS NULL)",
+                       WHERE sf.uploaded_at IS NOT NULL AND sf.confirmed_at IS NULL)))",
                     lane.files_table()
                 ),
                 params![id, now],

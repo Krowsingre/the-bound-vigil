@@ -198,9 +198,13 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     // Edit info right below View info (embre, 10 December). The phone sheet keeps its own list.
     book: present<MenuEntry>([p.open, p.info, p.edit, ...extras, p.split, more, p.sharing]),
     library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
+    // A note goes under the action, never beside it, where it squeezed the label
+    // to a letter a line (embre, 18 December).
     desktopFooter: [
-      p.download.label === "Remove download" && !p.download.hint && book.inCloud
-        ? { ...p.download, description: "Keeps the cloud copy" } : p.download,
+      p.download.hint
+        ? { ...p.download, description: p.download.hint, hint: undefined }
+        : p.download.label === "Remove download" && book.inCloud
+          ? { ...p.download, description: "Keeps the cloud copy" } : p.download,
       p.remove,
     ],
     mobileBook: compact,

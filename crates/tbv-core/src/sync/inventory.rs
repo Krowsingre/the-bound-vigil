@@ -413,6 +413,10 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
     let mut can_check = true;
     let mut still: Vec<&(String, String, bool)> = waiting.iter().collect();
     let mut newly = 0;
+    // What the cloud app said of each, for the log: uploaded, waiting,
+    // couldn't say, or held back because the listing found it missing or at
+    // another size (embre, 18 December: none confirmed for a day and a half).
+    let (mut said_waiting, mut said_unknown, mut held_back) = (0, 0, 0);
     let started = Instant::now();
     if synced_folder && !waiting.is_empty() {
         // Asked with the library unlocked: thousands of files can take a while.
@@ -436,10 +440,20 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
                     };
                     match answer {
                         // The listing found this one missing or at another size.
-                        _ if file.2 => still.push(file),
+                        _ if file.2 => {
+                            held_back += 1;
+                            still.push(file)
+                        }
                         UploadState::Uploaded => confirmed.push((file.0.as_str(), "uploaded")),
                         UploadState::NotCloud => confirmed.push((file.0.as_str(), "folder")),
-                        UploadState::Waiting | UploadState::Unknown => still.push(file),
+                        UploadState::Waiting => {
+                            said_waiting += 1;
+                            still.push(file)
+                        }
+                        UploadState::Unknown => {
+                            said_unknown += 1;
+                            still.push(file)
+                        }
                     }
                 }
                 newly = confirmed.len();
@@ -471,7 +485,11 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
     }
     if synced_folder {
         if can_check {
-            line.push_str(&format!("; asked its cloud app about {} in {:.1} s, {newly} confirmed", waiting.len(), took.as_secs_f64()));
+            line.push_str(&format!(
+                "; asked its cloud app about {} in {:.1} s, {newly} confirmed ({said_waiting} still uploading, {said_unknown} it couldn't say, {held_back} the listing found missing or a different size)",
+                waiting.len(),
+                took.as_secs_f64()
+            ));
         } else {
             line.push_str("; this device can't ask the folder's cloud app, so they stay waiting and the copies here are kept");
         }
