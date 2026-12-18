@@ -12,14 +12,22 @@ export const CLOTH = ["#2f3a44", "#3d3a33", "#33403a", "#41323a", "#2e3540", "#4
 type CoverBook = Pick<BookPreview, "id" | "title" | "authors" | "coverPath"> & Partial<Pick<BookPreview, "availability" | "format" | "paired" | "pairInStep" | "audioType" | "status">>;
 
 export function BookCover({ book, size = "m", onExpand, seriesCount, seriesPublished }: { book: CoverBook; size?: "s" | "m" | "l"; onExpand?: (url: string) => void; seriesCount?: number; seriesPublished?: number }) {
-  const [failed, setFailed] = useState(false);
+  // The kept cover file that wouldn't load, and whether a fetched one didn't.
+  const [storedFailed, setStoredFailed] = useState<string | null>(null);
+  const [fetchedFailed, setFetchedFailed] = useState(false);
   const [element, setElement] = useState<HTMLDivElement | null>(null);
-  // On iPhone a cover comes down from the cloud when it's shown.
-  const fetched = useCoverOnView(book.id, !!book.coverPath, element);
-  const cover = book.coverPath ?? fetched;
+  // A cover this device keeps, unless its file has gone: on iPhone covers
+  // live in the app's cache, which iOS clears when room runs short, while
+  // the library still names them (embre, 18 December: most covers blank).
+  const stored = book.coverPath && book.coverPath !== storedFailed ? book.coverPath : null;
+  // Otherwise it comes down from the cloud when it's shown.
+  const fetched = useCoverOnView(book.id, !!stored, element);
+  const cover = stored ?? (fetchedFailed ? null : fetched);
   const morePublished = seriesCount !== undefined && seriesPublished !== undefined && seriesPublished > seriesCount;
   const seriesLabel = morePublished ? `${seriesCount} in your library · at least ${seriesPublished} published` : `${seriesCount} books in your library`;
-  const src = cover && !failed ? api.coverUrl(cover) : "";
+  // One fetched again under the same name as the one that failed is a new file.
+  const url = cover ? api.coverUrl(cover) : "";
+  const src = url && !stored && storedFailed ? `${url}?again` : url;
   return (
     <div ref={setElement} className={`cover cover-${size}${book.format && isAudio(book.format) ? " cover-audio" : ""}`}>
       {/* Privacy mode shows this instead of the cover; the cover stays loaded underneath. */}
@@ -28,7 +36,7 @@ export function BookCover({ book, size = "m", onExpand, seriesCount, seriesPubli
         <span className="cover-author">{authorLine(book.authors, book.audioType)}</span>
       </div>
       {src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(true)} />
+        <img src={src} alt="" draggable={false} onError={() => (stored ? setStoredFailed(stored) : setFetchedFailed(true))} />
       ) : (
         <div className="cover-generated" style={{ background: CLOTH[hashOf(book.id) % CLOTH.length] }}>
           <span className="cover-title">{book.title}</span>
