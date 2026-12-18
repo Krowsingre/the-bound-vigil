@@ -457,7 +457,12 @@ impl Library {
             let hidden: Vec<String> = serde_json::from_str(hidden).unwrap_or_default();
             // Ones said to be already in the library ("Already in my Archive") aren't missing either.
             let linked: std::collections::BTreeMap<String, String> = serde_json::from_str(linked).unwrap_or_default();
-            let linked: Vec<String> = linked.into_keys().collect();
+            // Only links to books still in the library (a deleted one is missing again).
+            let linked: Vec<String> = linked
+                .into_iter()
+                .filter(|(_, id)| self.book(id).ok().flatten().is_some())
+                .map(|(key, _)| key)
+                .collect();
             let hidden: Vec<bool> = books.iter().map(|b| b.marked_in(&hidden, &books) || b.marked_in(&linked, &books)).collect();
             let mut at = 0;
             summary.missing = books

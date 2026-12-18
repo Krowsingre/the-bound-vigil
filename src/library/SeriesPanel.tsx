@@ -19,7 +19,7 @@ import { previewCover } from "../components/CoverPreview";
 import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
 import { SearchBox } from "../components/SearchBox";
-import { ExistingSeriesBook } from "./ExistingSeriesBook";
+import { ExistingSeriesBook, type ExistingBookAction } from "./ExistingSeriesBook";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
 
@@ -149,7 +149,7 @@ export function SeriesPanel({
   // Adding a book: one the list is missing, or one already in the Archive (embre, 2 December).
   const [adding, setAdding] = useState<null | "missing" | { title: string; position: number | null }>(null);
   // "Already in my Archive": the listed book the person says they have (embre, 18 December).
-  const [existing, setExisting] = useState<SeriesNews | null>(null);
+  const [existing, setExisting] = useState<{ book: SeriesNews; action: ExistingBookAction } | null>(null);
   const listingOf = (m: MissingBook): SeriesNews =>
     newsFor.get(m.key) ?? { series: name, key: m.key, title: m.title, position: m.position, authors: m.authors, coverUrl: m.coverUrl, foundAt: "", links: m.links };
   const addFromArchive = (book: BookPreview, position: number | null) =>
@@ -250,8 +250,8 @@ export function SeriesPanel({
                   series={name}
                   isNew={!!newsFor.get(m.key) && !newsFor.get(m.key)?.ignored}
                   busy={busy}
-                  onExisting={api.linkSeriesBook && !m.removed ? () => setExisting(listingOf(m)) : undefined}
-                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onExisting: api.linkSeriesBook && !m.removed ? () => setExisting(listingOf(m)) : undefined, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
+                  onExisting={api.linkSeriesBook && !m.removed ? () => setExisting({ book: listingOf(m), action: "match" }) : undefined}
+                  menu={() => missingMenu(m, toast, { news: newsFor.get(m.key), series: name, onExisting: api.linkSeriesBook && !m.removed ? (action) => setExisting({ book: listingOf(m), action }) : undefined, onAddFromArchive: () => setAdding({ title: m.title, position: m.position }), listed: { key: m.key, read: m.read, hidden: m.hidden, source: m.source, run: (work) => void run(work) } })}
                   onHide={(hidden) => void run(() => api.hideSeriesBook(name, m.key, hidden))}
                   onRead={(read) => void run(() => api.markSeriesBookRead(name, m.key, read))}
                   onNotInSeries={m.source === "you" ? undefined : (removed) => void run(() => api.removeListedSeriesBook(name, m.key, removed))}
@@ -264,8 +264,8 @@ export function SeriesPanel({
       )}
       {existing && (
         <ExistingSeriesBook
-          listing={existing}
-          action="match"
+          listing={existing.book}
+          action={existing.action}
           onClose={() => setExisting(null)}
           onDone={() => void run(() => api.seriesReview(name), true).then(() => lookForSeriesMatches({ quiet: true }))}
         />
