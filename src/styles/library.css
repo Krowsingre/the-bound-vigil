@@ -3336,3 +3336,10 @@ button.missing-cover:disabled {
 .phone-toolbar:has(> .phone-count-line:first-child) { margin-top: 10px; }
 /* Six covers to a row, as in the concept. */
 .library:has(.library-title-tools) .library-body > .book-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* Up in the top bar the panel is outside the page's scroller: on a short screen
+   its contents scroll inside it (the caret stays outside the scrolling part). */
+.phone-tools-beside.is-tucked .phone-panel > * {
+  max-height: calc(100dvh - var(--header-h, 56px) - 40px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
