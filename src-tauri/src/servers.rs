@@ -477,6 +477,8 @@ impl ServerImports {
         }
         for r in ready {
             let hold: Hold = Arc::new(Handed { owner: self.clone(), app: app.clone(), ids: r.ids.clone() });
+            // "Download anyway" already said yes: the import doesn't ask again.
+            let anyway = self.queue.lock().is_ok_and(|q| q.chosen_anyway(&r.ids));
             let (me, told, ids) = (self.clone(), app.clone(), r.ids);
             let settled = Box::new(move |import: u64, result: &ImportResult| {
                 if let ImportResult::Failed { reason, .. } = result {
@@ -488,7 +490,7 @@ impl ServerImports {
                 me.changed();
                 me.tell(&told, true);
             });
-            imports.queue_from_server(app, library, r.source, hold, settled);
+            imports.queue_from_server(app, library, r.source, hold, settled, anyway);
         }
         self.changed();
     }

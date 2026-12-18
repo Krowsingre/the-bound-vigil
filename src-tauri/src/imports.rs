@@ -116,8 +116,9 @@ struct Queue {
     settled: HashMap<u64, Settled>,
     /// Goes up at each cancel, so books being read when it came stop too.
     cancels: u64,
-    /// Books made in Scribe and added on purpose: never held back as a
-    /// copy of a book already in the Archive.
+    /// Never held back as a copy of a book already in the Archive: made in
+    /// Scribe and added on purpose, or chosen to come down from a server
+    /// "anyway".
     own_exports: std::collections::HashSet<u64>,
     /// The batch under way, for the error log: when it started, how many
     /// books it has had, and the slowest one (seconds, name).
@@ -411,8 +412,9 @@ impl Imports {
     }
 
     /// Queues one book that came down from a server, telling `settled` how it went.
-    pub(crate) fn queue_from_server(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, path: PathBuf, hold: Hold, settled: Settled) -> bool {
-        self.enqueue_with(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled), None, true, false) == 1
+    /// `anyway`: chosen with "Download anyway", so it isn't held back again.
+    pub(crate) fn queue_from_server(self: &Arc<Self>, app: &AppHandle, library: &Arc<Mutex<Library>>, path: PathBuf, hold: Hold, settled: Settled, anyway: bool) -> bool {
+        self.enqueue_with(app, library, vec![(path, Some(hold))], None, false, None, None, Some(settled), None, true, anyway) == 1
     }
 
     /// The browser retains the file until the library has a successful import.
@@ -785,11 +787,13 @@ impl Imports {
         let at = Instant::now();
         let claimed = archive.clone();
         let forget = |done: &tbv_core::Result<ImportResult>| {
-            // It never got in: a later copy isn't held back for it.
-            if !matches!(done, Ok(ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. })) {
-                if let Some(mut index) = claimed.as_ref().and_then(|a| a.lock().ok()) {
-                    index.forget_pending(&staged_id);
-                }
+            let Some(mut index) = claimed.as_ref().and_then(|a| a.lock().ok()) else { return };
+            if matches!(done, Ok(ImportResult::Imported { .. } | ImportResult::AlreadyInLibrary { .. })) {
+                // In now: from here a match checks it's still in the Archive.
+                index.settle(&staged_id);
+            } else {
+                // It never got in: a later copy isn't held back for it.
+                index.forget_pending(&staged_id);
             }
         };
         let prepared = job.prepare_checking(&paths, |format, details, title| {

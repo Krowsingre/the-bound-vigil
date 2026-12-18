@@ -311,6 +311,12 @@ impl Queue {
     /// What's down and can go to the import queue now, marked as importing.
     /// The parts of an audiobook wait for each other, so it's added whole;
     /// a folder holding several audiobooks gives each its own.
+    /// Whether any of these files was chosen to come down "anyway", though
+    /// it looked like a book already in the Archive.
+    pub fn chosen_anyway(&self, ids: &[u64]) -> bool {
+        self.files.iter().any(|f| ids.contains(&f.id) && f.anyway)
+    }
+
     pub fn ready(&mut self) -> Vec<Ready> {
         let mut out = Vec::new();
         let downloaded: Vec<QueuedFile> = self.files.iter().filter(|f| f.state == FileState::Downloaded).cloned().collect();

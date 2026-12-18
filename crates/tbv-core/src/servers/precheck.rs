@@ -173,6 +173,12 @@ impl ArchiveIndex {
         self.pending.contains(id)
     }
 
+    /// A book added with `add` that's in the library now: it stays in the
+    /// lookup, checked like any other.
+    pub fn settle(&mut self, id: &str) {
+        self.pending.remove(id);
+    }
+
     /// A book added with `add` that didn't get in after all.
     pub fn forget_pending(&mut self, id: &str) {
         if self.pending.remove(id) {
@@ -576,6 +582,10 @@ pub(crate) mod tests {
         assert!(found.book_id == "sha256:new" && index.is_pending("sha256:new"));
         index.forget_pending("sha256:new");
         assert_eq!(index.from_details("azw3", &details), None);
+        // Once in, it stays in the lookup but is no longer taken on trust.
+        index.add("sha256:in", "epub", &details, "Dawn");
+        index.settle("sha256:in");
+        assert!(!index.is_pending("sha256:in") && index.from_details("epub", &details).is_some());
         // A book taken out since the lookup was built no longer counts.
         add(&library, "sha256:gg", "Kindred", "Octavia E. Butler", "epub", 1, None);
         let mut index = library.archive_index().unwrap();
