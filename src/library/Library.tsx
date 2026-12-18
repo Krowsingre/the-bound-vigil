@@ -236,7 +236,7 @@ export function Library({
   // On a phone there are no pages: more books load as the list nears its end.
   // A computer can ask for the same in Settings.
   const narrow = useNarrow();
-  // Archive on a phone held sideways: Sort, Select and View sit beside the title (embre, 18 December).
+  // Archive and Resonance on a phone held sideways: Sort, Select and View sit beside the title (embre, 18 December).
   const sideways = useNarrow(PHONE_SIDEWAYS) && narrow;
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [sideFolded, setSideFolded] = useState(readSideFolded);
@@ -1433,7 +1433,7 @@ export function Library({
         <div className="library-title-row">
           <h1 className="library-title">{inSeries ? view.series[0] : showPinned ? "Pinned" : (scope?.title ?? words.title)}</h1>
           {!showPinned && switcher}
-          {sideways && !scope && (kind === "books" || kind === "documents") && !seriesBack && !showPinned && view.tab !== "collections" && (
+          {sideways && !scope && !seriesBack && !showPinned && view.tab !== "collections" && (
             <span className="library-title-tools" ref={setTitleSlot} />
           )}
         </div>
