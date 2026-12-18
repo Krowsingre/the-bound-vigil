@@ -524,6 +524,8 @@ export type ImportResult =
   | { outcome: "skippedDeleted"; path: string; bookId: BookId; title: string }
   /** By an author on the Blocked authors list. */
   | { outcome: "skippedBlocked"; path: string; bookId: BookId; title: string; author: string }
+  /** Looks like a book already in the Archive (another copy or format, cloud-only too). */
+  | { outcome: "skippedInArchive"; path: string; bookId: BookId; title: string; format: string; archiveId: BookId; archiveTitle: string; how: string }
   | { outcome: "unsupported"; path: string }
   | { outcome: "failed"; path: string; reason: string };
 
@@ -555,6 +557,8 @@ export interface ImportsView {
   skippedDeleted: number;
   /** Left out because their author is blocked. */
   skippedBlocked: number;
+  /** Left out because they look like a book already in the Archive. */
+  skippedInArchive?: number;
   /** Deleted before and brought back into Previously deleted. */
   returned: number;
   unsupported: number;
@@ -1750,7 +1754,7 @@ export interface QueuedServerFile {
 export type ServerFileOutcome =
   | { kind: "added"; title: string; bookId: string }
   | { kind: "already"; title: string; bookId: string }
-  | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string }
+  | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string; /** The book in the Archive it looks like. */ archiveId?: string }
   | { kind: "notABook" }
   | { kind: "importFailed"; reason: string }
   /** Found in the Archive before it came down, so it was left on the server. */

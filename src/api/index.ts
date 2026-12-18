@@ -165,7 +165,8 @@ export interface Api {
   readonly kind: "app" | "preview" | "web";
   getHome(): Promise<HomeViewModel>;
   /** Queues book files, folders and archives (.zip, .rar, .7z) on the Imports page, the new books optionally all in one series. Returns how many books were found. */
-  queueImports(paths: string[], series?: string, collection?: string): Promise<number>;
+  /** `own`: a book made in Scribe, never held back as a copy of one already in the Archive. */
+  queueImports(paths: string[], series?: string, collection?: string, own?: boolean): Promise<number>;
   /** Find alike: groups of alike books of one kind (the app only). */
   findAlike?(kind: ItemKind, options?: AlikeOptions): Promise<AlikeGroup[]>;
   /** Keeps books out of one Find alike group (by its keys), or lets them back. */
@@ -1148,8 +1149,8 @@ function appApi(): Api {
   return {
     kind: "app",
     getHome: async () => (await core).invoke<HomeViewModel>("get_home"),
-    queueImports: async (paths, series, collection) =>
-      (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null, collection: collection?.trim() || null }),
+    queueImports: async (paths, series, collection, own) =>
+      (await core).invoke<number>("queue_imports", { paths, series: series?.trim() || null, collection: collection?.trim() || null, own: own ?? null }),
     findAlike: async (kind, options) => (await core).invoke<AlikeGroup[]>("find_alike", { kind, options: options ?? null }),
     keepOutOfAlike: async (bookIds, keys, out) => (await core).invoke("keep_out_of_alike", { bookIds, keys, out }),
     keptOutOfAlike: async (bookId) => (await core).invoke<boolean>("kept_out_of_alike", { bookId }),

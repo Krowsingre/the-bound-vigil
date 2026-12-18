@@ -588,6 +588,20 @@ pub enum ImportResult {
         title: String,
         author: String,
     },
+    /// Looks like a book already in the Archive (another copy or format of
+    /// it, cloud-only ones too), so it was left out until "Add anyway"
+    /// (embre, 18 December).
+    SkippedInArchive {
+        path: String,
+        book_id: BookId,
+        title: String,
+        format: String,
+        /// The book already here.
+        archive_id: String,
+        archive_title: String,
+        /// Why it looks the same: "Same ISBN", "Same title and author".
+        how: String,
+    },
     Unsupported {
         path: String,
     },
@@ -605,6 +619,9 @@ impl ImportResult {
             Self::SkippedDeleted { book_id, title, .. } => Self::SkippedDeleted { path, book_id, title },
             Self::AlreadyInLibrary { book_id, title, .. } => Self::AlreadyInLibrary { path, book_id, title },
             Self::SkippedBlocked { book_id, title, author, .. } => Self::SkippedBlocked { path, book_id, title, author },
+            Self::SkippedInArchive { book_id, title, format, archive_id, archive_title, how, .. } => {
+                Self::SkippedInArchive { path, book_id, title, format, archive_id, archive_title, how }
+            }
             Self::Unsupported { .. } => Self::Unsupported { path },
             Self::Failed { reason, .. } => Self::Failed { path, reason },
         }

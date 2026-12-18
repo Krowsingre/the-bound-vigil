@@ -20,7 +20,7 @@ export type BookStage =
   | { kind: "added"; title: string | null; bookId: string | null }
   | { kind: "already"; title: string; bookId: string }
   | { kind: "inArchive"; title: string; bookId: string; how: string }
-  | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string }
+  | { kind: "skipped"; title: string; bookId: string; path: string; import: number; blocked: boolean; reason: string; archiveId?: string }
   | { kind: "notABook" }
   | { kind: "importFailed"; reason: string }
   | { kind: "downloadFailed"; error: string };

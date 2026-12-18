@@ -558,7 +558,7 @@ export function ExportDialog({
         await api.setWritingExport(project.id, JSON.stringify(settings));
         const pages = await api.printBook(printHtml(await input(latest, forPrint(settings)), settings.print), path);
         // The saved PDF goes into the Archive's Documents too.
-        if (path && addToLibrary) await api.queueImports([path]).catch(() => 0);
+        if (path && addToLibrary) await api.queueImports([path], undefined, undefined, true).catch(() => 0);
         try {
           localStorage.setItem(pagesKey(project.id), String(pages));
         } catch {
