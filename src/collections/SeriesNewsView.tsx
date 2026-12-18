@@ -21,6 +21,7 @@ import { SeriesMatchesAll } from "../library/SeriesMatchesAll";
 import { bySeriesName, ignoreSeriesNews, matchCount, newsId, useLiveSeriesNews, useSeriesMatches, type SeriesNews } from "../library/seriesCheck";
 import { Badge } from "./badges";
 import { bookCount } from "./collectionInfo";
+import { searchTerms } from "../lib/searchWords";
 
 export const SERIES_NEWS_INFO = {
   name: "Missing from your library",
@@ -162,7 +163,7 @@ export function SeriesNewsView({
   const seeExisting = (book: SeriesNews, action: ExistingBookAction) => setExisting({ book, action });
   const [chosen, setChosen] = useState<Set<string> | null>(null);
   // Words typed in the top bar: each must be in the series, the title or an author.
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchTerms(search);
   const matches = (book: SeriesNews) => {
     if (!words.length) return true;
     const text = `${book.series} ${book.title} ${book.authors.join(" ")}`.toLowerCase();

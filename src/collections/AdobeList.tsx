@@ -16,6 +16,7 @@ import { hashOf } from "../lib/format";
 import { CoverStrip } from "./CollectionCards";
 import { bookCount } from "./collectionInfo";
 import { BookMore } from "../home/BookMore";
+import { matchesTerms, searchTerms } from "../lib/searchWords";
 
 export const ADOBE_NAME = "Locked by Adobe";
 
@@ -58,12 +59,12 @@ export function AdobeCard({ books, layout, onOpen }: { books: BookPreview[]; lay
 }
 
 export function AdobeView({ books, filter, onBack, onOpenBook }: { books: BookPreview[]; filter: string; onBack: () => void; onOpenBook: (bookId: string) => void }) {
-  const q = filter.trim().toLowerCase();
+  const q = filter.trim();
   const toast = useToast();
   // Locked books can't be read here, so opening one shows its page.
   const actions = useMemo(() => makeBookActions(api, toast, () => undefined, onOpenBook), [toast, onOpenBook]);
   const matching = useMemo(
-    () => books.filter((b) => !q || b.title.toLowerCase().includes(q) || b.authors.some((a) => a.toLowerCase().includes(q))),
+    () => { const terms = searchTerms(q); return books.filter((b) => matchesTerms(terms, b.title, ...b.authors)); },
     [books, q],
   );
   return (
