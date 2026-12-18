@@ -277,7 +277,7 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "series",
         table: "series_lists",
         keys: &["id"],
-        cols: &["name", "books", "hidden", "denied", "checked_at", "updated_at", "read", "removed"],
+        cols: &["name", "books", "hidden", "denied", "checked_at", "updated_at", "read", "removed", "owned"],
         category: Category::Metadata,
         creates: true,
     },

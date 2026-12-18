@@ -79,10 +79,11 @@ export function missingMenu(
   if (search) items.splice(1, 0, search);
   const watch = watchMenu({ title: book.title, authors: book.authors, series: extra.series, seriesIndex: book.position });
   if (watch) items.push(watch);
-  if (news && extra.onExisting) {
+  // Everywhere a missing book shows: on the series page too (embre, 18 December).
+  if (extra.onExisting) {
     const open = extra.onExisting;
     items.push("divider", { label: "Already in my Archive…", icon: "bookClosed", onSelect: () => open("match") });
-    if (api.addOnlineBookCover && listingCover(news)) items.push({ label: "Save cover to existing book…", icon: "copy", onSelect: () => open("cover") });
+    if (news && api.addOnlineBookCover && listingCover(news)) items.push({ label: "Save cover to existing book…", icon: "copy", onSelect: () => open("cover") });
   }
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries });

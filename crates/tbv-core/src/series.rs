@@ -753,12 +753,27 @@ pub fn merge(lists: Vec<Vec<SeriesEntry>>) -> Vec<SeriesEntry> {
         // 10 December): one source's wrong book 5 mustn't replace another's
         // right one, so both stay listed.
         let same_book = |e: &SeriesEntry| same_listed_book(&e.title, &entry.title);
+        // One source numbers it and another doesn't, adding or leaving off a
+        // subtitle ("Tress of the Emerald Sea" as Book 1, and "Tress of the
+        // Emerald Sea: A Cosmere Novel" with no number): one book, when the
+        // authors don't disagree (embre, 18 December: an owned book showed as
+        // missing).
+        let unnumbered_same = |e: &SeriesEntry| {
+            e.position.is_none() != entry.position.is_none() && same_book(e) && {
+                let (a, b) = (surnames(&e.authors), surnames(&entry.authors));
+                a.is_empty() || b.is_empty() || !a.is_disjoint(&b)
+            }
+        };
         let found = out.iter_mut().find(|e| {
-            (same_number(e) && same_book(e)) || (whole_title_key(&e.title) == whole_title_key(&entry.title) && (e.position.is_none() || entry.position.is_none()))
+            (same_number(e) && same_book(e))
+                || (whole_title_key(&e.title) == whole_title_key(&entry.title) && (e.position.is_none() || entry.position.is_none()))
+                || unnumbered_same(e)
         });
         if let Some(kept) = found {
-            if kept.position.is_none() {
+            if kept.position.is_none() && entry.position.is_some() {
+                // The numbered listing's title is the one shown.
                 kept.position = entry.position;
+                kept.title = entry.title.clone();
             }
             if kept.cover_url.is_none() {
                 kept.cover_url = entry.cover_url;
@@ -820,6 +835,9 @@ struct Saved {
     denied: Vec<String>,
     read: Vec<String>,
     removed: Vec<String>,
+    /// Listed books the person said they already have, by key, with the
+    /// book in the library that is it ("Already in my Archive").
+    owned: std::collections::BTreeMap<String, String>,
     checked_at: Option<String>,
 }
 
@@ -857,7 +875,7 @@ impl Library {
         let row = self
             .conn
             .query_row(
-                "SELECT name, books, hidden, denied, checked_at, read, removed FROM series_lists WHERE id = ?1",
+                "SELECT name, books, hidden, denied, checked_at, read, removed, owned FROM series_lists WHERE id = ?1",
                 params![series_id(name)],
                 |r| {
                     Ok((
@@ -868,27 +886,31 @@ impl Library {
                         r.get::<_, Option<String>>(4)?,
                         r.get::<_, String>(5)?,
                         r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
                     ))
                 },
             )
             .optional()?;
-        Ok(row.map(|(name, books, hidden, denied, checked_at, read, removed)| Saved {
+        Ok(row.map(|(name, books, hidden, denied, checked_at, read, removed, owned)| Saved {
             name,
-            books: serde_json::from_str(&books).unwrap_or_default(),
+            // Lists saved (or synced from a device) before one book listed
+            // twice was folded into one are folded as they're read.
+            books: merge(vec![serde_json::from_str(&books).unwrap_or_default()]),
             hidden: serde_json::from_str(&hidden).unwrap_or_default(),
             denied: serde_json::from_str(&denied).unwrap_or_default(),
             read: serde_json::from_str(&read).unwrap_or_default(),
             removed: serde_json::from_str(&removed).unwrap_or_default(),
+            owned: serde_json::from_str(&owned).unwrap_or_default(),
             checked_at,
         }))
     }
 
     fn save_series(&self, saved: &Saved) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO series_lists (id, name, books, hidden, denied, checked_at, updated_at, read, removed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO series_lists (id, name, books, hidden, denied, checked_at, updated_at, read, removed, owned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, books = excluded.books, hidden = excluded.hidden,
                 denied = excluded.denied, checked_at = excluded.checked_at, updated_at = excluded.updated_at, read = excluded.read,
-                removed = excluded.removed",
+                removed = excluded.removed, owned = excluded.owned",
             params![
                 series_id(&saved.name),
                 saved.name.trim(),
@@ -899,6 +921,7 @@ impl Library {
                 now_utc(),
                 serde_json::to_string(&saved.read)?,
                 serde_json::to_string(&saved.removed)?,
+                serde_json::to_string(&saved.owned)?,
             ],
         )?;
         Ok(())
@@ -938,6 +961,30 @@ impl Library {
     pub fn mark_series_book_read(&self, name: &str, key: &str, read: bool) -> Result<SeriesReview> {
         let mut saved = self.saved_series(name)?.ok_or_else(|| Error::Unsuitable(format!("TBV hasn't looked up {name} yet")))?;
         toggle_entry(&saved.books, &mut saved.read, key, read);
+        self.save_series(&saved)?;
+        self.series_review(name)
+    }
+
+    /// Says a listed book is one already in the library ("Already in my
+    /// Archive"), or takes that back (None). It then counts as owned, even
+    /// when that book already holds another number of the series.
+    pub fn link_series_book(&self, name: &str, key: &str, book_id: Option<&str>) -> Result<SeriesReview> {
+        let mut saved = self.saved_series(name)?.ok_or_else(|| Error::Unsuitable(format!("TBV hasn't looked up {name} yet")))?;
+        let Some(entry) = saved.books.iter().find(|b| b.key_among(&saved.books) == key || b.legacy_key() == key) else {
+            return Err(Error::Unsuitable("that book isn't on the series' list any more".into()));
+        };
+        let own = entry.key_among(&saved.books);
+        match book_id {
+            Some(id) => {
+                if self.book(id)?.is_none() {
+                    return Err(Error::Unsuitable("that book isn't in the Archive any more".into()));
+                }
+                saved.owned.insert(own, id.to_string());
+            }
+            None => {
+                saved.owned.remove(&own);
+            }
+        }
         self.save_series(&saved)?;
         self.series_review(name)
     }
@@ -1195,6 +1242,7 @@ impl Library {
         // library with the list (embre, 11 December: the scan took minutes
         // on 11,200 books and held up View info and the Archive).
         let mut by_title: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
+        let by_id: std::collections::HashMap<&str, usize> = books.iter().enumerate().map(|(i, b)| (b.id.as_str(), i)).collect();
         for (i, book) in books.iter().enumerate() {
             let mut ids: HashSet<String> = book.series_places.iter().map(|p| series_id(&p.name)).collect();
             if book.series_places.is_empty() {
@@ -1233,6 +1281,10 @@ impl Library {
                 at.extend(by_title.get(&whole_title_key(&entry.title)).into_iter().flatten().copied());
             }
             // The library's own order, as a full read gives it.
+            // Books the person said a listed book is ("Already in my Archive").
+            for id in saved.iter().flat_map(|s| s.owned.values()) {
+                at.extend(by_id.get(id.as_str()).copied());
+            }
             at.sort_unstable();
             at.dedup();
             let outside: Vec<&BookPreview> = at.into_iter().map(|i| &books[i]).filter(|b| !inside_ids.contains(b.id.as_str())).collect();
@@ -1526,6 +1578,23 @@ fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outsi
     for (entry, numbered) in saved.books.iter().zip(numbered) {
         if numbered {
             continue;
+        }
+        // The person said it's a book already here: owned, whatever number
+        // that book holds. A link to a book since deleted shows it missing.
+        if let Some(linked) = saved.owned.get(&entry.key_among(&saved.books)) {
+            if let Some(book) = inside.iter().chain(outside.iter()).find(|b| b.id.as_str() == linked) {
+                let here = inside.iter().any(|b| b.id == book.id);
+                if !here && !matched_owned.iter().any(|o: &OwnedBook| o.book.id == book.id) {
+                    matched_owned.push(OwnedBook {
+                        book: (*book).clone(),
+                        position: entry.position,
+                        place: SeriesPlace { name: saved.name.clone(), number: entry.position, ..Default::default() },
+                    });
+                }
+                used.insert(book.id.as_str());
+                offered.insert(book.id.to_string());
+                continue;
+            }
         }
         if inside.iter().any(|b| same_named_omnibus(&entry.title, &entry.authors, &id, b)) {
             continue;
@@ -2149,5 +2218,85 @@ mod tests {
         let review = library.remove_listed_series_book("Green Bone", &blade, true).unwrap();
         let shown: Vec<_> = review.missing.iter().filter(|m| !m.removed).map(|m| m.entry.title.as_str()).collect();
         assert_eq!(shown, ["Jade War"]);
+    }
+}
+
+#[cfg(test)]
+mod listed_twice {
+    use super::*;
+    use crate::epub::tests::write_test_epub_with;
+    use crate::library::tests::open_temp_library;
+
+    fn e(t: &str, n: Option<f64>) -> SeriesEntry {
+        SeriesEntry { title: t.into(), position: n, authors: vec!["Brandon Sanderson".into()], cover_url: None, source: "test".into(), published: None, links: Vec::new() }
+    }
+
+    fn add(library: &mut Library, dir: &std::path::Path, title: &str, series: Option<u32>) -> String {
+        let extra = series
+            .map(|n| format!(r#"<meta name="calibre:series" content="Hoid's Travails"/><meta name="calibre:series_index" content="{n}"/>"#))
+            .unwrap_or_default();
+        let path = dir.join(format!("{title}.epub"));
+        write_test_epub_with(&path, title, "Brandon Sanderson", false, &extra);
+        library.import_files(&[path]);
+        library.library_page(&Default::default()).unwrap().books.into_iter().find(|b| b.title == title).unwrap().id.to_string()
+    }
+
+    #[test]
+    fn a_book_listed_with_and_without_its_number_and_subtitle_is_one_book() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Tress of the Emerald Sea", Some(1));
+        let list = merge(vec![
+            vec![e("Tress of the Emerald Sea", Some(1.0)), e("Yumi and the Nightmare Painter", Some(2.0))],
+            vec![e("Tress of the Emerald Sea: A Cosmere Novel", None)],
+        ]);
+        assert_eq!(list.len(), 2);
+        assert_eq!((list[0].title.as_str(), list[0].position), ("Tress of the Emerald Sea", Some(1.0)));
+        let review = library.save_series_found("Hoid's Travails", list).unwrap();
+        assert_eq!((review.listed, review.owned), (2, 1));
+        assert_eq!(review.missing.iter().map(|m| m.entry.title.as_str()).collect::<Vec<_>>(), ["Yumi and the Nightmare Painter"]);
+        // The other order, and another author's book of that name, stay apart.
+        let other = SeriesEntry { authors: vec!["Someone Else".into()], ..e("Tress of the Emerald Sea: A Study", None) };
+        assert_eq!(merge(vec![vec![e("Tress of the Emerald Sea: A Cosmere Novel", None)], vec![e("Tress of the Emerald Sea", Some(1.0))]]).len(), 1);
+        assert_eq!(merge(vec![vec![e("Tress of the Emerald Sea", Some(1.0))], vec![other]]).len(), 2);
+    }
+
+    #[test]
+    fn lists_saved_before_the_fold_are_folded_when_read() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Tress of the Emerald Sea", Some(1));
+        let raw = vec![e("Tress of the Emerald Sea", Some(1.0)), e("Tress of the Emerald Sea: A Cosmere Novel", None)];
+        library
+            .conn
+            .execute(
+                "INSERT INTO series_lists (id, name, books, hidden, denied, checked_at, updated_at) VALUES (?1, ?2, ?3, '[]', '[]', '2026-12-01', '2026-12-01')",
+                params![series_id("Hoid's Travails"), "Hoid's Travails", serde_json::to_string(&raw).unwrap()],
+            )
+            .unwrap();
+        let review = library.series_review("Hoid's Travails").unwrap();
+        assert_eq!((review.listed, review.owned), (1, 1));
+        assert!(review.missing.is_empty());
+    }
+
+    #[test]
+    fn already_in_my_archive_counts_a_listed_book_as_owned() {
+        let (dir, mut library) = open_temp_library();
+        let tress = add(&mut library, dir.path(), "Tress of the Emerald Sea", Some(1));
+        let loose = add(&mut library, dir.path(), "Yumi (my copy)", None);
+        let list = vec![e("Tress of the Emerald Sea", Some(1.0)), e("Yumi and the Nightmare Painter", Some(2.0)), e("Some Side Story", None)];
+        let review = library.save_series_found("Hoid's Travails", list).unwrap();
+        assert_eq!(review.missing.len(), 2);
+        let key = |r: &SeriesReview, t: &str| r.missing.iter().find(|m| m.entry.title == t).unwrap().key.clone();
+        // A book outside the series.
+        let review = library.link_series_book("Hoid's Travails", &key(&review, "Yumi and the Nightmare Painter"), Some(&loose)).unwrap();
+        assert_eq!(review.owned, 2);
+        assert!(review.owned_books.iter().any(|o| o.book.id.as_str() == loose && o.position == Some(2.0)));
+        // A book already holding another number of the series.
+        let side = key(&review, "Some Side Story");
+        let review = library.link_series_book("Hoid's Travails", &side, Some(&tress)).unwrap();
+        assert!(review.missing.is_empty());
+        assert_eq!(review.owned, 2);
+        // Taken back, and a deleted book's link doesn't count.
+        let review = library.link_series_book("Hoid's Travails", &side, None).unwrap();
+        assert_eq!(review.missing.len(), 1);
     }
 }

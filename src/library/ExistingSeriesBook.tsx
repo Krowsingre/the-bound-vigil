@@ -33,7 +33,7 @@ export function placesForConfirmedListing(book: BookPreview, listing: SeriesNews
   return all.map((p) => p === known[0] ? { ...p, number: n } : p);
 }
 
-export function ExistingSeriesBook({ listing, action, onClose }: { listing: SeriesNews; action: ExistingBookAction; onClose: () => void }) {
+export function ExistingSeriesBook({ listing, action, onClose, onDone }: { listing: SeriesNews; action: ExistingBookAction; onClose: () => void; /** After a match is saved. */ onDone?: () => void }) {
   const toast = useToast();
   const [query, setQuery] = useState(archiveListingSearch(listing));
   const [books, setBooks] = useState<BookPreview[] | null>(null);
@@ -80,10 +80,16 @@ export function ExistingSeriesBook({ listing, action, onClose }: { listing: Seri
         toast("Added as an alternate cover. The selected cover is unchanged.");
       } else {
         const after = placesForConfirmedListing(book, listing);
-        if (!after) throw new Error("This copy already has a different volume number in the series. Review its series details first.");
-        if (JSON.stringify(after) !== JSON.stringify(placesOf(book))) await api.editDetails([book.id], placeChanges(after));
+        // A copy already holding another number keeps it: the listing is
+        // remembered as that book instead (embre, 18 December: one book
+        // listed twice online showed as missing).
+        if (!after && !api.linkSeriesBook) throw new Error("This copy already has a different volume number in the series. Review its series details first.");
+        if (after && JSON.stringify(after) !== JSON.stringify(placesOf(book))) await api.editDetails([book.id], placeChanges(after));
+        // Remembered with the series list (it syncs), so it stays counted as owned.
+        if (api.linkSeriesBook) await api.linkSeriesBook(listing.series, listing.key, book.id);
         recordConfirmedSeriesNews(book.id, listing);
-        toast("Matched to your existing book. No formats were merged.");
+        onDone?.();
+        toast("Counted as already in your Archive. No formats were merged.");
       }
       onClose();
     } catch (e) {
@@ -98,7 +104,7 @@ export function ExistingSeriesBook({ listing, action, onClose }: { listing: Seri
     <p><strong>{listing.title}</strong>{authorLine(listing.authors) ? ` · ${authorLine(listing.authors)}` : ""}</p>
     <p className="muted">{alternate
       ? "Choose which edition gets the artwork. This does not change its selected cover, series or reading record."
-      : "Choose the copy you already own. Confirming adds its place in this series if needed. Ebook and audiobook records remain separate."}</p>
+      : "Choose the copy you already own. It then counts as in your library, and gets its place in this series if it has none. Ebook and audiobook records remain separate."}</p>
     <SearchBox placeholder="Search your Archive" aria-label="Search your Archive" value={query}
       onValue={(value) => { setQuery(value); select(null); setError(""); }} autoFocus />
     <ul className="add-books-list book-picker-list">

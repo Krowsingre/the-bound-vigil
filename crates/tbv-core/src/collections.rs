@@ -446,16 +446,19 @@ impl Library {
     /// Fills each series' cover strip with books it lacks, from the lists
     /// found online, in series order. Hidden ones are left out.
     fn fill_with_missing(&self, series: &mut [SeriesSummary], owned: &[(Vec<f64>, Vec<String>)]) -> Result<()> {
-        let mut statement = self.conn.prepare("SELECT id, books, hidden FROM series_lists")?;
-        let lists: std::collections::HashMap<String, (String, String)> = statement
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, String>(2)?))))?
+        let mut statement = self.conn.prepare("SELECT id, books, hidden, owned FROM series_lists")?;
+        let lists: std::collections::HashMap<String, (String, String, String)> = statement
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, (r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))))?
             .collect::<std::result::Result<_, _>>()?;
         for (summary, (numbers, titles)) in series.iter_mut().zip(owned) {
             let room = (COVER_STRIP as usize).saturating_sub(summary.covers.len());
-            let Some((books, hidden)) = lists.get(&crate::series::series_id(&summary.name)).filter(|_| room > 0) else { continue };
-            let books: Vec<crate::series::SeriesEntry> = serde_json::from_str(books).unwrap_or_default();
+            let Some((books, hidden, linked)) = lists.get(&crate::series::series_id(&summary.name)).filter(|_| room > 0) else { continue };
+            let books = crate::series::merge(vec![serde_json::from_str(books).unwrap_or_default()]);
             let hidden: Vec<String> = serde_json::from_str(hidden).unwrap_or_default();
-            let hidden: Vec<bool> = books.iter().map(|b| b.marked_in(&hidden, &books)).collect();
+            // Ones said to be already in the library ("Already in my Archive") aren't missing either.
+            let linked: std::collections::BTreeMap<String, String> = serde_json::from_str(linked).unwrap_or_default();
+            let linked: Vec<String> = linked.into_keys().collect();
+            let hidden: Vec<bool> = books.iter().map(|b| b.marked_in(&hidden, &books) || b.marked_in(&linked, &books)).collect();
             let mut at = 0;
             summary.missing = books
                 .into_iter()
