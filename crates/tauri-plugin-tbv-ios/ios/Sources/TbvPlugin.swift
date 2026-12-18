@@ -470,6 +470,10 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
 
   override func load(webview: WKWebView) {
     TbvBrowser.shared.tbv = webview
+    // No clock strip on an iPhone held sideways (StatusBar.swift).
+    DispatchQueue.main.async {
+      TbvStatusBar.useUsualRule(for: self.manager.viewController ?? webview.window?.rootViewController)
+    }
   }
 
   /// Brings down a file iCloud hasn't kept on the phone yet, waiting until

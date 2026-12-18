@@ -1,19 +1,17 @@
 import { useEffect } from "react";
-import { api, isIOS } from "../api";
+import { isIOS } from "../api";
 
-// iPhone and iPad: the strip at the top with the time and battery. Held
-// sideways it took a tenth of the page's height (embre, 18 December), so the
-// reader hides it then; held upright it stays, in the page's own colour
-// rather than the app's.
+// iPhone and iPad: the strip under the clock at the top takes the open
+// book's page colour rather than the app's. Held sideways, an iPhone hides
+// the clock altogether (StatusBar.swift in the iOS plugin).
 
 let open = 0;
 
-/** While a book is open on an iPhone or iPad: no status bar sideways, and the page colour under it upright. */
+/** While a book is open on an iPhone or iPad: the page colour under the clock. */
 export function useReaderStatusBar(pageBackground: string) {
   useEffect(() => {
     if (!isIOS) return;
-    const root = document.documentElement;
-    root.style.setProperty("--reader-top-bg", pageBackground);
+    document.documentElement.style.setProperty("--reader-top-bg", pageBackground);
   }, [pageBackground]);
 
   useEffect(() => {
@@ -21,17 +19,11 @@ export function useReaderStatusBar(pageBackground: string) {
     const root = document.documentElement;
     open += 1;
     root.classList.add("is-reading");
-    const sideways = matchMedia("(orientation: landscape)");
-    const apply = () => void api.setStatusBarHidden?.(sideways.matches).catch(() => undefined);
-    apply();
-    sideways.addEventListener("change", apply);
     return () => {
-      sideways.removeEventListener("change", apply);
       open -= 1;
       if (open > 0) return;
       root.classList.remove("is-reading");
       root.style.removeProperty("--reader-top-bg");
-      void api.setStatusBarHidden?.(false).catch(() => undefined);
     };
   }, []);
 }

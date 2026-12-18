@@ -259,22 +259,6 @@ pub fn cloud_event() -> Option<CloudEvent> {
     None
 }
 
-#[cfg(target_os = "ios")]
-#[derive(serde::Serialize)]
-struct StatusBarArgs {
-    hidden: bool,
-}
-
-/// Hides or shows the status bar (the time and battery at the top).
-pub fn set_status_bar_hidden(hidden: bool) {
-    #[cfg(target_os = "ios")]
-    if let Some(swift) = SWIFT.get() {
-        let _: Result<serde_json::Value, _> = swift.run_mobile_plugin("statusBar", StatusBarArgs { hidden });
-    }
-    #[cfg(not(target_os = "ios"))]
-    let _ = hidden;
-}
-
 /// "iPhone" or "iPad", from the device itself.
 pub fn device_kind() -> Option<String> {
     #[cfg(target_os = "ios")]

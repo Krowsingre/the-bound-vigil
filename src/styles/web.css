@@ -362,7 +362,7 @@
 }
 
 /* In a book, the strip under the clock takes the page's colour, not the
-   app's; held sideways the reader hides the clock (statusBar.ts). */
+   app's; an iPhone held sideways hides the clock (StatusBar.swift). */
 .is-ios-app.is-reading body,
 .is-ios-app.is-reading #root {
   background: var(--reader-top-bg, var(--bg));

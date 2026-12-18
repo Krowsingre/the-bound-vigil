@@ -189,8 +189,6 @@ export interface Api {
   lookForSuggestions?(): Promise<void>;
   /** Whole-book Translate (reader): Apple Translate here (iOS 18, macOS 15 and newer). */
   appleTranslateReady?(): Promise<boolean>;
-  /** iPhone and iPad: hides or shows the status bar (the reader, held sideways). */
-  setStatusBarHidden?(hidden: boolean): Promise<void>;
   appleTranslate?(texts: string[], from: string, into: string): Promise<string[]>;
   aiProviders?(): Promise<AiProvider[]>;
   aiSetup?(): Promise<AiShown | null>;
@@ -1168,7 +1166,6 @@ function appApi(): Api {
     answerSuggestions: async (ids, answer) => (await core).invoke("answer_suggestions", { ids, answer }),
     lookForSuggestions: async () => (await core).invoke("look_for_suggestions"),
     appleTranslateReady: async () => (await core).invoke<boolean>("apple_translate_ready"),
-    setStatusBarHidden: async (hidden) => (await core).invoke("set_status_bar_hidden", { hidden }),
     appleTranslate: async (texts, from, into) => (await core).invoke<string[]>("apple_translate", { texts, from, into }),
     aiProviders: async () => (await core).invoke<AiProvider[]>("ai_providers"),
     aiSetup: async () => (await core).invoke<AiShown | null>("ai_setup"),
