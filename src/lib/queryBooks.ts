@@ -3,6 +3,7 @@
 import type { BookPreview, FacetCounts, ItemKind, LibraryExclude, LibraryPage, LibraryQuery, Shelf, TagCount } from "../api/types";
 import { firstLast, lastFirst } from "./authorNames";
 import { placeIn, placesOf } from "./details";
+import { matchesTerms, searchTerms } from "./searchWords";
 
 /** Where a place sorts: its number, or just after the book a side story follows. */
 const placeOrder = (book: BookPreview, name: string) => {
@@ -97,7 +98,7 @@ function sharedStacks(everything: BookPreview[], own: BookPreview[], q: LibraryQ
 export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectionCount: number): LibraryPage {
   const all = everything.filter((b) => ofKind(b, q.kind));
   const pool = sharedStacks(everything, all, q);
-  const search = q.search?.trim().toLowerCase();
+  const search = searchTerms(q.search ?? "");
   const only = q.ids && new Set(q.ids);
   let list = pool.filter((b) => {
     if (only && !only.has(b.id)) return false;
@@ -117,7 +118,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (!hasAny(b.genres, q.genres) || !hasAny(b.authors, q.authors) || !hasAny(b.narrators, q.narrators)) return false;
     if (q.series?.length && !q.series.some((s) => placesOf(b).some((p) => p.name.trim().toLowerCase() === s.trim().toLowerCase()))) return false;
     if (q.exclude && excluded(b, q.exclude)) return false;
-    if (search && ![b.title, ...b.authors, b.series ?? ""].some((t) => t.toLowerCase().includes(search))) return false;
+    if (!matchesTerms(search, b.title, ...b.authors, b.series)) return false;
     return true;
   });
   const listedAt = new Map((q.ids ?? []).map((id, i) => [id, i]));

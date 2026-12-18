@@ -23,6 +23,7 @@ import {
   seriesMatches,
   useSeriesMatches,
 } from "./seriesCheck";
+import { searchTerms } from "../lib/searchWords";
 
 const said = (e: unknown) => String(e).replace(/^Error: /, "");
 
@@ -71,7 +72,7 @@ export function SeriesMatchesAll({
   focus?: { series: string; bookId: string };
 }) {
   // Series A to Z, without a leading "The" (embre, 10 December).
-  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchTerms(search);
   const all = [...useSeriesMatches()]
     .map((s) => {
       if (!words.length) return s;

@@ -193,6 +193,30 @@ fn main_match(n: usize) -> String {
     )
 }
 
+/// What's typed in a search box as the pieces to look for: each word on its
+/// own, and "words in quotes" kept together as one piece. Lowercased; empty
+/// when nothing but spaces (or empty quotes) was typed.
+pub fn search_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    for (i, part) in text.split('"').enumerate() {
+        if i % 2 == 1 {
+            // Inside quotes: one piece, its inner spaces kept as typed (an unclosed quote runs to the end).
+            let phrase = part.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !phrase.is_empty() {
+                terms.push(phrase.to_lowercase());
+            }
+        } else {
+            terms.extend(part.split_whitespace().map(str::to_lowercase));
+        }
+    }
+    terms
+}
+
+/// Whether every piece of a search is somewhere in `text` (already lowercased).
+pub fn matches_terms(text: &str, terms: &[String]) -> bool {
+    terms.iter().all(|t| text.contains(t.as_str()))
+}
+
 fn like_pattern(text: &str) -> String {
     let escaped = text
         .replace('\\', "\\\\")
@@ -297,7 +321,7 @@ const NOT_HELD_HERE: &str = "(CASE WHEN (SELECT value FROM device_settings WHERE
 /// books that match.
 fn filters_on(query: &LibraryQuery) -> bool {
     let e = &query.exclude;
-    query.search.as_deref().is_some_and(|s| !s.trim().is_empty())
+    query.search.as_deref().is_some_and(|s| !search_terms(s).is_empty())
         || query.hide_read
         || query.only_read
         || [&query.formats, &query.tags, &query.genres, &query.authors, &query.narrators, &query.languages, &query.ratings]
@@ -380,36 +404,41 @@ impl Library {
             }
         }
 
-        if let Some(search) = query
-            .search
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let n = values.len() + 1;
-            let main = main_match(n);
-            // Beyond the title, author and series (embre, 14 November): the
-            // publisher, ISBN, your tags, narrators, the description, every
-            // series it's in, and its file's name. Books found by those come
-            // after the ones whose title, author or series matched.
-            let like = |expr: &str| format!("tbv_fold({expr}) LIKE ?{n} ESCAPE '\\'");
-            let wider = [
-                like(&format!("COALESCE({PUBLISHER}, '')")),
-                like(&format!("COALESCE({ISBN}, '')")),
-                format!("EXISTS (SELECT 1 FROM book_tags t WHERE t.book_id = b.id AND t.removed_at IS NULL AND {})", like("t.tag")),
-                like(&format!("COALESCE({NARRATORS}, '')")),
-                like(&format!("COALESCE({DESCRIPTION}, '')")),
-                format!(
-                    "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(o_series_list.value) THEN o_series_list.value ELSE '[]' END) j \
-                     WHERE {})",
-                    like("COALESCE(json_extract(j.value, '$.name'), '')")
-                ),
-                like("COALESCE(tbv_file_name(lf.path), '')"),
-            ]
-            .join(" OR ");
-            conditions.push(format!("({main} OR {wider})"));
-            values.push(Value::Text(like_pattern(search)));
-            search_rank = Some(format!("NOT {main}, "));
+        let terms = query.search.as_deref().map(search_terms).unwrap_or_default();
+        if !terms.is_empty() {
+            // Each word typed is looked for on its own, and a book shows when
+            // every one is found somewhere in it, so "sanderson white sand"
+            // finds the White Sand books: the author's name in one place, the
+            // series in another (embre, 18 December). "Quoted words" stay together.
+            let mut mains = Vec::new();
+            for term in &terms {
+                let n = values.len() + 1;
+                let main = main_match(n);
+                // Beyond the title, author and series (embre, 14 November): the
+                // publisher, ISBN, your tags, narrators, the description, every
+                // series it's in, and its file's name. Books found by those come
+                // after the ones whose title, author or series matched.
+                let like = |expr: &str| format!("tbv_fold({expr}) LIKE ?{n} ESCAPE '\\'");
+                let wider = [
+                    like(&format!("COALESCE({PUBLISHER}, '')")),
+                    like(&format!("COALESCE({ISBN}, '')")),
+                    format!("EXISTS (SELECT 1 FROM book_tags t WHERE t.book_id = b.id AND t.removed_at IS NULL AND {})", like("t.tag")),
+                    like(&format!("COALESCE({NARRATORS}, '')")),
+                    like(&format!("COALESCE({DESCRIPTION}, '')")),
+                    format!(
+                        "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(o_series_list.value) THEN o_series_list.value ELSE '[]' END) j \
+                         WHERE {})",
+                        like("COALESCE(json_extract(j.value, '$.name'), '')")
+                    ),
+                    like("COALESCE(tbv_file_name(lf.path), '')"),
+                ]
+                .join(" OR ");
+                conditions.push(format!("({main} OR {wider})"));
+                values.push(Value::Text(like_pattern(term)));
+                mains.push(main);
+            }
+            // Books with every word in the title, author or series come first.
+            search_rank = Some(format!("NOT ({}), ", mains.join(" AND ")));
         }
 
         // The filters chosen to show, then those chosen to leave out.
@@ -1938,6 +1967,39 @@ mod tests {
         assert_eq!(search("%"), "100% Wolf");
         assert_eq!(search("   "), "Oathbringer,100% Wolf,Dune");
         assert_eq!(search("nothing like this"), "");
+    }
+
+    #[test]
+    fn search_words_can_match_different_details() {
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "Dune", "Frank Herbert");
+        add_with(&mut library, dir.path(), "White Sand Volume 1", "Brandon Sanderson",
+            r#"<meta name="calibre:series" content="White Sand"/>"#);
+        add_with(&mut library, dir.path(), "Oathbringer", "Brandon Sanderson",
+            r#"<meta name="calibre:series" content="The Stormlight Archive"/>"#);
+        let wolf = add(&mut library, dir.path(), "Sand Wolf", "Ann White");
+        library.conn.execute("UPDATE books SET synopsis = 'Not by sanderson' WHERE id = ?1", [&wolf]).unwrap();
+        let search = |s: &str| titles(&library.library_page(&query(|q| { q.search = Some(s.into()); q.sort = SortOrder::Title; })).unwrap()).join(",");
+        // The author in one place, the series in another (embre, 18 December).
+        assert_eq!(search("sanderson white sand"), "White Sand Volume 1,Sand Wolf");
+        assert_eq!(search("white sanderson"), "White Sand Volume 1,Sand Wolf");
+        // "sand" is also inside "Sanderson", as it always was for one word.
+        assert_eq!(search("SAND brandon"), "Oathbringer,White Sand Volume 1");
+        assert_eq!(search("VOLUME brandon"), "White Sand Volume 1");
+        assert_eq!(search("sanderson stormlight"), "Oathbringer");
+        // In quotes the words stay together.
+        assert_eq!(search("\"white sand\""), "White Sand Volume 1");
+        assert_eq!(search("sanderson \"sand white\""), "");
+        assert_eq!(search("sanderson dune"), "");
+        assert_eq!(search("\"  \""), "Dune,Oathbringer,Sand Wolf,White Sand Volume 1");
+    }
+
+    #[test]
+    fn search_terms_split_words_and_keep_quotes_together() {
+        assert_eq!(search_terms("  Sanderson   White Sand "), ["sanderson", "white", "sand"]);
+        assert_eq!(search_terms(r#"sanderson "White  Sand""#), ["sanderson", "white sand"]);
+        assert_eq!(search_terms(r#""unclosed quote"#), ["unclosed quote"]);
+        assert!(search_terms(r#"  "" "#).is_empty());
     }
 
     #[test]

@@ -5,6 +5,7 @@ import type { BookPreview, SortOrder } from "../api/types";
 import { placeIn, placeOrder } from "../lib/details";
 import { isAudio, isDocument } from "../lib/queryBooks";
 import { SORTS } from "../library/libraryView";
+import { searchTerms } from "../lib/searchWords";
 
 /** Filter, any number at once (embre, 4 December): books of any ticked kind, at
  *  any ticked stage. Nothing ticked in a group means every one. */
@@ -62,7 +63,7 @@ const lastIfEmpty = (a: string | null | undefined, b: string | null | undefined)
 const newest = (a: string | null, b: string | null) => (a === b ? 0 : !a ? 1 : !b ? -1 : a < b ? 1 : -1);
 
 export function viewCompendium(books: BookPreview[], words: string, filter: CompendiumFilter, sort: CompendiumSort, reverse = false): BookPreview[] {
-  const terms = fold(words).split(/\s+/).filter(Boolean);
+  const terms = searchTerms(fold(words));
   const shown = books.filter((b) => {
     if (filter.kinds.length && !filter.kinds.includes(kindOfBook(b))) return false;
     if (filter.stages.length && !filter.stages.includes(stageOf(b))) return false;
