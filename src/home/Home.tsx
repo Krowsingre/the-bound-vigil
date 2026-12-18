@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 import { greeting } from "../lib/format";
 import type { LibraryView } from "../library/libraryView";
 import type { Route } from "../shell/routes";
-import { useNarrow } from "../lib/useNarrow";
+import { PHONE_SIDEWAYS, useNarrow } from "../lib/useNarrow";
 import { makeBookActions } from "./bookActions";
 import { DesktopReadingRoom } from "./DesktopReadingRoom";
 import { MobileReadingRoom } from "./MobileReadingRoom";
@@ -64,14 +64,17 @@ export function Home({
   onOpenRef?: (ref: CollectionRef) => void;
 }) {
   const narrow = useNarrow();
+  // A phone held sideways: two columns, and the goal after the search box (embre, 18 December).
+  const sideways = useNarrow(PHONE_SIDEWAYS) && narrow;
   // Privacy mode › Hide reading activity: what you are reading, how far, and the numbers (embre, 27 November).
   const activityHidden = useAppSettings().settings.privacy.hideActivity;
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [reload, setReload] = useState(0);
   const toast = useToast();
-  // A phone's top bar holds the reading goal in the search box's place.
+  // A phone's top bar holds the reading goal in the search box's place; held sideways,
+  // the search box stays and the goal sits after it, the two filling the bar.
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => setHeaderSlot(narrow ? document.getElementById("header-page-start") : null), [narrow]);
+  useEffect(() => setHeaderSlot(narrow ? document.getElementById(sideways ? "header-page-end" : "header-page-start") : null), [narrow, sideways]);
 
   useEffect(() => {
     let current = true;
@@ -176,6 +179,7 @@ export function Home({
         recent={recent}
         discover={discover}
         activity={activity}
+        sideways={sideways}
       />
     </>
   );

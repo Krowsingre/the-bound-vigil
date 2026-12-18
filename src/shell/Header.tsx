@@ -38,8 +38,10 @@ export const Header = forwardRef<
     typingPanel?: (typed: string, done: () => void) => ReactNode;
     /** No search box: a phone's Sanctum shows the reading goal in its place (embre, 30 November). */
     noSearch?: boolean;
+    /** A phone's Sanctum, held either way: no line under the top bar. */
+    sanctum?: boolean;
   }
->(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, noSearch, ...menu }, searchRef) {
+>(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, noSearch, sanctum, ...menu }, searchRef) {
   const [typing, setTyping] = useState(false);
   const [clipboardReady, setClipboardReady] = useState(false);
   const revision = useRef(0);
@@ -79,7 +81,7 @@ export const Header = forwardRef<
     (document.getElementById("global-search") as HTMLInputElement | null)?.blur();
   };
   return (
-    <header className={`header${noSearch ? " header-sanctum" : ""}`} data-tauri-drag-region>
+    <header className={`header${noSearch || sanctum ? " header-sanctum" : ""}`} data-tauri-drag-region>
       {onOpenMenu && (
         <button type="button" className="header-menu" aria-label="Menu" onClick={onOpenMenu}>
           <Icon name="menu" size={22} />
