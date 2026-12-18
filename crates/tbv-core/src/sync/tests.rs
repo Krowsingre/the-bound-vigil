@@ -2564,7 +2564,7 @@ fn a_file_the_listing_found_missing_isnt_confirmed_by_its_cloud_app_alone() {
 }
 
 #[test]
-fn a_place_no_longer_counts_as_holding_a_copy_it_hasnt_confirmed() {
+fn a_place_no_longer_counts_as_holding_a_copy_only_an_old_version_noted() {
     let cloud = FakeRemote::default();
     let a = Device::new();
     a.lib().set_sync_provider(&Provider::Supabase).unwrap();
@@ -2576,8 +2576,13 @@ fn a_place_no_longer_counts_as_holding_a_copy_it_hasnt_confirmed() {
         a.lib().conn.query_row("SELECT COALESCE(MAX(held), 0) FROM book_holders WHERE device_id = 'place:supabase' AND book_id = ?1", [&id], |r| r.get(0)).unwrap()
     };
     assert!(held(&a));
-    // As an earlier version noted from the copy alone, before it was confirmed.
+    // Not confirmed here, but marked held since confirming began: another
+    // device's confirmation (a phone that asked iCloud), so it stays (embre, 18 December).
     a.lib().conn.execute("UPDATE sync_files SET confirmed_at = NULL, confirmed_how = NULL", []).unwrap();
+    a.lib().note_book_holdings().unwrap();
+    assert!(held(&a), "another device's confirmation stands");
+    // As an earlier version noted from the copy alone, before confirming began.
+    a.lib().conn.execute("UPDATE book_holders SET updated_at = '2026-12-01T00:00:00.000Z' WHERE device_id = 'place:supabase'", []).unwrap();
     a.lib().note_book_holdings().unwrap();
     assert!(!held(&a));
 }

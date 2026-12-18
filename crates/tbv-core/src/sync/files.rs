@@ -563,6 +563,24 @@ impl<S: Store> FileRemote<S> {
         Ok(waiting.len())
     }
 
+    /// Keeps only this device's two newest snapshots: a device part way
+    /// through reading the one before carries on with the change files,
+    /// which stay a week. Each snapshot holds everything, so older ones are
+    /// only taking room (29 of them, 1.5 GB, on 18 December). How many went.
+    fn drop_spare_snapshots(&mut self, snapshots: &[u64]) -> Result<usize> {
+        const KEEP: usize = 2;
+        let mut sorted = snapshots.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        let spare = sorted.len().saturating_sub(KEEP);
+        let mut gone = 0;
+        for n in sorted.into_iter().take(spare.min(PRUNE_PER_SYNC)) {
+            self.store.remove(&snapshot_path(&self.device, n))?;
+            gone += 1;
+        }
+        Ok(gone)
+    }
+
     /// Deletes this device's packed batches (and older snapshots) once the
     /// snapshot has stood for a week and every device that synced lately
     /// reads snapshots and has read past it. How many files went.
@@ -828,9 +846,22 @@ impl<S: Store + Send> Remote for FileRemote<S> {
     }
 
     fn tidy_changes(&mut self) -> Result<Option<String>> {
+        // This device's own snapshots, newest last. Only checked ones are
+        // kept (`pack` lets a bad one go), so the newest says how far this
+        // device has packed, even when its note in the place reads wrong:
+        // iCloud on Windows handed back a note without it, and every sync
+        // packed all 9,000 change files again into a new 54 MB snapshot
+        // (embre, 18 December).
+        let mut snapshots: Vec<u64> =
+            self.store.list(&format!("{SNAPSHOTS}{}/", self.device))?.iter().filter_map(|n| batch_number(n)).collect();
+        snapshots.sort_unstable();
         if self.packed.is_none() {
-            let note = self.own_note()?;
-            self.packed = Some(note.map(|n| (n.packed, n.packed_at)).unwrap_or_default());
+            let note = self.own_note()?.map(|n| (n.packed, n.packed_at)).unwrap_or_default();
+            self.packed = Some(match snapshots.last() {
+                // A snapshot the note doesn't know of stands a week from now before anything is pruned.
+                Some(&newest) if newest > note.0 => (newest, crate::time::now_utc()),
+                _ => note,
+            });
         }
         let packed = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
         let mut own: Vec<u64> = self.store.list(&format!("{CHANGES}{}/", self.device))?.iter().filter_map(|n| batch_number(n)).collect();
@@ -839,10 +870,19 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let newly = self.pack(&own, packed)?;
         if newly > 0 {
             let through = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
+            snapshots.push(through);
+        }
+        let spare = self.drop_spare_snapshots(&snapshots)?;
+        let spare = if spare > 0 { format!("; deleted {spare} older snapshots of this device's") } else { String::new() };
+        if newly > 0 {
+            let through = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
             return Ok(Some(format!(
-                "packed {newly} change files into a checked snapshot (through {through}) in {} ms; they're deleted once every device has read past them, after a week",
+                "packed {newly} change files into a checked snapshot (through {through}) in {} ms; they're deleted once every device has read past them, after a week{spare}",
                 started.elapsed().as_millis()
             )));
+        }
+        if !spare.is_empty() {
+            return Ok(Some(format!("tidying{spare}")));
         }
         let gone = self.prune(&own)?;
         Ok((gone > 0).then(|| format!("deleted {gone} packed change files every device has read past ({} ms)", started.elapsed().as_millis())))
@@ -1222,6 +1262,37 @@ pub(crate) mod tests {
         assert_eq!(serde_json::to_string(&paged.values().collect::<Vec<_>>()).unwrap(), serde_json::to_string(&got.values().collect::<Vec<_>>()).unwrap());
         // Others see only whole files read.
         assert_eq!(again.read.as_ref().unwrap().get("device-a"), Some(&1001));
+    }
+
+    #[test]
+    fn a_note_that_lost_its_packed_point_never_packs_everything_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = busy_device(dir.path(), PACK_AFTER as u32);
+        assert!(a.tidy_changes().unwrap().unwrap().starts_with("packed 1000"));
+        a.note_this_device(1, "PC").unwrap();
+        // As on embre's PC: the note comes back without the packed point.
+        let note = root.join("devices/device-a.json");
+        let mut plain: DeviceNote = serde_json::from_slice(&fs::read(&note).unwrap()).unwrap();
+        plain.packed = 0;
+        plain.packed_at = String::new();
+        fs::write(&note, serde_json::to_vec(&plain).unwrap()).unwrap();
+        // Snapshots left by the loop.
+        for n in [990, 995, 998] {
+            fs::write(root.join(format!("snapshots/device-a/{}", batch_name(n))), b"{}").unwrap();
+        }
+        let mut again = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        again.prepare().unwrap();
+        again.push(&[changed(3, 9000)]).unwrap();
+        let note = again.tidy_changes().unwrap().unwrap_or_default();
+        assert!(!note.contains("packed"), "{note}");
+        assert!(note.contains("deleted 2 older snapshots"), "{note}");
+        let mut left: Vec<String> = fs::read_dir(root.join("snapshots/device-a")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, [batch_name(998), batch_name(1000)], "the newest two stay");
+        again.note_this_device(1, "PC").unwrap();
+        let fixed: DeviceNote = serde_json::from_slice(&fs::read(root.join("devices/device-a.json")).unwrap()).unwrap();
+        assert_eq!(fixed.packed, 1000, "the note is put right");
     }
 
     #[test]
