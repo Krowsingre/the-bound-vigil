@@ -29,11 +29,49 @@ const MORE_DATA: u32 = 0x8007_00EA;
 /// The path isn't inside any cloud app's sync root.
 const NOT_UNDER_SYNC_ROOT: u32 = 0x8007_0185;
 
+/// Windows hides cloud placeholders from apps unless they ask to see them
+/// (the "disguise" default): a file iCloud keeps on this computer then looks
+/// like a plain file, which is why nothing kept here was ever confirmed
+/// (embre, 18 December: Explorer showed a green tick, TBV said waiting).
+const PHCM_EXPOSE_PLACEHOLDERS: i8 = 2;
+windows_core::link!("ntdll.dll" "system" fn RtlSetThreadPlaceholderCompatibilityMode(mode: i8) -> i8);
+/// The file isn't a cloud placeholder at all.
+const NOT_A_CLOUD_FILE: u32 = 0x8007_0178;
+
+/// Why a file got the answer it did, for the Sync log.
+#[derive(Default)]
+struct Reasons {
+    plain: usize,
+    not_in_sync: usize,
+    unreadable: usize,
+}
+
 /// One answer for each file, in order.
 pub fn upload_states(paths: &[PathBuf]) -> Vec<UploadState> {
     let Some(folder) = paths.first().and_then(|p| p.parent()) else { return Vec::new() };
     match sync_root(folder) {
-        Some(true) => paths.iter().map(|p| state(p)).collect(),
+        Some(true) => {
+            // SAFETY: changes only this thread's view, put back below.
+            let before = unsafe { RtlSetThreadPlaceholderCompatibilityMode(PHCM_EXPOSE_PLACEHOLDERS) };
+            let mut reasons = Reasons::default();
+            let out = paths.iter().map(|p| state(p, &mut reasons)).collect();
+            if before >= 0 {
+                // SAFETY: as above.
+                unsafe { RtlSetThreadPlaceholderCompatibilityMode(before) };
+            }
+            let mut parts = Vec::new();
+            if reasons.plain > 0 {
+                parts.push(format!("{} not taken in by the cloud app yet", reasons.plain));
+            }
+            if reasons.not_in_sync > 0 {
+                parts.push(format!("{} not in sync", reasons.not_in_sync));
+            }
+            if reasons.unreadable > 0 {
+                parts.push(format!("{} couldn't be read", reasons.unreadable));
+            }
+            tbv_core::sync::files::note_upload_check(if parts.is_empty() { String::new() } else { format!("Windows said {}", parts.join(", ")) });
+            out
+        }
         // No cloud app keeps this folder.
         Some(false) => vec![UploadState::NotCloud; paths.len()],
         None => vec![UploadState::Unknown; paths.len()],
@@ -54,17 +92,18 @@ fn sync_root(folder: &Path) -> Option<bool> {
     }
 }
 
-fn state(path: &Path) -> UploadState {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return UploadState::Unknown };
+fn state(path: &Path, reasons: &mut Reasons) -> UploadState {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        reasons.unreadable += 1;
+        return UploadState::Unknown;
+    };
     let attributes = meta.file_attributes();
     // Only online (taken off this computer): the cloud has it for certain.
     if attributes & (FILE_ATTRIBUTE_OFFLINE.0 | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS.0 | FILE_ATTRIBUTE_RECALL_ON_OPEN.0) != 0 {
         return UploadState::Uploaded;
     }
-    // A plain file the cloud app hasn't made its own yet.
-    if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 {
-        return UploadState::Waiting;
-    }
+    // Asked even without the placeholder mark on its attributes: Windows can
+    // still hide it, and the cloud app's own answer is what Explorer shows.
     let wide = HSTRING::from(path.as_os_str());
     // SAFETY: opens only the file's attributes; closed below.
     let Ok(handle) = (unsafe {
@@ -78,6 +117,7 @@ fn state(path: &Path) -> UploadState {
             None,
         )
     }) else {
+        reasons.unreadable += 1;
         return UploadState::Unknown;
     };
     let mut buffer = vec![0u8; 1024];
@@ -87,7 +127,14 @@ fn state(path: &Path) -> UploadState {
     // SAFETY: the handle came from CreateFileW.
     let _ = unsafe { CloseHandle(handle) };
     if let Err(e) = answer {
-        if e.code().0 as u32 != MORE_DATA {
+        let code = e.code().0 as u32;
+        if code == NOT_A_CLOUD_FILE || (attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0 && code != MORE_DATA) {
+            // A plain file the cloud app hasn't made its own yet.
+            reasons.plain += 1;
+            return UploadState::Waiting;
+        }
+        if code != MORE_DATA {
+            reasons.unreadable += 1;
             return UploadState::Unknown;
         }
     }
@@ -96,6 +143,7 @@ fn state(path: &Path) -> UploadState {
     if info.InSyncState == CF_IN_SYNC_STATE_IN_SYNC {
         UploadState::Uploaded
     } else {
+        reasons.not_in_sync += 1;
         UploadState::Waiting
     }
 }
