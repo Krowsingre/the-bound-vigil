@@ -1527,19 +1527,32 @@ impl Library {
             }
         }
         let cover = if known.is_some() { self.cover_of(&book_id)? } else { None };
-        // "Add anyway" lets one book by a blocked author in, once.
-        let blocked = if known.is_some() || self.take_allowed_once(&book_id)? { Vec::new() } else { self.blocked_authors()? };
-        Ok(ImportPlan::Prepare(ImportJob { source: source.to_path_buf(), format: format.to_string(), book_id, known, cover, blocked }))
+        // "Add anyway" lets one book in, once: by a blocked author, or
+        // looking like one already in the Archive.
+        let allowed = known.is_none() && self.take_allowed_once(&book_id)?;
+        let blocked = if known.is_some() || allowed { Vec::new() } else { self.blocked_authors()? };
+        Ok(ImportPlan::Prepare(ImportJob { source: source.to_path_buf(), format: format.to_string(), book_id, known, cover, blocked, allowed }))
     }
 
     /// Records a book whose file has been copied in. Quick: the library is
     /// only needed for this part.
     pub fn finish_import(&mut self, done: PreparedImport) -> Result<ImportResult> {
-        let PreparedImport { job, title, metadata, stored, cover, blocked_by } = done;
+        let PreparedImport { job, title, metadata, stored, cover, blocked_by, in_archive } = done;
         let path = job.source.display().to_string();
         let book_id = job.book_id;
         if let Some(author) = blocked_by {
             return Ok(ImportResult::SkippedBlocked { path, book_id, title, author });
+        }
+        if let Some(found) = in_archive {
+            return Ok(ImportResult::SkippedInArchive {
+                path,
+                book_id,
+                title,
+                format: job.format,
+                archive_id: found.book_id,
+                archive_title: found.title,
+                how: found.how,
+            });
         }
         let stored_path = stored.display().to_string();
         // Known already (maybe synced from elsewhere, or the same file twice
@@ -1758,6 +1771,11 @@ impl Library {
             self.keep_audio_kind(book_id, audio)?;
         }
         Ok(())
+    }
+
+    /// Whether the library has this book now (not deleted or in the bin).
+    pub fn has_book(&self, book_id: &str) -> Result<bool> {
+        Ok(self.title_of(&book_id.to_string())?.is_some())
     }
 
     pub(crate) fn title_of(&self, book_id: &BookId) -> Result<Option<String>> {
@@ -2044,6 +2062,8 @@ pub struct ImportJob {
     /// Blocked authors (as `author_block_key`): a new book by one of them is
     /// left out (embre, 2 December).
     blocked: Vec<String>,
+    /// "Add anyway" was pressed for it: nothing leaves it out this time.
+    allowed: bool,
 }
 
 pub enum ImportPlan {
@@ -2059,12 +2079,31 @@ pub struct PreparedImport {
     cover: Option<String>,
     /// The blocked author it's by, when it was left out.
     blocked_by: Option<String>,
+    /// The book in the Archive it looks like, when it was left out for that.
+    in_archive: Option<crate::servers::precheck::InArchive>,
 }
 
 impl ImportJob {
     /// Reads the book's details, copies it into TBV's folder and saves its
     /// cover. Needs only the folders, so the library stays free meanwhile.
     pub fn prepare(self, paths: &LibraryPaths) -> Result<PreparedImport> {
+        self.prepare_checking(paths, |_, _, _| None)
+    }
+
+    /// Whether a look for the same book in the Archive applies: a book new
+    /// to the library, with no "Add anyway" pressed for it.
+    pub fn is_new(&self) -> bool {
+        self.known.is_none() && !self.allowed
+    }
+
+    /// As `prepare`, first asking `same_book` (with the book's format, its
+    /// details and title) whether the Archive has this book already, in
+    /// another copy or format. If it says so, nothing is copied in.
+    pub fn prepare_checking(
+        self,
+        paths: &LibraryPaths,
+        same_book: impl FnOnce(&str, &crate::epub::BookMetadata, &str) -> Option<crate::servers::precheck::InArchive>,
+    ) -> Result<PreparedImport> {
         let metadata = if self.known.is_some() && self.cover.is_some() {
             crate::epub::BookMetadata::default()
         } else {
@@ -2082,7 +2121,13 @@ impl ImportJob {
             let blocked_by = metadata.authors.iter().find(|a| self.blocked.contains(&author_block_key(a))).cloned();
             if blocked_by.is_some() {
                 let stored = self.source.clone();
-                return Ok(PreparedImport { job: self, title, metadata, stored, cover: None, blocked_by });
+                return Ok(PreparedImport { job: self, title, metadata, stored, cover: None, blocked_by, in_archive: None });
+            }
+        }
+        if self.is_new() {
+            if let Some(found) = same_book(&self.format, &metadata, &title) {
+                let stored = self.source.clone();
+                return Ok(PreparedImport { job: self, title, metadata, stored, cover: None, blocked_by: None, in_archive: Some(found) });
             }
         }
         let stored = copy_into_library(paths, &self.source, &title, &self.book_id, &self.format)?;
@@ -2090,7 +2135,7 @@ impl ImportJob {
             Some(cover) => Some(cover.clone()),
             None => save_cover(paths, &self.book_id, &metadata)?,
         };
-        Ok(PreparedImport { job: self, title, metadata, stored, cover, blocked_by: None })
+        Ok(PreparedImport { job: self, title, metadata, stored, cover, blocked_by: None, in_archive: None })
     }
 }
 
@@ -2451,6 +2496,33 @@ FILE "Sample Book.m4b" WAVE
         let next = dir.path().join("guest.epub");
         write_test_epub(&next, "Dracula's Guest", "Bram Stoker", false);
         assert!(matches!(library.import_files(&[next]).remove(0), ImportResult::SkippedBlocked { .. }));
+    }
+
+    #[test]
+    fn another_copy_of_a_book_here_waits_for_add_anyway() {
+        let (dir, mut library) = open_temp_library();
+        let first = dir.path().join("dracula.epub");
+        write_test_epub(&first, "Dracula", "Bram Stoker", false);
+        assert!(matches!(library.import_files(&[first]).remove(0), ImportResult::Imported { .. }));
+        // Another file of the same book (different bytes).
+        let second = dir.path().join("dracula-other.epub");
+        write_test_epub(&second, "Dracula", "Stoker, Bram", true);
+        let check = |library: &Library| {
+            let index = library.archive_index().unwrap();
+            let book_id = crate::ids::book_id_for_file(&second).unwrap();
+            let ImportPlan::Prepare(job) = library.import_plan(&second, "epub", book_id).unwrap() else { panic!("planned") };
+            job.prepare_checking(library.paths(), |format, details, _| index.from_details(format, details)).unwrap()
+        };
+        let prepared = check(&library);
+        let result = library.finish_import(prepared).unwrap();
+        let ImportResult::SkippedInArchive { book_id, archive_title, how, .. } = &result else { panic!("{result:?}") };
+        assert_eq!((archive_title.as_str(), how.as_str()), ("Dracula", "Same title and author"));
+        assert!(!library.has_book(book_id).unwrap(), "nothing added");
+        let copies = fs::read_dir(&library.paths().books_dir).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with("Dracula")).count();
+        assert_eq!(copies, 1, "nothing copied in for it");
+        // "Add anyway" lets it in, once.
+        library.allow_blocked_once(book_id).unwrap();
+        assert!(matches!(library.finish_import(check(&library)).unwrap(), ImportResult::Imported { .. }));
     }
 
     #[test]

@@ -61,6 +61,10 @@ pub struct ArchiveIndex {
     titles: HashMap<String, Vec<usize>>,
     /// "format|title", for names.
     names: HashMap<String, Vec<usize>>,
+    /// Books taken out since it was built.
+    gone: std::collections::HashSet<usize>,
+    /// Books added on their way in, not yet written down.
+    pending: std::collections::HashSet<String>,
 }
 
 fn authors_of(raw: &str) -> Vec<String> {
@@ -92,7 +96,7 @@ impl Library {
                     (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'authors'),
                     (SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'isbn'),
                     (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'isbn')
-             FROM books b WHERE b.deleted_at IS NULL",
+             FROM books b WHERE b.deleted_at IS NULL AND (b.same_as IS NULL OR b.same_as NOT LIKE 'draft:%')",
         )?;
         let rows = statement.query_map(params![], |r| {
             Ok((
@@ -110,41 +114,85 @@ impl Library {
         let mut index = ArchiveIndex::default();
         for row in rows {
             let (id, title, authors, format, size, isbns, series_index, titles, more_authors) = row?;
-            let format = format.to_ascii_lowercase();
-            let shown = titles.iter().flatten().next().cloned().unwrap_or_else(|| title.clone());
-            let at = index.books.len();
-            index.ids.insert(id.clone(), at);
-            index.sizes.entry((format.clone(), size.max(0) as u64)).or_default().push(at);
-            for isbn in isbns.iter().flatten().map(|i| digits(i)).filter(|i| i.len() >= 10) {
-                let list = index.isbns.entry(isbn).or_default();
-                if !list.contains(&at) {
-                    list.push(at);
-                }
-            }
-            let kind = duplicate_kind(&format);
-            let mut surnames: Vec<String> = std::iter::once(authors.as_str())
-                .chain(more_authors.iter().flatten().map(String::as_str))
-                .map(|a| author_key(&authors_of(a)))
-                .collect();
-            surnames.sort();
-            surnames.dedup();
-            let mut keys: Vec<String> = std::iter::once(&title).chain(titles.iter().flatten()).map(|t| whole_title_key(t)).filter(|k| !k.is_empty()).collect();
-            keys.sort();
-            keys.dedup();
-            for key in &keys {
-                index.names.entry(format!("{format}|{key}")).or_default().push(at);
-                for surname in surnames.iter().filter(|s| !s.is_empty()) {
-                    index.titles.entry(format!("{kind}|{key}|{surname}")).or_default().push(at);
-                    index.titles.entry(format!("{format}|{key}|{surname}")).or_default().push(at);
-                }
-            }
-            index.books.push(Known { id, title: shown, format, series_index });
+            let all_authors: Vec<&str> = std::iter::once(authors.as_str()).chain(more_authors.iter().flatten().map(String::as_str)).collect();
+            let all_titles: Vec<&str> = titles.iter().flatten().map(String::as_str).collect();
+            let isbns: Vec<&str> = isbns.iter().flatten().map(String::as_str).collect();
+            index.insert(id, &title, &all_titles, &all_authors, &format, size.max(0) as u64, &isbns, series_index);
         }
         Ok(index)
     }
 }
 
 impl ArchiveIndex {
+    /// Adds one book. `titles` are its edited and found-online titles, shown
+    /// first; `authors` each a JSON list or a plain name.
+    #[allow(clippy::too_many_arguments)]
+    fn insert(&mut self, id: String, title: &str, titles: &[&str], authors: &[&str], format: &str, size: u64, isbns: &[&str], series_index: Option<f64>) {
+        let format = format.to_ascii_lowercase();
+        let shown = titles.first().map(|t| t.to_string()).unwrap_or_else(|| title.to_string());
+        let at = self.books.len();
+        self.ids.insert(id.clone(), at);
+        self.sizes.entry((format.clone(), size)).or_default().push(at);
+        for isbn in isbns.iter().map(|i| digits(i)).filter(|i| i.len() >= 10) {
+            let list = self.isbns.entry(isbn).or_default();
+            if !list.contains(&at) {
+                list.push(at);
+            }
+        }
+        let kind = duplicate_kind(&format);
+        let mut surnames: Vec<String> = authors.iter().map(|a| author_key(&authors_of(a))).collect();
+        surnames.sort();
+        surnames.dedup();
+        let mut keys: Vec<String> = std::iter::once(&title).chain(titles.iter()).map(|t| whole_title_key(t)).filter(|k| !k.is_empty()).collect();
+        keys.sort();
+        keys.dedup();
+        for key in &keys {
+            self.names.entry(format!("{format}|{key}")).or_default().push(at);
+            for surname in surnames.iter().filter(|s| !s.is_empty()) {
+                self.titles.entry(format!("{kind}|{key}|{surname}")).or_default().push(at);
+                self.titles.entry(format!("{format}|{key}|{surname}")).or_default().push(at);
+            }
+        }
+        self.books.push(Known { id, title: shown, format, series_index });
+    }
+
+    /// A book on its way in, so a second copy of it in the same import is
+    /// caught before the first is written down.
+    pub fn add(&mut self, id: &str, format: &str, details: &BookMetadata, title: &str) {
+        if self.ids.contains_key(id) {
+            return;
+        }
+        let authors = serde_json::to_string(&details.authors).unwrap_or_default();
+        let isbns: Vec<&str> = details.isbn.as_deref().into_iter().collect();
+        self.insert(id.to_string(), title, &[], &[authors.as_str()], format, 0, &isbns, details.series_index);
+        self.pending.insert(id.to_string());
+    }
+
+    /// Added with `add` and still on its way in.
+    pub fn is_pending(&self, id: &str) -> bool {
+        self.pending.contains(id)
+    }
+
+    /// A book added with `add` that's in the library now: it stays in the
+    /// lookup, checked like any other.
+    pub fn settle(&mut self, id: &str) {
+        self.pending.remove(id);
+    }
+
+    /// A book added with `add` that didn't get in after all.
+    pub fn forget_pending(&mut self, id: &str) {
+        if self.pending.remove(id) {
+            self.remove(id);
+        }
+    }
+
+    /// Takes a book out (it's gone from the Archive since this was built).
+    pub fn remove(&mut self, id: &str) {
+        if let Some(at) = self.ids.remove(id) {
+            self.gone.insert(at);
+        }
+    }
+
     fn found(&self, at: usize, sure: bool, how: &str) -> InArchive {
         let book = &self.books[at];
         InArchive { book_id: book.id.clone(), title: book.title.clone(), sure, how: how.to_string() }
@@ -173,11 +221,13 @@ impl ArchiveIndex {
         let key = name_key(name);
         let named: &[usize] = if key.is_empty() { &[] } else { self.names.get(&format!("{format}|{key}")).map(Vec::as_slice).unwrap_or(&[]) };
         let sized: &[usize] = if size == 0 { &[] } else { self.sizes.get(&(format.clone(), size)).map(Vec::as_slice).unwrap_or(&[]) };
+        let sized: Vec<usize> = sized.iter().copied().filter(|at| !self.gone.contains(at)).collect();
+        let named: Vec<usize> = named.iter().copied().filter(|at| !self.gone.contains(at)).collect();
         if let Some(&at) = sized.iter().find(|at| named.contains(at)) {
             return Some(self.found(at, true, "Same file name and size"));
         }
-        if let [at] = sized {
-            return Some(self.found(*at, false, "Same size"));
+        if let [at] = sized[..] {
+            return Some(self.found(at, false, "Same size"));
         }
         if let Some(&at) = named.first() {
             return Some(self.found(at, false, "Same name"));
@@ -185,13 +235,18 @@ impl ArchiveIndex {
         None
     }
 
-    /// What a book's own details say, in the same format: the same ISBN, or
-    /// the same title and author (and the same number, where both have one).
+    /// What a book's own details say: the same ISBN, or the same title and
+    /// author (and the same number, where both have one), in any format of
+    /// the same kind. An EPUB of a book here as a MOBI is the same book;
+    /// an audiobook of it is its pair, and a document is never a copy of a
+    /// book (embre, 18 December: "why would i want the same book in a
+    /// different format?").
     pub fn from_details(&self, format: &str, details: &BookMetadata) -> Option<InArchive> {
-        let format = format.to_ascii_lowercase();
-        let same_format = |at: &&usize| self.books[**at].format == format;
+        let kind = duplicate_kind(&format.to_ascii_lowercase());
+        let here = |at: &&usize| !self.gone.contains(*at);
+        let same_kind = |at: &&usize| duplicate_kind(&self.books[**at].format) == kind;
         if let Some(isbn) = details.isbn.as_deref().map(digits).filter(|i| i.len() >= 10) {
-            if let Some(&at) = self.isbns.get(&isbn).and_then(|l| l.iter().find(same_format)) {
+            if let Some(&at) = self.isbns.get(&isbn).and_then(|l| l.iter().filter(here).find(same_kind)) {
                 return Some(self.found(at, true, "Same ISBN"));
             }
         }
@@ -205,8 +260,8 @@ impl ArchiveIndex {
             _ => true,
         };
         self.titles
-            .get(&format!("{format}|{title}|{surname}"))
-            .and_then(|l| l.iter().filter(same_format).find(numbered_alike))
+            .get(&format!("{kind}|{title}|{surname}"))
+            .and_then(|l| l.iter().filter(here).find(numbered_alike))
             .map(|&at| self.found(at, true, "Same title and author"))
     }
 
@@ -221,6 +276,7 @@ impl ArchiveIndex {
         kinds.iter().find_map(|kind| {
             self.titles.get(&format!("{kind}|{title}|{surname}")).and_then(|l| {
                 l.iter()
+                    .filter(|at| !self.gone.contains(*at))
                     .find(|&&at| match (self.books[at].series_index, number) {
                         (Some(a), Some(b)) => (a - b).abs() < 1e-6,
                         _ => true,
@@ -490,13 +546,53 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn same_isbn_same_format() {
+    fn same_isbn_any_format_of_the_same_kind() {
         let (_d, library) = library();
         add(&library, "sha256:ee", "Old title", "A", "epub", 1, Some("978-0-7653-2635-5"));
         let index = library.archive_index().unwrap();
         let details = BookMetadata { isbn: Some("9780765326355".into()), title: Some("New".into()), ..Default::default() };
         assert_eq!(index.from_details("epub", &details).map(|f| f.how), Some("Same ISBN".into()));
-        assert_eq!(index.from_details("mobi", &details), None);
+        // Another format of the same book is the same book (embre, 18 December).
+        assert_eq!(index.from_details("mobi", &details).map(|f| f.book_id), Some("sha256:ee".into()));
+        // An audiobook is its pair, and a document never a copy of it.
+        assert_eq!(index.from_details("m4b", &details), None);
+        assert_eq!(index.from_details("pdf", &details), None);
+    }
+
+    #[test]
+    fn same_title_and_author_in_another_format_and_cloud_only() {
+        let (_d, library) = library();
+        // Only in the cloud: no file on this device.
+        add(&library, "sha256:ff", "The Way of Kings", "Brandon Sanderson", "mobi", 1, None);
+        let index = library.archive_index().unwrap();
+        let details = BookMetadata { title: Some("The Way of Kings".into()), authors: vec!["Sanderson, Brandon".into()], ..Default::default() };
+        assert_eq!(index.from_details("epub", &details).map(|f| f.how), Some("Same title and author".into()));
+        let other = BookMetadata { title: Some("Words of Radiance".into()), authors: vec!["Brandon Sanderson".into()], ..Default::default() };
+        assert_eq!(index.from_details("epub", &other), None);
+    }
+
+    #[test]
+    fn a_second_copy_in_one_import_is_caught_and_a_failed_one_forgotten() {
+        let (_d, library) = library();
+        let mut index = library.archive_index().unwrap();
+        let details = BookMetadata { title: Some("Dawn".into()), authors: vec!["Octavia E. Butler".into()], ..Default::default() };
+        assert_eq!(index.from_details("epub", &details), None);
+        index.add("sha256:new", "epub", &details, "Dawn");
+        let found = index.from_details("azw3", &details).unwrap();
+        assert!(found.book_id == "sha256:new" && index.is_pending("sha256:new"));
+        index.forget_pending("sha256:new");
+        assert_eq!(index.from_details("azw3", &details), None);
+        // Once in, it stays in the lookup but is no longer taken on trust.
+        index.add("sha256:in", "epub", &details, "Dawn");
+        index.settle("sha256:in");
+        assert!(!index.is_pending("sha256:in") && index.from_details("epub", &details).is_some());
+        // A book taken out since the lookup was built no longer counts.
+        add(&library, "sha256:gg", "Kindred", "Octavia E. Butler", "epub", 1, None);
+        let mut index = library.archive_index().unwrap();
+        let kindred = BookMetadata { title: Some("Kindred".into()), authors: vec!["Octavia Butler".into()], ..Default::default() };
+        assert!(index.from_details("epub", &kindred).is_some());
+        index.remove("sha256:gg");
+        assert_eq!(index.from_details("epub", &kindred), None);
     }
 
     #[test]

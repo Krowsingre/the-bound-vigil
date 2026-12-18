@@ -477,6 +477,8 @@ impl ServerImports {
         }
         for r in ready {
             let hold: Hold = Arc::new(Handed { owner: self.clone(), app: app.clone(), ids: r.ids.clone() });
+            // "Download anyway" already said yes: the import doesn't ask again.
+            let anyway = self.queue.lock().is_ok_and(|q| q.chosen_anyway(&r.ids));
             let (me, told, ids) = (self.clone(), app.clone(), r.ids);
             let settled = Box::new(move |import: u64, result: &ImportResult| {
                 if let ImportResult::Failed { reason, .. } = result {
@@ -488,7 +490,7 @@ impl ServerImports {
                 me.changed();
                 me.tell(&told, true);
             });
-            imports.queue_from_server(app, library, r.source, hold, settled);
+            imports.queue_from_server(app, library, r.source, hold, settled, anyway);
         }
         self.changed();
     }
@@ -521,6 +523,7 @@ fn outcome_of(import: u64, result: &ImportResult) -> FileOutcome {
             import,
             blocked: false,
             reason: "Deleted before, skipped".into(),
+            archive_id: None,
         },
         ImportResult::SkippedBlocked { title, book_id, path, author } => FileOutcome::Skipped {
             title: title.clone(),
@@ -529,6 +532,16 @@ fn outcome_of(import: u64, result: &ImportResult) -> FileOutcome {
             import,
             blocked: true,
             reason: format!("Skipped: {author} is blocked"),
+            archive_id: None,
+        },
+        ImportResult::SkippedInArchive { title, book_id, path, archive_id, archive_title, .. } => FileOutcome::Skipped {
+            title: title.clone(),
+            book_id: book_id.to_string(),
+            path: path.clone(),
+            import,
+            blocked: true,
+            reason: format!("Already in your Archive as {archive_title}"),
+            archive_id: Some(archive_id.clone()),
         },
         ImportResult::Unsupported { .. } => FileOutcome::NotABook,
         ImportResult::Failed { reason, .. } => FileOutcome::ImportFailed { reason: reason.clone() },

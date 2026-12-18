@@ -291,9 +291,14 @@ async fn queue_imports(
     paths: Vec<String>,
     series: Option<String>,
     collection: Option<String>,
+    own: Option<bool>,
 ) -> CommandResult<usize> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     let (library, imports) = (state.0.clone(), imports.inner().clone());
+    // A book made in Scribe and added on purpose (its PDF).
+    if own == Some(true) {
+        return Ok(imports.add_own_export(&app, &library, paths, None));
+    }
     // Looking through a big folder can take a while; not on the UI thread.
     tauri::async_runtime::spawn_blocking(move || {
         // On iPhone, a folder in iCloud Drive holds only stand-ins for files
@@ -308,7 +313,8 @@ async fn queue_imports(
     .map_err(|e| e.to_string())
 }
 
-/// "Add anyway" for a book skipped because it was deleted before.
+/// "Add anyway" for a book skipped: deleted before, by a blocked author, or
+/// looking like a book already in the Archive.
 #[tauri::command(async)]
 fn import_again(
     app: tauri::AppHandle,

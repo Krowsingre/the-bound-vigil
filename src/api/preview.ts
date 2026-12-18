@@ -383,6 +383,24 @@ let books: BookPreview[] = [
   }),
 ];
 
+// `?imports`: two books left out as copies of ones already in the Archive
+// (one only in the cloud), for reviewing those rows.
+if (imports.length) {
+  const yours = (title: string) => books.find((b) => b.title === title)!;
+  const skipped: [string, string, string, string][] = [
+    ["Frankenstein (Gutenberg).epub", "Frankenstein", "azw3", "Same title and author"],
+    ["Jane Eyre - Penguin.mobi", "Jane Eyre", "mobi", "Same ISBN"],
+  ];
+  skipped.forEach(([name, title, format, how], i) => {
+    const path = `C:\\Users\\you\\Downloads\\${name}`;
+    const archive = yours(title);
+    imports.splice(3 + i, 0, {
+      id: 100 + i, path, name, bytes: 600_000, bytesRead: 600_000, stage: "done",
+      result: { outcome: "skippedInArchive", path, bookId: `sha256:new-${i}`, title, format, archiveId: archive.id, archiveTitle: archive.title, how },
+    });
+  });
+}
+
 /** Preview: each book's covers and the books inside an omnibus, kept while the page is open. */
 type PreviewCoverRow = { id: string; part: string; label: string; path: string; chosenAt: number };
 const coverStore = new Map<string, { rows: PreviewCoverRow[]; parts: Map<string, { done?: boolean; start?: number | null; startLabel?: string; rating?: number | null }> }>();
@@ -1280,7 +1298,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.19", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.20", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

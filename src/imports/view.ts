@@ -16,6 +16,7 @@ export function importsViewOf(items: ImportItem[], show = 100): ImportsView {
     already: count("alreadyInLibrary"),
     skippedDeleted: count("skippedDeleted"),
     skippedBlocked: count("skippedBlocked"),
+    skippedInArchive: count("skippedInArchive"),
     returned: added.filter((i) => i.result?.outcome === "imported" && i.result.returned).length,
     unsupported: count("unsupported"),
     failed: failed.length,
