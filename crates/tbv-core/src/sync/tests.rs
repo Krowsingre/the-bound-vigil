@@ -2526,6 +2526,31 @@ fn a_deleted_book_is_never_waiting_on_the_place() {
 }
 
 #[test]
+fn a_record_under_a_name_from_before_0_107_follows_the_file_once_renamed() {
+    files::set_upload_checker(answer_uploads);
+    let long = "ab".repeat(32);
+    let short = crate::ids::book_key(&long).to_string();
+    UPLOAD_ANSWERS.lock().unwrap().push((format!("{short}.epub"), files::UploadState::Uploaded));
+    let chosen = tempfile::tempdir().unwrap();
+    let books = chosen.path().join("The Bound Vigil").join("books");
+    fs::create_dir_all(&books).unwrap();
+    // Another device renamed it to its short name.
+    fs::write(books.join(format!("{short}.epub")), b"book").unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "custom".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-11-15T00:00:00.000Z')", [format!("books/{long}.epub")]).unwrap();
+    let mut remote = FakeRemote::default();
+    remote.0.lock().unwrap().files.insert(format!("books/{short}.epub"), b"book".to_vec());
+    super::inventory::take(&|| Ok(a.lib()), &mut remote, Lane::Main, &SyncReport { files_sent: 1, ..Default::default() }).unwrap().unwrap();
+    assert_eq!(confirmed_how(&a, &format!("books/{long}.epub")).as_deref(), Some("differs"), "missing under the old name");
+    super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap();
+    let old_left: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_files WHERE path = ?1", [format!("books/{long}.epub")], |r| r.get(0)).unwrap();
+    assert_eq!(old_left, 0, "the record follows the file to its short name");
+    assert_eq!(confirmed_how(&a, &format!("books/{short}.epub")).as_deref(), Some("uploaded"));
+    assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 0);
+}
+
+#[test]
 fn a_named_cloud_folder_its_app_doesnt_answer_for_keeps_its_copies() {
     files::set_upload_checker(answer_uploads);
     UPLOAD_ANSWERS.lock().unwrap().push(("hh.epub".to_string(), files::UploadState::NotCloud));
