@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::files::UploadState;
@@ -263,10 +263,66 @@ impl Library {
         Ok((confirmed, unconfirmed))
     }
 
+    /// A book file this device sent under its name from before 0.107 (the
+    /// whole hash) that another device has since renamed to its short name:
+    /// once the last listing has the short name and not the old one, this
+    /// device's record follows it, so the file is checked under the name it
+    /// has now (embre, 19 December: the phone waited on 7 old names for a
+    /// month). Where the place still has the old name, nothing changes.
+    fn follow_renamed_books(&self, lane: Lane) -> Result<usize> {
+        let table = lane.files_table();
+        let long: Vec<String> = self
+            .conn
+            .prepare(&format!("SELECT path FROM {table} WHERE path LIKE 'books/%' AND length(path) > 6 + 64"))?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let listed = |path: &str| -> Result<bool> {
+            Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM sync_inventory WHERE lane = ?1 AND path = ?2)", params![lane_key(lane), path], |r| r.get(0))?)
+        };
+        let mut moved = 0;
+        for old in long {
+            let stem = old.trim_start_matches(FOLDER).rsplit_once('.').map_or("", |(stem, _)| stem);
+            if stem.len() != 64 || !stem.bytes().all(|b| b.is_ascii_hexdigit()) {
+                continue;
+            }
+            let new = format!("{FOLDER}{}", super::cloud_file_key(&old));
+            if new == old || !listed(&new)? || listed(&old)? {
+                continue;
+            }
+            let has_new: bool = self.conn.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE path = ?1)"), params![new], |r| r.get(0))?;
+            if has_new {
+                self.conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), params![old])?;
+            } else {
+                // Found missing under the old name: that mark doesn't carry
+                // over, but the copy under the new name must be the book's
+                // size, as a listing would check.
+                let there: Option<i64> = self
+                    .conn
+                    .query_row("SELECT bytes FROM sync_inventory WHERE lane = ?1 AND path = ?2", params![lane_key(lane), new], |r| r.get(0))
+                    .optional()?
+                    .flatten();
+                let book: Option<i64> =
+                    self.conn.query_row("SELECT file_size FROM books WHERE id = ?1", params![format!("sha256:{stem}")], |r| r.get(0)).optional()?;
+                let differs = matches!((there, book), (Some(there), Some(book)) if there != book);
+                self.conn.execute(
+                    &format!(
+                        "UPDATE {table} SET path = ?2, confirmed_at = CASE WHEN ?3 THEN NULL ELSE confirmed_at END,
+                         confirmed_how = CASE WHEN confirmed_how = 'wrong' THEN 'wrong' WHEN ?3 THEN 'differs' WHEN confirmed_how = 'differs' THEN NULL ELSE confirmed_how END
+                         WHERE path = ?1"
+                    ),
+                    params![old, new, differs],
+                )?;
+            }
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
     /// Book files copied to `lane`'s place and not confirmed yet, with when
     /// they were copied, and whether the last listing found them missing or
     /// at another size (never confirmed by a cloud app's word alone).
     fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String, bool)>> {
+        self.follow_renamed_books(lane)?;
         // A deleted book's copy was taken out of the place (or will be), so
         // there's nothing to wait for: its note goes, and a book brought back
         // is sent again (embre, 18 December: 22 deleted books "waiting" for good).
