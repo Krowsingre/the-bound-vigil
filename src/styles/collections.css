@@ -1730,3 +1730,20 @@
 .cover-chooser-more {
   align-self: center;
 }
+
+/* A phone held sideways has the computer's Compendium (embre, 18 December): New, Sort
+   and the layouts sit together at the right of the tabs, and move up into the top bar,
+   between the search box and the sync circle, once that row scrolls away. */
+.compendium.is-sideways .compendium-tabs-row > .toolbar-controls {
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.header .toolbar-controls.compendium-tucked {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}

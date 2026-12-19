@@ -31,7 +31,10 @@ export function LibraryToolbar({
   total = null,
   noun = { one: "book", many: "books" },
   onSelectAll,
+  titleSlot = null,
 }: {
+  /** Archive on a phone held sideways: the place beside the title for Sort, Select and View. */
+  titleSlot?: HTMLElement | null;
   /** Phones: how many the list holds, and what they're called, for the line under the buttons. */
   total?: number | null;
   noun?: { one: string; many: string };
@@ -149,6 +152,7 @@ export function LibraryToolbar({
         selecting={selecting}
         onSelecting={onSelecting}
         onSelectAll={() => onSelectAll?.()}
+        titleSlot={titleSlot}
       />
     );
   }

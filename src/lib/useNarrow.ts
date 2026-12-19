@@ -20,6 +20,13 @@ export const PHONE_LIST = "(max-width: 760px), (pointer: coarse) and (max-width:
  */
 export const READER_NARROW = "(max-width: 760px), (pointer: coarse) and (max-width: 1400px) and (orientation: portrait), (pointer: coarse) and (max-height: 600px)";
 
+/**
+ * A phone held sideways: short, with a touch screen. It keeps the phone's menu of pages, but
+ * Sanctum and Archive lay out for the width (embre's concepts, 18 December). Phones only:
+ * a tablet held sideways is taller than this and has the computer's layout.
+ */
+export const PHONE_SIDEWAYS = "(pointer: coarse) and (orientation: landscape) and (max-height: 600px)";
+
 export const isNarrow = () => typeof matchMedia === "function" && matchMedia(NARROW).matches;
 
 /** Whether the screen is phone-sized, following it as it turns or resizes. */

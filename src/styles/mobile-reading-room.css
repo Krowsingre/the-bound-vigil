@@ -313,3 +313,90 @@
 @media (prefers-reduced-motion: reduce) {
   .home-reading-room .hero-title-text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* A phone held sideways (embre's concepts, 18 December): Continue reading beside
+   In progress, Recently added beside Bookshelf, then Personal Activity across
+   the whole width. Phones only; portrait phones, iPads and computers are unchanged. */
+.home.home-reading-room.is-sideways {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  /* The app already keeps clear of the Dynamic Island along both sides (web.css, .is-ios-app #root). */
+  padding: 14px 14px 24px;
+}
+.home.home-reading-room.is-sideways > .reading-room-utility { grid-column: 1 / -1; }
+.home.home-reading-room.is-sideways > .hero { min-height: 0; height: 100%; }
+.home.home-reading-room.is-sideways .hero-inner { min-height: 0; height: 100%; }
+/* With half the width, a long title takes a second line instead of sliding. */
+.home.home-reading-room.is-sideways .hero-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow: hidden;
+}
+.home.home-reading-room.is-sideways .hero-title-text { display: inline; white-space: normal; }
+.home-reading-room.is-sideways :is(.reading-room-band, .reading-room-utility) { padding: 12px 14px; }
+
+/* Personal Activity: folded, one line with the period and the times at the right;
+   open, the period choice beside the times, then the all-time counts. */
+.home-reading-room.is-sideways .activity-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+}
+.home-reading-room.is-sideways .activity-summary h2 { grid-column: 1; grid-row: 1; min-width: 0; }
+.home-reading-room.is-sideways .activity-toggle { width: auto; max-width: 100%; }
+.home-reading-room.is-sideways .activity-current-period {
+  margin-left: 6px;
+  padding-left: 12px;
+  border-left: 1px solid var(--room-line);
+  font-size: 12px;
+}
+.home-reading-room.is-sideways .activity-totals {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  gap: 12px;
+  margin: 0;
+}
+.home-reading-room.is-sideways .activity-totals > div { flex-wrap: nowrap; gap: 6px; }
+.home-reading-room.is-sideways .activity-totals > div + div { padding-inline-start: 12px; }
+.home-reading-room.is-sideways .activity-counts:not([hidden]) { display: contents; }
+.home-reading-room.is-sideways .activity-summary:has(.activity-toggle[aria-expanded="true"]) h2 {
+  grid-column: 1 / -1;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--room-line);
+}
+.home-reading-room.is-sideways .activity-summary:has(.activity-toggle[aria-expanded="true"]) .activity-totals { grid-row: 2; padding-top: 8px; }
+.home-reading-room.is-sideways .activity-period-row {
+  grid-column: 1;
+  grid-row: 2;
+  justify-content: flex-start;
+  gap: 12px;
+  padding-top: 8px;
+}
+.home-reading-room.is-sideways .activity-period-row select {
+  margin: 0;
+  padding: 4px 30px 4px 10px;
+  border: 1px solid var(--room-line);
+  border-radius: 6px;
+  background-position: right 10px center;
+  color: var(--text);
+  font-size: 13px;
+}
+.home-reading-room.is-sideways .activity-counts table {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin-top: 8px;
+  border-top: 1px solid var(--room-line);
+}
+
+/* The top bar: the search box, then the reading goal, together filling the
+   room between the menu button and the sync circle. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  .header > #header-page-end + .header-spacer { flex-basis: 4px; }
+  .header > .search { flex: 1 1 0; min-width: 140px; }
+  .header .reading-goal.is-compact { flex: 0 1 280px; min-width: 0; margin: 0; }
+}

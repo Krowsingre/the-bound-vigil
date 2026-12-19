@@ -1,6 +1,7 @@
 import type { BackupSwap } from "../reader/backupBook";
 import { libraryReadTicket } from "../lib/libraryRevision";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { SortIcon, sortEntries } from "../components/SortIcon";
 import { api } from "../api";
@@ -41,7 +42,7 @@ import { useAppSettings } from "../settings/appSettings";
 import { Stat } from "../home/Stat";
 import { PageSwitch } from "../library/Library";
 import { askOathkin } from "../library/SendToOathkin";
-import { useNarrow } from "../lib/useNarrow";
+import { PHONE_SIDEWAYS, useNarrow } from "../lib/useNarrow";
 import { ListCard } from "./CollectionCards";
 import { coverKey, readCoverPicks, setCoverPick } from "./coverPicks";
 import { matchesTerms, searchTerms } from "../lib/searchWords";
@@ -209,6 +210,23 @@ export function Collections({
   const filter = search;
   const wide = useWide();
   const narrow = useNarrow();
+  // A phone held sideways has the computer's Compendium (Smart Lists | Collections), and once the
+  // row with New, Sort and the layouts scrolls away, those move up into the top bar, as in the
+  // Archive (embre, 18 December).
+  const sideways = useNarrow(PHONE_SIDEWAYS) && narrow;
+  const [tabsRow, setTabsRow] = useState<HTMLElement | null>(null);
+  const [toolsTucked, setToolsTucked] = useState(false);
+  const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setHeaderEnd(sideways ? document.getElementById("header-page-end") : null);
+    if (!sideways || !tabsRow || typeof IntersectionObserver === "undefined") {
+      setToolsTucked(false);
+      return;
+    }
+    const watch = new IntersectionObserver(([entry]) => setToolsTucked(!entry.isIntersecting));
+    watch.observe(tabsRow);
+    return () => watch.disconnect();
+  }, [sideways, tabsRow]);
   // On a computer (embre, 11 December): Smart Lists | Collections, one at a time.
   const [deskTab, setDeskTab] = useState<DeskTab>(() => (readStored(DESK_TAB_KEY) === "collections" ? "collections" : "smart"));
   const changeDeskTab = (next: DeskTab) => {
@@ -656,7 +674,7 @@ export function Collections({
   };
   const isSel = (ref: CollectionRef) => sameRef(selected, ref);
 
-  if (!narrow) {
+  if (!narrow || sideways) {
     // Your collections that fill themselves by rules are smart lists (embre, 11 December).
     const ruled = own.filter((c) => !!c.rules);
     const handOwn = own.filter((c) => !c.rules);
@@ -854,7 +872,7 @@ export function Collections({
       );
     }
     return (
-      <div className="collections-page compendium is-desk">
+      <div className={`collections-page compendium is-desk${sideways ? " is-sideways" : ""}`}>
         <div className="collections-layout">
           <div className="collections-main">
             <header className="library-head is-stacked compendium-head">
@@ -873,7 +891,7 @@ export function Collections({
                 )}
               </div>
             </header>
-            <div className="compendium-tabs-row">
+            <div className="compendium-tabs-row" ref={setTabsRow}>
               {side === "compendiums" || !settings.showSeries ? (
                 <div className="tabs compendium-tabs" role="tablist" aria-label="Smart lists or collections">
                   {(
@@ -888,16 +906,21 @@ export function Collections({
                   ))}
                 </div>
               ) : <span />}
-              <div className="toolbar-controls">
-                {(side === "compendiums" || !settings.showSeries) && (
-                  <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing({ books: [], byRules: deskTab === "smart" })}>
-                    <Icon name="plus" size={14} /> New
-                  </button>
-                )}
-                {(side === "compendiums" || !settings.showSeries) && sortMenu}
-                {layoutSwitch}
-                {panelButton}
-              </div>
+              {(() => {
+                const controls = (
+                  <div className={`toolbar-controls${toolsTucked ? " compendium-tucked" : ""}`}>
+                    {(side === "compendiums" || !settings.showSeries) && (
+                      <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing({ books: [], byRules: deskTab === "smart" })}>
+                        <Icon name="plus" size={14} /> New
+                      </button>
+                    )}
+                    {(side === "compendiums" || !settings.showSeries) && sortMenu}
+                    {layoutSwitch}
+                    {panelButton}
+                  </div>
+                );
+                return toolsTucked && headerEnd ? createPortal(controls, headerEnd) : controls;
+              })()}
             </div>
             {overview.pinned.length > 0 && !q && deskTab === "collections" && side === "compendiums" && (
               <section aria-label="Pinned">

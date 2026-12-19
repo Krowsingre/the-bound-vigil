@@ -70,7 +70,7 @@ import { useArrowScroll } from "./lib/arrowScroll";
 import { Sidebar } from "./shell/Sidebar";
 import { Icon } from "./components/Icon";
 import { PairHost } from "./audio/LinkEbook";
-import { useNarrow } from "./lib/useNarrow";
+import { PHONE_SIDEWAYS, useNarrow } from "./lib/useNarrow";
 import { useSwipes } from "./shell/useSwipes";
 import { drawImportedCovers } from "./reader/formats";
 import { useNavigationHistory } from "./shell/useNavigationHistory";
@@ -112,6 +112,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const [collapsedWide, setCollapsed] = useState(readCollapsed);
   // On a phone the sidebar is a menu opened from the header, always with names.
   const narrow = useNarrow();
+  // A phone held sideways keeps the search box on Sanctum, with the reading goal after it (embre, 18 December).
+  const sideways = useNarrow(PHONE_SIDEWAYS);
   const collapsed = workspaceSplit || (collapsedWide && !narrow);
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -1130,7 +1132,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               window.dispatchEvent(new Event("tbv:submit-library-search"));
             } else if (route !== "notes" && route !== "writing" && route !== "collections" && route !== "settings") setRoute("library");
           }}
-          noSearch={narrow && route === "home"}
+          noSearch={narrow && !sideways && route === "home"}
+          sanctum={narrow && route === "home"}
           onPasteAndGo={route === "catalogs" && !narrow ? (text) => {
             window.dispatchEvent(new CustomEvent(BROWSER_GO, { detail: text }));
           } : undefined}

@@ -4,6 +4,7 @@
 // Phones only; the computer keeps its own toolbar.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { personName } from "../lib/authorNames";
 import type { SortOrder } from "../api/types";
 import { Icon } from "../components/Icon";
@@ -30,7 +31,11 @@ export function PhoneToolbar({
   selecting,
   onSelecting,
   onSelectAll,
+  titleSlot = null,
 }: {
+  /** Archive on a phone held sideways (embre, 18 December): the buttons sit beside the title, and
+   *  once that scrolls away they move up into the top bar, as the computer's do. */
+  titleSlot?: HTMLElement | null;
   view: LibraryView;
   onChange: (change: Partial<LibraryView>) => void;
   /** The name of the sort in use, for the line under the buttons. */
@@ -48,11 +53,27 @@ export function PhoneToolbar({
 }) {
   const [open, setOpen] = useState<Open>(null);
   const root = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
+  // Held sideways: watch the buttons' place beside the title, and move them to the top bar
+  // while it's scrolled out of sight.
+  const [tucked, setTucked] = useState(false);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setHeaderSlot(titleSlot ? document.getElementById("header-page-end") : null);
+    if (!titleSlot || typeof IntersectionObserver === "undefined") {
+      setTucked(false);
+      return;
+    }
+    const watch = new IntersectionObserver(([entry]) => setTucked(!entry.isIntersecting));
+    watch.observe(titleSlot);
+    return () => watch.disconnect();
+  }, [titleSlot]);
   // A tap anywhere else, or Escape, closes the panel.
   useEffect(() => {
     if (!open) return;
     const away = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(null);
+      const target = event.target as Node;
+      if (!root.current?.contains(target) && !tools.current?.contains(target)) setOpen(null);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(null);
@@ -158,18 +179,34 @@ export function PhoneToolbar({
     );
   }
 
+  const buttons = (
+    <div className="phone-tools" role="toolbar" aria-label="Sort, select and view">
+      {button("sort", "Sort")}
+      {selecting ? (
+        <button type="button" className="phone-tool is-open" aria-pressed onClick={() => { setOpen(null); onSelecting(false); }}>
+          Done
+        </button>
+      ) : button("select", "Select")}
+      {button("view", "View")}
+    </div>
+  );
+  const shownPanel = open && <div className={`phone-panel is-${open}`} role="dialog" aria-label={open[0].toUpperCase() + open.slice(1)}>{panel}</div>;
+  const place = titleSlot && (tucked ? headerSlot : titleSlot);
+
   return (
     <div className="phone-toolbar" ref={root}>
-      <div className="phone-tools" role="toolbar" aria-label="Sort, select and view">
-        {button("sort", "Sort")}
-        {selecting ? (
-          <button type="button" className="phone-tool is-open" aria-pressed onClick={() => { setOpen(null); onSelecting(false); }}>
-            Done
-          </button>
-        ) : button("select", "Select")}
-        {button("view", "View")}
-      </div>
-      {open && <div className={`phone-panel is-${open}`} role="dialog" aria-label={open[0].toUpperCase() + open.slice(1)}>{panel}</div>}
+      {place ? createPortal(
+        <div className={`phone-tools-beside${tucked ? " is-tucked" : ""}`} ref={tools}>
+          {buttons}
+          {shownPanel}
+        </div>,
+        place,
+      ) : (
+        <>
+          {buttons}
+          {shownPanel}
+        </>
+      )}
       {hidden.length > 0 && (
         <div className="phone-hidden-filters">
           <span>Showing only: {hidden.join(", ")}</span>

@@ -3289,3 +3289,57 @@ button.missing-cover:disabled {
   color: var(--accent);
   font: 600 14px var(--font-sans);
 }
+
+/* Archive on a phone held sideways (embre's concepts, 18 December): Sort, Select
+   and View sit at the right of the title and the Books / Documents tabs, and
+   once that row scrolls away they move up into the top bar, between the search
+   box and the sync circle, as the computer's Sort and filters do. Each panel
+   hangs from its button. */
+.library-title-row > .library-title-tools {
+  display: flex;
+  justify-content: flex-end;
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+  width: calc(3 * 86px + 2 * 8px);
+  min-height: 44px;
+}
+.library-title-row:has(> .library-title-tools) { flex-wrap: nowrap; }
+.phone-tools-beside {
+  --tool-w: 86px;
+  --tool-gap: 8px;
+  position: relative;
+  flex: none;
+}
+.phone-tools-beside .phone-tools {
+  grid-template-columns: repeat(3, var(--tool-w));
+  gap: var(--tool-gap);
+}
+.phone-tools-beside .phone-tool { min-height: 44px; }
+.phone-tools-beside.is-tucked {
+  --tool-w: 70px;
+  --tool-gap: 6px;
+  margin-left: 10px;
+}
+.phone-tools-beside.is-tucked .phone-tool { min-height: 36px; font-size: 14px; }
+.phone-tools-beside .phone-panel {
+  top: calc(100% + 10px);
+  left: auto;
+  right: 0;
+  width: 300px;
+}
+.phone-tools-beside .phone-panel::before { left: auto; }
+.phone-tools-beside .phone-panel.is-sort::before { right: calc(2.5 * var(--tool-w) + 2 * var(--tool-gap) - 6px); }
+.phone-tools-beside .phone-panel.is-select::before { right: calc(1.5 * var(--tool-w) + var(--tool-gap) - 6px); }
+.phone-tools-beside .phone-panel.is-view::before { right: calc(0.5 * var(--tool-w) - 6px); }
+.phone-tools-beside .phone-panel.is-view { padding: 12px; }
+.phone-toolbar:has(> .phone-count-line:first-child) { margin-top: 10px; }
+/* Six covers to a row, as in the concept. */
+.library:has(.library-title-tools) .library-body > .book-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+/* Up in the top bar the panel is outside the page's scroller: on a short screen
+   its contents scroll inside it (the caret stays outside the scrolling part). */
+.phone-tools-beside.is-tucked .phone-panel > * {
+  max-height: calc(100dvh - var(--header-h, 56px) - 40px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
