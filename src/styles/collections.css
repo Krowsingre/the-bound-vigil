@@ -805,7 +805,7 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 96px minmax(0, 1fr);
     width: calc(100vw - 24px);
-    height: min(780px, calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)));
+    height: min(780px, calc(100dvh - 24px - var(--safe-top) - env(safe-area-inset-bottom)));
   }
 
   .editor-preview {

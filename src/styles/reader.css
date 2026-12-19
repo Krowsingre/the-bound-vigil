@@ -2338,7 +2338,7 @@
 }
 .picture-viewer-close {
   position: absolute;
-  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  top: calc(var(--safe-top) + 12px);
   right: 12px;
   color: var(--page-text);
 }

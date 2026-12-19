@@ -4,6 +4,20 @@
   box-sizing: border-box;
 }
 
+/* Room kept for the clock and notch at the top of a phone or tablet. An
+   iPhone held sideways hides the clock (StatusBar.swift) and has no notch at
+   the top, but iOS 27 still reports room there, which left an empty bar
+   over the page (embre, 19 December): none kept then. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+}
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 600px) {
+  :root.is-ios-app {
+    --safe-top: 0px;
+  }
+}
+
 html,
 body,
 #root {
