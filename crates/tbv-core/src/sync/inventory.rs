@@ -267,11 +267,31 @@ impl Library {
     /// they were copied, and whether the last listing found them missing or
     /// at another size (never confirmed by a cloud app's word alone).
     fn waiting_files(&self, lane: Lane) -> Result<Vec<(String, String, bool)>> {
+        // A deleted book's copy was taken out of the place (or will be), so
+        // there's nothing to wait for: its note goes, and a book brought back
+        // is sent again (embre, 18 December: 22 deleted books "waiting" for good).
+        let deleted: Vec<String> = self
+            .conn
+            .prepare("SELECT id, format FROM books WHERE deleted_at IS NOT NULL")?
+            .query_map([], |r| Ok(crate::ids::cloud_book_path(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        if !deleted.is_empty() {
+            // A copy found to be corrupt ('wrong') keeps its mark, so a book
+            // restored from the bin has it replaced, not taken as uploaded.
+            let mut forget = self
+                .conn
+                .prepare(&format!("DELETE FROM {} WHERE path = ?1 AND confirmed_at IS NULL AND confirmed_how IS NOT 'wrong'", lane.files_table()))?;
+            for path in &deleted {
+                forget.execute(params![path])?;
+            }
+        }
         let sql = format!(
             "SELECT path, uploaded_at, COALESCE(confirmed_how IN ('differs', 'wrong'), 0) FROM {} WHERE uploaded_at IS NOT NULL AND confirmed_at IS NULL AND path LIKE 'books/%' ORDER BY path",
             lane.files_table()
         );
-        Ok(self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+        let deleted: std::collections::HashSet<String> = deleted.into_iter().collect();
+        let all: Vec<(String, String, bool)> = self.conn.prepare(&sql)?.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+        Ok(all.into_iter().filter(|(path, ..)| !deleted.contains(path)).collect())
     }
 
     /// Marks files the place is now known to have.
