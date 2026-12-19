@@ -93,6 +93,21 @@ pub fn set_upload_checker(check: UploadChecker) {
     let _ = UPLOAD_CHECK.set(check);
 }
 
+/// Everything the cloud app says about each file, in order, for the note a
+/// device leaves in the sync folder. None where there's no way to ask.
+pub type UploadDetailer = fn(&[PathBuf]) -> Option<serde_json::Value>;
+static UPLOAD_DETAIL: std::sync::OnceLock<UploadDetailer> = std::sync::OnceLock::new();
+
+/// How to ask the cloud app for everything it says about files.
+pub fn set_upload_detailer(detail: UploadDetailer) {
+    let _ = UPLOAD_DETAIL.set(detail);
+}
+
+/// Everything the cloud app says about each file, where this device can ask.
+pub(crate) fn upload_details(paths: &[PathBuf]) -> Option<serde_json::Value> {
+    UPLOAD_DETAIL.get().and_then(|detail| detail(paths))
+}
+
 /// What the cloud app's last answers came down to, for the Sync log (set
 /// by the checker, taken once).
 static UPLOAD_NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
