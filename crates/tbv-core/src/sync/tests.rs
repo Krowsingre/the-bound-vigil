@@ -2491,6 +2491,33 @@ fn a_synced_folder_asks_its_cloud_app_about_waiting_files_only() {
 }
 
 #[test]
+fn a_deleted_book_is_never_waiting_on_the_place() {
+    let chosen = tempfile::tempdir().unwrap();
+    fs::create_dir_all(chosen.path().join("The Bound Vigil").join("books")).unwrap();
+    let a = Device::new();
+    a.lib().set_sync_provider(&Provider::Folder { service: "custom".into(), path: chosen.path().to_string_lossy().into() }).unwrap();
+    let id = a.import("Dracula");
+    let format: String = a.lib().conn.query_row("SELECT format FROM books WHERE id = ?1", [&id], |r| r.get(0)).unwrap();
+    let path = crate::ids::cloud_book_path(&id, &format);
+    // Copied, and the listing then found it gone: tidied away after the delete.
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at, confirmed_how) VALUES (?1, '2026-12-01T00:00:00.000Z', 'differs')", [&path]).unwrap();
+    assert!(super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().is_some());
+    assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 1);
+    a.lib().delete_book(&id).unwrap();
+    assert_eq!(super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap(), None);
+    assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 0);
+    let left: i64 = a.lib().conn.query_row("SELECT COUNT(*) FROM sync_files WHERE path = ?1", [&path], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0, "its note goes, so a book brought back is sent again");
+    // A copy found corrupt keeps its mark while the book is in the bin, but
+    // still isn't counted as waiting.
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at, confirmed_how) VALUES (?1, '2026-12-01T00:00:00.000Z', 'wrong')", [&path]).unwrap();
+    assert_eq!(super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap(), None);
+    assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 0);
+    let how: Option<String> = a.lib().conn.query_row("SELECT confirmed_how FROM sync_files WHERE path = ?1", [&path], |r| r.get(0)).unwrap();
+    assert_eq!(how.as_deref(), Some("wrong"));
+}
+
+#[test]
 fn a_named_cloud_folder_its_app_doesnt_answer_for_keeps_its_copies() {
     files::set_upload_checker(answer_uploads);
     UPLOAD_ANSWERS.lock().unwrap().push(("hh.epub".to_string(), files::UploadState::NotCloud));
