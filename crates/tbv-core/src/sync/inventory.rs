@@ -504,7 +504,9 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
         }
     }
     let took = started.elapsed();
-    if synced_folder && can_check {
+    // Left even when the cloud app can't answer for the folder: what it
+    // says (or that it said nothing) is the point of the note.
+    if synced_folder {
         if let Some(root) = folder_root(&place) {
             let _ = leave_uploads_note(lock, &root, &name, &still, &why);
         }
@@ -547,7 +549,7 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
 }
 
 /// The last note this device left, so an unchanged one isn't written again.
-static LAST_NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static LAST_NOTE: std::sync::Mutex<Option<HashMap<std::path::PathBuf, String>>> = std::sync::Mutex::new(None);
 
 /// Leaves a small note in the sync folder (`diagnostics/<device>-uploads.json`)
 /// naming each book file this device is still waiting on, why, and
@@ -597,15 +599,17 @@ fn leave_uploads_note(
         .collect();
     let body = serde_json::json!({ "device": device, "version": env!("CARGO_PKG_VERSION"), "place": place, "waiting": files });
     let text = serde_json::to_string_pretty(&body)?;
-    if LAST_NOTE.lock().map(|last| *last == text).unwrap_or(false) {
+    let folder = root.join("diagnostics");
+    let file = folder.join(format!("{device}-uploads.json"));
+    // Per folder: an unchanged note in one place mustn't stop another's.
+    if LAST_NOTE.lock().map(|last| last.as_ref().and_then(|m| m.get(&file)) == Some(&text)).unwrap_or(false) {
         return Ok(());
     }
-    let folder = root.join("diagnostics");
     std::fs::create_dir_all(&folder)?;
     let stamped = serde_json::json!({ "writtenAt": crate::time::now_utc(), "note": body });
-    std::fs::write(folder.join(format!("{device}-uploads.json")), serde_json::to_string_pretty(&stamped)?)?;
+    std::fs::write(&file, serde_json::to_string_pretty(&stamped)?)?;
     if let Ok(mut last) = LAST_NOTE.lock() {
-        *last = text;
+        last.get_or_insert_with(HashMap::new).insert(file, text);
     }
     Ok(())
 }

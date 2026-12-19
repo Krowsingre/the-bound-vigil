@@ -2541,6 +2541,10 @@ fn a_named_cloud_folder_its_app_doesnt_answer_for_keeps_its_copies() {
     assert_eq!(confirmed_how(&a, "books/hh.epub"), None);
     let s = &a.lib().uploads_waiting().unwrap()[0];
     assert_eq!((s.place.as_str(), s.plain_folder, s.waiting, s.can_check), ("Google Drive", false, 1, false));
+    // The note is left even though the app can't answer for the folder.
+    let device = a.lib().device_id().unwrap();
+    let note = fs::read_to_string(chosen.path().join("The Bound Vigil").join("diagnostics").join(format!("{device}-uploads.json"))).unwrap();
+    assert!(note.contains("books/hh.epub") && note.contains("couldn't say"), "{note}");
 }
 
 /// Timing for the first check on embre's computer (about 9,000 books waiting
