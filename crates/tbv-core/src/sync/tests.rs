@@ -2482,6 +2482,14 @@ fn a_synced_folder_asks_its_cloud_app_about_waiting_files_only() {
     assert_eq!((s.place.as_str(), s.synced_folder, s.plain_folder, s.waiting, s.stuck, s.can_check), ("Your synced folder", true, true, 3, 1, true));
     assert!(note.contains("1 of them copied over a day ago"), "{note}");
 
+    // The note left in the folder names each file still waiting and why.
+    let device = a.lib().device_id().unwrap();
+    let note: serde_json::Value =
+        serde_json::from_slice(&fs::read(chosen.path().join("The Bound Vigil").join("diagnostics").join(format!("{device}-uploads.json"))).unwrap()).unwrap();
+    let waiting = note["note"]["waiting"].as_array().unwrap();
+    assert_eq!(waiting.len(), 3, "{note}");
+    assert!(waiting.iter().any(|f| f["path"] == "books/ff.epub" && f["why"] == "the listing found it missing or a different size"), "{note}");
+    assert!(waiting.iter().any(|f| f["path"] == "books/bb.epub" && f["why"] == "still uploading"), "{note}");
     // Next time only the three still waiting are asked about.
     let note = super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap().unwrap();
     assert!(note.contains("asked its cloud app about 3"), "{note}");
@@ -2533,6 +2541,10 @@ fn a_named_cloud_folder_its_app_doesnt_answer_for_keeps_its_copies() {
     assert_eq!(confirmed_how(&a, "books/hh.epub"), None);
     let s = &a.lib().uploads_waiting().unwrap()[0];
     assert_eq!((s.place.as_str(), s.plain_folder, s.waiting, s.can_check), ("Google Drive", false, 1, false));
+    // The note is left even though the app can't answer for the folder.
+    let device = a.lib().device_id().unwrap();
+    let note = fs::read_to_string(chosen.path().join("The Bound Vigil").join("diagnostics").join(format!("{device}-uploads.json"))).unwrap();
+    assert!(note.contains("books/hh.epub") && note.contains("couldn't say"), "{note}");
 }
 
 /// Timing for the first check on embre's computer (about 9,000 books waiting

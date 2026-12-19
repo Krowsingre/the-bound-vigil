@@ -500,6 +500,23 @@ pub fn upload_states(paths: &[std::path::PathBuf]) -> Option<Vec<String>> {
     }
 }
 
+/// Everything iOS says about each file, in order (see the Swift
+/// `uploadDetails`). None off the iPhone.
+pub fn upload_details(paths: &[std::path::PathBuf]) -> Option<serde_json::Value> {
+    #[cfg(target_os = "ios")]
+    {
+        let swift = SWIFT.get()?;
+        let paths: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let answer: serde_json::Value = swift.run_mobile_plugin("uploadDetails", PathsArgs { paths: &paths }).ok()?;
+        answer.get("details").cloned()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = paths;
+        None
+    }
+}
+
 /// What the phone can see of one file in iCloud (see the Swift
 /// `inspectItem`). None off the iPhone.
 pub fn inspect(path: &Path) -> Option<serde_json::Value> {

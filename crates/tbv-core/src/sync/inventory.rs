@@ -452,6 +452,8 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
     // couldn't say, or held back because the listing found it missing or at
     // another size (embre, 18 December: none confirmed for a day and a half).
     let (mut said_waiting, mut said_unknown, mut held_back) = (0, 0, 0);
+    // Each file still waiting and why, for the device's note in the folder.
+    let mut why: HashMap<&str, &'static str> = HashMap::new();
     let started = Instant::now();
     if synced_folder && !waiting.is_empty() {
         // Asked with the library unlocked: thousands of files can take a while.
@@ -477,16 +479,19 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
                         // The listing found this one missing or at another size.
                         _ if file.2 => {
                             held_back += 1;
+                            why.insert(file.0.as_str(), "the listing found it missing or a different size");
                             still.push(file)
                         }
                         UploadState::Uploaded => confirmed.push((file.0.as_str(), "uploaded")),
                         UploadState::NotCloud => confirmed.push((file.0.as_str(), "folder")),
                         UploadState::Waiting => {
                             said_waiting += 1;
+                            why.insert(file.0.as_str(), "still uploading");
                             still.push(file)
                         }
                         UploadState::Unknown => {
                             said_unknown += 1;
+                            why.insert(file.0.as_str(), "couldn't say");
                             still.push(file)
                         }
                     }
@@ -499,6 +504,13 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
         }
     }
     let took = started.elapsed();
+    // Left even when the cloud app can't answer for the folder: what it
+    // says (or that it said nothing) is the point of the note.
+    if synced_folder {
+        if let Some(root) = folder_root(&place) {
+            let _ = leave_uploads_note(lock, &root, &name, &still, &why);
+        }
+    }
     let since = (chrono::Utc::now() - chrono::Duration::hours(STUCK_AFTER_HOURS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
     let stuck = still.iter().filter(|(_, at, _)| *at < since).count();
     let l = lock()?;
@@ -534,6 +546,72 @@ pub(crate) fn check_uploads(lock: super::Lock, lane: Lane) -> Result<Option<Stri
         }
     }
     Ok(Some(line))
+}
+
+/// The last note this device left, so an unchanged one isn't written again.
+static LAST_NOTE: std::sync::Mutex<Option<HashMap<std::path::PathBuf, String>>> = std::sync::Mutex::new(None);
+
+/// Leaves a small note in the sync folder (`diagnostics/<device>-uploads.json`)
+/// naming each book file this device is still waiting on, why, and
+/// everything the cloud app says about it, so a phone with no log can be
+/// read from a computer (embre, 19 December). Written only when it changes.
+fn leave_uploads_note(
+    lock: super::Lock,
+    root: &std::path::Path,
+    place: &str,
+    still: &[&(String, String, bool)],
+    why: &HashMap<&str, &'static str>,
+) -> Result<()> {
+    let (device, titles) = {
+        let l = lock()?;
+        let device = l.device_id()?;
+        let wanted: HashSet<&str> = still.iter().map(|(path, ..)| path.as_str()).collect();
+        let mut titles = HashMap::new();
+        if !wanted.is_empty() {
+            let mut q = l.conn.prepare("SELECT id, format, title, deleted_at IS NOT NULL FROM books")?;
+            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?)))?;
+            for row in rows.flatten() {
+                let path = crate::ids::cloud_book_path(&row.0, &row.1);
+                if wanted.contains(path.as_str()) {
+                    titles.insert(path, (row.2, row.3));
+                }
+            }
+        }
+        (device, titles)
+    };
+    let paths: Vec<std::path::PathBuf> =
+        still.iter().map(|(path, ..)| path.split('/').filter(|p| !p.is_empty() && *p != "..").fold(root.to_path_buf(), |acc, p| acc.join(p))).collect();
+    let details = super::files::upload_details(&paths);
+    let files: Vec<serde_json::Value> = still
+        .iter()
+        .enumerate()
+        .map(|(i, (path, copied, _))| {
+            let (title, deleted) = titles.get(path).cloned().map(|(t, d)| (Some(t), d)).unwrap_or((None, false));
+            serde_json::json!({
+                "path": path,
+                "title": title,
+                "bookDeleted": deleted,
+                "copiedAt": copied,
+                "why": why.get(path.as_str()).copied().unwrap_or("not asked"),
+                "cloudApp": details.as_ref().and_then(|d| d.get(i)).cloned(),
+            })
+        })
+        .collect();
+    let body = serde_json::json!({ "device": device, "version": env!("CARGO_PKG_VERSION"), "place": place, "waiting": files });
+    let text = serde_json::to_string_pretty(&body)?;
+    let folder = root.join("diagnostics");
+    let file = folder.join(format!("{device}-uploads.json"));
+    // Per folder: an unchanged note in one place mustn't stop another's.
+    if LAST_NOTE.lock().map(|last| last.as_ref().and_then(|m| m.get(&file)) == Some(&text)).unwrap_or(false) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&folder)?;
+    let stamped = serde_json::json!({ "writtenAt": crate::time::now_utc(), "note": body });
+    std::fs::write(&file, serde_json::to_string_pretty(&stamped)?)?;
+    if let Ok(mut last) = LAST_NOTE.lock() {
+        last.get_or_insert_with(HashMap::new).insert(file, text);
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -544,6 +544,46 @@ class TbvPlugin: Plugin, UIDocumentPickerDelegate, PHPickerViewControllerDelegat
     }
   }
 
+  /// Everything iOS says about each file TBV is waiting on, for the note
+  /// the phone leaves in the sync folder (embre, 19 December: 7 files the
+  /// phone never confirmed, with no log on the phone to say why).
+  @objc public func uploadDetails(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(PathsArgs.self)
+    DispatchQueue.global(qos: .utility).async {
+      let files = FileManager.default
+      let keys: Set<URLResourceKey> = [
+        .isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey,
+        .ubiquitousItemUploadingErrorKey, .ubiquitousItemDownloadingStatusKey,
+        .ubiquitousItemHasUnresolvedConflictsKey, .fileSizeKey, .contentModificationDateKey,
+      ]
+      let details: [[String: Any]] = args.paths.map { path in
+        let url = URL(fileURLWithPath: path)
+        let standIn = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).icloud")
+        var d: [String: Any] = [
+          "here": files.fileExists(atPath: url.path),
+          "standIn": files.fileExists(atPath: standIn.path),
+        ]
+        do {
+          let v = try url.resourceValues(forKeys: keys)
+          if let x = v.isUbiquitousItem { d["ubiquitous"] = x }
+          if let x = v.ubiquitousItemIsUploaded { d["uploaded"] = x }
+          if let x = v.ubiquitousItemIsUploading { d["uploading"] = x }
+          if let e = v.ubiquitousItemUploadingError {
+            d["uploadError"] = "\(e.domain) \(e.code): \(e.localizedDescription)"
+          }
+          if let x = v.ubiquitousItemDownloadingStatus { d["downloadStatus"] = x.rawValue }
+          if let x = v.ubiquitousItemHasUnresolvedConflicts { d["conflicts"] = x }
+          if let x = v.fileSize { d["bytes"] = x }
+          if let x = v.contentModificationDate { d["modified"] = ISO8601DateFormatter().string(from: x) }
+        } catch {
+          d["error"] = error.localizedDescription
+        }
+        return d
+      }
+      invoke.resolve(["details": details])
+    }
+  }
+
   @objc public func inspectItem(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PathArgs.self)
     let url = URL(fileURLWithPath: args.path)

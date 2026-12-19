@@ -2899,6 +2899,8 @@ pub fn run() {
             // Whether a synced folder's cloud app has uploaded a file (sync step 2).
             #[cfg(target_os = "ios")]
             tbv_core::sync::files::set_upload_checker(ios_upload_states);
+            #[cfg(target_os = "ios")]
+            tbv_core::sync::files::set_upload_detailer(tauri_plugin_tbv_ios::upload_details);
             #[cfg(windows)]
             tbv_core::sync::files::set_upload_checker(cloud_uploads::upload_states);
             // An iPad says it's an iPad, not an iPhone.
