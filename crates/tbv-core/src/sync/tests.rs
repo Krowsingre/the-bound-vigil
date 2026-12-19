@@ -2548,6 +2548,22 @@ fn a_record_under_a_name_from_before_0_107_follows_the_file_once_renamed() {
     assert_eq!(old_left, 0, "the record follows the file to its short name");
     assert_eq!(confirmed_how(&a, &format!("books/{short}.epub")).as_deref(), Some("uploaded"));
     assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 0);
+
+    // A copy under the new name that isn't the book's size isn't taken as it.
+    let long2 = "cd".repeat(32);
+    let short2 = crate::ids::book_key(&long2).to_string();
+    UPLOAD_ANSWERS.lock().unwrap().push((format!("{short2}.epub"), files::UploadState::Uploaded));
+    fs::write(books.join(format!("{short2}.epub")), b"cut").unwrap();
+    remote.0.lock().unwrap().files.insert(format!("books/{short2}.epub"), b"cut".to_vec());
+    a.lib()
+        .conn
+        .execute("INSERT INTO books (id, title, format, file_size, added_at) VALUES (?1, 'Carmilla', 'epub', 99, '2026-11-15T00:00:00.000Z')", [format!("sha256:{long2}")])
+        .unwrap();
+    a.lib().conn.execute("INSERT INTO sync_files (path, uploaded_at) VALUES (?1, '2026-11-15T00:00:00.000Z')", [format!("books/{long2}.epub")]).unwrap();
+    super::inventory::take(&|| Ok(a.lib()), &mut remote, Lane::Main, &SyncReport { files_sent: 1, ..Default::default() }).unwrap().unwrap();
+    super::inventory::check_uploads(&|| Ok(a.lib()), Lane::Main).unwrap();
+    assert_eq!(confirmed_how(&a, &format!("books/{short2}.epub")).as_deref(), Some("differs"));
+    assert_eq!(a.lib().uploads_waiting().unwrap()[0].waiting, 1);
 }
 
 #[test]

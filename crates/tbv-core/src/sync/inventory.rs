@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use rusqlite::params;
+use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::files::UploadState;
@@ -293,10 +293,24 @@ impl Library {
             if has_new {
                 self.conn.execute(&format!("DELETE FROM {table} WHERE path = ?1"), params![old])?;
             } else {
-                // Found missing under the old name: that mark doesn't carry over.
+                // Found missing under the old name: that mark doesn't carry
+                // over, but the copy under the new name must be the book's
+                // size, as a listing would check.
+                let there: Option<i64> = self
+                    .conn
+                    .query_row("SELECT bytes FROM sync_inventory WHERE lane = ?1 AND path = ?2", params![lane_key(lane), new], |r| r.get(0))
+                    .optional()?
+                    .flatten();
+                let book: Option<i64> =
+                    self.conn.query_row("SELECT file_size FROM books WHERE id = ?1", params![format!("sha256:{stem}")], |r| r.get(0)).optional()?;
+                let differs = matches!((there, book), (Some(there), Some(book)) if there != book);
                 self.conn.execute(
-                    &format!("UPDATE {table} SET path = ?2, confirmed_how = CASE WHEN confirmed_how = 'differs' THEN NULL ELSE confirmed_how END WHERE path = ?1"),
-                    params![old, new],
+                    &format!(
+                        "UPDATE {table} SET path = ?2, confirmed_at = CASE WHEN ?3 THEN NULL ELSE confirmed_at END,
+                         confirmed_how = CASE WHEN confirmed_how = 'wrong' THEN 'wrong' WHEN ?3 THEN 'differs' WHEN confirmed_how = 'differs' THEN NULL ELSE confirmed_how END
+                         WHERE path = ?1"
+                    ),
+                    params![old, new, differs],
                 )?;
             }
             moved += 1;
