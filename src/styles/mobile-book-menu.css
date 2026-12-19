@@ -17,8 +17,8 @@
   animation: mobile-book-menu-rise 210ms cubic-bezier(.2, .7, .25, 1) both;
   width: min(100%, 34rem);
   min-width: 0;
-  max-height: calc(100vh - max(29px, env(safe-area-inset-top)));
-  max-height: calc(100dvh - max(29px, env(safe-area-inset-top)));
+  max-height: calc(100vh - max(29px, var(--safe-top)));
+  max-height: calc(100dvh - max(29px, var(--safe-top)));
   padding: 0 max(12px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   border: 1px solid var(--border);
   border-bottom: 0;

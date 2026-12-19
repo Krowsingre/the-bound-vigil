@@ -76,7 +76,7 @@
     inset: 0 auto 0 0;
     z-index: 60;
     width: min(360px, 84vw);
-    padding-top: env(safe-area-inset-top);
+    padding-top: var(--safe-top);
     padding-bottom: env(safe-area-inset-bottom);
     overflow-y: auto;
     box-shadow: var(--shadow);
@@ -356,7 +356,7 @@
    along the top upright and along the sides held sideways. */
 .is-ios-app #root {
   box-sizing: border-box;
-  padding-top: env(safe-area-inset-top);
+  padding-top: var(--safe-top);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
 }
@@ -426,7 +426,7 @@
   .pull-home {
     position: fixed;
     z-index: 60;
-    top: calc(env(safe-area-inset-top) + 72px);
+    top: calc(var(--safe-top) + 72px);
     left: 50%;
     display: inline-flex;
     align-items: center;
@@ -466,7 +466,7 @@
 
   :root[data-full-menu] .sidebar-close {
     position: absolute;
-    top: calc(env(safe-area-inset-top) + 10px);
+    top: calc(var(--safe-top) + 10px);
     left: 12px;
     z-index: 1;
     display: grid;

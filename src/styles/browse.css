@@ -765,7 +765,7 @@
     height: 100%;
     max-height: none;
     border-radius: 0;
-    padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
+    padding: calc(16px + var(--safe-top)) calc(16px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
       calc(16px + env(safe-area-inset-left, 0px));
   }
 }
@@ -1645,7 +1645,7 @@
 @media (max-width: 500px) {
   .address-suggestions {
     position: fixed;
-    top: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+    top: calc(var(--header-h) + var(--safe-top));
     left: 8px;
     right: 8px;
   }
