@@ -54,3 +54,36 @@ export async function stageNarration(view: View, signal: AbortSignal, fallbackLa
   }
   return signal.aborted ? [] : queue;
 }
+
+/**
+ * Reading by scrolling: brings the sentence being read a third of the way down
+ * the page when any of it is out of the clear part of the screen: under the
+ * narration bar, past either edge, or in focus mode's faded edges. Returns
+ * whether the page moved.
+ */
+export function keepInClearView(v: View, range: Range): boolean {
+  if (v.isFixedLayout || !v.renderer.scrolled || !v.renderer.scrollByPixels) return false;
+  let top: number;
+  let bottom: number;
+  let box: DOMRect;
+  try {
+    const frame = range.startContainer.ownerDocument?.defaultView?.frameElement;
+    const shift = frame?.getBoundingClientRect().top ?? 0;
+    const rect = range.getBoundingClientRect();
+    if (!rect.height && !rect.width) return false;
+    top = rect.top + shift;
+    bottom = rect.bottom + shift;
+    box = v.getBoundingClientRect();
+  } catch {
+    return false;
+  }
+  if (!box.height) return false;
+  const faded = v.closest(".reader.has-fade");
+  const percent = faded ? parseFloat(getComputedStyle(faded).getPropertyValue("--fade")) : 0;
+  const fade = Number.isFinite(percent) ? (box.height * percent) / 100 : 0;
+  if (top >= box.top + fade && bottom <= box.bottom - fade) return false;
+  const delta = Math.round(top - (box.top + box.height / 3));
+  if (!delta) return false;
+  v.renderer.scrollByPixels(delta);
+  return true;
+}
