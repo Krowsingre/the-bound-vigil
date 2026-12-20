@@ -55,6 +55,9 @@ impl SyncWorker {
             let mut last_full = if startup { None } else { Some(Instant::now()) };
             // A light sync was asked for (a reading place, another device's news).
             let mut light_asked = false;
+            // A light sync failed partway: what it took in may need file work
+            // it can't say, so the next sync is a full one.
+            let mut full_owed = false;
             loop {
                 let options = library.lock().ok().and_then(|l| l.sync_options().ok()).unwrap_or_default();
                 note_frequency(options.frequency);
@@ -71,16 +74,20 @@ impl SyncWorker {
                 // Something waiting that needs file work (a new book, a
                 // deletion) never goes by a light sync.
                 let depth = match depth {
-                    Some(Depth::Records) if waiting_needs_files(&library) => Some(Depth::Full),
+                    Some(Depth::Records) if full_owed || waiting_needs_files(&library) => Some(Depth::Full),
                     other => other,
                 };
                 if let Some(depth) = depth {
                     light_asked = false;
-                    // A light sync that brought news needing file work (a new
-                    // book, a cover) is followed by a full one straight away.
-                    if run(&app, &library, &worker_busy, depth) && depth == Depth::Records {
-                        run(&app, &library, &worker_busy, Depth::Full);
-                        last_full = Some(Instant::now());
+                    match run(&app, &library, &worker_busy, depth) {
+                        // A light sync that brought news needing file work (a
+                        // new book, a cover) is followed by a full one straight away.
+                        After::FullNow => {
+                            full_owed = run(&app, &library, &worker_busy, Depth::Full) == After::FullNext;
+                            last_full = Some(Instant::now());
+                        }
+                        After::FullNext => full_owed = true,
+                        After::Done => full_owed = false,
                     }
                     if depth == Depth::Full {
                         last_full = Some(Instant::now());
@@ -236,6 +243,17 @@ enum Depth {
     Records,
 }
 
+/// What a sync run leaves to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    Done,
+    /// A light sync brought news that needs file work: a full one now.
+    FullNow,
+    /// A sync failed partway: what it took in may need file work, so the
+    /// next sync is a full one (which also retries what failed).
+    FullNext,
+}
+
 /// Saves a renewed Supabase sign-in, or forgets one that was withdrawn.
 /// A connection only forgets the sign-in it was using, never a newer one.
 pub fn keep_session(library: &Library, cloud: &Cloud, outcome: &tbv_core::Result<impl Sized>) {
@@ -331,13 +349,12 @@ fn emit_status(app: &AppHandle, library: &Mutex<Library>, busy: bool) {
     }
 }
 
-/// One sync run. True when it was light and brought news that needs file
-/// work, so a full one should follow.
-fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> bool {
+/// One sync run, and what it leaves to do.
+fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> After {
     keep_listening_places(app, library);
     let ready = library.lock().ok().and_then(|l| l.sync_status().ok()).is_some_and(|s| s.state != SyncState::Disabled);
     if !ready {
-        return false;
+        return After::Done;
     }
     busy.store(true, Ordering::Relaxed);
     RUNNING.store(true, Ordering::Relaxed);
@@ -396,7 +413,7 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth:
         busy.store(false, Ordering::Relaxed);
         RUNNING.store(false, Ordering::Relaxed);
         emit_status(app, library, false);
-        return false;
+        return After::FullNext;
     }
     let main_place = client.as_mut().map(|c| c as &mut dyn core_sync::Remote);
     let also_place = second.as_mut().map(|c| c as &mut dyn core_sync::Remote);
@@ -420,7 +437,11 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth:
             let _ = app.emit("library-changed", ());
         }
     }
-    depth == Depth::Records && outcome.is_ok_and(|r| r.needs_files)
+    match outcome {
+        Ok(report) if depth == Depth::Records && report.needs_files => After::FullNow,
+        Ok(_) => After::Done,
+        Err(_) => After::FullNext,
+    }
 }
 
 /// Keeps listening places the same in TBV and on any Audiobookshelf server
