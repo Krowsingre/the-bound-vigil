@@ -9,6 +9,7 @@ import type { Draw } from "../vendor/foliate-js/overlayer.js";
 import type { TTS, View } from "../vendor/foliate-js/view.js";
 import { pickVoice, sentencesOf, ssmlToText, type Sentence } from "./readAloud";
 import { MS_PER_PAGE } from "./ListeningSheet";
+import { keepInClearView } from "./nativeReadAloud";
 
 /** Letters in a page, as MS_PER_PAGE counts it. */
 const PAGE_CHARS = 1500;
@@ -207,7 +208,15 @@ export function useReadAloud({
     if (opts.current.glide && !v.isFixedLayout && glideTo(v, range)) return;
     // A sentence running onto the next page is read from this one, so the page
     // turns when the next sentence starts there.
-    if (v.isFixedLayout || !wholeOnScreen(range, v.lastLocation?.range)) void move(() => v.renderer.scrollToAnchor?.(range));
+    if (v.isFixedLayout || !wholeOnScreen(range, v.lastLocation?.range)) {
+      void move(async () => {
+        await v.renderer.scrollToAnchor?.(range);
+        keepInClearView(v, range);
+      });
+    } else {
+      // Scrolling: on the page, but maybe under the narration bar or in a faded edge.
+      void move(async () => keepInClearView(v, range));
+    }
   };
 
   const stopGlide = () => {

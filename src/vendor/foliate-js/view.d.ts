@@ -53,6 +53,8 @@ export interface Paginator extends HTMLElement {
   nextSection?(): Promise<void>;
   /** Fixed-layout pages only: scrolls a little, for the arrow keys. */
   scrollStep?(direction: number): void;
+  /** Read by scrolling (the scroller always; the paginator when its flow is "scrolled"). */
+  readonly scrolled?: boolean;
   scrollByPixels?(distance: number): void;
   reportPosition?(): void;
   /** Shows a section, at a fraction of the way through it or at a range. */

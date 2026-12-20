@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { View } from "../vendor/foliate-js/view.js";
 import { AUDIOBOOK_STARTING, claimNarrationAudio } from "../audio/iosNarration";
 import { pickVoice } from "./readAloud";
-import { stageNarration, type AnchoredSentence } from "./nativeReadAloud";
+import { keepInClearView, stageNarration, type AnchoredSentence } from "./nativeReadAloud";
 import type { ListenTimer } from "./ListeningSheet";
 import type { ReadAloud, ReadAloudStatus } from "./useReadAloud";
 
@@ -98,6 +98,9 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
       range = rangeIn(content?.doc);
     }
     if (!range || !content?.overlayer) return;
+    // Scrolling: "on the page" counts the edges too, where the narration bar
+    // or focus mode's fade would hide the sentence; bring it up into the clear.
+    keepInClearView(v, range);
     const { Overlayer } = await import("../vendor/foliate-js/overlayer.js");
     if (!valid()) return;
     clear();
