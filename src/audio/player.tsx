@@ -213,6 +213,9 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
       const within = (clamped - (book.parts[index]?.startMs ?? 0)) / 1000;
       const turn = isIOS ? ++playbackTurn.current : 0;
       update({ positionMs: clamped });
+      // Known at once, not only after the next render: a save straight after
+      // a seek keeps the spot chosen, not the one before it.
+      now.current = { ...now.current, positionMs: clamped };
       const start = () => {
         const current = () => now.current.book?.book.id === book.book.id && part.current === index && (!isIOS || playbackTurn.current === turn);
         if (!current()) return;
@@ -485,7 +488,18 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   // Time listened: while sound plays, even with the screen off, where
   // timers slow to about once a minute.
   // A stalled stream (waiting for more of the file) isn't listening.
-  useEffect(() => (audio ? recordTime("listen", () => !audio.paused && !audio.ended && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA, 90_000) : undefined), [audio]);
+  // The clock rests while nothing plays and wakes with the sound, so an
+  // empty or paused player never wakes the phone (battery, 20 December).
+  useEffect(() => {
+    if (!audio) return;
+    const clock = recordTime("listen", () => !audio.paused && !audio.ended && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA, 90_000);
+    const wake = () => clock.wake();
+    audio.addEventListener("playing", wake);
+    return () => {
+      audio.removeEventListener("playing", wake);
+      clock.stop();
+    };
+  }, [audio]);
 
   // Media keys and the system's now-playing controls.
   useEffect(() => {

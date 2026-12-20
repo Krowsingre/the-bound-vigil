@@ -51,7 +51,10 @@ import { watchScreen } from "./lib/timingLog";
 
 // What goes wrong is written to TBV's error log (embre, 2 December).
 recordErrors();
-watchScreen();
+// The freeze watch was for the computer's slowdown: on a phone or tablet it
+// would wake the page twice a second for a log nobody there can open
+// (battery, 20 December).
+if (!isIOS && !isAndroid) watchScreen();
 
 // Covers stay hidden from the very first moment if privacy mode was on.
 restorePrivacy();

@@ -576,6 +576,33 @@ pub(crate) const KINDS: &[Kind] = &[
 /// Kinds that change at every page turn while reading.
 const HELD_WHILE_READING: [&str; 2] = ["book_progress", "time_log"];
 
+/// Kinds of change that never need any file work: a light sync (records
+/// only, see `sync_records_watched`) is enough for them. Anything else
+/// waiting here, or arriving from elsewhere, asks for a full sync, which
+/// also checks books, covers and pictures (battery, 20 December).
+const NO_FILE_WORK: [&str; 16] = [
+    "book_progress",
+    "time_log",
+    "reading_history",
+    "annotation",
+    "annotation_mark",
+    "bookmark",
+    "bookmark_folder",
+    "personal_note",
+    "personal_note_mark",
+    "browser_device_tabs",
+    "browser_history",
+    "browser_session",
+    "book_shelves",
+    "book_tag",
+    "book_pin",
+    "kept_list",
+];
+
+fn needs_no_file_work(kind: &str) -> bool {
+    NO_FILE_WORK.contains(&kind)
+}
+
 fn kind_named(name: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.name == name)
 }
@@ -1115,6 +1142,10 @@ pub struct SyncReport {
     pub new_conflicts: u32,
     /// Files that couldn't be sent, with why (too big, say).
     pub skipped_files: Vec<String>,
+    /// Something arrived that may need file work (a new book, a cover, a
+    /// deletion): after a light sync, a full one follows.
+    #[serde(skip)]
+    pub needs_files: bool,
 }
 
 /// Records from the cloud, and where the next pull carries on from.
@@ -1710,6 +1741,30 @@ impl Library {
                     |r| r.get(0),
                 )?;
                 if due != 0 {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether anything waiting to be sent, in either place, is a kind of
+    /// change that may need file work (a new book, a cover, a deletion).
+    /// Then a light sync isn't enough and the full one runs instead.
+    pub fn sync_waiting_needs_files(&self) -> Result<bool> {
+        let options = self.sync_options()?;
+        let mut lanes = vec![Lane::Main];
+        if self.sync_also()?.is_some() {
+            lanes.push(Lane::Also);
+        }
+        for lane in lanes {
+            for kind in KINDS.iter().filter(|k| options.includes(k.category) && !needs_no_file_work(k.name)) {
+                let waiting: i64 = self.conn.query_row(
+                    &format!("SELECT EXISTS (SELECT 1 FROM sync_clock c WHERE c.kind = ?1 AND {})", unsent(lane)),
+                    params![kind.name],
+                    |r| r.get(0),
+                )?;
+                if waiting != 0 {
                     return Ok(true);
                 }
             }
@@ -3101,7 +3156,34 @@ pub fn sync_watched(
     if main.is_none() && also.is_none() {
         return Ok(SyncReport::default());
     }
-    run_lanes(library, main, also, epoch, tell)
+    run_lanes(library, main, also, epoch, tell, Depth::Full)
+}
+
+/// A light sync: only changes are received and sent, with none of the
+/// checks of books, covers and pictures. For a reading place, a note, or
+/// another device's news; a full sync still runs on its own schedule, on
+/// Sync now, and whenever something waiting or arriving needs file work
+/// (`SyncReport::needs_files`, `Library::sync_waiting_needs_files`).
+pub fn sync_records_watched(
+    library: &Mutex<Library>,
+    main: Option<&mut dyn Remote>,
+    also: Option<&mut dyn Remote>,
+    epoch: u64,
+    tell: Tell,
+) -> Result<SyncReport> {
+    if main.is_none() && also.is_none() {
+        return Ok(SyncReport::default());
+    }
+    run_lanes(library, main, also, epoch, tell, Depth::Records)
+}
+
+/// How much a sync run does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    /// Records, then books, covers, pictures and the look at each place.
+    Full,
+    /// Records only.
+    Records,
 }
 
 /// What a sync run is doing, as it happens.
@@ -3173,10 +3255,10 @@ pub type Tell<'t> = &'t (dyn Fn(SyncEvent) + Sync);
 /// that can't be reached doesn't stop the other; each remembers its own
 /// result. Returns the first place's, with what the second brought added.
 pub fn sync_both_since(library: &Mutex<Library>, main: &mut dyn Remote, also: Option<&mut dyn Remote>, epoch: u64) -> Result<SyncReport> {
-    run_lanes(library, Some(main), also, epoch, &|_| {})
+    run_lanes(library, Some(main), also, epoch, &|_| {}, Depth::Full)
 }
 
-fn run_lanes(library: &Mutex<Library>, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, epoch: u64, tell: Tell) -> Result<SyncReport> {
+fn run_lanes(library: &Mutex<Library>, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, epoch: u64, tell: Tell, depth: Depth) -> Result<SyncReport> {
     let take = || library.lock().map_err(|_| Error::Unsuitable("the library is unavailable".into()));
     // Sync started over meanwhile (another service, or signed out): this
     // run's place is no longer the library's, so it writes nothing more.
@@ -3187,7 +3269,7 @@ fn run_lanes(library: &Mutex<Library>, main: Option<&mut dyn Remote>, also: Opti
         }
         Ok(library)
     };
-    let (main_outcome, also_outcome) = run_both(&lock, main, also, tell);
+    let (main_outcome, also_outcome) = run_both(&lock, main, also, tell, depth);
     for (lane, outcome) in [(Lane::Main, &main_outcome), (Lane::Also, &also_outcome)] {
         if let Some(outcome) = outcome {
             let problem = outcome.as_ref().err().filter(|e| !matches!(e, Error::Superseded)).map(|e| e.to_string());
@@ -3236,6 +3318,7 @@ fn run_lanes(library: &Mutex<Library>, main: Option<&mut dyn Remote>, also: Opti
                 report.files_received += also.files_received;
                 report.new_conflicts += also.new_conflicts;
                 report.skipped_files.extend(also.skipped_files);
+                report.needs_files |= also.needs_files;
             }
             Ok(report)
         }
@@ -3255,7 +3338,7 @@ fn step(outcome: &mut Result<SyncReport>, work: impl FnOnce(&mut SyncReport) -> 
 
 type Outcomes = (Option<Result<SyncReport>>, Option<Result<SyncReport>>);
 
-fn run_both(lock: Lock, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, tell: Tell) -> Outcomes {
+fn run_both(lock: Lock, main: Option<&mut dyn Remote>, also: Option<&mut dyn Remote>, tell: Tell, depth: Depth) -> Outcomes {
     // Each place's books folder is listed once this run, then kept up to date.
     let mut main_listed = main.map(listed::Listed::new);
     let mut also_listed = also.map(listed::Listed::new);
@@ -3294,6 +3377,10 @@ fn run_both(lock: Lock, main: Option<&mut dyn Remote>, also: Option<&mut dyn Rem
 
     both(pull, &mut first, &mut second);
     if stopped(&first, &second) {
+        return (first, second);
+    }
+    if depth == Depth::Records {
+        both(push_records, &mut first, &mut second);
         return (first, second);
     }
     both(push, &mut first, &mut second);
@@ -3501,7 +3588,10 @@ fn relay(lock: Lock, tell: Tell, source: &mut dyn Remote, target: &mut dyn Remot
 fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
     tell(SyncEvent::Step { lane, step: SyncStep::Receiving });
     // Changes an older TBV set aside, now known: taken in without reading again.
-    report.received += lock()?.apply_parked(options, lane)?;
+    let parked = lock()?.apply_parked(options, lane)?;
+    report.received += parked;
+    // Set-aside changes could be anything: a full sync follows a light one.
+    report.needs_files |= parked > 0;
     let mut cursor = lock()?.cursor(options, lane)?;
     // Change files read in earlier pages, so the count runs on across them.
     let mut files_read = 0u32;
@@ -3518,6 +3608,9 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         let library = lock()?;
         let mut taken = Vec::new();
         let (applied, conflicts) = library.lane_apply_noting(&records, options, lane, &mut taken)?;
+        // A new book, cover or deletion may need file work. Changes taken in
+        // from the waiting list aren't in `taken`: counted as needing it too.
+        report.needs_files |= applied as usize > taken.len() || taken.iter().any(|&i| !needs_no_file_work(&records[i].kind));
         report.received += applied;
         report.new_conflicts += conflicts;
         cursor = next;
@@ -3545,6 +3638,45 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     let _ = lock()?.note_read_along_holdings();
     // …and where each book is downloaded.
     lock()?.note_book_holdings()?;
+    send_records(lock, tell, remote, options, lane, report)?;
+    let (books, label) = {
+        let library = lock()?;
+        (library.listed_books()?, library.device_name()?)
+    };
+    // Old change files are packed first, so the note below says so.
+    // Neither is a reason to fail the sync: both are tried again next time.
+    match remote.tidy_changes() {
+        Ok(Some(note)) => tell(SyncEvent::Uploads { lane, note }),
+        Ok(None) => {}
+        Err(e) => tell(SyncEvent::Uploads { lane, note: format!("tidying the change files waits for next time: {e}") }),
+    }
+    // Only a help to other devices, so a failure here doesn't fail the sync.
+    let _ = remote.note_this_device(books, &label);
+    // Book files named before 0.107 get their short names, once it's safe.
+    // Not a reason to fail the sync either: it's tried again next time.
+    let _ = remote.shorten_book_names();
+    if !cfg!(any(target_os = "ios", target_os = "android")) {
+        let _ = resend_missing(lock, remote, lane);
+    }
+    Ok(())
+}
+
+/// A light sync's sending: the changes waiting, and the note that tells
+/// other devices how far this one's changes go. The look at downloads,
+/// tidying old change files and renaming wait for the next full sync.
+fn push_records(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
+    tell(SyncEvent::Step { lane, step: SyncStep::Sending });
+    send_records(lock, tell, remote, options, lane, report)?;
+    let (books, label) = {
+        let library = lock()?;
+        (library.listed_books()?, library.device_name()?)
+    };
+    let _ = remote.note_this_device(books, &label);
+    Ok(())
+}
+
+/// Sends every change waiting for `lane`, in batches.
+fn send_records(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, lane: Lane, report: &mut SyncReport) -> Result<()> {
     // How many there are to send, so the count can read "5,000 of 43,729".
     tell(SyncEvent::ChangesPlanned { lane, count: lock()?.waiting_count(options, lane)? });
     let mut seen = HashSet::new();
@@ -3566,25 +3698,6 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         }
         report.sent += fresh.len() as u32;
         tell(SyncEvent::Records { lane, received: report.received, sent: report.sent });
-    }
-    let (books, label) = {
-        let library = lock()?;
-        (library.listed_books()?, library.device_name()?)
-    };
-    // Old change files are packed first, so the note below says so.
-    // Neither is a reason to fail the sync: both are tried again next time.
-    match remote.tidy_changes() {
-        Ok(Some(note)) => tell(SyncEvent::Uploads { lane, note }),
-        Ok(None) => {}
-        Err(e) => tell(SyncEvent::Uploads { lane, note: format!("tidying the change files waits for next time: {e}") }),
-    }
-    // Only a help to other devices, so a failure here doesn't fail the sync.
-    let _ = remote.note_this_device(books, &label);
-    // Book files named before 0.107 get their short names, once it's safe.
-    // Not a reason to fail the sync either: it's tried again next time.
-    let _ = remote.shorten_book_names();
-    if !cfg!(any(target_os = "ios", target_os = "android")) {
-        let _ = resend_missing(lock, remote, lane);
     }
     Ok(())
 }
