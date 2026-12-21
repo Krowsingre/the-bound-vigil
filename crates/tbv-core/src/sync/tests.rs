@@ -2953,3 +2953,62 @@ fn a_book_sent_to_a_place_with_fingerprints_is_checked_as_it_goes() {
     assert_eq!(check_copies(&pc, cloud.clone(), None).checked, 0);
     pc.lib().remove_download(&book).unwrap();
 }
+
+/// A light sync, with what it says it did.
+fn light_sync(device: &Device, cloud: &FakeRemote) -> (SyncReport, Vec<String>) {
+    let events = Mutex::new(Vec::new());
+    let tell = |e: SyncEvent| events.lock().unwrap().push(format!("{e:?}"));
+    let epoch = device.lib().sync_epoch();
+    let mut remote = cloud.clone();
+    let report = sync_records_watched(&device.library, Some(&mut remote as &mut dyn Remote), None, epoch, &tell).unwrap();
+    (report, events.into_inner().unwrap())
+}
+
+#[test]
+fn a_reading_place_goes_by_a_light_sync_without_any_file_work() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    let book = a.import("Wuthering Heights");
+    a.sync(&cloud);
+    b.sync(&cloud);
+
+    tick();
+    a.lib().save_position(&book, &locator(0.4)).unwrap();
+    assert!(!a.lib().sync_waiting_needs_files().unwrap(), "a reading place needs no file work");
+    let lists = cloud.0.lock().unwrap().book_lists;
+    let (report, events) = light_sync(&a, &cloud);
+    assert_eq!(report.sent, 1);
+    assert!(!events.iter().any(|e| e.contains("Files") || e.starts_with("Inventory") || e.starts_with("File ")), "{events:?}");
+    assert_eq!(cloud.0.lock().unwrap().book_lists, lists, "the books folder isn't listed");
+
+    // The other device takes it in by a light sync too, with no file work to follow.
+    let (report, _) = light_sync(&b, &cloud);
+    assert_eq!(report.received, 1);
+    assert!(!report.needs_files);
+    assert_eq!(b.lib().book(&book).unwrap().unwrap().total_progression, Some(0.4));
+}
+
+#[test]
+fn a_new_book_never_goes_by_a_light_sync_alone() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    a.set_options(json!({ "bookFiles": true }));
+    b.set_options(json!({ "bookFiles": true }));
+    a.sync(&cloud);
+    b.sync(&cloud);
+
+    let book = a.import("Carmilla");
+    assert!(a.lib().sync_waiting_needs_files().unwrap(), "a new book waiting asks for a full sync");
+    a.sync(&cloud);
+    assert!(!a.lib().sync_waiting_needs_files().unwrap());
+
+    // Arriving by a light sync, it asks for a full one, which brings its cover.
+    let (report, _) = light_sync(&b, &cloud);
+    assert!(report.received > 0);
+    assert!(report.needs_files, "a new book needs its files");
+    assert!(b.lib().book(&book).unwrap().is_some());
+    assert!(b.sync(&cloud).files_received > 0, "the full sync that follows brings its files");
+}

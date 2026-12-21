@@ -49,39 +49,66 @@ impl SyncWorker {
         let worker_busy = busy.clone();
         thread::spawn(move || {
             let startup = library.lock().ok().and_then(|l| l.sync_options().ok()).is_some_and(|o| o.on_startup);
-            let mut last_run = if startup { None } else { Some(Instant::now()) };
+            // When the last full sync ran (books, covers and pictures too).
+            // Light syncs never move it, so reading all day still gets one
+            // at least every QUIET_PULL.
+            let mut last_full = if startup { None } else { Some(Instant::now()) };
+            // A light sync was asked for (a reading place, another device's news).
+            let mut light_asked = false;
+            // A light sync failed partway: what it took in may need file work
+            // it can't say, so the next sync is a full one.
+            let mut full_owed = false;
             loop {
                 let options = library.lock().ok().and_then(|l| l.sync_options().ok()).unwrap_or_default();
                 note_frequency(options.frequency);
-                let due = match last_run {
-                    None => true,
+                let depth = match last_full {
+                    None => Some(Depth::Full),
                     Some(at) => match options.frequency {
-                        Frequency::Automatic => at.elapsed() >= QUIET_PULL || has_changes(&library),
-                        Frequency::Every15Minutes => at.elapsed() >= Duration::from_secs(15 * 60),
-                        Frequency::Hourly => at.elapsed() >= Duration::from_secs(60 * 60),
-                        Frequency::Manual => false,
+                        Frequency::Automatic if at.elapsed() >= QUIET_PULL => Some(Depth::Full),
+                        Frequency::Automatic => (light_asked || has_changes(&library)).then_some(Depth::Records),
+                        Frequency::Every15Minutes => (at.elapsed() >= Duration::from_secs(15 * 60)).then_some(Depth::Full),
+                        Frequency::Hourly => (at.elapsed() >= Duration::from_secs(60 * 60)).then_some(Depth::Full),
+                        Frequency::Manual => None,
                     },
                 };
-                if due {
-                    run(&app, &library, &worker_busy);
-                    last_run = Some(Instant::now());
+                // Something waiting that needs file work (a new book, a
+                // deletion) never goes by a light sync.
+                let depth = match depth {
+                    Some(Depth::Records) if full_owed || waiting_needs_files(&library) => Some(Depth::Full),
+                    other => other,
+                };
+                if let Some(depth) = depth {
+                    light_asked = false;
+                    match run(&app, &library, &worker_busy, depth) {
+                        // A light sync that brought news needing file work (a
+                        // new book, a cover) is followed by a full one straight away.
+                        After::FullNow => {
+                            full_owed = run(&app, &library, &worker_busy, Depth::Full) == After::FullNext;
+                            last_full = Some(Instant::now());
+                        }
+                        After::FullNext => full_owed = true,
+                        After::Done => full_owed = false,
+                    }
+                    if depth == Depth::Full {
+                        last_full = Some(Instant::now());
+                    }
                 }
                 match rx.recv_timeout(AUTOMATIC_TICK) {
-                    Ok(Wake::Now) => last_run = None,
-                    Ok(Wake::Nudge) if options.frequency == Frequency::Automatic => last_run = None,
+                    Ok(Wake::Now) => last_full = None,
+                    Ok(Wake::Nudge) if options.frequency == Frequency::Automatic => light_asked = true,
                     Ok(Wake::Nudge) => {}
                     #[cfg(target_os = "ios")]
                     Ok(Wake::Background(done)) => {
                         // "Only when I ask" means only when asked, even in the background.
                         if options.frequency != Frequency::Manual {
-                            run(&app, &library, &worker_busy);
-                            last_run = Some(Instant::now());
+                            run(&app, &library, &worker_busy, Depth::Full);
+                            last_full = Some(Instant::now());
                         }
                         let _ = done.send(());
                     }
                     Ok(Wake::Closing(done)) => {
                         if options.on_close {
-                            run(&app, &library, &worker_busy);
+                            run(&app, &library, &worker_busy, Depth::Full);
                         }
                         let _ = done.send(());
                         return;
@@ -101,9 +128,12 @@ impl SyncWorker {
         }
     }
 
-    /// Asks for a sync because the cloud changed, or TBV came back on
-    /// screen. Only when sync is set to run by itself: "Only when I ask" and
-    /// the 15-minute and hourly choices keep to their own times.
+    /// Asks for a light sync (changes only) because the cloud changed, TBV
+    /// came back on screen, or a reading place is ready to go. A full one
+    /// runs instead when something waiting needs file work, and follows when
+    /// something arriving does. Only when sync is set to run by itself:
+    /// "Only when I ask" and the 15-minute and hourly choices keep to their
+    /// own times.
     pub fn nudge(&self) {
         if let Ok(tx) = self.wake.lock() {
             let _ = tx.send(Wake::Nudge);
@@ -198,6 +228,30 @@ mod refresh_tests {
 
 fn has_changes(library: &Mutex<Library>) -> bool {
     library.lock().ok().and_then(|l| l.sync_due_to_send(READING_HOLD).ok()).unwrap_or(false)
+}
+
+/// Whether something waiting to be sent needs a full sync. When the library
+/// can't be read, the full sync is the safe choice.
+fn waiting_needs_files(library: &Mutex<Library>) -> bool {
+    library.lock().ok().and_then(|l| l.sync_waiting_needs_files().ok()).unwrap_or(true)
+}
+
+/// How much one sync run does (see tbv_core::sync::sync_records_watched).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Depth {
+    Full,
+    Records,
+}
+
+/// What a sync run leaves to do.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum After {
+    Done,
+    /// A light sync brought news that needs file work: a full one now.
+    FullNow,
+    /// A sync failed partway: what it took in may need file work, so the
+    /// next sync is a full one (which also retries what failed).
+    FullNext,
 }
 
 /// Saves a renewed Supabase sign-in, or forgets one that was withdrawn.
@@ -295,11 +349,12 @@ fn emit_status(app: &AppHandle, library: &Mutex<Library>, busy: bool) {
     }
 }
 
-fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
+/// One sync run, and what it leaves to do.
+fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> After {
     keep_listening_places(app, library);
     let ready = library.lock().ok().and_then(|l| l.sync_status().ok()).is_some_and(|s| s.state != SyncState::Disabled);
     if !ready {
-        return;
+        return After::Done;
     }
     busy.store(true, Ordering::Relaxed);
     RUNNING.store(true, Ordering::Relaxed);
@@ -358,15 +413,14 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
         busy.store(false, Ordering::Relaxed);
         RUNNING.store(false, Ordering::Relaxed);
         emit_status(app, library, false);
-        return;
+        return After::FullNext;
     }
-    let outcome = core_sync::sync_watched(
-        library,
-        client.as_mut().map(|c| c as &mut dyn core_sync::Remote),
-        second.as_mut().map(|c| c as &mut dyn core_sync::Remote),
-        epoch,
-        &activity::hear,
-    );
+    let main_place = client.as_mut().map(|c| c as &mut dyn core_sync::Remote);
+    let also_place = second.as_mut().map(|c| c as &mut dyn core_sync::Remote);
+    let outcome = match depth {
+        Depth::Full => core_sync::sync_watched(library, main_place, also_place, epoch, &activity::hear),
+        Depth::Records => core_sync::sync_records_watched(library, main_place, also_place, epoch, &activity::hear),
+    };
     activity::end();
     if let Ok(library) = library.lock() {
         for cloud in client.iter().chain(second.iter()) {
@@ -383,12 +437,22 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool) {
             let _ = app.emit("library-changed", ());
         }
     }
+    match outcome {
+        Ok(report) if depth == Depth::Records && report.needs_files => After::FullNow,
+        Ok(_) => After::Done,
+        Err(_) => After::FullNext,
+    }
 }
 
 /// Keeps listening places the same in TBV and on any Audiobookshelf server
 /// signed in to. The library is only held to read and write the places.
 fn keep_listening_places(app: &AppHandle, library: &Arc<Mutex<Library>>) {
-    let Ok((servers, books)) = library.lock().map_err(|_| ()).and_then(|l| Ok((l.abs_servers().map_err(|_| ())?, l.listening_places().map_err(|_| ())?))) else { return };
+    // No server signed in to: nothing to read or compare.
+    let Ok(servers) = library.lock().map_err(|_| ()).and_then(|l| l.abs_servers().map_err(|_| ())) else { return };
+    if servers.is_empty() {
+        return;
+    }
+    let Ok(books) = library.lock().map_err(|_| ()).and_then(|l| l.listening_places().map_err(|_| ())) else { return };
     let mut moved = Vec::new();
     for mut server in servers {
         // An unreachable server (away from home, say) just waits for next time.
