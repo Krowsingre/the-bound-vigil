@@ -2335,8 +2335,11 @@
   cursor: grab;
 }
 .picture-viewer-stage img {
-  max-width: calc(100% - 48px);
-  max-height: calc(100% - 128px);
+  /* The window's own size: a percentage here measured against the grid row, which grows
+     with the picture, so a wide picture filled the width and ran off the bottom at 100%. */
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 128px);
+  max-height: calc(100dvh - 128px);
   object-fit: contain;
   transform-origin: center;
   user-select: none;
