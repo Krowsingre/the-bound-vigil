@@ -202,8 +202,13 @@ pub(crate) enum Event {
     DownloadStart { tab: String, id: String, name: String, url: String },
     #[serde(rename_all = "camelCase")]
     DirectDownloadStart { id: String, name: String, url: String, source_url: Option<String>, tab: Option<String> },
+    /// How adding a download went. `in_archive`: left out as a copy of this
+    /// book already in the Archive, until "Add anyway".
     #[serde(rename_all = "camelCase")]
-    DownloadImport { id: String, book_id: Option<String>, error: Option<String> },
+    DownloadImport { id: String, book_id: Option<String>, error: Option<String>, in_archive: Option<String> },
+    /// "Add anyway" on a download that was left out: being added again.
+    #[serde(rename_all = "camelCase")]
+    DownloadImportAgain { id: String },
     /// A file finished coming down (or failed, or was cancelled).
     #[serde(rename_all = "camelCase")]
     Download { tab: String, id: String, path: String, name: String, ok: bool, error: Option<String>, security_blocked: bool },
@@ -309,7 +314,7 @@ pub(crate) fn tell(app: &tauri::AppHandle, event: Event) {
     if matches!(&event, Event::Download { .. } | Event::DownloadImport { .. }) {
         if let Ok(value) = serde_json::to_value(&event) { remember_transfer(&value); }
     }
-    if matches!(&event, Event::DownloadStart { .. } | Event::DirectDownloadStart { .. } | Event::Download { .. } | Event::DownloadImport { .. }) {
+    if matches!(&event, Event::DownloadStart { .. } | Event::DirectDownloadStart { .. } | Event::Download { .. } | Event::DownloadImport { .. } | Event::DownloadImportAgain { .. }) {
         if let Ok(value) = serde_json::to_value(&event) { crate::downloads::note(&value); }
     }
     let _ = app.emit_to(EventTarget::webview("main"), "browser-event", event);
@@ -2891,8 +2896,22 @@ pub async fn browser_add_download(
     id: String,
 ) -> CommandResult<()> {
     let path = in_downloads(&app, &path)?;
-    let hold = DownloadHold::for_path(&path)?;
     let (library, imports) = (state.0.clone(), imports.inner().clone());
+    // Left out as already in the Archive (or deleted before, or by a blocked
+    // author): the Imports list still holds the file, so this is its "Add
+    // anyway" (embre, 21 December: Add to Archive said "That download is busy").
+    if let Some((item, book_id, deleted)) = imports.kept_browser_download(&id) {
+        return tauri::async_runtime::spawn_blocking(move || {
+            {
+                let library = library.lock().map_err(|e| e.to_string())?;
+                if deleted { library.forget_deleted(&book_id) } else { library.allow_blocked_once(&book_id) }.map_err(|e| e.to_string())?;
+            }
+            if imports.import_again(&app, &library, item) { Ok(()) } else { Err("Couldn't queue that download.".into()) }
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    let hold = DownloadHold::for_path(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
         if imports.queue_browser_download(&app, &library, path, id, hold) {
             Ok(())
@@ -2928,11 +2947,20 @@ pub async fn browser_download_kind(app: tauri::AppHandle, path: String) -> Comma
     }).await.map_err(|e| e.to_string())
 }
 
+/// Holds a download's file for Save or Remove. One the Imports list keeps for
+/// "Add anyway" is taken off that list first, so these work on it too.
+fn take_back(app: &tauri::AppHandle, imports: &imports::Imports, path: &Path) -> CommandResult<DownloadHold> {
+    DownloadHold::for_path(path).or_else(|busy| {
+        let id = path.parent().and_then(Path::file_name).and_then(|name| name.to_str()).unwrap_or_default();
+        if imports.release_browser_download(app, id) { DownloadHold::for_path(path) } else { Err(busy) }
+    })
+}
+
 /// Save a completed download to a user-visible folder.
 #[tauri::command]
-pub async fn browser_keep_download(app: tauri::AppHandle, path: String, folder: Option<String>) -> CommandResult<String> {
+pub async fn browser_keep_download(app: tauri::AppHandle, imports: State<'_, Arc<imports::Imports>>, path: String, folder: Option<String>) -> CommandResult<String> {
     let path = in_downloads(&app, &path)?;
-    let hold = DownloadHold::for_path(&path)?;
+    let hold = take_back(&app, &imports, &path)?;
     let downloads = match folder {
         Some(folder) => PathBuf::from(folder),
         None => {
@@ -2976,12 +3004,12 @@ pub async fn browser_keep_download(app: tauri::AppHandle, path: String, folder: 
 }
 
 #[tauri::command]
-pub async fn browser_discard_download(app: tauri::AppHandle, path: String) -> CommandResult<()> {
+pub async fn browser_discard_download(app: tauri::AppHandle, imports: State<'_, Arc<imports::Imports>>, path: String) -> CommandResult<()> {
     if !Path::new(&path).try_exists().map_err(|e| e.to_string())? {
         return Ok(());
     }
     let path = in_downloads(&app, &path)?;
-    let _hold = DownloadHold::for_path(&path)?;
+    let _hold = take_back(&app, &imports, &path)?;
     std::fs::remove_file(&path).map_err(|e| e.to_string())?;
     if let Some(folder) = path.parent() {
         let _ = std::fs::remove_dir(folder);
@@ -3149,7 +3177,7 @@ pub async fn download_web_book(
                     Ok(())
                 } else {
                     let error = "Couldn't queue that download.".to_string();
-                    tell(&app, Event::DownloadImport { id, book_id: None, error: Some(error.clone()) });
+                    tell(&app, Event::DownloadImport { id, book_id: None, error: Some(error.clone()), in_archive: None });
                     Err(error)
                 }
             }

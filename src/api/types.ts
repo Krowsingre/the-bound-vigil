@@ -2163,7 +2163,10 @@ export type BrowserEvent =
   /** A file started coming down. */
   | { kind: "downloadStart"; tab: string; id: string; name: string; url: string }
   | { kind: "directDownloadStart"; id: string; name: string; url: string; sourceUrl?: string | null; tab?: string | null }
-  | { kind: "downloadImport"; id: string; bookId: BookId | null; error: string | null }
+  /** How adding a download went; `inArchive`: left out as a copy of this book already in the Archive. */
+  | { kind: "downloadImport"; id: string; bookId: BookId | null; error: string | null; inArchive?: string | null }
+  /** "Add anyway" on a download that was left out: being added again. */
+  | { kind: "downloadImportAgain"; id: string }
   /** A file finished coming down (`ok`), or failed. */
   | { kind: "download"; tab: string; id: string; path: string; name: string; ok: boolean; error?: string | null; securityBlocked?: boolean }
   /** A link that wants a new window. With `tab`, the tab is made already (a pop-up on iPhone). */

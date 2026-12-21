@@ -59,7 +59,7 @@ pub fn start(app: &tauri::AppHandle) {
 /// Hands an event from a browser (the computer's web views, Apple's, or TBV's
 /// own fetches) to the writer, if it's about a download.
 pub fn note(event: &Value) {
-    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport" | "trackedStart" | "trackedEnd")) {
+    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport" | "downloadImportAgain" | "trackedStart" | "trackedEnd")) {
         return;
     }
     if let Some(writer) = WRITER.get() {
@@ -204,17 +204,25 @@ pub(crate) fn record(library: &Library, event: &Value) -> tbv_core::Result<bool>
                 "bookId": book,
                 "asking": book.is_none(),
                 "error": error,
+                "inArchive": text(event, "inArchive"),
             });
             if book.is_some() && error.is_none() {
                 change["path"] = Value::Null;
             }
             change
         }
+        Some("downloadImportAgain") => {
+            // "Add anyway" on the Imports page, for one Nexus left out.
+            if !matches!(state_before.as_deref(), Some("importFailed" | "done")) {
+                return Ok(false);
+            }
+            json!({ "state": "importing", "asking": false, "error": null, "inArchive": null })
+        }
         _ => return Ok(false),
     };
     // Unknown fields (null) are left as they were, except where the change means to clear them.
     let mut change = object(change);
-    let clears = ["error", "path", "bookId"];
+    let clears = ["error", "path", "bookId", "inArchive"];
     change.retain(|key, value| !value.is_null() || clears.contains(&key.as_str()));
     library.update_download(&id, &change)?;
     Ok(true)
@@ -299,6 +307,25 @@ mod tests {
         assert_eq!(row["bookId"], "book1");
         assert!(row.get("path").is_none());
         assert_eq!(row["sourceUrl"], "https://example.org/");
+    }
+
+    #[test]
+    fn one_already_in_the_archive_says_so_until_added_anyway() {
+        let (_dir, library) = library();
+        record(&library, &json!({ "kind": "directDownloadStart", "id": "d3", "name": "f.epub", "url": "https://example.org/f.epub" })).unwrap();
+        record(&library, &json!({ "kind": "download", "id": "d3", "tab": "", "name": "f.epub", "path": "/d/d3/f.epub", "ok": true })).unwrap();
+        record(&library, &json!({ "kind": "downloadImport", "id": "d3", "error": "Already in your Archive as Fear.", "inArchive": "Fear" })).unwrap();
+        let row = library.download("d3").unwrap().unwrap();
+        assert_eq!((row["state"].as_str(), row["inArchive"].as_str(), row["asking"].as_bool()), (Some("importFailed"), Some("Fear"), Some(true)));
+        // "Add anyway" on the Imports page: being added again, then added.
+        assert!(record(&library, &json!({ "kind": "downloadImportAgain", "id": "d3" })).unwrap());
+        let row = library.download("d3").unwrap().unwrap();
+        assert_eq!(row["state"], "importing");
+        assert!(row.get("inArchive").is_none() && row.get("error").is_none());
+        record(&library, &json!({ "kind": "downloadImport", "id": "d3", "bookId": "book3" })).unwrap();
+        assert_eq!(library.download("d3").unwrap().unwrap()["state"], "added");
+        // Added already: asking again changes nothing.
+        assert!(!record(&library, &json!({ "kind": "downloadImportAgain", "id": "d3" })).unwrap());
     }
 
     #[test]
