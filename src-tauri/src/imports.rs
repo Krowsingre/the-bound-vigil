@@ -856,7 +856,7 @@ impl Imports {
             let mut index = archive.lock().ok()?;
             let book_id = staged_id.as_str();
             loop {
-                let Some(found) = index.from_details(format, details) else {
+                let Some(found) = index.from_details_named(format, details, title) else {
                     // On its way in: a second copy in this import is caught.
                     index.add(book_id, format, details, title);
                     return None;
