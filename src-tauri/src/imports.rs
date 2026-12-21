@@ -529,7 +529,7 @@ impl Imports {
             Err(_) => Vec::new(),
         };
         for id in downloads {
-            crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id: None, error: Some("Import cancelled.".into()) });
+            crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id: None, error: Some("Import cancelled.".into()), in_archive: None });
         }
         self.tell(app, true);
     }
@@ -545,6 +545,7 @@ impl Imports {
                 queue.sent.retain(|id, _| !done.contains(id));
                 queue.settled.retain(|id, _| !done.contains(id));
                 queue.own_exports.retain(|id| !done.contains(id));
+                queue.browser_downloads.retain(|id, _| !done.contains(id));
                 done.iter().filter_map(|id| queue.holds.remove(id)).collect()
             }
             Err(_) => Vec::new(),
@@ -564,10 +565,53 @@ impl Imports {
             // It still goes in the collection its import was for.
             let from_server = queue.items.iter().any(|i| i.id == id && i.from_server);
             let own = queue.own_exports.remove(&id);
-            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id), queue.settled.remove(&id), from_server, own))
+            let download = queue.browser_downloads.remove(&id);
+            Some(((path, queue.holds.remove(&id)), queue.collections.remove(&id), queue.sent.remove(&id), queue.settled.remove(&id), from_server, own, download))
         });
-        let Some((source, collection, sent, settled, from_server, own)) = source else { return false };
-        self.enqueue_with(app, library, vec![source], None, false, None, collection, settled, sent, from_server, own) == 1
+        let Some((source, collection, sent, settled, from_server, own, download)) = source else { return false };
+        // A Nexus download shows "Adding to your library" again, and then how it went.
+        if let Some(download) = &download {
+            crate::browser::tell(app, crate::browser::Event::DownloadImportAgain { id: download.clone() });
+        }
+        self.enqueue_with(app, library, vec![source], download, false, None, collection, settled, sent, from_server, own) == 1
+    }
+
+    /// A Nexus download held back as a copy of a book already in the
+    /// Archive (or deleted before, or by a blocked author): its place on the
+    /// Imports list, the book it would be, and whether it was left out for
+    /// having been deleted before, for Nexus's own "Add anyway".
+    pub(crate) fn kept_browser_download(&self, download: &str) -> Option<(u64, String, bool)> {
+        let queue = self.queue.lock().ok()?;
+        let (&id, _) = queue.browser_downloads.iter().find(|(_, d)| d.as_str() == download)?;
+        let item = queue.items.iter().find(|i| i.id == id)?;
+        match item.result.as_ref()? {
+            ImportResult::SkippedDeleted { book_id, .. } => Some((id, book_id.to_string(), true)),
+            ImportResult::SkippedInArchive { book_id, .. } | ImportResult::SkippedBlocked { book_id, .. } => Some((id, book_id.to_string(), false)),
+            _ => None,
+        }
+    }
+
+    /// Lets go of a Nexus download kept for "Add anyway", so Nexus can save
+    /// or remove its file: it leaves the Imports list. False when none is kept.
+    pub(crate) fn release_browser_download(&self, app: &AppHandle, download: &str) -> bool {
+        let released = self.queue.lock().ok().and_then(|mut queue| {
+            let id = queue.browser_downloads.iter().find(|(_, d)| d.as_str() == download).map(|(&id, _)| id)?;
+            let kept = queue.items.iter().any(|i| i.id == id && i.result.as_ref().is_some_and(kept_for_add_anyway));
+            if !kept {
+                return None;
+            }
+            queue.browser_downloads.remove(&id);
+            queue.items.retain(|i| i.id != id);
+            queue.collections.remove(&id);
+            queue.sent.remove(&id);
+            queue.settled.remove(&id);
+            queue.own_exports.remove(&id);
+            Some(queue.holds.remove(&id))
+        });
+        let Some(hold) = released else { return false };
+        drop(hold);
+        self.tell(app, true);
+        true
     }
 
     fn work(&self, app: &AppHandle, library: &Arc<Mutex<Library>>) {
@@ -649,7 +693,18 @@ impl Imports {
                 }
             }
             let download = self.queue.lock().ok().and_then(|mut queue| queue.browser_downloads.remove(&id));
-            if let Some(id) = download {
+            if let Some(download) = download {
+                // Kept for "Add anyway": Nexus's own buttons find it here again
+                // (its Add, Save and Remove take the file back).
+                if kept_for_add_anyway(&result) {
+                    if let Ok(mut queue) = self.queue.lock() {
+                        queue.browser_downloads.insert(id, download.clone());
+                    }
+                }
+                let in_archive = match &result {
+                    ImportResult::SkippedInArchive { archive_title, .. } => Some(archive_title.clone()),
+                    _ => None,
+                };
                 let (book_id, error) = match &result {
                     ImportResult::Imported { book_id, .. } | ImportResult::AlreadyInLibrary { book_id, .. } => {
                         let error = path.parent().and_then(|folder| std::fs::remove_dir_all(folder).err())
@@ -660,9 +715,9 @@ impl Imports {
                     ImportResult::Unsupported { .. } => (None, Some("That file format isn't supported.".into())),
                     ImportResult::SkippedDeleted { .. } => (None, Some("This book was previously deleted.".into())),
                     ImportResult::SkippedBlocked { author, .. } => (None, Some(format!("Imports from {author} are blocked."))),
-                    ImportResult::SkippedInArchive { archive_title, .. } => (None, Some(format!("Already in your Archive as {archive_title}. Add anyway on the Imports page brings it in."))),
+                    ImportResult::SkippedInArchive { archive_title, .. } => (None, Some(format!("Already in your Archive as {archive_title}."))),
                 };
-                crate::browser::tell(app, crate::browser::Event::DownloadImport { id, book_id, error });
+                crate::browser::tell(app, crate::browser::Event::DownloadImport { id: download, book_id, error, in_archive });
             }
             if let ImportResult::Imported { book_id, path, .. } = &result {
                 // The book and its series/collection metadata are committed now.

@@ -39,6 +39,7 @@ import {
   protectionOf,
   readableAddress,
   readBrowserPrefs,
+  redirectHost,
   setSiteSettings,
   siteOf,
   siteSettings,
@@ -70,7 +71,7 @@ import {
   clearClosedTabs,
   restoreClosedTabs,
 } from "./browserTabs";
-import { answerDownload, BOOK_FILE, downloadFrom, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, STOPPED_BY_YOU, stopTransfer, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
+import { addLabel, answerDownload, BOOK_FILE, downloadFrom, downloadSource, downloadState, hasActiveTransfer, isActiveDownload, needsRetry, progressShare, progressText, rememberDownloadSource, removeDownloads, STOPPED_BY_YOU, stopTransfer, useDownloadProgress, useDownloads, type Fetched } from "./browserDownloads";
 import { HAS_PIP, INSTALL_YOUTUBE_PIP, isYouTube, BRING_BACK, PAGE_REPORT, READ_SELECTION, REMOVE_FROM_PAGE } from "./pageTools";
 import { requestAppHistory } from "../shell/navigationKeys";
 import { addToHistory } from "./browserHistory";
@@ -1858,11 +1859,13 @@ export function Browser({
       {asking.map((d) => (
         <div key={d.id} className="browser-offer" role="status">
           <span>
-            Downloaded <b title={d.name}>{d.name}</b>.
+            {d.inArchive
+              ? <><b title={d.name}>{d.name}</b> is already in your Archive as <b>{d.inArchive}</b>.</>
+              : <>Downloaded <b title={d.name}>{d.name}</b>.</>}
           </span>
           {d.media !== "other" && (
-            <button type="button" className="btn btn-primary btn-small" onClick={() => void answer(d, "add")}>
-              {d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
+            <button type="button" className="btn btn-primary btn-small" title={d.inArchive ? "Adds this copy too, as its own book" : undefined} onClick={() => void answer(d, "add")}>
+              {d.inArchive ? "Add anyway" : d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
             </button>
           )}
           <button type="button" className="btn btn-quiet btn-small" onClick={() => void answer(d, "keep")}>Save</button>
@@ -2110,7 +2113,7 @@ export function Browser({
                       </span>
                     )}
                     <span className="muted">
-                      {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && !d.retried && ` · ${d.error}`}
+                      {d.state === "coming" && progress[d.id] ? progressText(progress[d.id]) : downloadState(d)}{d.error && d.error !== STOPPED_BY_YOU && !d.retried && !d.inArchive && ` · ${d.error}`}
                       {needsRetry(d) && d.url && !/^https?:/i.test(d.url) && !d.securityBlocked && " · Try the download again from the webpage"}
                       {d.at > 0 && d.state !== "coming" && ` · ${new Date(d.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`}
                     </span>
@@ -2166,7 +2169,7 @@ export function Browser({
                     <>
                       {d.media !== "other" && (
                         <button type="button" className="btn btn-primary btn-small" onClick={() => void answer(d, "add")}>
-                          {d.state === "importFailed" ? "Retry import" : d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
+                          {addLabel(d)}
                         </button>
                       )}
                       <button type="button" className="btn btn-quiet btn-small" onClick={() => void answer(d, "keep")}>
@@ -2197,6 +2200,25 @@ export function Browser({
             setRedirects((pending) => pending.slice(1));
             void api.browserAct(target.tab, "go", target.url).catch((failure: unknown) => toast(clean(failure)));
           }}
+          also={redirectHost(redirects[0].from) ? {
+            label: "Always allow from this site",
+            title: "Redirects from this site go ahead without asking. Remove it in Attunement › Nexus › Website redirects.",
+            onSelect: () => {
+              const target = redirects[0];
+              const host = redirectHost(target.from);
+              const sameSite = (r: typeof target) => redirectHost(r.from) === host;
+              // Every redirect from this site waiting to be asked about goes ahead too.
+              const waiting = redirects.filter(sameSite);
+              setRedirects((pending) => pending.filter((r) => !sameSite(r)));
+              if (host) {
+                const prefs = readBrowserPrefs();
+                const next = writeBrowserPrefs({ redirectAllowlist: [...new Set([...prefs.redirectAllowlist, host])] });
+                void api.browserProtect(protectionOf(next)).catch(() => undefined);
+                toast(`Redirects from ${host} are always allowed now.`);
+              }
+              for (const r of waiting) void api.browserAct(r.tab, "go", r.url).catch((failure: unknown) => toast(clean(failure)));
+            },
+          } : undefined}
         />
       )}
       {appLink && (

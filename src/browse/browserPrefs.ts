@@ -138,12 +138,44 @@ const KEY = "tbv.browser.prefs";
 const OLD_HOME_KEY = "tbv.browser.home";
 const CHANGED = "tbv:browser-prefs";
 
+/**
+ * Sites that moved to a new address: a site trusted with redirects, or with
+ * protection lowered, at the old address is trusted at the new one too, once
+ * (embre, 21 December: Z-Library moved from z-lib.sk to z-library.sk, and
+ * every download asked "Allow this redirect?" again).
+ */
+export const MOVED_SITES: Record<string, string> = { "z-lib.sk": "z-library.sk" };
+const MOVED_KEY = "tbv.browser.movedSites";
+
+/** The saved choices with moved sites carried over, the first time each move is seen. */
+export function carryMovedSites(saved: Partial<BrowserPrefs>, done: string[]): { saved: Partial<BrowserPrefs>; done: string[] } {
+  const moves = Object.entries(MOVED_SITES).filter(([from]) => !done.includes(from));
+  if (!moves.length) return { saved, done };
+  const carry = (list: unknown) => {
+    if (!Array.isArray(list)) return list;
+    const next = [...list];
+    for (const [from, to] of moves) if (next.includes(from) && !next.includes(to)) next.push(to);
+    return next;
+  };
+  return {
+    saved: { ...saved, redirectAllowlist: carry(saved.redirectAllowlist) as string[] | undefined, lowered: carry(saved.lowered) as string[] | undefined },
+    done: [...done, ...moves.map(([from]) => from)],
+  };
+}
+
 export function readBrowserPrefs(): BrowserPrefs {
   let saved: Partial<BrowserPrefs> = {};
   let oldHome: string | null = null;
   try {
     saved = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<BrowserPrefs>;
     oldHome = localStorage.getItem(OLD_HOME_KEY);
+    const done = JSON.parse(localStorage.getItem(MOVED_KEY) ?? "[]") as unknown;
+    const moved = carryMovedSites(saved, Array.isArray(done) ? done.filter((d): d is string => typeof d === "string") : []);
+    if (moved.saved !== saved) {
+      saved = moved.saved;
+      localStorage.setItem(KEY, JSON.stringify(saved));
+      localStorage.setItem(MOVED_KEY, JSON.stringify(moved.done));
+    }
   } catch {
     // The defaults, then.
   }
