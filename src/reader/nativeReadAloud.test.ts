@@ -1,4 +1,4 @@
-import { stageNarration } from "./nativeReadAloud";
+import { keepInClearView, stageNarration } from "./nativeReadAloud";
 import type { View } from "../vendor/foliate-js/view.js";
 
 const doc = (text: string) => new DOMParser().parseFromString(`<html lang="en"><body><p>${text}</p></body></html>`, "text/html");
@@ -42,4 +42,49 @@ test("stopping while the chapters are loading does not return a partial queue", 
     renderer: { getContents: () => [] },
   } as unknown as View;
   expect(await stageNarration(view, controller.signal, "en")).toEqual([]);
+});
+
+describe("keepInClearView", () => {
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, height, width: 300, left: 0, right: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  const setup = (sentenceTop: number, { flow = "scrolled", fade = "" } = {}) => {
+    const reader = document.createElement("div");
+    reader.className = fade ? "reader has-fade" : "reader";
+    if (fade) reader.style.setProperty("--fade", fade);
+    const scrollByPixels = vi.fn();
+    const v = document.createElement("div") as unknown as View;
+    reader.append(v as unknown as HTMLElement);
+    document.body.append(reader);
+    Object.assign(v, {
+      isFixedLayout: false,
+      renderer: { scrolled: flow === "scrolled", scrollByPixels },
+      getBoundingClientRect: () => rect(0, 600),
+    });
+    const range = document.createRange();
+    range.getBoundingClientRect = () => rect(sentenceTop, 40);
+    return { v, range, scrollByPixels };
+  };
+
+  test("leaves a sentence alone in the clear part of the page", () => {
+    const { v, range, scrollByPixels } = setup(300);
+    expect(keepInClearView(v, range)).toBe(false);
+    expect(scrollByPixels).not.toHaveBeenCalled();
+  });
+
+  test("brings a sentence past the page's bottom edge up a third of the way down", () => {
+    const { v, range, scrollByPixels } = setup(580);
+    expect(keepInClearView(v, range)).toBe(true);
+    expect(scrollByPixels).toHaveBeenCalledWith(380);
+  });
+
+  test("a sentence in focus mode's faded edge counts as hidden", () => {
+    const { v, range, scrollByPixels } = setup(520, { fade: "16%" });
+    expect(keepInClearView(v, range)).toBe(true);
+    expect(scrollByPixels).toHaveBeenCalledWith(320);
+  });
+
+  test("turned pages are left to turn", () => {
+    const { v, range, scrollByPixels } = setup(580, { flow: "paginated" });
+    expect(keepInClearView(v, range)).toBe(false);
+    expect(scrollByPixels).not.toHaveBeenCalled();
+  });
 });
