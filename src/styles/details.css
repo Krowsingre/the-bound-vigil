@@ -747,7 +747,7 @@
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 240px;
+  max-height: min(420px, 50vh);
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-m, 8px);
@@ -796,12 +796,15 @@ input.series-numbering-number:focus {
   background: var(--surface);
 }
 
+/* The whole title, over as many lines as it takes: books in a series often share a long
+   opening, so a cut-off title hides the part that tells them apart (embre, 21 December). */
 .series-numbering-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  padding: 2px 0;
 }
 
 .series-numbering-moves {

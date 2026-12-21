@@ -1,6 +1,6 @@
 [package]
 name = "the-bound-vigil"
-version = "0.251.31"
+version = "0.251.34"
 edition.workspace = true
 license.workspace = true
 
