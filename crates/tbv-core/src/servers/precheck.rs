@@ -27,7 +27,7 @@ use super::Connection;
 use crate::epub::BookMetadata;
 use crate::error::Result;
 use crate::library::Library;
-use crate::manage::{author_key, duplicate_kind, whole_title_key};
+use crate::manage::{author_key, duplicate_kind, number_of_title, whole_title_key};
 
 /// How a file on a server was found to be in the Archive already.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,7 +46,32 @@ struct Known {
     id: String,
     title: String,
     format: String,
-    series_index: Option<f64>,
+    /// Its numbers in a series: its own, edited and found online, and any
+    /// its titles give ("Volume IV").
+    numbers: Vec<f64>,
+}
+
+/// The numbers a book has in a series, from its series numbers and titles.
+fn numbers_of<'a>(series: impl IntoIterator<Item = Option<f64>>, titles: impl IntoIterator<Item = &'a str>) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::new();
+    let from_titles = titles.into_iter().filter_map(number_of_title).map(|n| n as f64);
+    for n in series.into_iter().flatten().chain(from_titles) {
+        if n.is_finite() && !out.iter().any(|o| (o - n).abs() < 1e-6) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+/// Two books numbered apart in a series: both have a number, and none of
+/// them agree (embre, 21 December: Volume IV isn't Volume I).
+fn numbered_apart(a: &[f64], b: &[f64]) -> bool {
+    !a.is_empty() && !b.is_empty() && !a.iter().any(|x| b.iter().any(|y| (x - y).abs() < 1e-6))
+}
+
+/// A series number as edited or found online ("4", "4.5").
+fn series_number(raw: Option<String>) -> Option<f64> {
+    raw?.trim().trim_matches('"').parse().ok()
 }
 
 /// The Archive, looked up the ways above. Built once and kept for a while
@@ -95,7 +120,9 @@ impl Library {
                     (SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'authors'),
                     (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'authors'),
                     (SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'isbn'),
-                    (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'isbn')
+                    (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'isbn'),
+                    (SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'series_index'),
+                    (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'series_index')
              FROM books b WHERE b.deleted_at IS NULL AND (b.same_as IS NULL OR b.same_as NOT LIKE 'draft:%')",
         )?;
         let rows = statement.query_map(params![], |r| {
@@ -106,18 +133,18 @@ impl Library {
                 r.get::<_, String>(3)?,
                 r.get::<_, i64>(4)?,
                 [r.get::<_, Option<String>>(5)?, r.get(11)?, r.get(12)?],
-                r.get::<_, Option<f64>>(6)?,
+                [r.get::<_, Option<f64>>(6)?, series_number(r.get(13)?), series_number(r.get(14)?)],
                 [r.get::<_, Option<String>>(7)?, r.get(8)?],
                 [r.get::<_, Option<String>>(9)?, r.get(10)?],
             ))
         })?;
         let mut index = ArchiveIndex::default();
         for row in rows {
-            let (id, title, authors, format, size, isbns, series_index, titles, more_authors) = row?;
+            let (id, title, authors, format, size, isbns, series, titles, more_authors) = row?;
             let all_authors: Vec<&str> = std::iter::once(authors.as_str()).chain(more_authors.iter().flatten().map(String::as_str)).collect();
             let all_titles: Vec<&str> = titles.iter().flatten().map(String::as_str).collect();
             let isbns: Vec<&str> = isbns.iter().flatten().map(String::as_str).collect();
-            index.insert(id, &title, &all_titles, &all_authors, &format, size.max(0) as u64, &isbns, series_index);
+            index.insert(id, &title, &all_titles, &all_authors, &format, size.max(0) as u64, &isbns, &series);
         }
         Ok(index)
     }
@@ -127,7 +154,7 @@ impl ArchiveIndex {
     /// Adds one book. `titles` are its edited and found-online titles, shown
     /// first; `authors` each a JSON list or a plain name.
     #[allow(clippy::too_many_arguments)]
-    fn insert(&mut self, id: String, title: &str, titles: &[&str], authors: &[&str], format: &str, size: u64, isbns: &[&str], series_index: Option<f64>) {
+    fn insert(&mut self, id: String, title: &str, titles: &[&str], authors: &[&str], format: &str, size: u64, isbns: &[&str], series: &[Option<f64>]) {
         let format = format.to_ascii_lowercase();
         let shown = titles.first().map(|t| t.to_string()).unwrap_or_else(|| title.to_string());
         let at = self.books.len();
@@ -153,7 +180,8 @@ impl ArchiveIndex {
                 self.titles.entry(format!("{format}|{key}|{surname}")).or_default().push(at);
             }
         }
-        self.books.push(Known { id, title: shown, format, series_index });
+        let numbers = numbers_of(series.iter().copied(), std::iter::once(title).chain(titles.iter().copied()));
+        self.books.push(Known { id, title: shown, format, numbers });
     }
 
     /// A book on its way in, so a second copy of it in the same import is
@@ -164,7 +192,8 @@ impl ArchiveIndex {
         }
         let authors = serde_json::to_string(&details.authors).unwrap_or_default();
         let isbns: Vec<&str> = details.isbn.as_deref().into_iter().collect();
-        self.insert(id.to_string(), title, &[], &[authors.as_str()], format, 0, &isbns, details.series_index);
+        let titles: Vec<&str> = details.title.as_deref().filter(|t| *t != title).into_iter().collect();
+        self.insert(id.to_string(), title, &titles, &[authors.as_str()], format, 0, &isbns, &[details.series_index]);
         self.pending.insert(id.to_string());
     }
 
@@ -242,11 +271,19 @@ impl ArchiveIndex {
     /// book (embre, 18 December: "why would i want the same book in a
     /// different format?").
     pub fn from_details(&self, format: &str, details: &BookMetadata) -> Option<InArchive> {
+        self.from_details_named(format, details, "")
+    }
+
+    /// As `from_details`, with the title the file goes by (its name, when
+    /// it has no title inside): a number there keeps it apart too.
+    pub fn from_details_named(&self, format: &str, details: &BookMetadata, name: &str) -> Option<InArchive> {
+        let numbers = numbers_of([details.series_index], details.title.as_deref().into_iter().chain(Some(name).filter(|n| !n.is_empty())));
+        let apart = |at: &usize| numbered_apart(&self.books[*at].numbers, &numbers);
         let kind = duplicate_kind(&format.to_ascii_lowercase());
         let here = |at: &&usize| !self.gone.contains(*at);
         let same_kind = |at: &&usize| duplicate_kind(&self.books[**at].format) == kind;
         if let Some(isbn) = details.isbn.as_deref().map(digits).filter(|i| i.len() >= 10) {
-            if let Some(&at) = self.isbns.get(&isbn).and_then(|l| l.iter().filter(here).find(same_kind)) {
+            if let Some(&at) = self.isbns.get(&isbn).and_then(|l| l.iter().filter(here).filter(|at| !apart(at)).find(same_kind)) {
                 return Some(self.found(at, true, "Same ISBN"));
             }
         }
@@ -255,10 +292,7 @@ impl ArchiveIndex {
         if title.is_empty() || surname.is_empty() {
             return None;
         }
-        let numbered_alike = |at: &&usize| match (self.books[**at].series_index, details.series_index) {
-            (Some(a), Some(b)) => (a - b).abs() < 1e-6,
-            _ => true,
-        };
+        let numbered_alike = |at: &&usize| !apart(at);
         self.titles
             .get(&format!("{kind}|{title}|{surname}"))
             .and_then(|l| l.iter().filter(here).find(numbered_alike))
@@ -268,19 +302,18 @@ impl ArchiveIndex {
     /// For a store's list (Kobo): the same title and author, as an
     /// audiobook or not, and the same number in a series where both say.
     pub fn from_title(&self, audiobook: bool, title: &str, author: &str, number: Option<f64>) -> Option<InArchive> {
+        let original = title;
         let (title, surname) = (whole_title_key(title), author_key(&[author.to_string()]));
         if title.is_empty() || surname.is_empty() {
             return None;
         }
+        let numbers = numbers_of([number], [original]);
         let kinds: &[&str] = if audiobook { &["audio"] } else { &["text", "document"] };
         kinds.iter().find_map(|kind| {
             self.titles.get(&format!("{kind}|{title}|{surname}")).and_then(|l| {
                 l.iter()
                     .filter(|at| !self.gone.contains(*at))
-                    .find(|&&at| match (self.books[at].series_index, number) {
-                        (Some(a), Some(b)) => (a - b).abs() < 1e-6,
-                        _ => true,
-                    })
+                    .find(|&&at| !numbered_apart(&self.books[at].numbers, &numbers))
                     .map(|&at| self.found(at, true, "Same title and author"))
             })
         })
@@ -569,6 +602,44 @@ pub(crate) mod tests {
         assert_eq!(index.from_details("epub", &details).map(|f| f.how), Some("Same title and author".into()));
         let other = BookMetadata { title: Some("Words of Radiance".into()), authors: vec!["Brandon Sanderson".into()], ..Default::default() };
         assert_eq!(index.from_details("epub", &other), None);
+    }
+
+    #[test]
+    fn other_volumes_of_a_series_are_not_copies() {
+        // embre, 21 December: Volume IV was held as a copy of Volume I.
+        let (_d, library) = library();
+        let author = "Marlowe, Lilith";
+        add(&library, "sha256:v1", "Path of the Saintess: A Progression Fantasy Novel (Volume I)", author, "epub", 1, None);
+        let index = library.archive_index().unwrap();
+        let named = |title: &str| BookMetadata { title: Some(title.into()), authors: vec!["Lilith Marlowe".into()], ..Default::default() };
+        assert_eq!(index.from_details("epub", &named("Path of the Saintess: A Progression Fantasy Novel (Volume IV)")), None);
+        // The same volume again is still caught, in another format too.
+        assert!(index.from_details("mobi", &named("Path of the Saintess: A Progression Fantasy Novel (Volume I)")).is_some());
+        assert!(index.from_details("epub", &named("Path of the Saintess: A Progression Fantasy Novel (Vol. 1)")).is_some());
+
+        // Numbers only in the edited details, none in the titles.
+        add(&library, "sha256:s1", "Saga of Ash", "Someone", "epub", 1, None);
+        library
+            .conn
+            .execute("INSERT INTO metadata_overrides (book_id, field, value, updated_at) VALUES ('sha256:s1', 'series_index', '1', '2026-12-21T00:00:00Z')", [])
+            .unwrap();
+        let index = library.archive_index().unwrap();
+        let ash = |n: Option<f64>| BookMetadata { title: Some("Saga of Ash".into()), authors: vec!["Someone".into()], series_index: n, ..Default::default() };
+        assert_eq!(index.from_details("epub", &ash(Some(2.0))), None);
+        assert!(index.from_details("epub", &ash(Some(1.0))).is_some());
+        assert!(index.from_details("epub", &ash(None)).is_some(), "no number on one side: still the same book");
+        // A number only in the file's name keeps it apart too.
+        assert_eq!(index.from_details_named("epub", &ash(None), "Saga of Ash (Book 3) (Someone).epub"), None);
+
+        // Two volumes in one import aren't held as copies of each other.
+        let mut index = library.archive_index().unwrap();
+        let first = named("Path of the Saintess: A Progression Fantasy Novel (Volume II)");
+        assert_eq!(index.from_details("epub", &first), None);
+        index.add("sha256:v2", "epub", &first, first.title.as_deref().unwrap());
+        assert_eq!(index.from_details("epub", &named("Path of the Saintess: A Progression Fantasy Novel (Volume III)")), None);
+        // And Kobo's list goes by the same numbers.
+        assert!(index.from_title(false, "Path of the Saintess: A Progression Fantasy Novel (Volume V)", author, None).is_none());
+        assert!(index.from_title(false, "Path of the Saintess: A Progression Fantasy Novel (Volume I)", author, None).is_some());
     }
 
     #[test]

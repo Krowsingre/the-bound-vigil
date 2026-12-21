@@ -126,12 +126,58 @@ pub(crate) fn title_number(title: &str) -> TitleNumber {
         if let Some(n) = word.strip_prefix('#').and_then(|n| n.parse().ok()) {
             tagged = Some(n);
         } else if matches!(*word, "book" | "volume" | "vol" | "part" | "no" | "tome" | "episode") {
-            if let Some(n) = words.get(i + 1).and_then(|n| n.trim_start_matches('#').parse().ok()) {
+            let next = words.get(i + 1).map(|n| n.trim_start_matches('#'));
+            if let Some(n) = next.and_then(|n| n.parse().ok()) {
+                tagged = Some(n);
+            } else if let Some(n) = next.filter(|_| *word != "no").and_then(roman) {
+                // "Volume IV", "Book II" (embre, 21 December).
                 tagged = Some(n);
             }
         }
     }
     TitleNumber { main, tagged: tagged.or(main) }
+}
+
+/// A Roman numeral ("iv", "xii"), lowercase, up to 399. Only read after a
+/// word like "Volume", so "I" alone is never a number; D and M are left out
+/// so words like "mix" or "dim" aren't read as numbers.
+fn roman(word: &str) -> Option<u64> {
+    if word.is_empty() || word.len() > 15 {
+        return None;
+    }
+    let value = |c: char| match c {
+        'i' => Some(1),
+        'v' => Some(5),
+        'x' => Some(10),
+        'l' => Some(50),
+        'c' => Some(100),
+        _ => None,
+    };
+    let values: Option<Vec<u64>> = word.chars().map(value).collect();
+    let values = values?;
+    let mut total = 0;
+    for (i, v) in values.iter().enumerate() {
+        if values.get(i + 1).is_some_and(|next| next > v) {
+            total -= *v as i64;
+        } else {
+            total += *v as i64;
+        }
+    }
+    let total = u64::try_from(total).ok().filter(|t| (1..400).contains(t))?;
+    // Only a numeral written the usual way: "iiii" or "ic" isn't one.
+    (to_roman(total) == word).then_some(total)
+}
+
+fn to_roman(mut n: u64) -> String {
+    const PARTS: [(u64, &str); 9] = [(100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")];
+    let mut out = String::new();
+    for (v, s) in PARTS {
+        while n >= v {
+            out.push_str(s);
+            n -= v;
+        }
+    }
+    out
 }
 
 /// A title without the bracketed tags at its end: "Mort (Discworld #4)",
@@ -1492,6 +1538,15 @@ mod tests {
         assert_eq!(number_of_title("Born to Rule: Rise of a Second Son 4: A Kingdom Building Progression Fantasy Adventure (The Second Son Saga)"), Some(4));
         assert_eq!(number_of_title("Mort (Discworld #4)"), Some(4));
         assert_eq!(number_of_title("Mort"), None);
+        // Roman numerals after "Volume", "Book" and the like (embre, 21 December).
+        assert!(numbered_apart("Path of the Saintess: A Progression Fantasy Novel (Volume I)", "Path of the Saintess: A Progression Fantasy Novel (Volume IV)"));
+        assert_eq!(number_of_title("Saga, Book XII"), Some(12));
+        assert_eq!(number_of_title("Part II: The Return"), Some(2));
+        assert!(!numbered_apart("The Colour of Magic (Volume I)", "The Colour of Magic (Vol. 1)"));
+        assert_eq!(number_of_title("I Am Legend"), None);
+        assert_eq!(number_of_title("Say No I Won't"), None);
+        assert_eq!(number_of_title("A Book Mix"), None);
+        assert_eq!(number_of_title("Part Iiii"), None, "not a numeral written the usual way");
     }
 
     #[test]
