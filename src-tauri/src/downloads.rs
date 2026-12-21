@@ -59,7 +59,7 @@ pub fn start(app: &tauri::AppHandle) {
 /// Hands an event from a browser (the computer's web views, Apple's, or TBV's
 /// own fetches) to the writer, if it's about a download.
 pub fn note(event: &Value) {
-    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport" | "trackedStart" | "trackedEnd")) {
+    if !matches!(event.get("kind").and_then(Value::as_str), Some("downloadStart" | "directDownloadStart" | "download" | "downloadImport" | "downloadImportAgain" | "trackedStart" | "trackedEnd")) {
         return;
     }
     if let Some(writer) = WRITER.get() {
