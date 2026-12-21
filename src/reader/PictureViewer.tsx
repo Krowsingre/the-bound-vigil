@@ -17,16 +17,26 @@ export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { s
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const stage = useRef<HTMLDivElement>(null);
+  const img = useRef<HTMLImageElement>(null);
   const closeBtn = useRef<HTMLButtonElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; scale: number } | null>(null);
   const drag = useRef<{ x: number; y: number; ox: number; oy: number; onPicture: boolean } | null>(null);
 
+  /** Keeps the enlarged picture covering the window: it moves until its edge reaches the window's edge, and no further. */
+  const bound = (o: { x: number; y: number }, s: number) => {
+    const st = stage.current;
+    const im = img.current;
+    if (!st || !im || s <= 1) return { x: 0, y: 0 };
+    const maxX = Math.max(0, (im.offsetWidth * s - st.clientWidth) / 2);
+    const maxY = Math.max(0, (im.offsetHeight * s - st.clientHeight) / 2);
+    return { x: Math.min(maxX, Math.max(-maxX, o.x)), y: Math.min(maxY, Math.max(-maxY, o.y)) };
+  };
+
   const zoomTo = (next: number) => {
     const s = clamp(next);
     setScale(s);
-    if (s === 1) setOffset({ x: 0, y: 0 });
-    else setOffset((o) => ({ x: (o.x * s) / scale, y: (o.y * s) / scale }));
+    setOffset((o) => bound({ x: (o.x * s) / scale, y: (o.y * s) / scale }, s));
   };
 
   // The reader's own keys (page turns, focus mode) wait while the picture is open.
@@ -63,7 +73,13 @@ export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { s
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) setScaleBy(Math.exp(-e.deltaY / 200));
-      else if (scaleRef.current > 1) setOffset((o) => ({ x: o.x - e.deltaX, y: o.y - e.deltaY }));
+      else if (scaleRef.current > 1) {
+        // A mouse wheel moves the picture up and down (Shift + wheel: sideways); a touchpad moves it both ways.
+        const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientHeight : 1;
+        const dx = (e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX) * unit;
+        const dy = (e.shiftKey && !e.deltaX ? 0 : e.deltaY) * unit;
+        setOffset((o) => bound({ x: o.x - dx, y: o.y - dy }, scaleRef.current));
+      }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -72,7 +88,8 @@ export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { s
   scaleRef.current = scale;
   const setScaleBy = (factor: number) => {
     const s = clamp(scaleRef.current * factor);
-    setOffset((o) => (s === 1 ? { x: 0, y: 0 } : { x: (o.x * s) / scaleRef.current, y: (o.y * s) / scaleRef.current }));
+    const was = scaleRef.current;
+    setOffset((o) => bound({ x: (o.x * s) / was, y: (o.y * s) / was }, s));
     setScale(s);
   };
 
@@ -95,10 +112,11 @@ export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { s
     if (pinch.current && pointers.current.size >= 2) {
       const [a, b] = [...pointers.current.values()];
       const s = clamp((pinch.current.scale * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.current.dist);
-      setOffset((o) => (s === 1 ? { x: 0, y: 0 } : { x: (o.x * s) / scaleRef.current, y: (o.y * s) / scaleRef.current }));
+      const was = scaleRef.current;
+      setOffset((o) => bound({ x: (o.x * s) / was, y: (o.y * s) / was }, s));
       setScale(s);
     } else if (drag.current && scale > 1) {
-      setOffset({ x: drag.current.ox + e.clientX - drag.current.x, y: drag.current.oy + e.clientY - drag.current.y });
+      setOffset(bound({ x: drag.current.ox + e.clientX - drag.current.x, y: drag.current.oy + e.clientY - drag.current.y }, scale));
     }
   };
   const onPointerUp = (e: ReactPointerEvent) => {
@@ -124,6 +142,7 @@ export function PictureViewer({ picture, onClose, onUseAsCover }: { picture: { s
         onDoubleClick={() => zoomTo(scale > 1 ? 1 : 2.5)}
       >
         <img
+          ref={img}
           src={picture.src}
           alt={picture.alt}
           draggable={false}
