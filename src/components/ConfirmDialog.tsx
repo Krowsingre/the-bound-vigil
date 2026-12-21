@@ -11,6 +11,7 @@ export function ConfirmDialog({
   confirmDisabled = false,
   onConfirm,
   onCancel,
+  also,
 }: {
   title: string;
   body: ReactNode;
@@ -20,6 +21,8 @@ export function ConfirmDialog({
   confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  /** A third choice, between Cancel and the main one. */
+  also?: { label: string; title?: string; onSelect: () => void };
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   useEffect(() => cancel.current?.focus(), []);
@@ -31,6 +34,11 @@ export function ConfirmDialog({
         <button ref={cancel} type="button" className="btn btn-quiet" onClick={onCancel}>
           {cancelLabel}
         </button>
+        {also && (
+          <button type="button" className="btn btn-quiet" title={also.title} onClick={also.onSelect}>
+            {also.label}
+          </button>
+        )}
         <button type="button" className={`btn ${danger ? "btn-danger" : "btn-primary"}`} disabled={confirmDisabled} onClick={onConfirm}>
           {confirm}
         </button>

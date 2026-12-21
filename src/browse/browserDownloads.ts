@@ -30,6 +30,8 @@ export interface Fetched {
   tab?: string;
   /** Once added: the id its book has in the library. */
   bookId?: string;
+  /** Left out as a copy of this book (its title) already in the Archive, until "Add anyway". */
+  inArchive?: string;
   /** Still waiting for an answer: add it, keep it, or not. */
   asking?: boolean;
   /** When it started, as milliseconds since 1970. */
@@ -299,7 +301,8 @@ export async function answerDownload(d: Fetched, how: "add" | "keep", toast: (me
   try {
     if (how === "add") {
       // Saved first, so the answer from adding it finds it waiting.
-      await updateDownload(d.id, { state: "importing", asking: false, error: undefined });
+      // One left out as already in the Archive is "Add anyway": the Imports list hands its file back.
+      await updateDownload(d.id, { state: "importing", asking: false, error: undefined, inArchive: undefined });
       await api.browserAddDownload(path, d.id);
     } else {
       const prefs = readBrowserPrefs();
@@ -427,8 +430,12 @@ function receiveDownload(event: BrowserEvent, toast: (message: string) => void) 
       bookId: event.bookId ?? undefined, asking: !event.bookId,
       ...(event.bookId && !event.error ? { path: undefined } : {}),
       error: event.error ?? undefined,
+      inArchive: event.inArchive ?? undefined,
     });
     if (event.error) toast(event.error);
+  } else if (event.kind === "downloadImportAgain") {
+    if (!snapshot().some((row) => row.id === event.id && (row.state === "importFailed" || row.state === "done"))) return;
+    void updateDownload(event.id, { state: "importing", asking: false, error: undefined, inArchive: undefined });
   }
 }
 
@@ -567,6 +574,13 @@ export function shownPath(path: string): string {
   return path.startsWith("\\\\?\\") ? path.slice(4) : path;
 }
 
+/** What a download's add button says: "Add anyway" for one left out as already in the Archive. */
+export function addLabel(d: Fetched): string {
+  if (d.inArchive) return "Add anyway";
+  if (d.state === "importFailed") return "Retry import";
+  return d.media === "audio" ? "Add to Resonance" : "Add to Archive";
+}
+
 /** What a download's line says under its name. */
 export function downloadState(d: Fetched): string {
   switch (d.state) {
@@ -580,7 +594,7 @@ export function downloadState(d: Fetched): string {
     case "importing":
       return "Adding to your library…";
     case "importFailed":
-      return "Couldn't add to your library";
+      return d.inArchive ? `Already in your Archive as ${d.inArchive}` : "Couldn't add to your library";
     case "added":
       return "Added to your library";
     case "kept":
