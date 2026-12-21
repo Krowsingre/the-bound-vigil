@@ -48,25 +48,45 @@ struct Known {
     format: String,
     /// Its numbers in a series: its own, edited and found online, and any
     /// its titles give ("Volume IV").
-    numbers: Vec<f64>,
+    numbers: Numbers,
+}
+
+/// A book's numbers in a series: those set as its series number, and those
+/// with the numbers its titles give added.
+#[derive(Debug, Clone, Default)]
+struct Numbers {
+    set: Vec<f64>,
+    all: Vec<f64>,
 }
 
 /// The numbers a book has in a series, from its series numbers and titles.
-fn numbers_of<'a>(series: impl IntoIterator<Item = Option<f64>>, titles: impl IntoIterator<Item = &'a str>) -> Vec<f64> {
-    let mut out: Vec<f64> = Vec::new();
-    let from_titles = titles.into_iter().filter_map(number_of_title).map(|n| n as f64);
-    for n in series.into_iter().flatten().chain(from_titles) {
+fn numbers_of<'a>(series: impl IntoIterator<Item = Option<f64>>, titles: impl IntoIterator<Item = &'a str>) -> Numbers {
+    fn push(out: &mut Vec<f64>, n: f64) {
         if n.is_finite() && !out.iter().any(|o| (o - n).abs() < 1e-6) {
             out.push(n);
         }
     }
-    out
+    let mut numbers = Numbers::default();
+    for n in series.into_iter().flatten() {
+        push(&mut numbers.set, n);
+    }
+    numbers.all = numbers.set.clone();
+    for n in titles.into_iter().filter_map(number_of_title) {
+        push(&mut numbers.all, n as f64);
+    }
+    numbers
 }
 
-/// Two books numbered apart in a series: both have a number, and none of
-/// them agree (embre, 21 December: Volume IV isn't Volume I).
-fn numbered_apart(a: &[f64], b: &[f64]) -> bool {
+fn disjoint(a: &[f64], b: &[f64]) -> bool {
     !a.is_empty() && !b.is_empty() && !a.iter().any(|x| b.iter().any(|y| (x - y).abs() < 1e-6))
+}
+
+/// Two books numbered apart in a series (embre, 21 December: Volume IV
+/// isn't Volume I): their set series numbers differ, or, counting the
+/// numbers their titles give, none agree. A title gives whole numbers only,
+/// so "Book 1.5" set as 1.5 stays apart from Book 1.
+fn numbered_apart(a: &Numbers, b: &Numbers) -> bool {
+    disjoint(&a.set, &b.set) || disjoint(&a.all, &b.all)
 }
 
 /// A series number as edited or found online ("4", "4.5").
@@ -628,6 +648,9 @@ pub(crate) mod tests {
         assert_eq!(index.from_details("epub", &ash(Some(2.0))), None);
         assert!(index.from_details("epub", &ash(Some(1.0))).is_some());
         assert!(index.from_details("epub", &ash(None)).is_some(), "no number on one side: still the same book");
+        // A half volume set as 1.5 isn't Book 1, though its title reads "Book 1".
+        let half = BookMetadata { title: Some("Saga of Ash (Book 1.5)".into()), ..ash(Some(1.5)) };
+        assert_eq!(index.from_details("epub", &half), None);
         // A number only in the file's name keeps it apart too.
         assert_eq!(index.from_details_named("epub", &ash(None), "Saga of Ash (Book 3) (Someone).epub"), None);
 
