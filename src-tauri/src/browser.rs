@@ -1697,7 +1697,7 @@ mod windows {
                     items.Count(&mut count)?;
                     items.InsertValueAtIndex(count, &remove)?;
                 }
-                // Selected words: Search <engine> for "…" at the top (embre, 22 December).
+                // Selected words: Translate "…" and Search <engine> for "…" at the top (embre, 22 December).
                 let mut selected = BOOL::default();
                 target.HasSelection(&mut selected)?;
                 if selected.as_bool() {
@@ -1708,7 +1708,7 @@ mod windows {
                         let shown = super::short_quote(&text);
                         let engine = super::search_name();
                         let mut at = 0u32;
-                        for (label, action) in vec![(format!("Search {engine} for \u{201c}{shown}\u{201d}"), "search")] {
+                        for (label, action) in [(format!("Translate \u{201c}{shown}\u{201d}"), "translate"), (format!("Search {engine} for \u{201c}{shown}\u{201d}"), "search")] {
                             let item = environment.CreateContextMenuItem(&HSTRING::from(label), None::<&windows::Win32::System::Com::IStream>, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
                             let (app, tab, text) = (app.clone(), tab.clone(), text.clone());
                             let mut chosen = 0i64;
@@ -2116,6 +2116,8 @@ mod view {
     }
 
     pub fn act(_app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>) -> CommandResult<()> {
+        // Apple's web view has no "skip saved copies" reload of its own here: a normal reload.
+        let action = if action == "reloadFresh" { "reload" } else { action };
         ask(serde_json::json!({ "action": action, "tab": tab, "url": url.map(|u| u.to_string()) })).map(|_| ())
     }
 
@@ -2151,6 +2153,12 @@ mod view {
 
     pub fn cancel(_app: &tauri::AppHandle, id: &str) -> CommandResult<()> {
         ask(serde_json::json!({ "action": "cancel", "id": id })).map(|_| ())
+    }
+
+    /// The text menu's own items: "<engine>\n<AI name or nothing>".
+    #[cfg(target_os = "ios")]
+    pub fn text_menu(text: &str) -> CommandResult<()> {
+        ask(serde_json::json!({ "action": "textMenu", "text": text })).map(|_| ())
     }
 
     pub fn zoom(_app: &tauri::AppHandle, tab: &str, zoom: f64) -> CommandResult<()> {
@@ -2250,7 +2258,7 @@ fn keep_playing_now(on: bool) -> String {
     format!("window.__tbvKeepPlaying ? window.__tbvKeepPlaying({on}) : 'null'")
 }
 
-const PAGE_SCRIPTS: &str = concat!(include_str!("browser_stand_ins.js"), "\n", include_str!("browser_page_tools.js"), "\n", include_str!("browser_page_report.js"));
+const PAGE_SCRIPTS: &str = concat!(include_str!("browser_stand_ins.js"), "\n", include_str!("browser_page_tools.js"), "\n", include_str!("browser_page_report.js"), "\n", include_str!("browser_translate_card.js"), "\n", include_str!("browser_translate_page.js"));
 
 /// A link for another app that TBV may open: never the computer's own files or a page's script.
 fn app_link(url: &str) -> bool {
@@ -2355,11 +2363,22 @@ fn short_quote(text: &str) -> String {
     format!("{}\u{2026}", text.chars().take(MOST).collect::<String>().trim_end())
 }
 
+/// Also the AI set up in Attunement, by its name, for iPhone and iPad's text
+/// menu ("Search <engine>", "Translate with <AI>").
 #[tauri::command]
-pub async fn browser_search_name(name: String) -> CommandResult<()> {
+pub async fn browser_search_name(name: String, ai: Option<String>) -> CommandResult<()> {
+    let name: String = name.chars().take(40).collect();
     if let Ok(mut kept) = SEARCH_NAME.lock() {
-        *kept = name.chars().take(40).collect();
+        kept.clone_from(&name);
     }
+    #[cfg(target_os = "ios")]
+    {
+        let ai: String = ai.unwrap_or_default().chars().take(40).collect();
+        let text = format!("{name}\n{ai}");
+        tauri::async_runtime::spawn_blocking(move || view::text_menu(&text)).await.map_err(|e| e.to_string())??;
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = ai;
     Ok(())
 }
 

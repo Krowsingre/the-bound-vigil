@@ -856,7 +856,7 @@ export interface Api {
   browserFind(tab: string, text: string, backwards: boolean): Promise<void>;
   browserProtect(protection: BrowserProtection): Promise<void>;
   /** The search engine's name, for the page menu's "Search <engine> for" (Windows). */
-  browserSearchName(name: string): Promise<void>;
+  browserSearchName(name: string, ai?: string | null): Promise<void>;
   /** Runs reader mode's article finder in the tab; null when the page has no article. */
   browserRead(tab: string, script: string): Promise<unknown>;
   /** Writes why Nexus's pages are being made again, and what each tab did lately, to TBV's log. */
@@ -1789,7 +1789,7 @@ function appApi(): Api {
     translateText: async (text, spot) => (await core).invoke("translate_text", { text, spot }),
     browserFind: async (tab, text, backwards) => (await core).invoke("browser_find", { tab, text, backwards }),
     browserProtect: async (protection) => (await core).invoke("browser_protect", { protection }),
-    browserSearchName: async (name) => (await core).invoke("browser_search_name", { name }),
+    browserSearchName: async (name, ai) => (await core).invoke("browser_search_name", { name, ai: ai ?? null }),
     browserRead: async (tab, script) => (await core).invoke<unknown>("browser_read", { tab, script }),
     browserLogStuck: async (reason) => (await core).invoke<void>("browser_log_stuck", { reason }),
     browserKeepPlaying: async (on) => (await core).invoke("browser_keep_playing", { on }),
