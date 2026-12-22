@@ -1209,8 +1209,11 @@ export function AccessibilityTab({ onShortcuts }: { onShortcuts?: () => void } =
 const EVERYWHERE: [string, string][] = [
   ["Ctrl + Alt + ← / →", "Back / Forward through app screens"],
   ["Alt + ← / → in Nexus", "Back / Forward through webpages"],
+  ["Ctrl + Shift + R in Nexus", "Reload the webpage from the site"],
+  ["Ctrl + plus / minus / 0 in Nexus", "Zoom the webpage in, out, or back to 100%"],
   ["Ctrl + 1 to 7", "Go to Sanctum, Archive, Resonance, Compendium, Scribe, Discover or Attunement"],
-  ["Ctrl + F  or  Ctrl + K", "Search"],
+  ["Ctrl + F  or  Ctrl + L", "Search, or the Nexus address bar"],
+  ["Ctrl + Alt + Shift + R", "Refresh all of TBV"],
   ["Ctrl + O", "Import books"],
   ["Ctrl + \\", "Show or hide the sidebar"],
   ["Alt + arrow keys", "Move a collection when sorted by Your order"],
@@ -1220,7 +1223,7 @@ const READER: [string, string][] = [
   ["Ctrl + Alt + ←", "Return from a book jump, or leave the book"],
   ["→  or  Page Down  or  Space", "Next page"],
   ["←  or  Page Up  or  Shift + Space", "Previous page"],
-  ["Ctrl + F", "Search in the book"],
+  ["Ctrl + F  or  Ctrl + L", "Search in the book"],
   ["Ctrl + B", "Add or remove a bookmark"],
   ["F", "Focus mode"],
   ["R", "Read aloud, or pause reading"],
@@ -1619,7 +1622,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.37");
+  const [version, setVersion] = useState("0.251.38");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

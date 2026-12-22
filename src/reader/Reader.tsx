@@ -1071,7 +1071,7 @@ export function Reader({
     } else if (ctrl && engine.fixed && (key === "=" || key === "+" || key === "-" || key === "0")) {
       // Zoom for PDFs and comics, in place of the window's own zoom.
       changeSettings({ pageZoom: key === "0" ? "fit-page" : zoomStep(engine.scale, key === "-" ? -1 : 1) });
-    } else if (ctrl && (key === "k" || key === "f")) {
+    } else if (ctrl && (key === "l" || key === "f")) {
       setFocus(false);
       setPhoneSearch(true);
       setTimeout(() => searchInput.current?.focus(), 0);

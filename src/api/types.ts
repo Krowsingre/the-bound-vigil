@@ -2181,12 +2181,14 @@ export type BrowserEvent =
   | { kind: "popupBlocked"; tab: string; url: string; listed: boolean }
   | { kind: "external"; tab: string; url: string }
   /** Chosen from a link's own menu: open it in a new tab, or bring its book into the library. */
-  | { kind: "menu"; tab: string; action: "newTab" | "addBook" | "videoReader"; url: string }
+  | { kind: "menu"; tab: string; action: "newTab" | "addBook" | "videoReader" | "search" | "translate"; url: string }
   /** A tab shortcut pressed while a page had the keyboard (Windows). */
   /** The web engine behind a tab (or, with `whole`, every tab) stopped or stopped answering: its page is made again. */
   | { kind: "stuck"; tab: string; whole: boolean; why: string }
   | { kind: "focus"; tab: string }
-  | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" };
+  | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" | "zoomIn" | "zoomOut" | "zoomReset" }
+  /** The page was zoomed with Ctrl + mouse wheel (Windows): kept as its site's zoom. */
+  | { kind: "zoom"; tab: string; zoom: number };
 
 /** An article found on a page by reader mode (Mozilla's Readability). */
 /** Eidolon: a video on a Nexus page, and where TBV's player plays it from. */

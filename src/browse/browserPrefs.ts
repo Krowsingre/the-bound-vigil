@@ -122,6 +122,12 @@ export interface SiteSettings {
 
 /** The sizes Zoom steps through. */
 export const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+/** The zoom one step bigger (`by` 1) or smaller (-1); a size between the steps (Ctrl+wheel) goes to the nearest one that way. */
+export function zoomStep(zoom: number, by: number): number {
+  const at = ZOOMS.indexOf(zoom);
+  const from = at >= 0 ? at : (() => { const above = ZOOMS.findIndex((z) => z > zoom); return (above < 0 ? ZOOMS.length : above) - (by > 0 ? 1 : 0); })();
+  return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, from + by))];
+}
 
 /** What a tab showing TBV's start page has for its address. */
 export const START_PAGE = "tbv:start";

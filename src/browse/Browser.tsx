@@ -30,6 +30,7 @@ import type { Route } from "../shell/routes";
 import { SplitDivider } from "./SplitDivider";
 import {
   addressFor,
+  SEARCH_ENGINES,
   desktopHosts,
   homeOf,
   isAddress,
@@ -42,6 +43,7 @@ import {
   redirectHost,
   setSiteSettings,
   siteOf,
+  zoomStep,
   siteSettings,
   START_PAGE,
   writeBrowserPrefs,
@@ -610,6 +612,10 @@ export function Browser({
     }
   }, [tabs.tabs]);
   useEffect(() => onBrowserPrefs(() => setPrefs(readBrowserPrefs())), []);
+  // The page menu's "Search <engine> for" names the engine chosen in Attune › Discover.
+  useEffect(() => {
+    void api.browserSearchName(SEARCH_ENGINES.find((e) => e.value === prefs.search)?.label ?? "DuckDuckGo").catch(() => undefined);
+  }, [prefs.search]);
 
   /** The zoom each tab's page has now, so it's changed only when its site wants another. */
   const zoomed = useRef<Record<string, number>>({});
@@ -785,6 +791,17 @@ export function Browser({
             void openVideoRef.current(ev.tab);
             break;
           }
+          // Selected words: Search <engine> for "…" opens a tab beside the page.
+          if (ev.action === "search") {
+            const to = addressFor(ev.url, readBrowserPrefs().search);
+            if (to) {
+              const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
+              setArticle(null);
+              setPanel(null);
+              setTabs((s) => openTab(s, { id: newTabId(), url: to, title: null, private: privately || undefined }, false, ev.tab));
+            }
+            break;
+          }
           if (!/^https?:/i.test(ev.url)) break;
           if (ev.action === "newTab") {
             const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
@@ -799,6 +816,13 @@ export function Browser({
             );
           }
           break;
+        case "zoom": {
+          // Ctrl + mouse wheel on the page: the site keeps that zoom, as the site sheet's would.
+          const site = siteOf(tabsRef.current.tabs.find((t) => t.id === ev.tab)?.url ?? "");
+          zoomed.current[ev.tab] = ev.zoom;
+          if (site) setSiteSettings(site, { zoom: Math.round(ev.zoom * 100) / 100 });
+          break;
+        }
         case "focus":
           if (otherRef.current?.id === ev.tab && !covered()) activate.current(ev.tab);
           break;
@@ -1233,6 +1257,16 @@ export function Browser({
     const at = list.findIndex((t) => t.id === tabsRef.current.active);
     if (key === "focusAddress") document.getElementById(companionRef.current ? "discover-split-search" : "global-search")?.focus();
     else if (key === "refreshApp") void workspaceHost.tbvWorkspace?.refresh?.();
+    else if (key === "zoomIn" || key === "zoomOut" || key === "zoomReset") {
+      const site = siteOf(list[at]?.url ?? "");
+      if (!site || covered()) return;
+      const now = siteSettings(site).zoom ?? 1;
+      const next = key === "zoomReset" ? 1 : zoomStep(now, key === "zoomIn" ? 1 : -1);
+      if (next !== now) setSiteSettings(site, { zoom: next });
+    }
+    else if (key === "reloadPage") {
+      if (/^https?:/i.test(list[at]?.url ?? "") && made.current.has(tabsRef.current.active)) void api.browserAct(tabsRef.current.active, "reloadFresh").catch(() => undefined);
+    }
     else if (key === "newTab") newTab();
     else if (key === "newPrivateTab") newTab(true);
     else if (key === "closeTab") close(tabsRef.current.active);
@@ -1261,6 +1295,18 @@ export function Browser({
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
+      // Ctrl + plus / minus / 0 zoom the web page, as on the page itself.
+      if (e.key === "=" || e.key === "+" || (e.key === "-" && !e.shiftKey) || (e.key === "0" && !e.shiftKey)) {
+        e.preventDefault();
+        shortcut.current(e.key === "-" ? "zoomOut" : e.key === "0" ? "zoomReset" : "zoomIn");
+        return;
+      }
+      // Ctrl+Shift+R reloads the web page from the site (Ctrl+Alt+Shift+R refreshes TBV).
+      if (k === "r" && e.shiftKey) {
+        e.preventDefault();
+        shortcut.current("reloadPage");
+        return;
+      }
       const what = k === "t" ? (e.shiftKey ? "reopenTab" : "newTab") : k === "w" && !e.shiftKey ? "closeTab" : k === "d" && !e.shiftKey ? "bookmarkPage" : e.key === "Tab" ? (e.shiftKey ? "previousTab" : "nextTab") : null;
       if (!what) return;
       e.preventDefault();

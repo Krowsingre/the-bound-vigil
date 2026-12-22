@@ -731,7 +731,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       const n = Number(e.key);
       if (e.key === "\\") { if (!workspaceSplit) toggleSidebar(); }
       else if (e.key.toLowerCase() === "o" && !e.shiftKey) importBooks();
-      else if (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "k") {
+      else if (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "l") {
         search.current?.focus();
       }
       else if (n >= 1 && n <= navFor({ web: isWeb, home: isHome, android: isAndroid }).length) sidebarAction.current(navFor({ web: isWeb, home: isHome, android: isAndroid })[n - 1].route);
