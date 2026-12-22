@@ -13,6 +13,7 @@ import { AccountPanel } from "../settings/AccountPanel";
 import { MOVE_DESKTOP_ONLY } from "../api/moveStub";
 import { Section } from "../settings/controls";
 import { urlOk } from "./link";
+import { webAddress } from "../lib/webAddress";
 
 const STATE_TEXT: Record<SyncOverview["status"]["state"], string> = {
   disabled: "Not signed in",
@@ -26,14 +27,16 @@ const STATE_TEXT: Record<SyncOverview["status"]["state"], string> = {
 function ProjectForm({ project, onSaved, onCancel }: { project: SupabaseProject | null; onSaved: () => void; onCancel?: () => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState<SupabaseProject>(project ?? { url: "", anonKey: "" });
-  const ok = urlOk(draft.url) && !!draft.anonKey.trim();
+  // "yourproject.supabase.co" typed without https:// is fine.
+  const typedUrl = webAddress(draft.url) ?? "";
+  const ok = urlOk(typedUrl) && !!draft.anonKey.trim();
   return (
     <form
       className="settings-subpanel supabase-form"
       onSubmit={(e) => {
         e.preventDefault();
         if (!ok) return;
-        api.setSupabaseProject({ url: draft.url.trim().replace(/\/$/, ""), anonKey: draft.anonKey.trim() }).then(onSaved, (e: unknown) => toast(String(e)));
+        api.setSupabaseProject({ url: typedUrl.replace(/\/$/, ""), anonKey: draft.anonKey.trim() }).then(onSaved, (e: unknown) => toast(String(e)));
       }}
     >
       <h3>Your Supabase project</h3>
@@ -52,7 +55,7 @@ function ProjectForm({ project, onSaved, onCancel }: { project: SupabaseProject 
           inputMode="url"
         />
       </label>
-      {draft.url.trim() && !urlOk(draft.url) && <p className="form-error">That doesn't look like a Supabase project address.</p>}
+      {draft.url.trim() && !urlOk(typedUrl) && <p className="form-error">That doesn't look like a Supabase project address.</p>}
       <label className="field">
         <span>Publishable key</span>
         <input

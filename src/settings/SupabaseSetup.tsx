@@ -6,6 +6,7 @@ import type { SupabaseProject } from "../api/types";
 import SETUP_SQL from "../../supabase/setup.sql?raw";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
+import { webAddress } from "../lib/webAddress";
 
 const URL_PATTERN = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)\/?$/i;
 
@@ -25,13 +26,14 @@ export function SupabaseProjectForm({
 }) {
   const toast = useToast();
   const [draft, setDraft] = useState<SupabaseProject>(initial ?? { url: "", anonKey: "" });
-  const urlOk = URL_PATTERN.test(draft.url.trim());
+  const typedUrl = webAddress(draft.url) ?? "";
+  const urlOk = URL_PATTERN.test(typedUrl);
   return (
     <form
       className="settings-subpanel supabase-form"
       onSubmit={(e) => {
         e.preventDefault();
-        if (urlOk && draft.anonKey.trim()) onSave({ url: draft.url.trim().replace(/\/$/, ""), anonKey: draft.anonKey.trim() });
+        if (urlOk && draft.anonKey.trim()) onSave({ url: typedUrl.replace(/\/$/, ""), anonKey: draft.anonKey.trim() });
       }}
     >
       <h3>Your Supabase project</h3>

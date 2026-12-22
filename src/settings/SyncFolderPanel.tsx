@@ -8,6 +8,7 @@ import type { CloudService, ProviderChoice, ProviderView } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { useRestartAsk } from "./restartAsk";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 export type FolderService = "icloud" | "dropbox" | "gdrive" | "onedrive" | "mega" | "custom";
 
@@ -153,7 +154,8 @@ export function SyncFolderPanel({
     if (picked) setPath(picked);
   };
 
-  const davReady = /^https?:\/\/\S+$/i.test(dav.url.trim()) && dav.username.trim() && dav.password;
+  const davUrl = webAddress(dav.url);
+  const davReady = davUrl && dav.username.trim() && dav.password;
 
   // Signing in directly, for the services that allow it.
   const cloud = SIGN_IN[service];
@@ -228,7 +230,7 @@ export function SyncFolderPanel({
           className="webdav-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (davReady) void use({ kind: "webdav", url: dav.url.trim(), username: dav.username.trim(), password: dav.password }, "your WebDAV server");
+            if (davReady) void use({ kind: "webdav", url: davUrl, username: dav.username.trim(), password: dav.password }, "your WebDAV server");
           }}
         >
           <h4>Connect with WebDAV</h4>
@@ -238,9 +240,12 @@ export function SyncFolderPanel({
               value={dav.url}
               onChange={(e) => setDav({ ...dav, url: e.target.value })}
               placeholder="https://cloud.example.com/remote.php/dav/files/you/"
+              inputMode="url"
+              autoCapitalize="off"
               spellCheck={false}
             />
           </label>
+          {dav.url.trim() && !davUrl && <p className="form-error">{NOT_AN_ADDRESS}</p>}
           <div className="field-row">
             <label className="field">
               <span>Username</span>

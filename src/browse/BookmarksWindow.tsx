@@ -12,6 +12,7 @@ import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { useNarrow } from "../lib/useNarrow";
 import { siteOf } from "./browserPrefs";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 import { readBookmarkHtml, writeBookmarkTree } from "./bookmarkHtml";
 import { SiteBadge } from "./SiteBadge";
 import { useBookmarkDrag, type Drop } from "./useBookmarkDrag";
@@ -97,7 +98,7 @@ function BookmarkForm({ draft, folders, busy, adding, onChange, onSave, onRemove
   return (
     <form className="bookmark-editor" onSubmit={(e) => { e.preventDefault(); onSave(); }}>
       <label>Name <input autoFocus value={draft.title} maxLength={200} onChange={(e) => onChange({ ...draft, title: e.target.value })} /></label>
-      <label>Address <input type="url" required value={draft.url} onChange={(e) => onChange({ ...draft, url: e.target.value })} /></label>
+      <label>Address <input inputMode="url" autoCapitalize="off" autoCorrect="off" spellCheck={false} required placeholder="welib.org" value={draft.url} onChange={(e) => onChange({ ...draft, url: e.target.value })} /></label>
       <label htmlFor="bookmark-folder-pick">Folder</label>
       <div className="bookmark-folder-row">
         <FolderPicker id="bookmark-folder-pick" folders={folders} value={draft.folderId ?? null} onChange={(folderId) => onChange({ ...draft, folderId })} />
@@ -214,11 +215,14 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
 
   const save = () => {
     if (!draft) return;
+    // "welib.org" is saved as https://welib.org, as a browser would open it.
+    const url = webAddress(draft.url);
+    if (!url) return toast(NOT_AN_ADDRESS);
     const folderId = draft.folderId ?? null;
     remember(LAST_FOLDER, folderId);
     void change(() => draft.id
-      ? api.editBookmark(draft.id, draft.title, draft.url, folderId)
-      : api.addBookmark(draft.title, draft.url, folderId), () => page ? onClose() : setDraft(null));
+      ? api.editBookmark(draft.id, draft.title, url, folderId)
+      : api.addBookmark(draft.title, url, folderId), () => page ? onClose() : setDraft(null));
   };
 
   const onDrop = (item: string, drop: Drop) => {
