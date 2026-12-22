@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { isIOS } from "../api";
 import { Icon } from "../components/Icon";
 import { Toggle } from "../settings/controls";
-import { onBrowserPrefs, readBrowserPrefs, siteOf, siteSettings, ZOOMS, zoomLabel } from "./browserPrefs";
+import { onBrowserPrefs, readBrowserPrefs, siteOf, siteSettings, ZOOMS, zoomLabel, zoomStep } from "./browserPrefs";
 import { SiteBadge } from "./SiteBadge";
 import { Dialog } from "../components/Dialog";
 
@@ -28,11 +28,8 @@ export function SiteInfo({ url, actions }: { url: string; actions: SiteActions }
   const secure = /^https:/i.test(url);
   const own = siteSettings(site, prefs);
   const zoom = own.zoom ?? 1;
-  const at = ZOOMS.indexOf(zoom);
   const step = (by: number) => {
-    // A size between the steps (none today) goes to the nearest one.
-    const from = at >= 0 ? at : ZOOMS.findIndex((z) => z > zoom) - (by > 0 ? 1 : 0);
-    const next = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, from + by))];
+    const next = zoomStep(zoom, by);
     if (next !== zoom) actions.onZoom(next);
   };
   const lowered = prefs.lowered.includes(site);

@@ -2808,3 +2808,22 @@
 .browser-bar .toolbar-button[aria-disabled="true"]:hover {
   background: none;
 }
+
+/* Translate beside the page (Google, when no AI is set up): its own width, dragged. */
+.browser-translate-wrap { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.browser-translate-wrap > .browser-panes { flex: 1; }
+.nexus-translate-divider {
+  flex: none;
+  width: 8px;
+  display: grid;
+  justify-items: center;
+  cursor: col-resize;
+  touch-action: none;
+}
+.nexus-translate-divider::before { content: ""; height: 100%; width: 2px; background: var(--border); }
+.nexus-translate-divider:hover::before, .nexus-translate-divider:focus-visible::before { background: var(--accent); }
+.nexus-translate { flex: none; display: flex; flex-direction: column; min-width: 360px; max-width: 50%; min-height: 0; }
+.nexus-translate-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; background: var(--surface-sunk); }
+.nexus-translate-head h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
+.nexus-translate-head .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.75rem; }
+.nexus-translate > .browser-view { flex: 1; min-height: 0; }

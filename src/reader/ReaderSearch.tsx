@@ -9,7 +9,7 @@ interface Group {
   hits: { cfi: string; excerpt: SearchExcerpt }[];
 }
 
-/** Search inside the book (Ctrl+K). Results list by chapter; picking one goes there. */
+/** Search inside the book (Ctrl+F or Ctrl+L). Results list by chapter; picking one goes there. */
 export const ReaderSearch = forwardRef<
   HTMLInputElement,
   {

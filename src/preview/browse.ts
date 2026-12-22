@@ -69,6 +69,7 @@ type Calls = Pick<
   | "translateText"
   | "browserFind"
   | "browserProtect"
+  | "browserSearchName"
   | "browserRead"
   | "browserPip"
   | "browserVideo"
@@ -346,6 +347,7 @@ export function browseStub(): Calls {
     translateText: async () => false,
     browserFind: async () => undefined,
     browserProtect: async () => undefined,
+    browserSearchName: async () => undefined,
     browserRead: async () => {
       throw new Error(APP_ONLY);
     },

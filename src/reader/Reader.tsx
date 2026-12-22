@@ -26,6 +26,7 @@ import { TextSettings, DefineCard, NoteDialog, PageSettings, ReadingAppearance, 
 import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
 import { ReaderSearch } from "./ReaderSearch";
 import { canTranslateInReader, TranslatePanel } from "./TranslatePanel";
+import { googleTranslate } from "../lib/googleTranslate";
 import { BOOK_OPENED, useAppDark } from "../settings/appSettings";
 import { DEFAULT_SETTINGS, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KEY, zoomStep, type ReaderSettings } from "./settings";
 import { useKeyboardScroll } from "./useKeyboardScroll";
@@ -76,11 +77,7 @@ const isApple = isIOS || isMac;
 /** iPhones, iPads and Android phones (and the web version on a touch screen); everything else is a computer. */
 const isMobile = isIOS || isAndroid || (!isApp && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
 
-/** Google Translate for the words, into the language TBV's device is set to. */
-export function googleTranslate(words: string): string {
-  const to = (typeof navigator !== "undefined" ? navigator.language : "en").split("-")[0] || "en";
-  return `https://translate.google.com/?sl=auto&tl=${encodeURIComponent(to)}&text=${encodeURIComponent(words)}&op=translate`;
-}
+export { googleTranslate } from "../lib/googleTranslate";
 const SAVE_DELAY_MS = 800;
 /** iPhone and iPad: a place left still this long is sent to other devices. */
 const IDLE_SEND_MS = 2 * 60_000;
@@ -1071,7 +1068,7 @@ export function Reader({
     } else if (ctrl && engine.fixed && (key === "=" || key === "+" || key === "-" || key === "0")) {
       // Zoom for PDFs and comics, in place of the window's own zoom.
       changeSettings({ pageZoom: key === "0" ? "fit-page" : zoomStep(engine.scale, key === "-" ? -1 : 1) });
-    } else if (ctrl && (key === "k" || key === "f")) {
+    } else if (ctrl && (key === "l" || key === "f")) {
       setFocus(false);
       setPhoneSearch(true);
       setTimeout(() => searchInput.current?.focus(), 0);

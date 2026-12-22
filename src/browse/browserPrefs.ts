@@ -122,6 +122,12 @@ export interface SiteSettings {
 
 /** The sizes Zoom steps through. */
 export const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5];
+/** The zoom one step bigger (`by` 1) or smaller (-1); a size between the steps (Ctrl+wheel) goes to the nearest one that way. */
+export function zoomStep(zoom: number, by: number): number {
+  const at = ZOOMS.indexOf(zoom);
+  const from = at >= 0 ? at : (() => { const above = ZOOMS.findIndex((z) => z > zoom); return (above < 0 ? ZOOMS.length : above) - (by > 0 ? 1 : 0); })();
+  return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, from + by))];
+}
 
 /** What a tab showing TBV's start page has for its address. */
 export const START_PAGE = "tbv:start";
@@ -277,6 +283,14 @@ export function addressFor(typed: string, engine: SearchEngine = "duckduckgo"): 
   if (isAddress(text)) return `https://${text}`;
   const search = SEARCH_ENGINES.find((e) => e.value === engine) ?? SEARCH_ENGINES[0];
   return `${search.url}${encodeURIComponent(text)}`;
+}
+
+/** A search for `text` with the chosen engine, even when it looks like an address (the page menu's Search). */
+export function searchFor(text: string, engine: SearchEngine = "duckduckgo"): string | null {
+  const words = text.trim();
+  if (!words) return null;
+  const search = SEARCH_ENGINES.find((e) => e.value === engine) ?? SEARCH_ENGINES[0];
+  return `${search.url}${encodeURIComponent(words)}`;
 }
 
 /** A page's site, as protection is lowered for it: its host without "www.". */

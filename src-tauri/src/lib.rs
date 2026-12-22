@@ -3095,6 +3095,7 @@ pub fn run() {
             browser::browser_clear,
             browser::browser_find,
             browser::browser_protect,
+            browser::browser_search_name,
             browser::browser_read,
             browser::browser_log_stuck,
             browser::browser_pip,

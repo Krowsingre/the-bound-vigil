@@ -15,7 +15,8 @@ const routes = [...routesFor({ web: isWeb, home: isHome, android: isAndroid }), 
 const canSplit = !isHome && !isWeb && !isAndroid && (api.kind === "app" || api.kind === "preview");
 const isAppBrowser = () => api.kind === "app" && !isAndroid;
 function isRefreshShortcut(event: KeyboardEvent) {
-  return (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "r";
+  // Ctrl+Alt+Shift+R (embre, 22 December); Ctrl+Shift+R is Nexus's page reload. e.code: Alt/Option changes the letter.
+  return (event.ctrlKey || event.metaKey) && event.shiftKey && event.altKey && event.code === "KeyR";
 }
 const narrowSplit = "(max-width: 760px), (max-aspect-ratio: 1/1) and (pointer: coarse)";
 

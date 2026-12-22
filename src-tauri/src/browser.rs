@@ -251,6 +251,9 @@ pub(crate) enum Event {
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(not(windows), allow(dead_code))]
     Stuck { tab: String, whole: bool, why: String },
+    /// The page was zoomed with Ctrl + mouse wheel: kept as the site's zoom.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    Zoom { tab: String, zoom: f64 },
 }
 
 /// A page the tab went through, for the Back and Forward buttons' menus.
@@ -656,6 +659,8 @@ mod view {
             .incognito(private)
             // Buttons that wait on a blocked tracker still work.
             .initialization_script(STAND_INS)
+            // The Mac's web view has no address box for links: TBV's own (Windows uses Edge's).
+            .initialization_script(if cfg!(target_os = "macos") { super::LINK_HOVER } else { "" })
             // A Picture in picture button on videos, and keeping them playing
             // in the background when chosen, in embedded players too.
             .initialization_script_for_all_frames(super::all_frames_script())
@@ -846,6 +851,10 @@ mod view {
             #[cfg(not(windows))]
             ("forward", _) => view.eval("history.forward()"),
             ("reload", _) => view.reload(),
+            #[cfg(windows)]
+            ("reloadFresh", _) => super::windows::reload_fresh(&view),
+            #[cfg(not(windows))]
+            ("reloadFresh", _) => view.reload(),
             ("stop", _) => view.eval("window.stop()"),
             ("close", _) => {
                 if let Ok(mut sites) = SITES.lock() {
@@ -968,17 +977,24 @@ mod view {
     /// How large the tab's page is drawn: 1 is the site's own size.
     pub fn zoom(app: &tauri::AppHandle, tab: &str, zoom: f64) -> CommandResult<()> {
         let view = app.get_webview(&label(tab)).ok_or("That tab isn't open.")?;
-        view.set_zoom(zoom).map_err(|e| e.to_string())?;
+        // Noted first, so the web view's "zoom changed" isn't taken for the person's.
         if let Ok(mut zooms) = ZOOMS.lock() {
             zooms.get_or_insert_with(HashMap::new).insert(tab.to_owned(), zoom);
         }
-        Ok(())
+        view.set_zoom(zoom).map_err(|e| e.to_string())
     }
 
     /// How large each tab is drawn (1 unless changed).
     static ZOOMS: Mutex<Option<HashMap<String, f64>>> = Mutex::new(None);
 
     #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn note_zoom(tab: &str, zoom: f64) {
+        if let Ok(mut zooms) = ZOOMS.lock() {
+            zooms.get_or_insert_with(HashMap::new).insert(tab.to_owned(), zoom);
+        }
+    }
+
     pub(super) fn zoom_of(tab: &str) -> f64 {
         ZOOMS.lock().ok().and_then(|z| z.as_ref()?.get(tab).copied()).unwrap_or(1.0)
     }
@@ -1044,7 +1060,7 @@ mod windows {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
         take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
-        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler,
+        NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
 
@@ -1254,6 +1270,7 @@ mod windows {
         let mut token = 0i64;
         let _ = context_menu(&core, environment.clone(), app.clone(), tab.clone());
         let _ = tab_keys(platform, app.clone(), tab.clone());
+        let _ = zoom_control(&core, platform, app.clone(), tab.clone());
         let (focus_app, focus_tab) = (app.clone(), tab.clone());
         let _ = platform.controller().add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
@@ -1427,6 +1444,16 @@ mod windows {
         Ok(())
     }
 
+    /// Ctrl+Shift+R: the page again from the site, skipping saved copies.
+    pub fn reload_fresh(view: &tauri::Webview) -> tauri::Result<()> {
+        view.with_webview(move |platform| unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = core.CallDevToolsProtocolMethod(windows_core::w!("Page.reload"), windows_core::w!("{\"ignoreCache\":true}"), &done);
+            }
+        })
+    }
+
     pub fn travel_one(view: &tauri::Webview, forward: bool) -> tauri::Result<()> {
         view.with_webview(move |platform| unsafe {
             if let Ok(core) = platform.controller().CoreWebView2() {
@@ -1500,6 +1527,36 @@ mod windows {
         }
     }
 
+    /// Ctrl + mouse wheel and touchscreen pinch zoom the page, and a link's
+    /// address shows while the pointer is on it (embre, 22 December).
+    /// Ctrl + plus/minus/0 go through TBV's steps instead (tab_keys). A zoom the
+    /// page got this way is told to TBV, which keeps it as the site's zoom.
+    unsafe fn zoom_control(core: &ICoreWebView2, platform: &tauri::webview::PlatformWebview, app: tauri::AppHandle, tab: String) -> windows_core::Result<()> {
+        let settings = core.Settings()?;
+        settings.SetIsZoomControlEnabled(true)?;
+        // A link's address shows at the bottom left while the pointer is on it, as in Edge.
+        let _ = settings.SetIsStatusBarEnabled(true);
+        if let Ok(settings) = settings.cast::<ICoreWebView2Settings5>() {
+            let _ = settings.SetIsPinchZoomEnabled(true);
+        }
+        let mut token = 0i64;
+        platform.controller().add_ZoomFactorChanged(
+            &ZoomFactorChangedEventHandler::create(Box::new(move |controller, _| {
+                let Some(controller) = controller else { return Ok(()) };
+                let mut zoom = 1.0f64;
+                controller.ZoomFactor(&mut zoom)?;
+                // TBV's own change (the site's saved zoom) needs no telling.
+                if (zoom - view::zoom_of(&tab)).abs() < 0.005 {
+                    return Ok(());
+                }
+                view::note_zoom(&tab, zoom);
+                tell(&app, Event::Zoom { tab: tab.clone(), zoom });
+                Ok(())
+            })),
+            &mut token,
+        )
+    }
+
     /// Tab shortcuts and Alt navigation work while a native page has the keyboard.
     /// Shift separates the app's screen history from the webpage's history.
     unsafe fn tab_keys(platform: &tauri::webview::PlatformWebview, app: tauri::AppHandle, tab: String) -> windows_core::Result<()> {
@@ -1529,8 +1586,10 @@ mod windows {
                 let what = if ctrl && alt {
                     // Ctrl+Alt+T: a new private tab. Ctrl+Alt+arrows: TBV's own
                     // screens, as everywhere else (embre, 12 December).
+                    // Ctrl+Alt+Shift+R refreshes all of TBV (embre, 22 December).
                     match (key, shift) {
                         (0x54, false) => "newPrivateTab",
+                        (0x52, true) => "refreshApp",
                         (k, false) if k == VK_LEFT.0 as u32 => "appBack",
                         (k, false) if k == VK_RIGHT.0 as u32 => "appForward",
                         _ => return Ok(()),
@@ -1545,8 +1604,13 @@ mod windows {
                     }
                 } else {
                     match (key, shift) {
-                        (0x4B, false) => "focusAddress",
-                        (0x52, true) => "refreshApp",
+                        // Ctrl+L, as in other browsers (Ctrl+K retired, embre 22 December).
+                        (0x4C, false) => "focusAddress",
+                        // Ctrl + plus / minus / 0 (and the number pad's): zoom, by TBV's steps.
+                        (0xBB | 0x6B, _) => "zoomIn",
+                        (0xBD | 0x6D, false) => "zoomOut",
+                        (0x30 | 0x60, false) => "zoomReset",
+                        (0x52, true) => "reloadPage",
                         (0x44, false) => "bookmarkPage",
                         (0x54, false) => "newTab",
                         (0x54, true) => "reopenTab",
@@ -1557,6 +1621,12 @@ mod windows {
                     }
                 };
                 args.SetHandled(true)?;
+                if what == "reloadPage" {
+                    if let Some(view) = app.get_webview(&view::label(&tab)) {
+                        let _ = reload_fresh(&view);
+                    }
+                    return Ok(());
+                }
                 if matches!(what, "focusAddress" | "newTab" | "newPrivateTab" | "bookmarkPage") {
                     let (app, tab) = (app.clone(), tab.clone());
                     let dispatcher = app.clone();
@@ -1626,6 +1696,35 @@ mod windows {
                     }
                     items.Count(&mut count)?;
                     items.InsertValueAtIndex(count, &remove)?;
+                }
+                // Selected words: Translate "…" and Search <engine> for "…" at the top (embre, 22 December).
+                let mut selected = BOOL::default();
+                target.HasSelection(&mut selected)?;
+                if selected.as_bool() {
+                    let mut text = PWSTR::null();
+                    target.SelectionText(&mut text)?;
+                    let text = take_pwstr(text).split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !text.is_empty() {
+                        let shown = super::short_quote(&text);
+                        let engine = super::search_name();
+                        let mut at = 0u32;
+                        for (label, action) in [(format!("Translate \u{201c}{shown}\u{201d}"), "translate"), (format!("Search {engine} for \u{201c}{shown}\u{201d}"), "search")] {
+                            let item = environment.CreateContextMenuItem(&HSTRING::from(label), None::<&windows::Win32::System::Com::IStream>, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+                            let (app, tab, text) = (app.clone(), tab.clone(), text.clone());
+                            let mut chosen = 0i64;
+                            item.add_CustomItemSelected(
+                                &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                                    tell(&app, Event::Menu { tab: tab.clone(), action: action.into(), url: text.clone() });
+                                    Ok(())
+                                })),
+                                &mut chosen,
+                            )?;
+                            items.InsertValueAtIndex(at, &item)?;
+                            at += 1;
+                        }
+                        let separator = environment.CreateContextMenuItem(windows_core::w!(""), None::<&windows::Win32::System::Com::IStream>, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR)?;
+                        items.InsertValueAtIndex(at, &separator)?;
+                    }
                 }
                 // A video's menu gets Video reader view, just below Picture in picture.
                 let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
@@ -2017,6 +2116,8 @@ mod view {
     }
 
     pub fn act(_app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>) -> CommandResult<()> {
+        // Apple's web view has no "skip saved copies" reload of its own here: a normal reload.
+        let action = if action == "reloadFresh" { "reload" } else { action };
         ask(serde_json::json!({ "action": action, "tab": tab, "url": url.map(|u| u.to_string()) })).map(|_| ())
     }
 
@@ -2052,6 +2153,12 @@ mod view {
 
     pub fn cancel(_app: &tauri::AppHandle, id: &str) -> CommandResult<()> {
         ask(serde_json::json!({ "action": "cancel", "id": id })).map(|_| ())
+    }
+
+    /// The text menu's own items: "<engine>\n<AI name or nothing>".
+    #[cfg(target_os = "ios")]
+    pub fn text_menu(text: &str) -> CommandResult<()> {
+        ask(serde_json::json!({ "action": "textMenu", "text": text })).map(|_| ())
     }
 
     pub fn zoom(_app: &tauri::AppHandle, tab: &str, zoom: f64) -> CommandResult<()> {
@@ -2117,6 +2224,9 @@ static KEEP_PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 
 /// Fills TBV's Kobo sign-in code into kobo.com/activate (browser_kobo_code.js).
 const KOBO_CODE_SCRIPT: &str = include_str!("browser_kobo_code.js");
+/// A link's address at the bottom left while the pointer is on it (browser_link_hover.js), on the Mac.
+const LINK_HOVER: &str = include_str!("browser_link_hover.js");
+
 /// Keeps Tab out of sites' text boxes, when chosen (browser_tab_keys.js).
 const TAB_KEYS_SCRIPT: &str = include_str!("browser_tab_keys.js");
 /// Whether tabs remember what's typed in sites' forms (off unless chosen).
@@ -2148,7 +2258,7 @@ fn keep_playing_now(on: bool) -> String {
     format!("window.__tbvKeepPlaying ? window.__tbvKeepPlaying({on}) : 'null'")
 }
 
-const PAGE_SCRIPTS: &str = concat!(include_str!("browser_stand_ins.js"), "\n", include_str!("browser_page_tools.js"), "\n", include_str!("browser_page_report.js"));
+const PAGE_SCRIPTS: &str = concat!(include_str!("browser_stand_ins.js"), "\n", include_str!("browser_page_tools.js"), "\n", include_str!("browser_page_report.js"), "\n", include_str!("browser_translate_card.js"), "\n", include_str!("browser_translate_page.js"));
 
 /// A link for another app that TBV may open: never the computer's own files or a page's script.
 fn app_link(url: &str) -> bool {
@@ -2233,6 +2343,43 @@ pub async fn browser_clear(app: tauri::AppHandle) -> CommandResult<()> {
 pub async fn browser_find(app: tauri::AppHandle, tab: String, text: String, backwards: bool) -> CommandResult<()> {
     let tab = tab_name(&tab)?;
     view::find(&app, &tab, &text, backwards)
+}
+
+/// The search engine's name for the page menu's "Search <engine> for", as chosen in Attune › Discover.
+static SEARCH_NAME: Mutex<String> = Mutex::new(String::new());
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn search_name() -> String {
+    SEARCH_NAME.lock().ok().map(|n| n.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "DuckDuckGo".into())
+}
+
+/// The start of selected words for a menu item, cut with "…" past 24 letters.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn short_quote(text: &str) -> String {
+    const MOST: usize = 24;
+    if text.chars().count() <= MOST {
+        return text.to_owned();
+    }
+    format!("{}\u{2026}", text.chars().take(MOST).collect::<String>().trim_end())
+}
+
+/// Also the AI set up in Attunement, by its name, for iPhone and iPad's text
+/// menu ("Search <engine>", "Translate with <AI>").
+#[tauri::command]
+pub async fn browser_search_name(name: String, ai: Option<String>) -> CommandResult<()> {
+    let name: String = name.chars().take(40).collect();
+    if let Ok(mut kept) = SEARCH_NAME.lock() {
+        kept.clone_from(&name);
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let ai: String = ai.unwrap_or_default().chars().take(40).collect();
+        let text = format!("{name}\n{ai}");
+        tauri::async_runtime::spawn_blocking(move || view::text_menu(&text)).await.map_err(|e| e.to_string())??;
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = ai;
+    Ok(())
 }
 
 /// The protection level changed, or a site's was lowered.

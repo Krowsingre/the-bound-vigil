@@ -67,6 +67,24 @@ private class PipFrames: NSObject, WKScriptMessageHandler {
 /// Sites in them can't reach TBV. What they do (the page each is on, files
 /// brought down, a pop-up opening as a new tab) waits in a queue that the
 /// Rust side reads one at a time.
+/// A tab's web view, with TBV's own items in the text menu that opens on
+/// chosen words (iOS 16 and newer): Search <engine> and Translate with <AI>.
+final class TbvWebView: WKWebView {
+  /// Title, picture name and action ("search" or "translate") of each item.
+  var textItems: () -> [(String, String, String)] = { [] }
+  var onTextItem: ((String) -> Void)?
+
+  override func buildMenu(with builder: UIMenuBuilder) {
+    super.buildMenu(with: builder)
+    guard #available(iOS 16.0, *), builder.system == .context else { return }
+    let actions = textItems().map { item in
+      UIAction(title: item.0, image: UIImage(systemName: item.1)) { [weak self] _ in self?.onTextItem?(item.2) }
+    }
+    guard !actions.isEmpty else { return }
+    builder.insertSibling(UIMenu(title: "", options: .displayInline, children: actions), afterMenu: .standardEdit)
+  }
+}
+
 class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecognizerDelegate {
   static let shared = TbvBrowser()
 
@@ -204,6 +222,9 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
   }
   /// Sites shown as on a computer (Request desktop site), by host.
   private var desktopHosts = Set<String>()
+  /// The text menu's items: the search engine's name, and the AI set up in Attunement (none: no item).
+  private var searchName = ""
+  private var aiName = ""
   /// What private tabs share while any is open, kept in memory only.
   private var privateStore: WKWebsiteDataStore?
   /// TBV's own web view. The browser sits beside it, in the same view, so
@@ -272,7 +293,20 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
       config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
       config.userContentController.add(PipFrames(self), name: "tbvPipFrame")
     }
-    let made = WKWebView(frame: frame, configuration: config)
+    let made = TbvWebView(frame: frame, configuration: config)
+    made.textItems = { [weak self] in
+      guard let self = self else { return [] }
+      var items = [(self.searchName.isEmpty ? "Search" : "Search \(self.searchName)", "magnifyingglass", "search")]
+      if !self.aiName.isEmpty { items.append(("Translate with \(self.aiName)", "character.bubble", "translate")) }
+      return items
+    }
+    made.onTextItem = { [weak self, weak made] action in
+      guard let self = self, let made = made, let tab = self.nameOf(made) else { return }
+      made.evaluateJavaScript("String(window.getSelection() || '')") { result, _ in
+        let text = ((result as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { self.tell(["kind": "menu", "tab": tab, "action": action, "url": text]) }
+      }
+    }
     made.navigationDelegate = self
     made.uiDelegate = self
     made.allowsBackForwardNavigationGestures = true
@@ -453,6 +487,12 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
         } else {
           invoke.resolve(["ok": true])
         }
+        return
+      case "textMenu":
+        let parts = (args.text ?? "").components(separatedBy: "\n")
+        self.searchName = parts.first ?? ""
+        self.aiName = parts.count > 1 ? parts[1] : ""
+        invoke.resolve(["ok": true])
         return
       case "desktopSites":
         self.desktopHosts = Set((args.text ?? "").split(separator: "\n").map { String($0).lowercased() })
@@ -722,7 +762,8 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
               self.tell(["kind": "menu", "tab": tab, "action": "addBook", "url": link.absoluteString])
             })
         }
-        return UIMenu(title: link.host ?? "", children: [UIMenu(title: "", options: .displayInline, children: ours)] + suggested)
+        // The whole address, as a computer shows it on hover (embre, 22 December).
+        return UIMenu(title: link.absoluteString.removingPercentEncoding ?? link.absoluteString, children: [UIMenu(title: "", options: .displayInline, children: ours)] + suggested)
       })
   }
 

@@ -28,8 +28,12 @@ import { formatLabel } from "../lib/queryBooks";
 import { BROWSER_NARROW, useNarrow } from "../lib/useNarrow";
 import type { Route } from "../shell/routes";
 import { SplitDivider } from "./SplitDivider";
+import { aiName, keepTranslateWidth, translatePage, TRANSLATE_MIN, TRANSLATE_TAB, translateOnPage, translateWidth } from "./nexusTranslate";
+import { googleTranslate } from "../lib/googleTranslate";
 import {
   addressFor,
+  SEARCH_ENGINES,
+  searchFor,
   desktopHosts,
   homeOf,
   isAddress,
@@ -42,6 +46,7 @@ import {
   redirectHost,
   setSiteSettings,
   siteOf,
+  zoomStep,
   siteSettings,
   START_PAGE,
   writeBrowserPrefs,
@@ -450,6 +455,13 @@ export function Browser({
   const companionRef = useRef(companion);
   companionRef.current = companion;
   const secondary = useRef<HTMLDivElement>(null);
+  // Translate's panel beside the page (Google, when no AI is set up), and its width.
+  const [translateUrl, setTranslateUrl] = useState<string | null>(null);
+  const translateUrlRef = useRef<string | null>(null);
+  translateUrlRef.current = translateUrl;
+  const translateRef = useRef<HTMLDivElement>(null);
+  const translateMade = useRef(false);
+  const [translateW, setTranslateW] = useState(() => translateWidth(typeof window === "undefined" ? 1280 : window.innerWidth));
   const activate = useRef<(id: string) => void>(() => undefined);
   const [loading, setLoading] = useState<Record<string, boolean>>({});
   const [marks, setMarks] = useState<Bookmark[]>([]);
@@ -493,6 +505,11 @@ export function Browser({
   };
   const [saving, setSaving] = useState(false);
   const [prefs, setPrefs] = useState(readBrowserPrefs);
+  /** Apple Translate can translate whole pages here (iOS 18 and newer). */
+  const [appleReady, setAppleReady] = useState(false);
+  useEffect(() => {
+    if (isIOS) void api.appleTranslateReady?.().then(setAppleReady, () => setAppleReady(false));
+  }, []);
   const [problem, setProblem] = useState<string | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const made = useRef(madeViews);
@@ -610,6 +627,12 @@ export function Browser({
     }
   }, [tabs.tabs]);
   useEffect(() => onBrowserPrefs(() => setPrefs(readBrowserPrefs())), []);
+  // The page menu's "Search <engine> for" names the engine chosen in Attune › Discover.
+  // iPhone and iPad's text menu also offers Translate with the AI set up in Attunement.
+  useEffect(() => {
+    const engine = SEARCH_ENGINES.find((e) => e.value === prefs.search)?.label ?? "DuckDuckGo";
+    void aiName().then((ai) => api.browserSearchName(engine, ai)).catch(() => undefined);
+  }, [prefs.search]);
 
   /** The zoom each tab's page has now, so it's changed only when its site wants another. */
   const zoomed = useRef<Record<string, number>>({});
@@ -785,6 +808,23 @@ export function Browser({
             void openVideoRef.current(ev.tab);
             break;
           }
+          // Selected words: Translate shows your AI's card on the page, or Google beside it.
+          if (ev.action === "translate") {
+            const words = ev.url;
+            void translateOnPage(ev.tab, words).then((shown) => { if (!shown && !isIOS) openTranslateRef.current(googleTranslate(words)); });
+            break;
+          }
+          // Selected words: Search <engine> for "…" opens a tab beside the page.
+          if (ev.action === "search") {
+            const to = searchFor(ev.url, readBrowserPrefs().search);
+            if (to) {
+              const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
+              setArticle(null);
+              setPanel(null);
+              setTabs((s) => openTab(s, { id: newTabId(), url: to, title: null, private: privately || undefined }, false, ev.tab));
+            }
+            break;
+          }
           if (!/^https?:/i.test(ev.url)) break;
           if (ev.action === "newTab") {
             const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
@@ -799,6 +839,14 @@ export function Browser({
             );
           }
           break;
+        case "zoom": {
+          // Ctrl + mouse wheel on the page: the site keeps that zoom, as the site sheet's would.
+          const site = siteOf(tabsRef.current.tabs.find((t) => t.id === ev.tab)?.url ?? "");
+          zoomed.current[ev.tab] = ev.zoom;
+          // Kept within the zooms a site can keep (30% to 300%); past them the page comes back to the edge.
+          if (site) setSiteSettings(site, { zoom: Math.min(3, Math.max(0.3, Math.round(ev.zoom * 100) / 100)) });
+          break;
+        }
         case "focus":
           if (otherRef.current?.id === ev.tab && !covered()) activate.current(ev.tab);
           break;
@@ -847,6 +895,12 @@ export function Browser({
       if (back && second && back.id !== front?.id && !failedRef.current[back.id] && /^https?:/i.test(back.url)) {
         panes.push({ tab: back.id, frame: second });
       }
+      // Translate's panel takes the second place (split screen shows two pages at most).
+      const side = translateUrlRef.current ? frame(translateRef.current) : null;
+      if (side) {
+        if (panes.length >= 2) panes[1] = { tab: TRANSLATE_TAB, frame: side };
+        else panes.push({ tab: TRANSLATE_TAB, frame: side });
+      }
       return panes;
     };
     const fit = async () => {
@@ -858,17 +912,22 @@ export function Browser({
         const id = tabsRef.current.active;
         const key = JSON.stringify([id, panes]);
         // A page made again (Reload Nexus, or a stuck one) has to be prepared even where nothing moved.
-        if (key === placed && panes.every((pane) => made.current.has(pane.tab))) return;
-        const needed = panes.filter((pane) => !made.current.has(pane.tab));
+        const isMade = (tab: string) => (tab === TRANSLATE_TAB ? translateMade.current : made.current.has(tab));
+        if (key === placed && panes.every((pane) => isMade(pane.tab))) return;
+        const needed = panes.filter((pane) => !isMade(pane.tab));
         if (needed.length) {
-          await placeWorkspaceBrowser(panes.filter((pane) => made.current.has(pane.tab)), id);
+          await placeWorkspaceBrowser(panes.filter((pane) => isMade(pane.tab)), id);
           await Promise.all(needed.map((pane) => {
+            if (pane.tab === TRANSLATE_TAB) {
+              const to = translateUrlRef.current;
+              return to && api.browserShow(TRANSLATE_TAB, to, pane.frame, protectionOf(readBrowserPrefs()), false, true).then(() => { translateMade.current = !!translateUrlRef.current; });
+            }
             const tab = tabsRef.current.tabs.find((item) => item.id === pane.tab);
             return tab && prepareTab(tab.id, tab.url, !!tab.private, pane.frame);
           }));
         }
         if (!live) return;
-        const current = visible().filter((pane) => made.current.has(pane.tab));
+        const current = visible().filter((pane) => isMade(pane.tab));
         const activeTab = tabsRef.current.active;
         placed = JSON.stringify([activeTab, current]);
         await placeWorkspaceBrowser(current, activeTab);
@@ -915,7 +974,20 @@ export function Browser({
     };
   }, [prepareTab]);
 
-  useEffect(() => refit.current(), [tabs.active, url, article, panel, !!failure, other, ratio, companion]);
+  useEffect(() => refit.current(), [tabs.active, url, article, panel, !!failure, other, ratio, companion, translateUrl, translateW]);
+
+  const openTranslate = (to: string) => {
+    if (translateMade.current) void api.browserAct(TRANSLATE_TAB, "go", to).catch(() => undefined);
+    setTranslateUrl(to);
+  };
+  const openTranslateRef = useRef(openTranslate);
+  openTranslateRef.current = openTranslate;
+  const closeTranslate = () => {
+    setTranslateUrl(null);
+    translateMade.current = false;
+    void api.browserAct(TRANSLATE_TAB, "close").catch(() => undefined);
+  };
+  useEffect(() => () => void api.browserAct(TRANSLATE_TAB, "close").catch(() => undefined), []);
 
   const act = (action: "back" | "forward" | "reload" | "stop") => {
     if (action === "back" || action === "forward") return travelRef.current(action, active.id);
@@ -1233,6 +1305,16 @@ export function Browser({
     const at = list.findIndex((t) => t.id === tabsRef.current.active);
     if (key === "focusAddress") document.getElementById(companionRef.current ? "discover-split-search" : "global-search")?.focus();
     else if (key === "refreshApp") void workspaceHost.tbvWorkspace?.refresh?.();
+    else if (key === "zoomIn" || key === "zoomOut" || key === "zoomReset") {
+      const site = siteOf(list[at]?.url ?? "");
+      if (!site || covered()) return;
+      const now = siteSettings(site).zoom ?? 1;
+      const next = key === "zoomReset" ? 1 : zoomStep(now, key === "zoomIn" ? 1 : -1);
+      if (next !== now) setSiteSettings(site, { zoom: next });
+    }
+    else if (key === "reloadPage") {
+      if (/^https?:/i.test(list[at]?.url ?? "") && made.current.has(tabsRef.current.active)) void api.browserAct(tabsRef.current.active, "reloadFresh").catch(() => undefined);
+    }
     else if (key === "newTab") newTab();
     else if (key === "newPrivateTab") newTab(true);
     else if (key === "closeTab") close(tabsRef.current.active);
@@ -1261,6 +1343,18 @@ export function Browser({
       }
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       const k = e.key.toLowerCase();
+      // Ctrl + plus / minus / 0 zoom the web page, as on the page itself.
+      if (e.key === "=" || e.key === "+" || (e.key === "-" && !e.shiftKey) || (e.key === "0" && !e.shiftKey)) {
+        e.preventDefault();
+        shortcut.current(e.key === "-" ? "zoomOut" : e.key === "0" ? "zoomReset" : "zoomIn");
+        return;
+      }
+      // Ctrl+Shift+R reloads the web page from the site (Ctrl+Alt+Shift+R refreshes TBV).
+      if (k === "r" && e.shiftKey) {
+        e.preventDefault();
+        shortcut.current("reloadPage");
+        return;
+      }
       const what = k === "t" ? (e.shiftKey ? "reopenTab" : "newTab") : k === "w" && !e.shiftKey ? "closeTab" : k === "d" && !e.shiftKey ? "bookmarkPage" : e.key === "Tab" ? (e.shiftKey ? "previousTab" : "nextTab") : null;
       if (!what) return;
       e.preventDefault();
@@ -1645,6 +1739,8 @@ export function Browser({
       { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(url) },
     ] },
     { label: "Find on page", icon: "search", onSelect: () => setFinding("") },
+    // iPhone and iPad: the page's words in your language with Apple Translate, the page itself left loaded (embre, 22 December).
+    ...(isIOS && appleReady ? [{ label: "Translate page", icon: "translate" as const, disabled: !web || !!article, onSelect: () => void translatePage(active.id) }] : []),
     // Pages that stopped loading: every tab's page is made again, without restarting TBV (embre, 5 December).
     { label: "Reload Nexus", icon: "sync", onSelect: () => void rebuildRef.current([...made.current], "Nexus: Reload Nexus chosen").then(() => toast("Nexus reloaded.")) },
     ...(canSplit ? [other
@@ -1880,6 +1976,7 @@ export function Browser({
           </button>
         </div>
       )}
+      <div className="browser-translate-wrap">
       <div className={`browser-panes${other ? " is-split" : ""}`}
         style={other ? { gridTemplateColumns: `minmax(180px, ${ratio}fr) 12px minmax(180px, ${100 - ratio}fr)` } : undefined}>
       <section className="browser-pane" style={other ? { gridColumn: pair?.activeLeft ? 1 : 3 } : undefined} aria-label="Active browser pane">
@@ -2043,6 +2140,47 @@ export function Browser({
             {failed[other.id] && <p className="muted">{failed[other.id].reason}</p>}
           </div>
         </section>
+      </>}
+      </div>
+      {translateUrl && <>
+        <div role="separator" aria-label="Resize Translate" aria-orientation="vertical" tabIndex={0} className="nexus-translate-divider"
+          aria-valuenow={translateW} aria-valuemin={TRANSLATE_MIN}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            document.body.classList.add("split-resizing");
+          }}
+          onPointerMove={(event) => {
+            const el = event.currentTarget;
+            if (!el.hasPointerCapture(event.pointerId)) return;
+            const room = el.parentElement?.getBoundingClientRect();
+            if (room) setTranslateW(translateWidth(room.width, room.right - event.clientX - 4));
+          }}
+          onLostPointerCapture={() => {
+            document.body.classList.remove("split-resizing");
+            setTranslateW((w) => (keepTranslateWidth(w), w));
+          }}
+          onKeyDown={(event) => {
+            const by = event.key === "ArrowLeft" ? 20 : event.key === "ArrowRight" ? -20 : 0;
+            if (!by) return;
+            event.preventDefault();
+            const room = event.currentTarget.parentElement?.getBoundingClientRect().width ?? window.innerWidth;
+            setTranslateW((w) => { const next = translateWidth(room, w + by); keepTranslateWidth(next); return next; });
+          }} />
+        <aside className="nexus-translate" style={{ width: translateW }} aria-label="Translate">
+          <header className="nexus-translate-head">
+            <h2>Translate</h2>
+            <span className="muted">translate.google.com</span>
+            <button type="button" className="icon-btn" aria-label="Open in a tab" title="Open in a tab"
+              onClick={() => { const to = translateUrl; closeTranslate(); openInNewTab(to, false); }}>
+              <Icon name="external" size={16} />
+            </button>
+            <button type="button" className="icon-btn" aria-label="Close Translate" title="Close" onClick={closeTranslate}>
+              <Icon name="close" size={16} />
+            </button>
+          </header>
+          <div className="browser-view" ref={translateRef} />
+        </aside>
       </>}
       </div>
       {panel === "sessions" && <SessionsPanel current={tabs} onClose={() => setPanel(null)} live={live?.id ?? null} onLive={setLive} onLoad={(session) => (replaceAllTabs(restoreSession(session)), setLive({ id: session.id, name: session.name }))}
