@@ -30,6 +30,7 @@ import { temporaryDownloads } from "../browse/browserDownloads";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DiscoverBackgroundPicker } from "../browse/DiscoverBackground";
 import { clearHistory, HISTORY_KEEPS, trimHistory, type HistoryKeep } from "../browse/browserHistory";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 /** Tells an open browser about a change to protection; it's read afresh when the browser next opens anyway. */
 const protect = (prefs: BrowserPrefs) => void api.browserProtect(protectionOf(prefs)).catch(() => undefined);
@@ -68,11 +69,9 @@ export function BrowserTab() {
   const saveHome = () => {
     const text = home.trim();
     if (!text) return setHome(prefs.home);
-    const address = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-    try {
-      new URL(address);
-    } catch {
-      toast("That isn't a web address.");
+    const address = webAddress(text);
+    if (!address) {
+      toast(NOT_AN_ADDRESS);
       return setHome(prefs.home);
     }
     if (address !== prefs.home) {
@@ -253,7 +252,8 @@ export function BrowserTab() {
             <label className="field">
               <span>Home page</span>
               <input
-                type="url"
+                inputMode="url"
+                autoCapitalize="off"
                 spellCheck={false}
                 value={home}
                 aria-label="Home page"

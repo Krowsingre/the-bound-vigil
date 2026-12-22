@@ -34,6 +34,7 @@ import { BookSearches } from "./BookSearches";
 import { AtChoice, AtPage, AtPair, AtRow, AtRows, AtSection, AtSwitch, usePhone } from "./attune";
 import { AtWindow } from "./AtWindow";
 import { formatBytes, Select } from "./controls";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 /** Tells an open browser about a change to protection; it's read afresh when the browser next opens anyway. */
 const protect = (prefs: BrowserPrefs) => void api.browserProtect(protectionOf(prefs)).catch(() => undefined);
@@ -127,11 +128,9 @@ function StartAndSearch({ prefs }: { prefs: BrowserPrefs }) {
   const saveHome = () => {
     const text = home.trim();
     if (!text) return setHome(prefs.home);
-    const address = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-    try {
-      new URL(address);
-    } catch {
-      toast("That isn't a web address.");
+    const address = webAddress(text);
+    if (!address) {
+      toast(NOT_AN_ADDRESS);
       return setHome(prefs.home);
     }
     if (address !== prefs.home) {
@@ -173,7 +172,8 @@ function StartAndSearch({ prefs }: { prefs: BrowserPrefs }) {
         <AtRow label="Home page">
           <input
             className="attune-input at-nexus-home"
-            type="url"
+            inputMode="url"
+            autoCapitalize="off"
             spellCheck={false}
             value={home}
             aria-label="Home page"

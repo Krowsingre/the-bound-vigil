@@ -7,13 +7,14 @@ import { useState } from "react";
 import { bookSearchSite, writeBrowserPrefs, type BrowserPrefs } from "../browse/browserPrefs";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 /** What was typed as a search address, or null when it isn't one. */
 function addressFrom(typed: string): string | null {
   const text = typed.trim();
   if (!text) return null;
-  const address = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-  return bookSearchSite(address) ? address : null;
+  const address = webAddress(text);
+  return address && bookSearchSite(address) ? address : null;
 }
 
 export function BookSearches({ prefs }: { prefs: Pick<BrowserPrefs, "bookSearches" | "bookSearch"> }) {
@@ -29,7 +30,7 @@ export function BookSearches({ prefs }: { prefs: Pick<BrowserPrefs, "bookSearche
   };
   const save = () => {
     const address = addressFrom(draft);
-    if (!address) return toast("That isn't a web address.");
+    if (!address) return toast(NOT_AN_ADDRESS);
     if (list.some((a, i) => a === address && i !== editing)) return toast("That search is already on the list.");
     if (editing === "new") {
       // The first search added to an empty list is the one used.
@@ -51,7 +52,8 @@ export function BookSearches({ prefs }: { prefs: Pick<BrowserPrefs, "bookSearche
     <span className="book-search-edit">
       <input
         className="attune-input"
-        type="url"
+        inputMode="url"
+        autoCapitalize="off"
         spellCheck={false}
         autoFocus
         value={draft}

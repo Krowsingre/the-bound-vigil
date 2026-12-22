@@ -59,10 +59,32 @@ pub struct BookmarkUndo {
 pub(crate) fn web_address(url: &str) -> Result<String> {
     let url = url.trim();
     let lower = url.to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://")) || url.len() < 10 {
-        return Err(Error::Unsuitable("Only web addresses (http or https) can be bookmarked.".into()));
+    // Typed without "https://" ("welib.org") is still an address; it's saved
+    // with https:// in front, as a browser's address bar would open it.
+    let url = if lower.starts_with("https://") || lower.starts_with("http://") {
+        url.to_string()
+    } else if !lower.contains("://") && looks_like_site(url) {
+        format!("https://{url}")
+    } else {
+        return Err(Error::Unsuitable("That isn't a web address. Type one like welib.org or https://welib.org.".into()));
+    };
+    if url.len() < 10 || url.chars().any(char::is_whitespace) {
+        return Err(Error::Unsuitable("That isn't a web address. Type one like welib.org or https://welib.org.".into()));
     }
-    Ok(url.to_string())
+    Ok(url)
+}
+
+/// Whether text typed without "https://" names a website: one word whose
+/// site part has a dot in it ("welib.org", "www.gutenberg.org/ebooks"), or is
+/// localhost. Words to search for aren't.
+fn looks_like_site(text: &str) -> bool {
+    if text.is_empty() || text.chars().any(char::is_whitespace) {
+        return false;
+    }
+    match url::Url::parse(&format!("https://{text}")).ok().and_then(|u| u.host_str().map(str::to_string)) {
+        Some(host) => host == "localhost" || (host.contains('.') && !host.starts_with('.') && !host.ends_with('.')),
+        None => false,
+    }
 }
 
 fn folder_name(name: &str) -> Result<String> {
@@ -569,6 +591,23 @@ mod tests {
 
     fn titles(library: &crate::Library, folder: Option<&str>) -> Vec<String> {
         library.bookmarks().unwrap().into_iter().filter(|m| m.folder_id.as_deref() == folder).map(|m| m.title).collect()
+    }
+
+    #[test]
+    fn addresses_typed_without_https_are_accepted() {
+        use super::web_address;
+        assert_eq!(web_address("welib.org").unwrap(), "https://welib.org");
+        assert_eq!(web_address(" www.gutenberg.org/ebooks ").unwrap(), "https://www.gutenberg.org/ebooks");
+        assert_eq!(web_address("localhost:8080").unwrap(), "https://localhost:8080");
+        assert_eq!(web_address("http://example.com").unwrap(), "http://example.com");
+        for bad in ["", "welib", "two words.org", "ftp://example.com", "javascript:alert(1)", ".org"] {
+            assert!(web_address(bad).is_err(), "{bad} isn't a web address");
+        }
+        let (_dir, library) = open_temp_library();
+        let mark = library.add_bookmark("WeLib", "welib.org").unwrap();
+        assert_eq!(mark.url, "https://welib.org");
+        library.edit_bookmark(&mark.id, "WeLib", "welib.org/books", None).unwrap();
+        assert_eq!(library.bookmarks().unwrap()[0].url, "https://welib.org/books");
     }
 
     #[test]

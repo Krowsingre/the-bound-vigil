@@ -10,6 +10,7 @@ import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { webLink, type PoemSound as Sound } from "./pages";
 import { Dialog } from "../components/Dialog";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 const ACCEPT = ".mp3,.m4a,.aac,.wav,.ogg,.oga,.opus,.flac,audio/mpeg,audio/mp4,audio/aac,audio/wav,audio/ogg,audio/flac";
 
@@ -81,9 +82,9 @@ export function PoemSound({ sound, onChange, onClose }: { sound: Sound | null; o
   /** Saves the link; false when it isn't a web address, so the dialog stays open to fix it. */
   const saveLink = (): boolean => {
     const text = link.trim();
-    const next = webLink(text);
+    const next = webAddress(text) ? webLink(text) : null;
     if (text && !next) {
-      toast("That isn't a web address. Use one that starts with https://.");
+      toast(NOT_AN_ADDRESS);
       return false;
     }
     if (next === (sound?.link ?? null)) return true;
@@ -98,7 +99,6 @@ export function PoemSound({ sound, onChange, onClose }: { sound: Sound | null; o
       <label className="field poem-sound-link">
         <span>Web link</span>
         <input
-          type="url"
           inputMode="url"
           value={link}
           placeholder="https://"
