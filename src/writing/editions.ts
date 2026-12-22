@@ -4,6 +4,8 @@
 // to a book in your store-links list goes to that store's page for it, and
 // any other link to a rival store keeps its words but loses the link.
 
+import { webAddress } from "../lib/webAddress";
+
 export type Store = "amazon" | "apple" | "kobo" | "bn" | "google";
 
 export const STORES: { id: Store; label: string; edition: string }[] = [
@@ -60,8 +62,8 @@ export function readStoreBooks(saved: unknown): StoreBook[] {
       const raw = (b.links && typeof b.links === "object" ? b.links : {}) as Record<string, unknown>;
       const links: StoreBook["links"] = {};
       for (const key of [...STORES.map((s) => s.id), "everywhere"] as const) {
-        const link = text(raw[key], 600);
-        if (/^https?:\/\//i.test(link)) links[key] = link;
+        const link = webAddress(text(raw[key], 600));
+        if (link) links[key] = link;
       }
       return { id: text(b.id, 60) || crypto.randomUUID(), title: text(b.title, 300), links };
     });

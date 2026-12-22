@@ -652,9 +652,11 @@ impl Library {
 
     pub fn save_catalog(&self, input: &CatalogInput) -> Result<CatalogView> {
         let url = input.url.trim();
-        let parsed = Url::parse(url).map_err(|_| Error::Unsuitable("Enter the catalog's whole address, starting with http:// or https://".into()))?;
+        // "standardebooks.org/opds" typed without https:// is still the address.
+        let url = if url.contains("://") { url.to_string() } else { format!("https://{url}") };
+        let parsed = Url::parse(&url).map_err(|_| Error::Unsuitable("That isn't a catalog's address. Type one like standardebooks.org/opds.".into()))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(Error::Unsuitable("Enter the catalog's whole address, starting with http:// or https://".into()));
+            return Err(Error::Unsuitable("That isn't a catalog's address. Type one like standardebooks.org/opds.".into()));
         }
         let name = Some(input.name.trim()).filter(|n| !n.is_empty()).map(str::to_string).unwrap_or_else(|| parsed.host_str().unwrap_or("Catalog").to_string());
         let mut catalogs = self.saved_catalogs()?;

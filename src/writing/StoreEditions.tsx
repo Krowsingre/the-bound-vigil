@@ -12,6 +12,7 @@ import { alsoByHtml, editionFileName, retarget, STORES, type Store, type StoreBo
 import { KINDS, readPage, writePage } from "./pages";
 import { bookInput } from "./WritingDialogs";
 import { Dialog } from "../components/Dialog";
+import { NOT_AN_ADDRESS, webAddress } from "../lib/webAddress";
 
 const LINK_FIELDS: { key: Store | "everywhere"; label: string; hint: string }[] = [
   ...STORES.map((s) => ({ key: s.id, label: s.label, hint: s.id === "amazon" ? "https://www.amazon.com/dp/…" : s.id === "apple" ? "https://books.apple.com/…" : "https://…" })),
@@ -89,6 +90,13 @@ export function StoreEditionsDialog({
     if (value.trim()) links[key] = value.trim();
     else delete links[key];
     change(book.id, { links });
+  };
+  // A store page typed without https:// gets it when the box is left.
+  const tidyLink = (book: StoreBook, key: Store | "everywhere", value: string) => {
+    if (!value.trim()) return;
+    const whole = webAddress(value);
+    if (!whole) return toast(NOT_AN_ADDRESS);
+    if (whole !== value.trim()) setLink(book, key, whole);
   };
 
   // What each edition would change, worked out from the book as it stands.
@@ -227,7 +235,8 @@ export function StoreEditionsDialog({
               {LINK_FIELDS.map((f) => (
                 <label key={f.key} className="field">
                   <span>{f.label}</span>
-                  <input type="url" value={b.links[f.key] ?? ""} placeholder={f.hint} maxLength={600} onChange={(e) => setLink(b, f.key, e.target.value)} />
+                  <input inputMode="url" autoCapitalize="off" spellCheck={false} value={b.links[f.key] ?? ""} placeholder={f.hint} maxLength={600}
+                    onChange={(e) => setLink(b, f.key, e.target.value)} onBlur={(e) => tidyLink(b, f.key, e.target.value)} />
                 </label>
               ))}
             </div>
