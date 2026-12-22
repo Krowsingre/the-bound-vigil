@@ -33,6 +33,7 @@ import { googleTranslate } from "../lib/googleTranslate";
 import {
   addressFor,
   SEARCH_ENGINES,
+  searchFor,
   desktopHosts,
   homeOf,
   isAddress,
@@ -815,7 +816,7 @@ export function Browser({
           }
           // Selected words: Search <engine> for "…" opens a tab beside the page.
           if (ev.action === "search") {
-            const to = addressFor(ev.url, readBrowserPrefs().search);
+            const to = searchFor(ev.url, readBrowserPrefs().search);
             if (to) {
               const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
               setArticle(null);
@@ -842,7 +843,8 @@ export function Browser({
           // Ctrl + mouse wheel on the page: the site keeps that zoom, as the site sheet's would.
           const site = siteOf(tabsRef.current.tabs.find((t) => t.id === ev.tab)?.url ?? "");
           zoomed.current[ev.tab] = ev.zoom;
-          if (site) setSiteSettings(site, { zoom: Math.round(ev.zoom * 100) / 100 });
+          // Kept within the zooms a site can keep (30% to 300%); past them the page comes back to the edge.
+          if (site) setSiteSettings(site, { zoom: Math.min(3, Math.max(0.3, Math.round(ev.zoom * 100) / 100)) });
           break;
         }
         case "focus":

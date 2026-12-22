@@ -13,3 +13,9 @@ test("a Ctrl + wheel zoom between the steps goes to the nearest step that way", 
   expect(zoomStep(4, -1)).toBe(2.5);
   expect(zoomStep(0.3, 1)).toBe(0.5);
 });
+
+test("the page menu's Search always searches, even for words that look like an address", async () => {
+  const { searchFor } = await import("./browserPrefs");
+  expect(searchFor("example.com", "google")).toBe("https://www.google.com/search?q=example.com");
+  expect(searchFor("  ", "google")).toBeNull();
+});

@@ -285,6 +285,14 @@ export function addressFor(typed: string, engine: SearchEngine = "duckduckgo"): 
   return `${search.url}${encodeURIComponent(text)}`;
 }
 
+/** A search for `text` with the chosen engine, even when it looks like an address (the page menu's Search). */
+export function searchFor(text: string, engine: SearchEngine = "duckduckgo"): string | null {
+  const words = text.trim();
+  if (!words) return null;
+  const search = SEARCH_ENGINES.find((e) => e.value === engine) ?? SEARCH_ENGINES[0];
+  return `${search.url}${encodeURIComponent(words)}`;
+}
+
 /** A page's site, as protection is lowered for it: its host without "www.". */
 export function siteOf(url: string): string | null {
   try {
