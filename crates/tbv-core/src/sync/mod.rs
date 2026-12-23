@@ -580,7 +580,7 @@ const HELD_WHILE_READING: [&str; 2] = ["book_progress", "time_log"];
 /// only, see `sync_records_watched`) is enough for them. Anything else
 /// waiting here, or arriving from elsewhere, asks for a full sync, which
 /// also checks books, covers and pictures (battery, 20 December).
-const NO_FILE_WORK: [&str; 16] = [
+const NO_FILE_WORK: [&str; 17] = [
     "book_progress",
     "time_log",
     "reading_history",
@@ -597,6 +597,10 @@ const NO_FILE_WORK: [&str; 16] = [
     "book_tag",
     "book_pin",
     "kept_list",
+    // A series' list (books found online, hidden, denied, read): words and
+    // web addresses only, no files (heat while reading, 23 December: each one
+    // the series check sent set off a full sync, here and on every device).
+    "series",
 ];
 
 fn needs_no_file_work(kind: &str) -> bool {
@@ -1730,10 +1734,13 @@ impl Library {
         for lane in lanes {
             for kind in KINDS.iter().filter(|k| options.includes(k.category)) {
                 let reading = HELD_WHILE_READING.contains(&kind.name);
+                // Held: reading places and time read, and changes TBV made
+                // by itself that can wait (sync_can_wait: the series check).
                 let due: i64 = self.conn.query_row(
                     &format!(
                         "SELECT EXISTS (SELECT 1 FROM sync_clock c WHERE c.kind = ?1 AND {}
-                           AND (?2 = 0 OR c.changed_at <= ?3)
+                           AND ((?2 = 0 AND NOT EXISTS (SELECT 1 FROM sync_can_wait w WHERE w.kind = c.kind AND w.key = c.key))
+                                OR c.changed_at <= ?3)
                            AND NOT EXISTS (SELECT 1 FROM sync_conflicts x WHERE x.kind = c.kind AND x.key = c.key))",
                         unsent(lane)
                     ),
@@ -2001,7 +2008,14 @@ impl Library {
         for r in records {
             let params = params![r.kind, r.key, r.changed_at];
             match lane {
-                Lane::Main => tx.execute("UPDATE sync_clock SET pushed = 1 WHERE kind = ?1 AND key = ?2 AND changed_at = ?3", params)?,
+                Lane::Main => {
+                    let sent = tx.execute("UPDATE sync_clock SET pushed = 1 WHERE kind = ?1 AND key = ?2 AND changed_at = ?3", params)?;
+                    // Sent: a later change starts afresh.
+                    if sent > 0 {
+                        tx.execute("DELETE FROM sync_can_wait WHERE kind = ?1 AND key = ?2", params![r.kind, r.key])?;
+                    }
+                    sent
+                }
                 Lane::Also => tx.execute(
                     "INSERT OR REPLACE INTO sync_clock_also (kind, key, changed_at)
                      SELECT kind, key, changed_at FROM sync_clock WHERE kind = ?1 AND key = ?2 AND changed_at = ?3",

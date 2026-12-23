@@ -824,7 +824,10 @@ export interface Api {
   /** The kept lists (watch list, New in your series and the rest), by name, as their items' JSON. */
   keptLists?(): Promise<[string, string][]>;
   /** Merges this device's latest items into a kept list; synced only when something really changed. */
-  setKeptList?(name: string, items: string): Promise<void>;
+  /** Syncs run since TBV started and how warm the device is (the heat note, src/lib/heatLog.ts). */
+  heatCounters?(): Promise<import("../lib/heatLog").HeatCounters>;
+  /** `canWait`: kept up to date by TBV itself, so it goes with the next sync rather than setting one off. */
+  setKeptList?(name: string, items: string, canWait?: boolean): Promise<void>;
   /** Sanctum's own Quick Links, apart from Discover's. */
   sanctumLinks(): Promise<SanctumLink[]>;
   addSanctumLink(title: string, target: string, icon: string, picture: string): Promise<SanctumLink>;
@@ -1769,7 +1772,8 @@ function appApi(): Api {
     removeCustomTheme: async (id) => (await core).invoke("remove_custom_theme", { id }),
     setReadingGoal: async (books, period) => (await core).invoke<ReadingGoal | null>("set_reading_goal", { books, period }),
     keptLists: async () => (await core).invoke<[string, string][]>("kept_lists"),
-    setKeptList: async (name, items) => (await core).invoke("set_kept_list", { name, items }),
+    heatCounters: async () => (await core).invoke("heat_counters"),
+    setKeptList: async (name, items, canWait) => (await core).invoke("set_kept_list", { name, items, canWait: canWait ?? false }),
     sanctumLinks: async () => (await core).invoke<SanctumLink[]>("sanctum_links"),
     addSanctumLink: async (title, target, icon, picture) => (await core).invoke<SanctumLink>("add_sanctum_link", { title, target, icon, picture }),
     updateSanctumLink: async (id, title, target, icon, picture) => (await core).invoke("update_sanctum_link", { id, title, target, icon, picture }),

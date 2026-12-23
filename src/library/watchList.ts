@@ -14,6 +14,15 @@ const LIST_KEY = "tbv.watch.list";
 const NEWS_KEY = "tbv.watch.news";
 const IGNORED_KEY = "tbv.watch.ignored";
 const RECENT_KEY = "tbv.watch.recentDays";
+/** When this device last looked every watched author and book up (kept here only). */
+export const WATCH_LAST_KEY = "tbv.watch.lastCheck";
+export const lastWatchCheck = (): string | null => {
+  try {
+    return localStorage.getItem(WATCH_LAST_KEY);
+  } catch {
+    return null;
+  }
+};
 /** How far back a first look reports books already out (embre, 4 December), unless set otherwise. */
 export const RECENT_DAYS = 90;
 const DAY_MS = 24 * 60 * 60_000;
@@ -637,6 +646,11 @@ export function checkWatched(): Promise<number> {
         }
       } while (again);
       await settleWatchWithLibrary();
+      try {
+        localStorage.setItem(WATCH_LAST_KEY, new Date().toISOString());
+      } catch {
+        // Looked at again at the next schedule.
+      }
     } finally {
       running = null;
       window.dispatchEvent(new Event(WATCH_CHANGED));

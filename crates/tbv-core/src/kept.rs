@@ -111,6 +111,13 @@ impl Library {
     /// Merges this device's latest items into a list. Only a real change
     /// touches the row, so only a real change is sent to other devices.
     pub fn set_kept_list(&self, name: &str, items: &str) -> Result<()> {
+        self.set_kept_list_waiting(name, items, false)
+    }
+
+    /// As `set_kept_list`. `can_wait`: kept up to date by TBV itself (the
+    /// series check's news), so it goes with the next sync or after a while,
+    /// like a reading place, rather than setting one off.
+    pub fn set_kept_list_waiting(&self, name: &str, items: &str, can_wait: bool) -> Result<()> {
         if !NAMES.contains(&name) {
             return Err(Error::Unsuitable("That isn't a list TBV keeps.".into()));
         }
@@ -129,6 +136,12 @@ impl Library {
              ON CONFLICT(name) DO UPDATE SET items = excluded.items, updated_at = excluded.updated_at",
             params![name, merged, now_utc()],
         )?;
+        let wait = if can_wait {
+            "INSERT OR IGNORE INTO sync_can_wait (kind, key) VALUES ('kept_list', json_array(?1))"
+        } else {
+            "DELETE FROM sync_can_wait WHERE kind = 'kept_list' AND key = json_array(?1)"
+        };
+        self.conn.execute(wait, params![name])?;
         Ok(())
     }
 }

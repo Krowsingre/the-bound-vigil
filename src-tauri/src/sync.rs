@@ -58,32 +58,52 @@ impl SyncWorker {
             // A light sync failed partway: what it took in may need file work
             // it can't say, so the next sync is a full one.
             let mut full_owed = false;
+            // When something was first seen waiting to be sent: held changes
+            // (a reading place, time read) go once they've waited
+            // READING_HOLD from then, however often they change meanwhile.
+            let mut waiting_since: Option<Instant> = None;
             loop {
                 let options = library.lock().ok().and_then(|l| l.sync_options().ok()).unwrap_or_default();
                 note_frequency(options.frequency);
+                let mut why = "starting or Sync now";
                 let depth = match last_full {
                     None => Some(Depth::Full),
                     Some(at) => match options.frequency {
-                        Frequency::Automatic if at.elapsed() >= QUIET_PULL => Some(Depth::Full),
-                        Frequency::Automatic => (light_asked || has_changes(&library)).then_some(Depth::Records),
-                        Frequency::Every15Minutes => (at.elapsed() >= Duration::from_secs(15 * 60)).then_some(Depth::Full),
-                        Frequency::Hourly => (at.elapsed() >= Duration::from_secs(60 * 60)).then_some(Depth::Full),
+                        Frequency::Automatic if at.elapsed() >= QUIET_PULL => {
+                            why = "every 30 minutes";
+                            Some(Depth::Full)
+                        }
+                        Frequency::Automatic => (light_asked || has_changes(&library, &mut waiting_since)).then_some(Depth::Records),
+                        Frequency::Every15Minutes | Frequency::Hourly => {
+                            why = "on its schedule";
+                            let every = if options.frequency == Frequency::Hourly { 60 * 60 } else { 15 * 60 };
+                            (at.elapsed() >= Duration::from_secs(every)).then_some(Depth::Full)
+                        }
                         Frequency::Manual => None,
                     },
                 };
                 // Something waiting that needs file work (a new book, a
                 // deletion) never goes by a light sync.
                 let depth = match depth {
-                    Some(Depth::Records) if full_owed || waiting_needs_files(&library) => Some(Depth::Full),
+                    Some(Depth::Records) if full_owed => {
+                        why = "after a light sync that failed";
+                        Some(Depth::Full)
+                    }
+                    Some(Depth::Records) if waiting_needs_files(&library) => {
+                        why = "changes here needing files";
+                        Some(Depth::Full)
+                    }
                     other => other,
                 };
                 if let Some(depth) = depth {
                     light_asked = false;
-                    match run(&app, &library, &worker_busy, depth) {
+                    // What was waiting goes now; anything still left is timed afresh.
+                    waiting_since = None;
+                    match run_noted(&app, &library, &worker_busy, depth, why) {
                         // A light sync that brought news needing file work (a
                         // new book, a cover) is followed by a full one straight away.
                         After::FullNow => {
-                            full_owed = run(&app, &library, &worker_busy, Depth::Full) == After::FullNext;
+                            full_owed = run_noted(&app, &library, &worker_busy, Depth::Full, "news needing files") == After::FullNext;
                             last_full = Some(Instant::now());
                         }
                         After::FullNext => full_owed = true,
@@ -101,7 +121,7 @@ impl SyncWorker {
                     Ok(Wake::Background(done)) => {
                         // "Only when I ask" means only when asked, even in the background.
                         if options.frequency != Frequency::Manual {
-                            run(&app, &library, &worker_busy, Depth::Full);
+                            run_noted(&app, &library, &worker_busy, Depth::Full, "in the background");
                             last_full = Some(Instant::now());
                         }
                         let _ = done.send(());
@@ -226,8 +246,18 @@ mod refresh_tests {
     }
 }
 
-fn has_changes(library: &Mutex<Library>) -> bool {
-    library.lock().ok().and_then(|l| l.sync_due_to_send(READING_HOLD).ok()).unwrap_or(false)
+/// Whether automatic sync has something to send now. Held changes count
+/// from when they were first seen waiting (`since`), not from their latest
+/// change: a book read without a pause changes its place at every page, and
+/// counting from that kept pushing the send back (heat, 23 December).
+fn has_changes(library: &Mutex<Library>, since: &mut Option<Instant>) -> bool {
+    let Ok(l) = library.lock() else { return false };
+    if !l.sync_due_to_send(Duration::ZERO).unwrap_or(false) {
+        *since = None;
+        return false;
+    }
+    let first = *since.get_or_insert_with(Instant::now);
+    first.elapsed() >= READING_HOLD || l.sync_due_to_send(READING_HOLD).unwrap_or(false)
 }
 
 /// Whether something waiting to be sent needs a full sync. When the library
@@ -350,11 +380,52 @@ fn emit_status(app: &AppHandle, library: &Mutex<Library>, busy: bool) {
 }
 
 /// One sync run, and what it leaves to do.
+/// Syncs run since TBV started, light and full (by why), and records moved:
+/// for the heat note written while a book is open (heat, 23 December).
+#[derive(Debug, Default, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SyncCounts {
+    pub light: u32,
+    pub full: u32,
+    pub full_why: std::collections::BTreeMap<String, u32>,
+    pub sent: u32,
+    pub received: u32,
+}
+
+static COUNTS: Mutex<Option<SyncCounts>> = Mutex::new(None);
+
+pub fn sync_counts() -> SyncCounts {
+    COUNTS.lock().ok().and_then(|c| c.clone()).unwrap_or_default()
+}
+
+/// As `run`, counted for the heat note.
+fn run_noted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth, why: &str) -> After {
+    let (after, moved) = run_counted(app, library, busy, depth);
+    if let Ok(mut counts) = COUNTS.lock() {
+        let c = counts.get_or_insert_with(SyncCounts::default);
+        match depth {
+            Depth::Records => c.light += 1,
+            Depth::Full => {
+                c.full += 1;
+                *c.full_why.entry(why.to_string()).or_default() += 1;
+            }
+        }
+        c.sent += moved.0;
+        c.received += moved.1;
+    }
+    after
+}
+
 fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> After {
+    run_counted(app, library, busy, depth).0
+}
+
+/// One sync, and the records it sent and took in.
+fn run_counted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> (After, (u32, u32)) {
     keep_listening_places(app, library);
     let ready = library.lock().ok().and_then(|l| l.sync_status().ok()).is_some_and(|s| s.state != SyncState::Disabled);
     if !ready {
-        return After::Done;
+        return (After::Done, (0, 0));
     }
     busy.store(true, Ordering::Relaxed);
     RUNNING.store(true, Ordering::Relaxed);
@@ -413,7 +484,7 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth:
         busy.store(false, Ordering::Relaxed);
         RUNNING.store(false, Ordering::Relaxed);
         emit_status(app, library, false);
-        return After::FullNext;
+        return (After::FullNext, (0, 0));
     }
     let main_place = client.as_mut().map(|c| c as &mut dyn core_sync::Remote);
     let also_place = second.as_mut().map(|c| c as &mut dyn core_sync::Remote);
@@ -437,11 +508,13 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth:
             let _ = app.emit("library-changed", ());
         }
     }
-    match outcome {
+    let moved = outcome.as_ref().map(|r| (r.sent, r.received)).unwrap_or_default();
+    let after = match outcome {
         Ok(report) if depth == Depth::Records && report.needs_files => After::FullNow,
         Ok(_) => After::Done,
         Err(_) => After::FullNext,
-    }
+    };
+    (after, moved)
 }
 
 /// Keeps listening places the same in TBV and on any Audiobookshelf server
