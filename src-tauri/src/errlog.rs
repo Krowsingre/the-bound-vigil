@@ -1,8 +1,8 @@
 //! TBV's logs (embre, 2 December; one file per kind since 17 December): what
 //! goes wrong and every way TBV closes, in text files in "Logs" in TBV's data
 //! folder, one per function so each is easy to read: Crash, Startup (starts,
-//! opening again, closing), Sync, Import, Downloads, Nexus, Commune and
-//! Screen errors (from the pages). One line each with the time. Each file is
+//! opening again, closing), Sync, Import, Downloads, Nexus, Commune, Heat
+//! and Screen errors (from the pages). One line each with the time. Each file is
 //! kept under 2 MB: when it's full it becomes "<name> (older).txt" and a fresh
 //! one starts.
 use std::fs::{self, OpenOptions};
@@ -44,6 +44,8 @@ fn file_for(kind: &str) -> &'static str {
         "downloads" => "Downloads",
         "nexus" => "Nexus",
         "commune" => "Commune",
+        // The heat note while a book is open (src/lib/heatLog.ts, 23 December).
+        "heat" => "Heat",
         _ => "Screen errors",
     }
 }
@@ -80,4 +82,29 @@ pub fn log_error(kind: String, message: String) {
 #[tauri::command]
 pub fn log_file() -> Option<String> {
     path().map(|p| p.display().to_string())
+}
+
+/// The heat log's text, newest last, for a phone to share (it has no Logs
+/// folder to show): the older file first, then the current one, at most
+/// the last 200 KB.
+#[tauri::command]
+pub fn heat_log() -> String {
+    const MOST: usize = 200 * 1024;
+    let Some(dir) = DIR.get() else { return String::new() };
+    let mut text = String::new();
+    for name in ["Heat (older).txt", "Heat.txt"] {
+        if let Ok(part) = fs::read_to_string(dir.join(name)) {
+            text.push_str(&part);
+        }
+    }
+    if text.len() > MOST {
+        let mut from = text.len() - MOST;
+        while !text.is_char_boundary(from) {
+            from += 1;
+        }
+        // From the start of a line.
+        let from = text[from..].find('\n').map_or(from, |n| from + n + 1);
+        text = text[from..].to_string();
+    }
+    text
 }

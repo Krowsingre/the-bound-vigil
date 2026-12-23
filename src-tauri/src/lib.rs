@@ -246,8 +246,27 @@ async fn kept_lists(state: State<'_, AppLibrary>) -> CommandResult<Vec<(String, 
 }
 
 #[tauri::command]
-async fn set_kept_list(state: State<'_, AppLibrary>, name: String, items: String) -> CommandResult<()> {
-    with_library(state, move |library| library.set_kept_list(&name, &items)).await
+async fn set_kept_list(state: State<'_, AppLibrary>, name: String, items: String, can_wait: Option<bool>) -> CommandResult<()> {
+    with_library(state, move |library| library.set_kept_list_waiting(&name, &items, can_wait.unwrap_or(false))).await
+}
+
+/// For the heat note written while a book is open (heat, 23 December):
+/// syncs run since TBV started and how warm the phone is (0 normal to 3
+/// critical, as iOS says; always 0 elsewhere).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HeatCounters {
+    sync: sync::SyncCounts,
+    thermal: u8,
+}
+
+#[tauri::command]
+fn heat_counters() -> HeatCounters {
+    #[cfg(target_os = "ios")]
+    let thermal = tauri_plugin_tbv_ios::thermal_state();
+    #[cfg(not(target_os = "ios"))]
+    let thermal = 0;
+    HeatCounters { sync: sync::sync_counts(), thermal }
 }
 
 #[tauri::command]
@@ -3216,6 +3235,7 @@ pub fn run() {
             set_reading_goal,
             kept_lists,
             set_kept_list,
+            heat_counters,
             add_sanctum_link,
             update_sanctum_link,
             set_sanctum_link_picture_file,
@@ -3244,6 +3264,7 @@ pub fn run() {
             allow_blocked_once,
             errlog::log_error,
             errlog::log_file,
+            errlog::heat_log,
             forget_deleted_many,
             hidden::set_hidden,
             hidden::hidden_count,

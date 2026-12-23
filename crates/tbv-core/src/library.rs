@@ -1079,6 +1079,17 @@ const MIGRATIONS: &[&str] = &[
     // library ("Already in my Archive", embre 18 December): a JSON object of
     // list key to book id. Synced with the rest of the series list.
     "ALTER TABLE series_lists ADD COLUMN owned TEXT NOT NULL DEFAULT '{}';",
+    // v69: changes that can wait to be sent like a reading place (heat while
+    // reading, embre 23 December): what the series check found online and
+    // the "New in your series" list it keeps. The person's own changes to
+    // the same series go at once. Kept on this device only.
+    r#"
+    CREATE TABLE sync_can_wait (
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        PRIMARY KEY (kind, key)
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart

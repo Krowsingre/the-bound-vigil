@@ -4,7 +4,7 @@
 
 import { InstallUpdateButton } from "./InstallUpdateButton";
 import { useEffect, useState } from "react";
-import { api, isApp, isWindows, openExternal } from "../api";
+import { api, isApp, isIOS, isWindows, openExternal } from "../api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import { PRIVACY_POLICY, TERMS, useLicense } from "../license/License";
@@ -163,12 +163,27 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.251.41");
+  const [version, setVersion] = useState("0.251.42");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
   }, []);
   return version;
+}
+
+/** Shares the heat log through the phone's share sheet (Save to Files, Mail, AirDrop…). */
+async function shareHeatLog(toast: (text: string) => void) {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const text = await invoke<string>("heat_log");
+    if (!text.trim()) {
+      toast("Nothing in the heat log yet. It fills in while a book is open, every 10 minutes.");
+      return;
+    }
+    await api.shareText?.(text, "TBV heat log");
+  } catch {
+    toast("The heat log couldn't be shared.");
+  }
 }
 
 /** `onOpenPlan`: a phone opens Your plan as its own page from the Plan rows. */
@@ -208,6 +223,15 @@ export function DeskAbout({ onOpenPlan }: { onOpenPlan?: () => void } = {}) {
         {logFile && !phone && (
           <AtRow label="Logs">
             <ShowButton path={logFile} />
+          </AtRow>
+        )}
+        {/* A phone has no Logs folder to show: the heat note (written while a
+            book is open) is shared from here instead (embre, 23 December). */}
+        {logFile && (phone || isIOS) && api.shareText && (
+          <AtRow label="Heat log">
+            <button type="button" className="btn btn-quiet" onClick={() => void shareHeatLog(toast)}>
+              Share…
+            </button>
           </AtRow>
         )}
       </AtRows>

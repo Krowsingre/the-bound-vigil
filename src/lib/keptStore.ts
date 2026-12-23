@@ -264,7 +264,11 @@ async function matchAll() {
       if (Object.keys(changes).length) mine[key] = changes;
     }
     if (Object.keys(mine).length) {
-      await api.setKeptList(name, JSON.stringify(mine));
+      // The series check's news can wait for the next sync (heat while
+      // reading, 23 December); a change the person made goes at once.
+      const canWait = TBV_KEEPS.has(name) && !urgent.has(name);
+      urgent.delete(name);
+      await api.setKeptList(name, JSON.stringify(mine), canWait);
       sent = true;
     }
   }
@@ -335,6 +339,16 @@ function round(): Promise<void> {
     () => undefined,
   );
   return chain;
+}
+
+/** Lists TBV keeps up to date by itself, whose changes can wait for the next sync. */
+const TBV_KEEPS = new Set(["series"]);
+/** Lists the person just changed by hand: sent without waiting. */
+const urgent = new Set<string>();
+
+/** The person changed this list by hand (Ignore, say): it goes with the next round without waiting. */
+export function keptByHand(name: string) {
+  urgent.add(name);
 }
 
 /** Sends this device's changes now, for a list something else reads straight away (blocked authors and imports). */

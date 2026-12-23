@@ -46,6 +46,7 @@ import { writesAcross } from "./translation";
 /** No highlights drawn: while a translation is shown, they'd mark the wrong words. */
 const NO_ANNOTATIONS: Annotation[] = [];
 import { isComputer, keyHint, useShortcuts } from "../lib/shortcuts";
+import { readerOpened } from "../lib/readingNow";
 
 export interface ReaderShellProps {
   sync: SyncStatus | null;
@@ -262,6 +263,9 @@ export function Reader({
     () => (flowing ? { ...settings, flow: "scrolled", pageFlow: "scrolled" } : settings),
     [flowing, settings],
   );
+
+  // While a book is open, library upkeep that can wait does (heat, 23 December).
+  useEffect(() => readerOpened(), []);
 
   // Load the book, its highlights and the reading settings, then the file.
   useEffect(() => {

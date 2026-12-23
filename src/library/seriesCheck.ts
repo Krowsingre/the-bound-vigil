@@ -10,23 +10,30 @@
 // syncs with the other kept lists (keptStore.ts).
 
 import { useEffect, useState } from "react";
-import { api, isApp, isHome, isWeb } from "../api";
+import { api, isAndroid, isApp, isHome, isIOS, isWeb } from "../api";
 import type { MissingBook, SeriesMatch, SeriesReview, SeriesSuggestion, SourceLink } from "../api/types";
 import type { AppSettings } from "../settings/appSettings";
-import { checkWatched } from "./watchList";
+import { WATCH_LAST_KEY, checkWatched, lastWatchCheck } from "./watchList";
 import { savedOnlineCover } from "../lib/onlineCover";
 import { logTiming } from "../lib/timingLog";
+import { onReadingChange, readingNow } from "../lib/readingNow";
+import { keptByHand } from "../lib/keptStore";
+import { noteMatchingLook, noteSeriesLookup } from "../lib/heatLog";
 
 const LAST_KEY = "tbv.series.lastCheck";
 const NEWS_KEY = "tbv.series.news";
 const ART_KEY = "tbv.series.recoveredArt";
 /** Sent when the news or the last check changes. */
 export const SERIES_NEWS = "tbv:series-news";
+/** Sent as a check moves on from one series to the next (Attune's progress), without the news changing. */
+export const SERIES_PROGRESS = "tbv:series-progress";
 /** A rest between series, so a large library's check never crowds other work. */
 const REST_MS = 3_000;
 /** How long after opening before a due check starts, and how often it's looked at after. */
 const FIRST_LOOK_MS = 90_000;
 const LOOK_EVERY_MS = 60 * 60_000;
+/** After a book is closed, the wait before upkeep that gave way to it carries on. */
+const AFTER_READING_MS = 60_000;
 const DAY_MS = 24 * 60 * 60_000;
 
 /** A book found by the check that wasn't on its series' list before. */
@@ -108,6 +115,8 @@ export function dropSeriesNews(ids: Iterable<string>) {
 /** Ignores books (off New in your series, still missing from their series), or stops ignoring them. */
 export function ignoreSeriesNews(ids: Iterable<string>, ignored: boolean) {
   const these = new Set(ids);
+  // The person's choice: sent without waiting like the check's own finds.
+  keptByHand("series");
   write(
     NEWS_KEY,
     seriesNews().map((n) => {
@@ -151,6 +160,65 @@ export function newlyListed(before: MissingBook[], after: MissingBook[]): Missin
 
 const RECHECK_KEY = "tbv.series.recheck";
 const RECHECK = "0.250.18";
+/**
+ * How far this device's scheduled check has gone (kept here only, never
+ * synced): the series looked up, and those that couldn't be reached with
+ * how often they were tried. A check cut off (TBV closed, a book opened)
+ * carries on from here instead of starting again from the first series
+ * (heat while reading, embre 23 December: a phone needed about 9 hours
+ * for 825 series and started over at every opening).
+ */
+const SCAN_KEY = "tbv.series.scan";
+/** Tries for a series that can't be reached before it's left until the next check. */
+const MOST_TRIES = 3;
+/** The wait before series that couldn't be reached are tried again. */
+const RETRY_AFTER_MS = 6 * 60 * 60_000;
+/** Phones and tablets leave the one-time look-up of every series to a computer, whose lists arrive by sync. */
+const onPhone = () => isIOS || isAndroid;
+
+export interface SeriesScan {
+  /** When this round of checking began. */
+  began: string;
+  /** Series (by name, folded) already looked up in this round. */
+  done: string[];
+  /** Series that couldn't be reached, and how often they were tried. */
+  failed: Record<string, number>;
+  /** Not before this time: the series still failing are tried again then. */
+  retryAt?: string;
+}
+
+const fold = (name: string) => name.trim().toLowerCase();
+
+export function readScan(): SeriesScan | null {
+  const scan = read<SeriesScan | null>(SCAN_KEY, null);
+  return scan && typeof scan.began === "string" && Array.isArray(scan.done) ? { ...scan, failed: scan.failed ?? {} } : null;
+}
+
+function saveScan(scan: SeriesScan | null) {
+  try {
+    if (scan) localStorage.setItem(SCAN_KEY, JSON.stringify(scan));
+    else localStorage.removeItem(SCAN_KEY);
+  } catch {
+    // Starts from the first series next time, then.
+  }
+}
+
+/**
+ * The series a scheduled check still has to look up, in the library's
+ * order: those not done in this round, leaving out the ones that failed too
+ * often. A series added since the round began is simply among them; one
+ * renamed or taken out is no longer listed, so it's never looked for.
+ */
+export function seriesLeft<T extends { name: string }>(all: T[], scan: SeriesScan | null): T[] {
+  if (!scan) return all;
+  const done = new Set(scan.done);
+  return all.filter((s) => !done.has(fold(s.name)) && (scan.failed[fold(s.name)] ?? 0) < MOST_TRIES);
+}
+
+/** Whether a scheduled check may start now: not while failed series wait for their retry. */
+export function scanReady(scan: SeriesScan | null, now = Date.now()): boolean {
+  return !scan?.retryAt || now >= Date.parse(scan.retryAt);
+}
 
 let running: Promise<void> | null = null;
 /** How far the running check is, for Attune. */
@@ -159,32 +227,49 @@ export const seriesCheckProgress = () => progress;
 
 /**
  * Looks every series up online, one at a time (or only the series named). A
- * check already running is joined, not started again.
+ * check already running is joined, not started again. `scheduled`: started
+ * by the schedule, so it keeps its place (SCAN_KEY), and stops while a book
+ * is open to carry on later; one asked for (Check now) looks at every series.
  */
-export function checkAllSeries(only?: string[]): Promise<void> {
+export function checkAllSeries(only?: string[], { scheduled = false }: { scheduled?: boolean } = {}): Promise<void> {
   running ??= (async () => {
+    let stopped = false;
     try {
       const all = (await api.getCollectionsOverview()).series;
-      const series = only ? all.filter((s) => only.includes(s.name)) : all;
+      let scan = scheduled && !only ? readScan() ?? { began: new Date().toISOString(), done: [], failed: {} } : null;
+      if (scan) scan.retryAt = undefined;
+      const series = only ? all.filter((s) => only.includes(s.name)) : seriesLeft(all, scan);
       progress = { done: 0, total: series.length };
       const began = performance.now();
       const secs = () => ((performance.now() - began) / 1000).toFixed(0);
-      logTiming("series check", only ? `started for ${series.length} series (${only.slice(0, 3).join(", ")}${only.length > 3 ? "…" : ""})` : `started for all ${series.length} series`);
-      write(NEWS_KEY, seriesNews());
+      const carried = scan?.done.length ?? 0;
+      logTiming("series check", only ? `started for ${series.length} series (${only.slice(0, 3).join(", ")}${only.length > 3 ? "…" : ""})` : carried ? `carrying on: ${series.length} series left, ${carried} done before` : `started for all ${series.length} series`);
       // Only a run that reached at least one series counts as a check: offline, it's tried again later.
       let reached = series.length === 0;
       for (const s of series) {
+        // A scheduled check gives way to reading, and carries on afterwards.
+        if (scheduled && readingNow()) {
+          stopped = true;
+          logTiming("series check", `paused while a book is open, after ${progress.done} of ${progress.total} series`);
+          break;
+        }
         try {
           const before = await api.seriesReview(s.name);
+          noteSeriesLookup();
           const after = await api.findSeriesBooks(s.name, s.authors[0] ?? "");
           reached = true;
+          if (scan) {
+            scan.done.push(fold(s.name));
+            delete scan.failed[fold(s.name)];
+          }
           const found = newlyListed(before.missing, after.missing);
-          // What this series' list says now: books since added to the library go, and older finds get their pages.
-          const theirs = seriesNews().filter((n) => n.series === s.name);
+          // Only this series' news is worked out; the whole list is read and written again only when it changed.
+          const news = seriesNews();
+          const theirs = news.filter((n) => n.series === s.name);
           const { kept, gone } = newsAgainst(theirs, new Map([[s.name, after]]));
           const changed = gone.length > 0 || kept.some((n) => !theirs.includes(n));
           if (found.length || changed) {
-            const others = seriesNews().filter((n) => n.series !== s.name);
+            const others = news.filter((n) => n.series !== s.name);
             const now = new Date().toISOString();
             const was = new Map(kept.map((n) => [n.key, n]));
             const fresh = found.map((f): SeriesNews => ({
@@ -202,27 +287,63 @@ export function checkAllSeries(only?: string[]): Promise<void> {
             write(NEWS_KEY, [...others, ...kept.filter((n) => !found.some((f) => f.key === n.key)), ...fresh]);
           }
         } catch {
-          // One series that can't be found online doesn't stop the rest.
+          // One series that can't be found online doesn't stop the rest; it's tried again later.
+          if (scan) scan.failed[fold(s.name)] = (scan.failed[fold(s.name)] ?? 0) + 1;
         }
+        if (scan) saveScan(scan);
         progress = { done: progress.done + 1, total: progress.total };
         if (progress.done % 100 === 0) logTiming("series check", `${progress.done} of ${progress.total} series after ${secs()} s`);
-        window.dispatchEvent(new Event(SERIES_NEWS));
+        // How far it is, for Attune (the news itself is announced only when it changes, by write()).
+        window.dispatchEvent(new Event(SERIES_PROGRESS));
         await new Promise((r) => setTimeout(r, REST_MS));
       }
+      if (stopped) return;
       logTiming("series check", `looked up ${series.length} series in ${secs()} s`);
       // New lists can mean books in the library that belong to them.
       void lookForSeriesMatches();
       if (only) return;
-      // Watched authors and books are looked up on the same schedule.
-      await checkWatched().catch(() => 0);
-      if (reached) write(LAST_KEY, new Date().toISOString());
+      // Series that couldn't be reached keep the check open, to be tried again later.
+      // Only series still in the library count: one renamed or taken out since it failed is let go.
+      if (scan) {
+        const present = new Set(all.map((x) => fold(x.name)));
+        scan.failed = Object.fromEntries(Object.entries(scan.failed).filter(([name]) => present.has(name)));
+      }
+      const failing = scan ? Object.values(scan.failed).filter((n) => n < MOST_TRIES).length : 0;
+      if (scan && failing) {
+        scan.retryAt = new Date(Date.now() + RETRY_AFTER_MS).toISOString();
+        saveScan(scan);
+        logTiming("series check", `${failing} series couldn't be reached; tried again later`);
+      } else if (reached) {
+        saveScan(null);
+        write(LAST_KEY, new Date().toISOString());
+      }
+      // A check asked for also looks at watched authors and books; the schedule does that on its own (useWatchSchedule).
+      if (!scheduled) await checkWatched().catch(() => 0);
     } finally {
       progress = null;
       running = null;
+      window.dispatchEvent(new Event(SERIES_PROGRESS));
       window.dispatchEvent(new Event(SERIES_NEWS));
     }
   })();
   return running;
+}
+
+/**
+ * Whether this device runs the scheduled check now. Never while a book is
+ * open. On a phone or tablet, only when no other device has done it within
+ * the chosen days (the last check syncs), so a computer in the library
+ * does it for the phone; a library with only a phone still gets its check.
+ */
+export function scheduledCheckDue(
+  settings: Pick<AppSettings, "seriesCheck" | "seriesCheckDays">,
+  last: string | null,
+  scan: SeriesScan | null,
+  now = Date.now(),
+): boolean {
+  if (readingNow() || !scanReady(scan, now)) return false;
+  // A round already under way here carries on; otherwise it starts when due.
+  return (!!scan && checkEveryDays(settings) !== null) || checkDue(settings, last, now);
 }
 
 /** Runs the check in the background when it's due (App). */
@@ -231,23 +352,78 @@ export function useSeriesSchedule(settings: Pick<AppSettings, "seriesCheck" | "s
   useEffect(() => {
     if (!canCheckSeries || seriesCheck === "never") return;
     const look = () => {
-      if (!running && navigator.onLine !== false && checkDue({ seriesCheck, seriesCheckDays }, lastSeriesCheck())) void checkAllSeries();
+      if (!running && navigator.onLine !== false && scheduledCheckDue({ seriesCheck, seriesCheckDays }, lastSeriesCheck(), readScan())) void checkAllSeries(undefined, { scheduled: true });
     };
     const first = window.setTimeout(() => {
       // Once after 0.250.18: every series is looked up again, so lists that an
       // online source filled with another series' books (the names that kept
       // swapping, embre 10 December) are made again from the sources that
-      // really list them.
-      if (!running && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK) {
+      // really list them. Phones and tablets leave that to the computer:
+      // the lists it makes arrive by sync.
+      if (!onPhone() && !running && !readingNow() && navigator.onLine !== false && localStorage.getItem(RECHECK_KEY) !== RECHECK) {
         localStorage.setItem(RECHECK_KEY, RECHECK);
         logTiming("series check", `the one-time look-up of every series after ${RECHECK} is starting`);
-        void checkAllSeries().then(look);
-      } else look();
+        saveScan({ began: new Date().toISOString(), done: [], failed: {} });
+        void checkAllSeries(undefined, { scheduled: true }).then(look);
+      } else {
+        if (onPhone()) localStorage.setItem(RECHECK_KEY, RECHECK);
+        look();
+      }
     }, FIRST_LOOK_MS);
     const every = window.setInterval(look, LOOK_EVERY_MS);
+    // A check that gave way to a book carries on a little after it's closed.
+    let after = 0;
+    const off = onReadingChange((reading) => {
+      window.clearTimeout(after);
+      if (!reading) after = window.setTimeout(look, AFTER_READING_MS);
+    });
     return () => {
       window.clearTimeout(first);
       window.clearInterval(every);
+      window.clearTimeout(after);
+      off();
+    };
+  }, [seriesCheck, seriesCheckDays]);
+}
+
+/**
+ * Watched authors and books are looked up on the same days as the series,
+ * on a schedule of their own (they used to wait for the whole series check,
+ * which a phone never finished). Not while a book is open. Every device
+ * looks its own up: the list is short.
+ */
+export function useWatchSchedule(settings: Pick<AppSettings, "seriesCheck" | "seriesCheckDays">) {
+  const { seriesCheck, seriesCheckDays } = settings;
+  useEffect(() => {
+    if (!canCheckSeries || seriesCheck === "never") return;
+    // Before this schedule, the last series check stood for the watched list
+    // too: taken over once, before a series check can finish and move it.
+    if (lastWatchCheck() === null) {
+      const before = lastSeriesCheck();
+      if (before) {
+        try {
+          localStorage.setItem(WATCH_LAST_KEY, before);
+        } catch {
+          // Looked up at the first chance instead.
+        }
+      }
+    }
+    const look = () => {
+      if (readingNow() || navigator.onLine === false) return;
+      if (checkDue({ seriesCheck, seriesCheckDays }, lastWatchCheck())) void checkWatched();
+    };
+    const first = window.setTimeout(look, FIRST_LOOK_MS + 30_000);
+    const every = window.setInterval(look, LOOK_EVERY_MS);
+    let after = 0;
+    const off = onReadingChange((reading) => {
+      window.clearTimeout(after);
+      if (!reading) after = window.setTimeout(look, AFTER_READING_MS + 30_000);
+    });
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+      window.clearTimeout(after);
+      off();
     };
   }, [seriesCheck, seriesCheckDays]);
 }
@@ -342,10 +518,14 @@ export function useSeriesNews() {
   const [state, setState] = useState(() => ({ news: seriesNews(), last: lastSeriesCheck(), progress: seriesCheckProgress() }));
   useEffect(() => {
     const changed = () => setState({ news: seriesNews(), last: lastSeriesCheck(), progress: seriesCheckProgress() });
+    // A check moving on doesn't change the news: only how far it is is read again.
+    const moved = () => setState((was) => ({ ...was, last: lastSeriesCheck(), progress: seriesCheckProgress() }));
     window.addEventListener(SERIES_NEWS, changed);
+    window.addEventListener(SERIES_PROGRESS, moved);
     window.addEventListener("storage", changed);
     return () => {
       window.removeEventListener(SERIES_NEWS, changed);
+      window.removeEventListener(SERIES_PROGRESS, moved);
       window.removeEventListener("storage", changed);
     };
   }, []);
@@ -423,6 +603,7 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
         rounds += 1;
       } while (at !== decisions);
       logTiming("series check", `Might be in your series: looked through the library ${rounds === 1 ? "once" : `${rounds} times`} in ${((performance.now() - began) / 1000).toFixed(1)} s`);
+      noteMatchingLook(performance.now() - began);
       const labels = lookUpLabels(found);
       found = found.filter((s) => s.matches.length);
       write(MATCHES_KEY, found);

@@ -3,7 +3,9 @@ import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DETAILS_EDITED } from "./lib/detailsEditedEvent";
-import { SERIES_MATCHES_FOUND, detailsEdited, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule } from "./library/seriesCheck";
+import { onReadingChange, readingNow } from "./lib/readingNow";
+import { keepHeatNotes } from "./lib/heatLog";
+import { SERIES_MATCHES_FOUND, detailsEdited, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesSchedule, useWatchSchedule } from "./library/seriesCheck";
 import { settleWatchWithLibrary, useWatchAlerts } from "./library/watchList";
 import { api, isAndroid, isApp, isHome, isWeb } from "./api";
 import type { BookPreview, CompendiumRef, HomeViewModel, ImportsView, KindleImport, Profile, ReaderLocator, SmartKind, SyncStatus } from "./api/types";
@@ -211,9 +213,14 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   const toast = useToast();
   const activeDownloads = useDownloads().filter(isActiveDownload).length;
   useEffect(() => workspaceFrame ? undefined : listenForDownloads(toast), [toast]);
+  // The heat note in the log while a book is open (embre, 23 December).
+  useEffect(() => {
+    if (!workspaceFrame) keepHeatNotes();
+  }, []);
   const { refreshAdaptive, togglePrivacy, settings: appSettings } = useAppSettings();
   // Series looked up online on the schedule set in Attune, quietly.
   useSeriesSchedule(appSettings);
+  useWatchSchedule(appSettings);
   useWatchAlerts(toast);
   // Books added or removed: watch news of books you now have comes off (embre, 4 December).
   useEffect(() => {
@@ -807,10 +814,20 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     if (workspaceFrame) return;
     let timer = 0;
     let last = 0;
+    // While a book is open the look waits, and happens once after it's closed (heat, 23 December).
+    let waiting = false;
     const look = () => {
+      if (readingNow()) {
+        waiting = true;
+        return;
+      }
+      waiting = false;
       last = Date.now();
       void settleSeriesNews().then(() => lookForSeriesMatches());
     };
+    const offReading = onReadingChange((reading) => {
+      if (!reading && waiting) soon();
+    });
     // Syncs bring changes every few minutes; a look after each one kept TBV
     // looking through the library back to back (embre's log, 11 December),
     // so after a sync it looks at most once every five minutes.
@@ -824,6 +841,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       window.clearTimeout(first);
       window.clearTimeout(timer);
       off();
+      offReading();
     };
   }, []);
   useEffect(() => {

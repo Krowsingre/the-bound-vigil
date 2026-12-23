@@ -827,7 +827,7 @@ fn title_parts(title: &str) -> Vec<String> {
 }
 
 /// What is saved for a series.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Saved {
     name: String,
     books: Vec<SeriesEntry>,
@@ -906,6 +906,11 @@ impl Library {
     }
 
     fn save_series(&self, saved: &Saved) -> Result<()> {
+        // A change of the person's own goes at once, even after one found online that could wait.
+        self.conn.execute(
+            "DELETE FROM sync_can_wait WHERE kind = 'series' AND key = json_array(?1)",
+            params![series_id(&saved.name)],
+        )?;
         self.conn.execute(
             "INSERT INTO series_lists (id, name, books, hidden, denied, checked_at, updated_at, read, removed, owned) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, books = excluded.books, hidden = excluded.hidden,
@@ -927,15 +932,51 @@ impl Library {
         Ok(())
     }
 
+    /// Notes when a series was last looked at, without sending it to other devices.
+    fn note_series_checked(&self, saved: &Saved) -> Result<()> {
+        use std::sync::atomic::Ordering;
+        self.sync_live.store(false, Ordering::Relaxed);
+        let done = self
+            .conn
+            .execute("UPDATE series_lists SET checked_at = ?2 WHERE id = ?1", params![series_id(&saved.name), saved.checked_at])
+            .map(|_| ())
+            .map_err(Into::into);
+        self.sync_live.store(true, Ordering::Relaxed);
+        done
+    }
+
     /// Keeps the list just looked up online for a series. What was hidden,
     /// denied or marked read stays so, and books added by hand stay listed.
     pub fn save_series_found(&self, name: &str, books: Vec<SeriesEntry>) -> Result<SeriesReview> {
-        let mut saved = self.saved_series(name)?.unwrap_or_default();
+        let existing = self.saved_series(name)?;
+        let mut saved = existing.clone().unwrap_or_default();
         saved.name = name.trim().to_string();
         let by_hand: Vec<SeriesEntry> = saved.books.iter().filter(|b| b.source == BY_HAND).cloned().collect();
         saved.books = merge(vec![by_hand, books]);
         saved.checked_at = Some(now_utc().to_string());
-        self.save_series(&saved)?;
+        // Found just as it was: only when it was looked at changes, and that
+        // stays on this device. A check of every series otherwise sent each
+        // one to every device again (heat while reading, embre 23 December).
+        // In any order: sources answering in another order isn't a change.
+        let listed = |books: &[SeriesEntry]| {
+            let mut each: Vec<String> = books.iter().filter_map(|b| serde_json::to_string(b).ok()).collect();
+            each.sort();
+            each
+        };
+        let unchanged = existing
+            .as_ref()
+            .is_some_and(|was| was.checked_at.is_some() && was.name == saved.name && listed(&was.books) == listed(&saved.books));
+        if unchanged {
+            self.note_series_checked(&saved)?;
+        } else {
+            self.save_series(&saved)?;
+            // Found online: sent along with the next sync, or after a while
+            // like a reading place, never a sync of its own straight away.
+            self.conn.execute(
+                "INSERT OR IGNORE INTO sync_can_wait (kind, key) VALUES ('series', json_array(?1))",
+                params![series_id(&saved.name)],
+            )?;
+        }
         self.series_review(name)
     }
 
@@ -2298,5 +2339,69 @@ mod listed_twice {
         // Taken back, and a deleted book's link doesn't count.
         let review = library.link_series_book("Hoid's Travails", &side, None).unwrap();
         assert_eq!(review.missing.len(), 1);
+    }
+}
+
+/// Heat while reading (embre, 23 December): the series check's lookups
+/// mustn't become a sync of their own each time.
+#[cfg(test)]
+mod quiet_lookups {
+    use super::*;
+    use crate::library::tests::open_temp_library;
+    use std::time::Duration;
+
+    fn e(t: &str, n: f64) -> SeriesEntry {
+        SeriesEntry { title: t.into(), position: Some(n), authors: vec!["Ann Leckie".into()], cover_url: None, source: "test".into(), published: None, links: Vec::new() }
+    }
+
+    fn waiting(library: &Library) -> i64 {
+        library.conn.query_row("SELECT COUNT(*) FROM sync_clock WHERE kind = 'series' AND pushed = 0", [], |r| r.get(0)).unwrap()
+    }
+
+    fn all_sent(library: &Library) {
+        library.conn.execute("UPDATE sync_clock SET pushed = 1", []).unwrap();
+        library.conn.execute("DELETE FROM sync_can_wait", []).unwrap();
+    }
+
+    #[test]
+    fn a_lookup_that_finds_the_same_books_sends_nothing() {
+        let (_dir, library) = open_temp_library();
+        library.save_series_found("Imperial Radch", vec![e("Ancillary Justice", 1.0), e("Ancillary Sword", 2.0)]).unwrap();
+        assert_eq!(waiting(&library), 1);
+        all_sent(&library);
+        // Found again, the sources answering in another order: only the time it was looked at changes, here.
+        let review = library.save_series_found("Imperial Radch", vec![e("Ancillary Sword", 2.0), e("Ancillary Justice", 1.0)]).unwrap();
+        assert!(review.checked_at.is_some());
+        assert_eq!(waiting(&library), 0);
+        // A new book found is a change, and is sent.
+        library.save_series_found("Imperial Radch", vec![e("Ancillary Justice", 1.0), e("Ancillary Sword", 2.0), e("Ancillary Mercy", 3.0)]).unwrap();
+        assert_eq!(waiting(&library), 1);
+    }
+
+    #[test]
+    fn found_online_waits_but_the_persons_own_change_goes_at_once() {
+        let (_dir, library) = open_temp_library();
+        all_sent(&library);
+        library.save_series_found("Imperial Radch", vec![e("Ancillary Justice", 1.0), e("Ancillary Sword", 2.0)]).unwrap();
+        // Found online: waits like a reading place, and needs no file work.
+        assert!(!library.sync_due_to_send(Duration::from_secs(15 * 60)).unwrap());
+        assert!(library.sync_due_to_send(Duration::ZERO).unwrap());
+        assert!(!library.sync_waiting_needs_files().unwrap());
+        // Hidden by the person: goes with the next automatic sync.
+        let key = library.series_review("Imperial Radch").unwrap().missing[0].key.clone();
+        library.hide_series_book("Imperial Radch", &key, true).unwrap();
+        assert!(library.sync_due_to_send(Duration::from_secs(15 * 60)).unwrap());
+    }
+
+    #[test]
+    fn the_series_news_list_waits_unless_the_person_changed_it() {
+        let (_dir, library) = open_temp_library();
+        all_sent(&library);
+        let item = |v: &str| format!(r#"{{"tbv.series.news":{{"a|b":{{"at":{},"v":{v}}}}}}}"#, chrono::Utc::now().timestamp_millis());
+        library.set_kept_list_waiting("series", &item("1"), true).unwrap();
+        assert!(!library.sync_due_to_send(Duration::from_secs(15 * 60)).unwrap());
+        assert!(library.sync_due_to_send(Duration::ZERO).unwrap());
+        library.set_kept_list_waiting("series", &item("2"), false).unwrap();
+        assert!(library.sync_due_to_send(Duration::from_secs(15 * 60)).unwrap());
     }
 }

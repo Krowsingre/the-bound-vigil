@@ -200,13 +200,13 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
     tab: "activity",
     section: "activity",
     label: "Imports, sync activity and Confluence",
-    words: "imports importing adding progress sync activity files uploads downloads recent changes clear confluence converging lining up read along aligning alignment audiobook pairs",
+    words: "imports importing adding progress sync activity files uploads downloads recent changes clear confluence converging read along aligning alignment audiobook pairs",
   },
   {
     tab: "reading",
     section: "read-along",
     label: "Text to Speech & Audio Sync",
-    words: "text to speech tts read aloud voice voices speed rate scroll with the voice narration audio sync read along listen along confluence converging lining up align alignment audiobook narrator speech model whisper accuracy background charging processor",
+    words: "text to speech tts read aloud voice voices speed rate scroll with the voice narration audio sync read along listen along confluence converging align alignment audiobook narrator speech model whisper accuracy background charging processor",
   },
   {
     tab: "appearance",
