@@ -84,6 +84,21 @@ describe("the series check's place", () => {
   });
 });
 
+describe("a series that failed and then left the library", () => {
+  it("doesn't keep the check open", async () => {
+    vi.useFakeTimers();
+    localStorage.setItem("tbv.series.scan", JSON.stringify({ began: "2026-12-23T00:00:00Z", done: ["alpha"], failed: { gone: 1 } }));
+    vi.spyOn(api, "getCollectionsOverview").mockResolvedValue({ series: [series("Alpha"), series("Beta")] } as never);
+    vi.spyOn(api, "seriesReview").mockImplementation(async (name: string) => review(name));
+    vi.spyOn(api, "findSeriesBooks").mockImplementation(async (name: string) => review(name));
+    const done = checkAllSeries(undefined, { scheduled: true });
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(3_000);
+    await done;
+    expect(readScan()).toBeNull();
+    expect(lastSeriesCheck()).not.toBeNull();
+  });
+});
+
 describe("the heat note", () => {
   it("says what happened between two looks", () => {
     const at = (light: number, full: number, why: Record<string, number>, thermal = 1): HeatCounters => ({ sync: { light, full, fullWhy: why, sent: light * 3, received: 1 }, thermal });

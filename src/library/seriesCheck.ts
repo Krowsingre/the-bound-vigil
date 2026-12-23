@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { api, isAndroid, isApp, isHome, isIOS, isWeb } from "../api";
 import type { MissingBook, SeriesMatch, SeriesReview, SeriesSuggestion, SourceLink } from "../api/types";
 import type { AppSettings } from "../settings/appSettings";
-import { checkWatched, lastWatchCheck } from "./watchList";
+import { WATCH_LAST_KEY, checkWatched, lastWatchCheck } from "./watchList";
 import { savedOnlineCover } from "../lib/onlineCover";
 import { logTiming } from "../lib/timingLog";
 import { onReadingChange, readingNow } from "../lib/readingNow";
@@ -303,6 +303,11 @@ export function checkAllSeries(only?: string[], { scheduled = false }: { schedul
       void lookForSeriesMatches();
       if (only) return;
       // Series that couldn't be reached keep the check open, to be tried again later.
+      // Only series still in the library count: one renamed or taken out since it failed is let go.
+      if (scan) {
+        const present = new Set(all.map((x) => fold(x.name)));
+        scan.failed = Object.fromEntries(Object.entries(scan.failed).filter(([name]) => present.has(name)));
+      }
       const failing = scan ? Object.values(scan.failed).filter((n) => n < MOST_TRIES).length : 0;
       if (scan && failing) {
         scan.retryAt = new Date(Date.now() + RETRY_AFTER_MS).toISOString();
@@ -391,10 +396,21 @@ export function useWatchSchedule(settings: Pick<AppSettings, "seriesCheck" | "se
   const { seriesCheck, seriesCheckDays } = settings;
   useEffect(() => {
     if (!canCheckSeries || seriesCheck === "never") return;
+    // Before this schedule, the last series check stood for the watched list
+    // too: taken over once, before a series check can finish and move it.
+    if (lastWatchCheck() === null) {
+      const before = lastSeriesCheck();
+      if (before) {
+        try {
+          localStorage.setItem(WATCH_LAST_KEY, before);
+        } catch {
+          // Looked up at the first chance instead.
+        }
+      }
+    }
     const look = () => {
       if (readingNow() || navigator.onLine === false) return;
-      // Before this schedule, the last series check stood for the watched list too.
-      if (checkDue({ seriesCheck, seriesCheckDays }, lastWatchCheck() ?? lastSeriesCheck())) void checkWatched();
+      if (checkDue({ seriesCheck, seriesCheckDays }, lastWatchCheck())) void checkWatched();
     };
     const first = window.setTimeout(look, FIRST_LOOK_MS + 30_000);
     const every = window.setInterval(look, LOOK_EVERY_MS);
