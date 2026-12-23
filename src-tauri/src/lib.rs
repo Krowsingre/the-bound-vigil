@@ -3264,6 +3264,7 @@ pub fn run() {
             allow_blocked_once,
             errlog::log_error,
             errlog::log_file,
+            errlog::heat_log,
             forget_deleted_many,
             hidden::set_hidden,
             hidden::hidden_count,
