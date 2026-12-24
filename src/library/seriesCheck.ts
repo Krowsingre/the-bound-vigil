@@ -618,6 +618,13 @@ function lookUpLabels(found: SeriesSuggestion[]): string[] {
   return names;
 }
 
+/** Labels put off for a book (not looked up after all): tried again when it's closed, not a day later. */
+function forgetLabelLookups(names: string[]) {
+  const tried = read<Record<string, string>>(LABEL_LOOKUPS_KEY, {});
+  for (const name of names) delete tried[name.toLowerCase()];
+  write(LABEL_LOOKUPS_KEY, tried);
+}
+
 /**
  * Looks through the library for books that may be in a series their details
  * don't name. Returns how many weren't offered before. `quiet`: asked for on
@@ -662,10 +669,15 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
       // Their lists, once looked up, say whether those books belong here or there.
       // Not while a book is open: then the whole look is made again once it's closed.
       if (labels.length) {
-        if (readingNow()) void afterReading(!quiet);
+        const putOff = () => {
+          forgetLabelLookups(labels);
+          void afterReading(!quiet);
+        };
+        if (readingNow()) putOff();
         else
           void checkAllSeries(labels, { yieldToReading: true }).then(() => {
-            if (readingNow()) void afterReading(!quiet);
+            // Stopped for a book: the labels it didn't reach (and the ones it did, cheaply) go again after.
+            if (readingNow()) putOff();
             else void lookForSeriesMatches({ quiet });
           });
       }
