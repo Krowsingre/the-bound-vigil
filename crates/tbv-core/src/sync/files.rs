@@ -289,6 +289,11 @@ pub trait Store {
     fn cloud_only(&mut self, _path: &str) -> Option<bool> {
         None
     }
+    /// Whether only iCloud's stand-in for the file is here (an iPhone or
+    /// Mac that let it go), which deleting the file's own name leaves.
+    fn only_stand_in(&mut self, _path: &str) -> bool {
+        false
+    }
     fn rename(&mut self, _from: &str, _to: &str) -> Result<bool> {
         Ok(false)
     }
@@ -356,6 +361,9 @@ impl<T: Store + ?Sized> Store for Box<T> {
     }
     fn cloud_only(&mut self, path: &str) -> Option<bool> {
         (**self).cloud_only(path)
+    }
+    fn only_stand_in(&mut self, path: &str) -> bool {
+        (**self).only_stand_in(path)
     }
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         (**self).read_range(path, start, end)
@@ -1115,8 +1123,9 @@ impl<S: Store> FileRemote<S> {
     fn drop_old_note_copies(&mut self) -> Result<usize> {
         let mine = self.device.clone();
         let missing_here = !self.watched.is_empty() || self.unreadable.values().any(|l| !l.is_empty());
-        let sure = self.resolve_notes()?.get(&mine).is_some_and(|r| r.note.is_some() && !r.uncertain);
-        if missing_here || !sure {
+        let own = self.resolve_notes()?.get(&mine).cloned();
+        let Some(own) = own.filter(|r| r.note.is_some() && !r.uncertain) else { return Ok(0) };
+        if missing_here {
             return Ok(0);
         }
         let mut copies: Vec<(u64, String)> = Vec::new();
@@ -1134,9 +1143,18 @@ impl<S: Store> FileRemote<S> {
             old.extend(names.into_iter().skip(NOTE_CANDIDATES).map(|(_, name)| name));
         }
         let mut gone = 0;
-        for name in old.into_iter().take(NOTE_COPIES_PER_SYNC) {
-            self.store.remove(&format!("{DEVICES}{name}"))?;
+        // Whatever the reader looked at stays, however the names sort (Codex review).
+        for name in old.into_iter().filter(|n| !own.looked_at.contains(n)) {
+            let path = format!("{DEVICES}{name}");
+            // Deleting would leave iCloud's stand-in, and reading it would bring it down: left be.
+            if self.store.only_stand_in(&path) {
+                continue;
+            }
+            self.store.remove(&path)?;
             gone += 1;
+            if gone == NOTE_COPIES_PER_SYNC {
+                break;
+            }
         }
         if gone > 0 {
             self.resolved = None;
@@ -1909,6 +1927,10 @@ impl Store for FolderStore {
         let at = self.at(path);
         Some(stand_in(&at).is_some_and(|s| s.exists()) || online_only(&at))
     }
+    fn only_stand_in(&mut self, path: &str) -> bool {
+        let at = self.at(path);
+        !at.exists() && stand_in(&at).is_some_and(|s| s.exists())
+    }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {
         let (from, to) = (self.at(from), self.at(to));
@@ -2637,6 +2659,21 @@ pub(crate) mod tests {
         a.tidy_changes().unwrap();
         assert_eq!(count("device-a.n"), NOTE_CANDIDATES);
         assert!(root.join("devices/device-a.n6.json").exists());
+
+        // Numbers shared by two copy formats: whatever the reader opened stays.
+        for name in ["device-a 1.json", "device-a(1).json", "device-a 2.json"] {
+            note_file(&root, name, 1, "2026-12-01T00:00:00.000Z");
+        }
+        a.resolved = None;
+        let looked: Vec<String> = a.resolve_notes().unwrap()["device-a"].looked_at.clone();
+        a.tidy_changes().unwrap();
+        for name in looked {
+            assert!(root.join("devices").join(&name).exists(), "{name} was looked at");
+        }
+        // A copy only iCloud's stand-in holds is passed by, not counted.
+        fs::write(root.join("devices/.device-a 0.json.icloud"), b"stand-in").unwrap();
+        assert!(a.store.only_stand_in("devices/device-a 0.json"));
+        assert!(!a.store.only_stand_in("devices/device-a.json"));
     }
 
     #[test]
