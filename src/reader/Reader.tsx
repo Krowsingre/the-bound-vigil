@@ -82,6 +82,8 @@ export { googleTranslate } from "../lib/googleTranslate";
 const SAVE_DELAY_MS = 800;
 /** iPhone and iPad: a place left still this long is sent to other devices. */
 const IDLE_SEND_MS = 2 * 60_000;
+/** A still page sends at most once per 15 minutes (embre, 24 December: heat while reading). */
+const STILL_SEND_GAP_MS = 15 * 60_000;
 /** iPhone and iPad: while auto-scrolling, the place is sent this often. */
 const AUTO_SCROLL_SEND_MS = 5 * 60_000;
 /** iPhone and iPad: a page that keeps moving is still saved at least this often. */
@@ -361,7 +363,8 @@ export function Reader({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // iPhone and iPad hold a new place up to 15 minutes before sync sends it;
   // it goes sooner at a new chapter, and once the page has stayed still for
-  // two minutes (the phone put down without locking), embre, 6 December.
+  // two minutes (the phone put down without locking), embre, 6 December;
+  // a still page at most once per 15 minutes, embre, 24 December.
   const idleSend = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastSent = useRef(Date.now());
   const autoScrollingRef = useRef(false);
@@ -387,7 +390,8 @@ export function Reader({
         // Auto-scroll never leaves the page still, so it sends every five minutes instead.
         send();
       } else {
-        idleSend.current = setTimeout(send, IDLE_SEND_MS);
+        // Still for two minutes, and nothing sent for 15: chapters, locking and closing still send at once.
+        idleSend.current = setTimeout(send, Math.max(IDLE_SEND_MS, lastSent.current + STILL_SEND_GAP_MS - Date.now()));
       }
     }
     return saved;
