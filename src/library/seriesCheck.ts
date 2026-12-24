@@ -484,6 +484,36 @@ export async function settleImportedSeriesNews(bookId: string): Promise<boolean>
   }
 }
 
+/**
+ * Asked for while a book is open (an import ending, a sync, a page left
+ * loaded under the reader): New in your series and Might be in your series
+ * are looked at once, a minute after the book is closed, whoever asked
+ * (heat while reading, 23 December: 0.251.42 held back only App's own look).
+ */
+let deferred: { loud: boolean; off: () => void; timer?: number } | null = null;
+function afterReading(loud: boolean): Promise<void> {
+  if (deferred) {
+    deferred.loud ||= loud;
+    return Promise.resolve();
+  }
+  const off = onReadingChange((reading) => {
+    const wait = deferred;
+    if (!wait) return;
+    window.clearTimeout(wait.timer);
+    wait.timer = undefined;
+    // Opened again within the minute: still waiting, one look after the last close.
+    if (reading) return;
+    wait.timer = window.setTimeout(() => {
+      if (deferred !== wait || readingNow()) return;
+      wait.off();
+      deferred = null;
+      void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: !wait.loud }));
+    }, AFTER_READING_MS);
+  });
+  deferred = { loud, off };
+  return Promise.resolve();
+}
+
 let settling: Promise<void> | null = null;
 /**
  * After books are added (an import finishing): takes the ones now in the
@@ -492,6 +522,7 @@ let settling: Promise<void> | null = null;
  * library once per series every time Sanctum or Compendium opened).
  */
 export function settleSeriesNews(): Promise<void> {
+  if (readingNow()) return afterReading(false);
   if (settling) return settling;
   settling = (async () => {
     const names = [...new Set(seriesNews().map((n) => n.series))];
@@ -589,6 +620,7 @@ function lookUpLabels(found: SeriesSuggestion[]): string[] {
 export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}): Promise<number> {
   const find = api.seriesSuggestions;
   if (!find || !canCheckSeries) return Promise.resolve(0);
+  if (readingNow()) return afterReading(!quiet).then(() => 0);
   looking ??= (async () => {
     try {
       // An Approve or Deny made while looking would be undone by the older

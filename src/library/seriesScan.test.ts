@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { SeriesReview } from "../api/types";
-import { checkAllSeries, lastSeriesCheck, readScan, scanReady, scheduledCheckDue, seriesLeft, type SeriesScan } from "./seriesCheck";
+import { checkAllSeries, lookForSeriesMatches, settleSeriesNews, lastSeriesCheck, readScan, scanReady, scheduledCheckDue, seriesLeft, type SeriesScan } from "./seriesCheck";
 import { readerOpened } from "../lib/readingNow";
 import { heatLine, type HeatCounters } from "../lib/heatLog";
 
@@ -96,6 +96,36 @@ describe("a series that failed and then left the library", () => {
     await done;
     expect(readScan()).toBeNull();
     expect(lastSeriesCheck()).not.toBeNull();
+  });
+});
+
+describe("Might be in your series while a book is open", () => {
+  it("waits, whoever asks, and looks once after the book is closed", async () => {
+    vi.useFakeTimers();
+    const find = vi.fn(async () => []);
+    const was = api.seriesSuggestions;
+    (api as { seriesSuggestions?: unknown }).seriesSuggestions = find;
+    const close = readerOpened();
+    await lookForSeriesMatches();
+    await lookForSeriesMatches({ quiet: true });
+    await settleSeriesNews();
+    expect(find).not.toHaveBeenCalled();
+    close();
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(find).toHaveBeenCalledTimes(1);
+    // Closed, opened again within the minute, closed: still one look, a minute after the last close.
+    const again = readerOpened();
+    await lookForSeriesMatches();
+    again();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const third = readerOpened();
+    await lookForSeriesMatches();
+    third();
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(find).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(find).toHaveBeenCalledTimes(2);
+    (api as { seriesSuggestions?: unknown }).seriesSuggestions = was;
   });
 });
 
