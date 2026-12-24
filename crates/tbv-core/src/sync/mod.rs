@@ -972,6 +972,8 @@ pub(crate) fn same_folder(a: &str, b: &str) -> bool {
 }
 
 /// A connection to wherever the library is kept.
+// One is made per sync, so the folder one's size doesn't matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Cloud {
     Supabase(Box<supabase::Supabase>),
     Files(files::FileRemote<Box<dyn files::Store + Send>>),
@@ -1027,6 +1029,9 @@ impl Remote for Cloud {
     }
     fn behind(&mut self, cursor: &str) -> Result<Vec<Behind>> {
         self.remote().behind(cursor)
+    }
+    fn sync_notes(&mut self) -> Vec<String> {
+        self.remote().sync_notes()
     }
     fn wake_key(&mut self) -> Result<Option<String>> {
         self.remote().wake_key()
@@ -1226,6 +1231,11 @@ pub trait Remote: Send {
     fn behind(&mut self, _cursor: &str) -> Result<Vec<Behind>> {
         Ok(Vec::new())
     }
+    /// Lines for the sync log about what the last pull or note did out of
+    /// the ordinary (a broken change file passed over or written again).
+    fn sync_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// The library's wake-up name: the same on every device that shares
     /// this library, and hard to guess, so the push server can wake the
     /// other devices when this one has sent something. None where there isn't one.
@@ -1269,6 +1279,10 @@ pub struct Behind {
     pub written: u64,
     /// The books it has.
     pub books: u64,
+    /// Since when `read` has stood where it is: when nothing has come
+    /// through for long, the sync menu says so rather than "Syncing".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
 }
 
 /// What this device is, for others to name it.
@@ -1679,6 +1693,10 @@ impl Library {
             }
         }
         Ok(all)
+    }
+
+    fn behind_in(&self, lane: Lane) -> Result<Vec<Behind>> {
+        Ok(self.setting(lane.behind_key())?.and_then(|saved| serde_json::from_str(&saved).ok()).unwrap_or_default())
     }
 
     fn set_behind(&self, lane: Lane, behind: &[Behind]) -> Result<()> {
@@ -3617,6 +3635,12 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         })?;
         files_read += read_now;
         if records.is_empty() {
+            // Nothing new, but the place may still have moved on: past a
+            // broken change file, say, or noting when one was found.
+            if next != cursor {
+                lock()?.save_cursor(options, &next, lane)?;
+                cursor = next;
+            }
             break;
         }
         let library = lock()?;
@@ -3641,8 +3665,18 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     }
     // A folder can hold changes this device can't read yet (its cloud app
     // hasn't brought them down): say so rather than look up to date.
-    let behind = remote.behind(&cursor).unwrap_or_default();
-    lock()?.set_behind(lane, &behind)?;
+    for note in remote.sync_notes() {
+        tell(SyncEvent::Uploads { lane, note });
+    }
+    let mut behind = remote.behind(&cursor).unwrap_or_default();
+    let library = lock()?;
+    let before = library.behind_in(lane)?;
+    let now = crate::time::now_utc();
+    for b in &mut behind {
+        // Still standing where it stood: keeps the time it got there.
+        b.since = before.iter().find(|p| p.label == b.label && p.read == b.read).and_then(|p| p.since.clone()).or_else(|| Some(now.clone()));
+    }
+    library.set_behind(lane, &behind)?;
     Ok(())
 }
 
@@ -3666,6 +3700,9 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     }
     // Only a help to other devices, so a failure here doesn't fail the sync.
     let _ = remote.note_this_device(books, &label);
+    for note in remote.sync_notes() {
+        tell(SyncEvent::Uploads { lane, note });
+    }
     // Book files named before 0.107 get their short names, once it's safe.
     // Not a reason to fail the sync either: it's tried again next time.
     let _ = remote.shorten_book_names();

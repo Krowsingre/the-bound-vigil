@@ -15,7 +15,7 @@ const SUMMARY: Record<SyncStatus["state"], string> = {
   disabled: "Sync is off",
   idle: "Up to date",
   syncing: "Syncing…",
-  offline: "Offline. Changes are saved here and will sync later",
+  offline: "Offline. Changes will sync later",
   attention: "Sync needs your attention",
   error: "Sync failed",
 };
@@ -24,13 +24,27 @@ const SUMMARY: Record<SyncStatus["state"], string> = {
 /** Of the ring round a picture, the part not under the small sync circle (292 of 360 degrees). */
 const RING_SPAN = (292 / 360) * 100;
 
-export function behindText(behind: SyncBehind[]): string {
+export function behindText(behind: SyncBehind[], now = Date.now()): string {
   return behind
-    .map(
-      (b) =>
-        `${b.label} (${b.books.toLocaleString()} books) has ${(b.written - b.read).toLocaleString()} ${b.written - b.read === 1 ? "batch" : "batches"} of changes this device hasn't received yet. Its cloud app is still bringing them over.`,
-    )
+    .map((b) => {
+      const n = b.written - b.read;
+      const what = `${n.toLocaleString()} pending ${n === 1 ? "update" : "updates"} from ${b.label}`;
+      // Kept to one line like "Syncing 126 pending updates from Kenna Phone." (embre, 24 December),
+      // but truthful when nothing has come through for a while.
+      const still = b.since ? now - Date.parse(b.since) : 0;
+      return still >= STUCK_AFTER_MS ? `${what[0].toUpperCase()}${what.slice(1)}, none received for ${since(still)}.` : `Syncing ${what}.`;
+    })
     .join(" ");
+}
+
+/** How long nothing may come through before the menu stops saying "Syncing". */
+const STUCK_AFTER_MS = 60 * 60 * 1000;
+
+function since(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
 const books = (n: number) => `${n.toLocaleString()} ${n === 1 ? "book" : "books"}`;
@@ -43,7 +57,7 @@ export function uploadsText(uploads: SyncUploads[] | undefined, short = false, p
   const lines: string[] = [];
   for (const p of pauses ?? []) {
     const at = new Date(p.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    lines.push(`Uploads to ${p.place} are paused until ${at}: ${p.reason}. Everything else keeps syncing.`);
+    lines.push(short ? `Uploads to ${p.place} paused until ${at}.` : `Uploads to ${p.place} are paused until ${at}: ${p.reason}. Everything else keeps syncing.`);
   }
   for (const u of uploads ?? []) {
     const place = u.place.startsWith("Your ") ? u.place.replace("Your ", "your ") : u.place;
@@ -119,7 +133,7 @@ export function SyncMenu({
       : off
     ? "No cloud service connected yet."
     : state === "attention"
-      ? "Some changes need you to choose. See Sync & Accounts."
+      ? "Some changes need your choice."
       : behind
       ? behindText(behind)
       : uploadsText(sync?.uploads, true, sync?.uploadPauses)
@@ -139,7 +153,8 @@ export function SyncMenu({
     {
       label: profile?.name ?? "Your visage",
       // "Syncing…" already ends the sentence, so no full stop after it.
-      description: `${behind ? "Not caught up yet" : SUMMARY[state]}${state === "syncing" ? "" : "."} ${detail}`,
+      // Behind another device: the one line says it all (embre, 24 December).
+      description: behind ? detail : `${SUMMARY[state]}${state === "syncing" ? "" : "."} ${detail}`,
       progress: progress?.fraction ?? undefined,
       icon: icon,
       onSelect: onOpenSyncSettings,
@@ -204,7 +219,7 @@ export function SyncMenu({
         {
           heading: (
             <>
-              <strong>{behind ? "Not caught up yet" : SUMMARY[state]}</strong>
+              <strong>{behind ? "Catching up" : SUMMARY[state]}</strong>
               <span>{detail}</span>
               {progress?.fraction != null && <ProgressBar value={progress.fraction} label={detail} />}
             </>

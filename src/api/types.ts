@@ -193,6 +193,8 @@ export interface SyncBehind {
   read: number;
   written: number;
   books: number;
+  /** Since when nothing more has come through from it (0.251.44 on). */
+  since?: string;
 }
 
 
