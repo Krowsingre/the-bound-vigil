@@ -8,7 +8,7 @@ import { noteSound } from "../lib/heatLog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Draw } from "../vendor/foliate-js/overlayer.js";
 import type { TTS, View } from "../vendor/foliate-js/view.js";
-import { pickVoice, sentencesOf, ssmlToText, type Sentence } from "./readAloud";
+import { CANT_START, pickVoice, sentencesOf, ssmlToText, type Sentence } from "./readAloud";
 import { MS_PER_PAGE } from "./ListeningSheet";
 import { keepInClearView } from "./nativeReadAloud";
 
@@ -310,7 +310,7 @@ export function useReadAloud({
   /** Makes sure the engine's reader is for the section on screen. */
   const prepare = async (v: View) => {
     if (!s.draw) s.draw = (await import("../vendor/foliate-js/overlayer.js")).Overlayer.highlight;
-    await v.initTTS("sentence", highlight);
+    await v.initTTS("sentence", highlight, opts.current.lang);
     s.tts = v.tts ?? null;
   };
 
@@ -435,8 +435,14 @@ export function useReadAloud({
     else if (run === s.run) finish();
   };
 
-  /** Reads from the first sentence on the page. */
-  const startFromPage = async () => {
+  /** Reads from the first sentence on the page; a failure says so in plain words. */
+  const startFromPage = () => readFromPage().catch((e: unknown) => {
+    console.warn("Read aloud couldn't start", e);
+    finish();
+    setError(CANT_START);
+  });
+
+  const readFromPage = async () => {
     const v = opts.current.getView();
     if (!v || !synth) return;
     const run = ++s.run;

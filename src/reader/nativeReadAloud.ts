@@ -34,7 +34,7 @@ export async function stageNarration(view: View, signal: AbortSignal, fallbackLa
     if (signal.aborted) break;
     if (!doc?.body) continue;
     let range: Range | undefined;
-    const tts: SectionSpeech = new TTS(doc, textWalker, (r: Range) => { range = r; }, "sentence");
+    const tts: SectionSpeech = new TTS(doc, textWalker, (r: Range) => { range = r; }, "sentence", fallbackLang);
     let ssml: string | undefined;
     try { ssml = visible ? tts.from(visible) : tts.start(); }
     catch { ssml = tts.start(); }

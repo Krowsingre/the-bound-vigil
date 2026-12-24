@@ -88,3 +88,19 @@ describe("keepInClearView", () => {
     expect(scrollByPixels).not.toHaveBeenCalled();
   });
 });
+
+test("a chapter with no language label uses the book's language, then English", async () => {
+  const bare = () => new DOMParser().parseFromString("<html><body><p>First sentence. Second sentence.</p></body></html>", "text/html");
+  const viewOf = (chapter: Document) => ({
+    book: { sections: [{}] },
+    lastLocation: { section: { current: 0 } },
+    renderer: { getContents: () => [{ index: 0, doc: chapter }] },
+    getCFI: (index: number, range: Range) => `${index}/${range.startOffset}`,
+  } as unknown as View);
+  const french = await stageNarration(viewOf(bare()), new AbortController().signal, "fr");
+  expect(french.map(({ text, lang }) => [text, lang])).toEqual([["First sentence.", "fr"], ["Second sentence.", "fr"]]);
+  for (const book of [null, "not a language!"]) {
+    const queue = await stageNarration(viewOf(bare()), new AbortController().signal, book);
+    expect(queue.map(({ text }) => text)).toEqual(["First sentence.", "Second sentence."]);
+  }
+});

@@ -21,8 +21,22 @@ const getAlphabet = el => {
     return x ? x : el.parentElement ? getAlphabet(el.parentElement) : null
 }
 
+// TBV: a language tag the browser accepts, or null. A chapter with no
+// language label gives null, and `new Intl.Segmenter(null)` throws
+// ("null is not an object" on iPhone), so read aloud never started.
+const usableLang = lang => {
+    if (!lang || typeof lang !== 'string') return null
+    try { return Intl.getCanonicalLocales(lang.trim().replace(/_/g, '-'))[0] ?? null }
+    catch { return null }
+}
+
+const makeSegmenter = (lang, granularity) => {
+    try { return new Intl.Segmenter(lang ?? 'en', { granularity }) }
+    catch { return new Intl.Segmenter('en', { granularity }) }
+}
+
 const getSegmenter = (lang = 'en', granularity = 'word') => {
-    const segmenter = new Intl.Segmenter(lang, { granularity })
+    const segmenter = makeSegmenter(lang, granularity)
     const granularityIsWord = granularity === 'word'
     return function* (strs, makeRange) {
         const str = strs.join('')
@@ -96,8 +110,9 @@ const fragmentToSSML = (fragment, inherited) => {
     return ssml
 }
 
-const getFragmentWithMarks = (range, textWalker, granularity) => {
-    const lang = getLang(range.commonAncestorContainer)
+const getFragmentWithMarks = (range, textWalker, granularity, fallbackLang) => {
+    // TBV: the chapter's own language, else the book's, else English for splitting.
+    const lang = usableLang(getLang(range.commonAncestorContainer)) ?? usableLang(fallbackLang)
     const alphabet = getAlphabet(range.commonAncestorContainer)
 
     const segmenter = getSegmenter(lang, granularity)
@@ -207,11 +222,11 @@ export class TTS {
     #ranges
     #lastMark
     #serializer = new XMLSerializer()
-    constructor(doc, textWalker, highlight, granularity) {
+    constructor(doc, textWalker, highlight, granularity, lang) {
         this.doc = doc
         this.highlight = highlight
         this.#list = new ListIterator(getBlocks(doc), range => {
-            const { entries, ssml } = getFragmentWithMarks(range, textWalker, granularity)
+            const { entries, ssml } = getFragmentWithMarks(range, textWalker, granularity, lang)
             this.#ranges = new Map(entries)
             return [ssml, range]
         })

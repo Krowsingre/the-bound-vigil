@@ -6,4 +6,6 @@ export const TTS: new (
   walk: typeof textWalker,
   highlight: (range: Range) => void,
   granularity: "word" | "sentence",
+  /** The book's language, used where a chapter has no language label. */
+  lang?: string | null,
 ) => SpeechIterator;
