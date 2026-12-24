@@ -2,7 +2,7 @@
   "name": "the-bound-vigil",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
-  "version": "0.251.47",
+  "version": "0.251.48",
   "type": "module",
   "scripts": {
     "dev": "vite",

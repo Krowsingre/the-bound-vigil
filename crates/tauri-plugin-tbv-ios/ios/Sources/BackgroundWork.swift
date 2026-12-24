@@ -268,6 +268,48 @@ public func registerBackgroundTasks() {
   if #available(iOS 15.0, *) { TbvFriendShare.shared.start() }
 }
 
+/// Runs on the main thread (UIKit's readings), waiting for it.
+private func onMain<T>(_ read: () -> T) -> T {
+  if Thread.isMainThread { return read() }
+  return DispatchQueue.main.sync(execute: read)
+}
+
+/// Battery left, 0 to 100, or -1 when iOS doesn't say (heat note, 24 December).
+@_cdecl("tbv_battery_percent")
+public func batteryPercent() -> Int32 {
+  onMain { () -> Int32 in
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    let level = UIDevice.current.batteryLevel
+    return level < 0 ? -1 : Int32((level * 100).rounded())
+  }
+}
+
+/// 0 unknown, 1 on battery, 2 charging, 3 full and plugged in.
+@_cdecl("tbv_battery_state")
+public func batteryState() -> Int32 {
+  onMain { () -> Int32 in
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    switch UIDevice.current.batteryState {
+    case .unplugged: return 1
+    case .charging: return 2
+    case .full: return 3
+    default: return 0
+    }
+  }
+}
+
+/// 1 when Low Power Mode is on.
+@_cdecl("tbv_low_power")
+public func lowPower() -> Int32 {
+  ProcessInfo.processInfo.isLowPowerModeEnabled ? 1 : 0
+}
+
+/// Screen brightness, 0 to 100.
+@_cdecl("tbv_brightness")
+public func brightness() -> Int32 {
+  onMain { () -> Int32 in Int32((UIScreen.main.brightness * 100).rounded()) }
+}
+
 /// How warm the phone is: 0 normal, 1 fair, 2 serious, 3 critical.
 @_cdecl("tbv_thermal_state")
 public func thermalState() -> Int32 {

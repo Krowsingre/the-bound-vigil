@@ -258,15 +258,38 @@ async fn set_kept_list(state: State<'_, AppLibrary>, name: String, items: String
 struct HeatCounters {
     sync: sync::SyncCounts,
     thermal: u8,
+    /// Battery left, 0 to 100, or -1 unknown.
+    battery: i32,
+    /// 0 unknown, 1 on battery, 2 charging, 3 full and plugged in.
+    power: i32,
+    low_power: bool,
+    /// Screen brightness 0 to 100, or -1 unknown.
+    brightness: i32,
+    /// Processor time TBV itself has used since it started (not the page's own process).
+    cpu_ms: u64,
+}
+
+/// Processor time this process has used, in milliseconds.
+fn cpu_ms() -> u64 {
+    #[cfg(target_os = "ios")]
+    {
+        // Safety: getrusage fills the struct it's given.
+        let mut usage: libc::rusage = unsafe { std::mem::zeroed() };
+        if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut usage) } == 0 {
+            let ms = |t: libc::timeval| t.tv_sec as u64 * 1000 + t.tv_usec as u64 / 1000;
+            return ms(usage.ru_utime) + ms(usage.ru_stime);
+        }
+    }
+    0
 }
 
 #[tauri::command]
 fn heat_counters() -> HeatCounters {
     #[cfg(target_os = "ios")]
-    let thermal = tauri_plugin_tbv_ios::thermal_state();
+    let (thermal, (battery, power, low_power, brightness)) = (tauri_plugin_tbv_ios::thermal_state(), tauri_plugin_tbv_ios::phone_state());
     #[cfg(not(target_os = "ios"))]
-    let thermal = 0;
-    HeatCounters { sync: sync::sync_counts(), thermal }
+    let (thermal, (battery, power, low_power, brightness)) = (0, (-1, 0, false, -1));
+    HeatCounters { sync: sync::sync_counts(), thermal, battery, power, low_power, brightness, cpu_ms: cpu_ms() }
 }
 
 #[tauri::command]
@@ -1462,8 +1485,17 @@ async fn check_book_file(state: State<'_, AppLibrary>, book_id: String) -> Comma
 /// Sends what's waiting soon, when sync runs by itself: on closing a book or
 /// leaving TBV, so the reading place goes out without waiting.
 #[tauri::command(async)]
-fn sync_soon(worker: State<'_, Arc<sync::SyncWorker>>) {
-    worker.nudge();
+fn sync_soon(worker: State<'_, Arc<sync::SyncWorker>>, why: Option<String>) {
+    // Only the page's own reasons are kept, for the heat note.
+    let why = match why.as_deref() {
+        Some("new chapter") => "new chapter",
+        Some("still page") => "still page",
+        Some("auto-scroll") => "auto-scroll",
+        Some("leaving the book") => "leaving the book or TBV",
+        Some("book finished") => "book finished",
+        _ => "asked by the app",
+    };
+    worker.nudge_because(why);
 }
 
 /// Signs in (or makes an account). False means Supabase emailed a link to

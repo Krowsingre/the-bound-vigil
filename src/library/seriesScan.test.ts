@@ -3,7 +3,7 @@ import { api } from "../api";
 import type { SeriesReview } from "../api/types";
 import { checkAllSeries, lookForSeriesMatches, settleSeriesNews, lastSeriesCheck, readScan, scanReady, scheduledCheckDue, seriesLeft, type SeriesScan } from "./seriesCheck";
 import { readerOpened } from "../lib/readingNow";
-import { heatLine, type HeatCounters } from "../lib/heatLog";
+import { heatLine, phoneParts, runningAnimations, type HeatCounters } from "../lib/heatLog";
 
 // Heat while reading (embre, 23 December): a phone needed about 9 hours for
 // 825 series and started again from the first one at every opening.
@@ -129,6 +129,24 @@ describe("Might be in your series while a book is open", () => {
   });
 });
 
+describe("a book opening while the library is read", () => {
+  it("stops before going online", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(api, "getCollectionsOverview").mockResolvedValue({ series: [series("Alpha"), series("Beta")] } as never);
+    let close: (() => void) | null = null;
+    vi.spyOn(api, "seriesReview").mockImplementation(async (name: string) => {
+      close = readerOpened();
+      return review(name);
+    });
+    const find = vi.spyOn(api, "findSeriesBooks").mockImplementation(async (name: string) => review(name));
+    const done = checkAllSeries(undefined, { scheduled: true });
+    for (let i = 0; i < 5; i++) await vi.advanceTimersByTimeAsync(3_000);
+    await done;
+    expect(find).not.toHaveBeenCalled();
+    (close as unknown as () => void)();
+  });
+});
+
 describe("the heat note", () => {
   it("says what happened between two looks", () => {
     const at = (light: number, full: number, why: Record<string, number>, thermal = 1): HeatCounters => ({ sync: { light, full, fullWhy: why, sent: light * 3, received: 1 }, thermal });
@@ -137,5 +155,26 @@ describe("the heat note", () => {
     expect(heatLine(from, to, false)).toBe(
       "reading, 10 min; warmth serious; syncs 3 light, 1 full (1 news needing files); records 9 sent, 0 taken in; series looked up 0; Might be in your series 1 (3.5 s)",
     );
+  });
+
+  it("says the phone's state, TBV's own work, why light syncs ran, animations and sound", () => {
+    const counters = (light: number, lightWhy: Record<string, number>, cpuMs: number): HeatCounters => ({
+      sync: { light, full: 0, fullWhy: {}, lightWhy, sent: 0, received: 0 },
+      thermal: 0,
+      battery: 79,
+      power: 2,
+      lowPower: false,
+      brightness: 64,
+      cpuMs,
+    });
+    const work = { seriesLookups: 0, matchingLooks: 0, matchingMs: 0 };
+    const from = { at: 0, counters: counters(1, { "new chapter": 1 }, 1000), work };
+    const to = { at: 10 * 60_000, counters: counters(4, { "new chapter": 2, "news from another device": 2 }, 13_500), work, animations: 0, sounds: ["read aloud"] };
+    expect(heatLine(from, to, false)).toBe(
+      "reading, 10 min; warmth normal; battery 79%, charging; Low Power Mode off; brightness 64%; syncs 3 light (1 new chapter, 2 news from another device), 0 full; records 0 sent, 0 taken in; series looked up 0; Might be in your series 0; TBV processor time 12.5 s; animations running 0; sound read aloud",
+    );
+    // Not known (a computer, or iOS didn't say): left out.
+    expect(phoneParts({ ...to.counters, battery: -1, power: 0, lowPower: undefined, brightness: -1 })).toEqual([]);
+    expect(runningAnimations()).toBe(0);
   });
 });

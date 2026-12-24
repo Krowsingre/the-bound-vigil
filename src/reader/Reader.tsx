@@ -378,20 +378,20 @@ export function Reader({
     const saved = await saver.flush(strict);
     if (saved && isIOS) {
       clearTimeout(idleSend.current);
-      const send = () => {
+      const send = (why: string) => {
         if (!saver.takeUnsent()) return;
         lastSent.current = Date.now();
-        void api.syncSoon().catch(() => undefined);
+        void api.syncSoon(why).catch(() => undefined);
       };
       if (chapter !== undefined && chapter !== sentChapter.current) {
         sentChapter.current = chapter;
-        send();
+        send("new chapter");
       } else if (autoScrollingRef.current && Date.now() - lastSent.current >= AUTO_SCROLL_SEND_MS) {
         // Auto-scroll never leaves the page still, so it sends every five minutes instead.
-        send();
+        send("auto-scroll");
       } else {
         // Still for two minutes, and nothing sent for 15: chapters, locking and closing still send at once.
-        idleSend.current = setTimeout(send, Math.max(IDLE_SEND_MS, lastSent.current + STILL_SEND_GAP_MS - Date.now()));
+        idleSend.current = setTimeout(() => send("still page"), Math.max(IDLE_SEND_MS, lastSent.current + STILL_SEND_GAP_MS - Date.now()));
       }
     }
     return saved;
@@ -403,7 +403,7 @@ export function Reader({
       return flush();
     });
     // Saved here at once; sent on only when there's a new place to send.
-    const flushAndSend = () => void flush().then(() => (saver.takeUnsent() ? api.syncSoon() : undefined)).catch(() => undefined);
+    const flushAndSend = () => void flush().then(() => (saver.takeUnsent() ? api.syncSoon("leaving the book") : undefined)).catch(() => undefined);
     // Leaving TBV (another app, the Home Screen, a locked phone) saves the
     // place at once and sends it, rather than waiting for the next sync.
     const hidden = () => {
@@ -1237,7 +1237,7 @@ export function Reader({
       () => {
         setInfo((i) => (i ? { ...i, book: { ...i.book, status: "read" } } : i));
         setEndOpen(true);
-        void api.syncSoon();
+        void api.syncSoon("book finished");
       },
       (e: unknown) => toast(String(e)),
     );

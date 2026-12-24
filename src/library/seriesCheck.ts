@@ -231,7 +231,7 @@ export const seriesCheckProgress = () => progress;
  * by the schedule, so it keeps its place (SCAN_KEY), and stops while a book
  * is open to carry on later; one asked for (Check now) looks at every series.
  */
-export function checkAllSeries(only?: string[], { scheduled = false }: { scheduled?: boolean } = {}): Promise<void> {
+export function checkAllSeries(only?: string[], { scheduled = false, yieldToReading = scheduled }: { scheduled?: boolean; yieldToReading?: boolean } = {}): Promise<void> {
   running ??= (async () => {
     let stopped = false;
     try {
@@ -248,13 +248,19 @@ export function checkAllSeries(only?: string[], { scheduled = false }: { schedul
       let reached = series.length === 0;
       for (const s of series) {
         // A scheduled check gives way to reading, and carries on afterwards.
-        if (scheduled && readingNow()) {
+        if (yieldToReading && readingNow()) {
           stopped = true;
           logTiming("series check", `paused while a book is open, after ${progress.done} of ${progress.total} series`);
           break;
         }
         try {
           const before = await api.seriesReview(s.name);
+          // A book can open while the library is read: look again before going online (heat, 24 December).
+          if (yieldToReading && readingNow()) {
+            stopped = true;
+            logTiming("series check", `paused while a book is open, after ${progress.done} of ${progress.total} series`);
+            break;
+          }
           noteSeriesLookup();
           const after = await api.findSeriesBooks(s.name, s.authors[0] ?? "");
           reached = true;
@@ -612,6 +618,13 @@ function lookUpLabels(found: SeriesSuggestion[]): string[] {
   return names;
 }
 
+/** Labels put off for a book (not looked up after all): tried again when it's closed, not a day later. */
+function forgetLabelLookups(names: string[]) {
+  const tried = read<Record<string, string>>(LABEL_LOOKUPS_KEY, {});
+  for (const name of names) delete tried[name.toLowerCase()];
+  write(LABEL_LOOKUPS_KEY, tried);
+}
+
 /**
  * Looks through the library for books that may be in a series their details
  * don't name. Returns how many weren't offered before. `quiet`: asked for on
@@ -654,7 +667,20 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
         // Offered again next time, then.
       }
       // Their lists, once looked up, say whether those books belong here or there.
-      if (labels.length) void checkAllSeries(labels).then(() => lookForSeriesMatches({ quiet }));
+      // Not while a book is open: then the whole look is made again once it's closed.
+      if (labels.length) {
+        const putOff = () => {
+          forgetLabelLookups(labels);
+          void afterReading(!quiet);
+        };
+        if (readingNow()) putOff();
+        else
+          void checkAllSeries(labels, { yieldToReading: true }).then(() => {
+            // Stopped for a book: the labels it didn't reach (and the ones it did, cheaply) go again after.
+            if (readingNow()) putOff();
+            else void lookForSeriesMatches({ quiet });
+          });
+      }
       return fresh;
     } catch {
       return 0;
