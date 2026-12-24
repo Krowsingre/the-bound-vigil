@@ -490,18 +490,25 @@ export async function settleImportedSeriesNews(bookId: string): Promise<boolean>
  * are looked at once, a minute after the book is closed, whoever asked
  * (heat while reading, 23 December: 0.251.42 held back only App's own look).
  */
-let deferred: { loud: boolean; off: () => void } | null = null;
+let deferred: { loud: boolean; off: () => void; timer?: number } | null = null;
 function afterReading(loud: boolean): Promise<void> {
   if (deferred) {
     deferred.loud ||= loud;
     return Promise.resolve();
   }
   const off = onReadingChange((reading) => {
-    if (reading || !deferred) return;
-    const { loud: tell } = deferred;
-    deferred.off();
-    deferred = null;
-    window.setTimeout(() => void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: !tell })), AFTER_READING_MS);
+    const wait = deferred;
+    if (!wait) return;
+    window.clearTimeout(wait.timer);
+    wait.timer = undefined;
+    // Opened again within the minute: still waiting, one look after the last close.
+    if (reading) return;
+    wait.timer = window.setTimeout(() => {
+      if (deferred !== wait || readingNow()) return;
+      wait.off();
+      deferred = null;
+      void settleSeriesNews().then(() => lookForSeriesMatches({ quiet: !wait.loud }));
+    }, AFTER_READING_MS);
   });
   deferred = { loud, off };
   return Promise.resolve();

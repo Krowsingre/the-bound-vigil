@@ -113,6 +113,18 @@ describe("Might be in your series while a book is open", () => {
     close();
     await vi.advanceTimersByTimeAsync(61_000);
     expect(find).toHaveBeenCalledTimes(1);
+    // Closed, opened again within the minute, closed: still one look, a minute after the last close.
+    const again = readerOpened();
+    await lookForSeriesMatches();
+    again();
+    await vi.advanceTimersByTimeAsync(10_000);
+    const third = readerOpened();
+    await lookForSeriesMatches();
+    third();
+    await vi.advanceTimersByTimeAsync(55_000);
+    expect(find).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(find).toHaveBeenCalledTimes(2);
     (api as { seriesSuggestions?: unknown }).seriesSuggestions = was;
   });
 });
