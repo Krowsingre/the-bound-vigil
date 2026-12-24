@@ -1048,6 +1048,33 @@ impl Remote for Cloud {
     fn missing_elsewhere(&mut self) -> Result<Vec<String>> {
         self.remote().missing_elsewhere()
     }
+    fn library_id(&self) -> String {
+        match self {
+            Cloud::Supabase(s) => s.library_id(),
+            Cloud::Files(f) => f.library_id(),
+        }
+    }
+    fn note_cache(&self) -> Option<String> {
+        match self {
+            Cloud::Supabase(s) => s.note_cache(),
+            Cloud::Files(f) => f.note_cache(),
+        }
+    }
+    fn load_note_cache(&mut self, saved: &str) {
+        self.remote().load_note_cache(saved)
+    }
+    fn watch_gaps(&mut self, gaps: Vec<(String, u64)>) {
+        self.remote().watch_gaps(gaps)
+    }
+    fn recovered_gaps(&mut self) -> Vec<(String, u64)> {
+        self.remote().recovered_gaps()
+    }
+    fn device_labels(&mut self) -> BTreeMap<String, String> {
+        self.remote().device_labels()
+    }
+    fn write_sync_diagnostics(&mut self) -> Result<()> {
+        self.remote().write_sync_diagnostics()
+    }
 }
 
 /// Opens a folder or WebDAV library and makes sure it's one TBV can use.
@@ -1266,6 +1293,31 @@ pub trait Remote: Send {
     fn missing_elsewhere(&mut self) -> Result<Vec<String>> {
         Ok(Vec::new())
     }
+
+    /// The library this place holds (its wake-up name), or empty where
+    /// gaps aren't kept (Supabase numbers its changes itself).
+    fn library_id(&self) -> String {
+        String::new()
+    }
+    /// What the place's reader keeps between syncs of other devices' notes.
+    fn note_cache(&self) -> Option<String> {
+        None
+    }
+    fn load_note_cache(&mut self, _saved: &str) {}
+    /// Batches of other devices this device is missing (open gaps), and
+    /// which of them were read whole since last asked.
+    fn watch_gaps(&mut self, _gaps: Vec<(String, u64)>) {}
+    fn recovered_gaps(&mut self) -> Vec<(String, u64)> {
+        Vec::new()
+    }
+    /// The other devices' names, by device id.
+    fn device_labels(&mut self) -> BTreeMap<String, String> {
+        BTreeMap::new()
+    }
+    /// The small diagnostics note for this device (Phase 0A).
+    fn write_sync_diagnostics(&mut self) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// Another device whose changes haven't all reached this one.
@@ -1283,7 +1335,19 @@ pub struct Behind {
     /// through for long, the sync menu says so rather than "Syncing".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
+    /// Its change files this device is missing, passed over because they
+    /// arrived empty or broken (Phase 0A): "1 update awaiting repair".
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub repair: u32,
 }
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+/// A gap shows in the sync menu once it's been open this long: before that
+/// the cloud app may still be bringing the file down.
+const GAP_SHOWN_AFTER_SECS: i64 = 15 * 60;
 
 /// What this device is, for others to name it.
 pub fn device_label() -> &'static str {
@@ -1680,6 +1744,9 @@ impl Library {
             behind: self.behind()?,
             uploads: self.uploads_waiting()?,
             upload_pauses: self.upload_pauses()?,
+            unchecked: [Lane::Main, Lane::Also]
+                .iter()
+                .any(|l| self.setting(&unchecked_key(*l)).ok().flatten().is_some()),
         })
     }
 
@@ -1692,7 +1759,125 @@ impl Library {
                 all.extend(serde_json::from_str::<Vec<Behind>>(&saved).unwrap_or_default());
             }
         }
+        // Open gaps, whatever other devices' notes say now (audit, 24 December).
+        let shown_before = Utc::now().timestamp() - GAP_SHOWN_AFTER_SECS;
+        // Only those of the places synced now: an old place's gaps are kept, but can't close.
+        let mut gaps: Vec<(String, String, u32)> = Vec::new();
+        for lane in [Lane::Main, Lane::Also] {
+            let Some(library) = self.setting(&lane_library_key(lane))? else { continue };
+            gaps.extend(
+                self.conn
+                    .prepare("SELECT device, label, COUNT(*) FROM sync_gaps WHERE state = 'open' AND first_seen <= ?1 AND lane = ?2 AND library = ?3 GROUP BY device, label")?
+                    .query_map(params![shown_before, lane.name(), library], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
+        for (device, label, count) in gaps {
+            let label = if label.is_empty() {
+                format!(
+                    "another device ({})",
+                    device.chars().take(8).collect::<String>()
+                )
+            } else {
+                label
+            };
+            match all.iter_mut().find(|b| b.label == label) {
+                Some(b) => b.repair += count,
+                None => all.push(Behind {
+                    label,
+                    read: 0,
+                    written: 0,
+                    books: 0,
+                    since: None,
+                    repair: count,
+                }),
+            }
+        }
         Ok(all)
+    }
+
+    /// Copies every passed-over or unreadable change file named in `lane`'s
+    /// saved sync position into the gaps table, with the time stored with
+    /// it, before anything can empty that position. Safe to run again: a
+    /// gap already there is left as it is (audit, 24 December).
+    pub(crate) fn import_gaps(&self, lane: Lane, library: &str, cursor: &str) -> Result<u32> {
+        if library.is_empty() {
+            return Ok(0);
+        }
+        let gaps = files::cursor_gaps(cursor);
+        if gaps.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let mut added = 0;
+        for (device, batch, at, failure) in gaps {
+            added += tx.execute(
+                "INSERT OR IGNORE INTO sync_gaps (lane, library, device, batch, failure, first_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![lane.name(), library, device, batch as i64, failure, at as i64],
+            )? as u32;
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// The saved sync position of `lane` as it stands, before any check that might empty it.
+    fn saved_cursor_at(&self, lane: Lane) -> Result<String> {
+        let saved: Cursor = self
+            .setting(lane.cursor_key())?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        Ok(saved.at.unwrap_or_default())
+    }
+
+    /// The open gaps of `lane` in `library`: device, file, first seen.
+    pub(crate) fn open_gaps(&self, lane: Lane, library: &str) -> Result<Vec<(String, u64, u64)>> {
+        Ok(self
+            .conn
+            .prepare("SELECT device, batch, first_seen FROM sync_gaps WHERE lane = ?1 AND library = ?2 AND state = 'open' ORDER BY device, batch")?
+            .query_map(params![lane.name(), library], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as u64, r.get::<_, i64>(2)? as u64)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Closes the gaps this device has now read whole and taken in. Only
+    /// that closes a gap: nothing another device writes can.
+    fn close_gaps(&self, lane: Lane, library: &str, recovered: &[(String, u64)]) -> Result<()> {
+        for (device, batch) in recovered {
+            self.conn.execute(
+                "UPDATE sync_gaps SET state = 'recovered', resolution = 'read whole here', resolved_at = ?5, last_checked = strftime('%s','now'), checks = checks + 1
+                 WHERE lane = ?1 AND library = ?2 AND device = ?3 AND batch = ?4 AND state = 'open'",
+                params![lane.name(), library, device, *batch as i64, now_utc()],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn label_gaps(
+        &self,
+        lane: Lane,
+        library: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        for (device, label) in labels {
+            self.conn.execute(
+                "UPDATE sync_gaps SET label = ?4 WHERE lane = ?1 AND library = ?2 AND device = ?3 AND label != ?4",
+                params![lane.name(), library, device, label],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Forgets which library a place held, what was learnt of its notes,
+    /// and whether it could be checked, once sync starts over or the place
+    /// goes. Its gaps stay, kept for the record.
+    fn forget_lane_place(&self, lane: Lane) -> Result<()> {
+        for key in [lane_library_key(lane), Library::note_cache_key(lane), unchecked_key(lane)] {
+            self.put_setting(&key, None)?;
+        }
+        Ok(())
+    }
+
+    fn note_cache_key(lane: Lane) -> String {
+        format!("{}.notes_cache", lane.cursor_key())
     }
 
     fn behind_in(&self, lane: Lane) -> Result<Vec<Behind>> {
@@ -1849,6 +2034,7 @@ impl Library {
         for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key(), inventory::uploads_key(Lane::Main), pause_key(Lane::Main)] {
             self.put_setting(key, None)?;
         }
+        self.forget_lane_place(Lane::Main)?;
         Ok(())
     }
 
@@ -1902,6 +2088,7 @@ impl Library {
         for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key(), inventory::uploads_key(Lane::Also), pause_key(Lane::Also)] {
             self.put_setting(key, None)?;
         }
+        self.forget_lane_place(Lane::Also)?;
         Ok(())
     }
 
@@ -3624,7 +3811,32 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     report.received += parked;
     // Set-aside changes could be anything: a full sync follows a light one.
     report.needs_files |= parked > 0;
+    // Open gaps first: what the saved position names is copied out before
+    // anything can empty it, and put back if it was (Phase 0A, 24 December).
+    let library_id = remote.library_id();
+    let gaps = {
+        let library = lock()?;
+        // Kept with the library it was learnt from: another place's notes never count here.
+        if let Some(saved) = library.setting(&Library::note_cache_key(lane))? {
+            if let Some((of, cache)) = saved.split_once('\n') {
+                if of == library_id && !library_id.is_empty() {
+                    remote.load_note_cache(cache);
+                }
+            }
+        }
+        if library_id.is_empty() {
+            library.put_setting(&lane_library_key(lane), None)?;
+        } else {
+            library.put_setting(&lane_library_key(lane), Some(&library_id))?;
+        }
+        library.import_gaps(lane, &library_id, &library.saved_cursor_at(lane)?)?;
+        library.open_gaps(lane, &library_id)?
+    };
+    remote.watch_gaps(gaps.iter().map(|(d, n, _)| (d.clone(), *n)).collect());
     let mut cursor = lock()?.cursor(options, lane)?;
+    if !library_id.is_empty() {
+        cursor = files::cursor_with_gaps(&cursor, &gaps);
+    }
     // Change files read in earlier pages, so the count runs on across them.
     let mut files_read = 0u32;
     loop {
@@ -3634,6 +3846,8 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
             tell(SyncEvent::ChangeFiles { lane, done: files_read + n, total: files_read + of });
         })?;
         files_read += read_now;
+        // Any file newly passed over goes into the gaps table at once.
+        lock()?.import_gaps(lane, &library_id, &next)?;
         if records.is_empty() {
             // Nothing new, but the place may still have moved on: past a
             // broken change file, say, or noting when one was found.
@@ -3668,7 +3882,29 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     for note in remote.sync_notes() {
         tell(SyncEvent::Uploads { lane, note });
     }
-    let mut behind = remote.behind(&cursor).unwrap_or_default();
+    let recovered = remote.recovered_gaps();
+    let labels = remote.device_labels();
+    {
+        let library = lock()?;
+        library.close_gaps(lane, &library_id, &recovered)?;
+        library.label_gaps(lane, &library_id, &labels)?;
+    }
+    // Not being able to tell is said so, never taken as up to date (audit, 24 December).
+    let mut behind = match remote.behind(&cursor) {
+        Ok(behind) => {
+            lock()?.put_setting(&unchecked_key(lane), None)?;
+            behind
+        }
+        Err(e) => {
+            let library = lock()?;
+            library.put_setting(&unchecked_key(lane), Some(&now_utc()))?;
+            tell(SyncEvent::Uploads {
+                lane,
+                note: format!("couldn't check whether other devices have more: {e}"),
+            });
+            library.behind_in(lane)?
+        }
+    };
     let library = lock()?;
     let before = library.behind_in(lane)?;
     let now = crate::time::now_utc();
@@ -3698,8 +3934,7 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         Ok(None) => {}
         Err(e) => tell(SyncEvent::Uploads { lane, note: format!("tidying the change files waits for next time: {e}") }),
     }
-    // Only a help to other devices, so a failure here doesn't fail the sync.
-    let _ = remote.note_this_device(books, &label);
+    note_and_diagnose(lock, tell, remote, lane, books, &label)?;
     for note in remote.sync_notes() {
         tell(SyncEvent::Uploads { lane, note });
     }
@@ -3722,8 +3957,51 @@ fn push_records(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncO
         let library = lock()?;
         (library.listed_books()?, library.device_name()?)
     };
-    let _ = remote.note_this_device(books, &label);
+    note_and_diagnose(lock, tell, remote, lane, books, &label)?;
+    for note in remote.sync_notes() {
+        tell(SyncEvent::Uploads { lane, note });
+    }
     Ok(())
+}
+
+/// Writes this device's note and its diagnostics, and keeps what was
+/// learnt of the notes for next time. Neither fails the sync, but a
+/// failure is now said in the log rather than dropped (audit, 24 December).
+fn note_and_diagnose(
+    lock: Lock,
+    tell: Tell,
+    remote: &mut dyn Remote,
+    lane: Lane,
+    books: u64,
+    label: &str,
+) -> Result<()> {
+    if let Err(e) = remote.note_this_device(books, label) {
+        tell(SyncEvent::Uploads {
+            lane,
+            note: format!("couldn't write this device's note, tried again next sync: {e}"),
+        });
+    }
+    if let Err(e) = remote.write_sync_diagnostics() {
+        tell(SyncEvent::Uploads {
+            lane,
+            note: format!("couldn't write the sync diagnostics: {e}"),
+        });
+    }
+    let library_id = remote.library_id();
+    if let (Some(cache), false) = (remote.note_cache(), library_id.is_empty()) {
+        lock()?.put_setting(&Library::note_cache_key(lane), Some(&format!("{library_id}\n{cache}")))?;
+    }
+    Ok(())
+}
+
+/// The library (wake-up name) a place held at its last sync.
+fn lane_library_key(lane: Lane) -> String {
+    format!("{}.library", lane.cursor_key())
+}
+
+/// Set while the last sync of a place couldn't tell whether other devices have more.
+fn unchecked_key(lane: Lane) -> String {
+    format!("{}.unchecked", lane.behind_key())
 }
 
 /// Sends every change waiting for `lane`, in batches.

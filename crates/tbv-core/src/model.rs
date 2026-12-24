@@ -245,6 +245,10 @@ pub struct SyncStatus {
     /// Places whose uploads are paused for a while (full, or asked TBV to slow down).
     #[serde(default)]
     pub upload_pauses: Vec<crate::sync::UploadPause>,
+    /// The last sync couldn't tell whether other devices have more
+    /// (Phase 0A): shown as "Couldn't check sync", never as up to date.
+    #[serde(default)]
+    pub unchecked: bool,
 }
 
 /// Reading activity is only reported once reading sessions are recorded.
@@ -628,25 +632,6 @@ impl ImportResult {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn import_results_match_the_typescript_shape() {
-        let json = serde_json::to_value(ImportResult::AlreadyInLibrary {
-            path: "a.epub".into(),
-            book_id: "sha256:00".into(),
-            title: "A".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({"outcome": "alreadyInLibrary", "path": "a.epub", "bookId": "sha256:00", "title": "A"})
-        );
-    }
-}
-
 /// Everything the reader needs about a book besides its file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1001,4 +986,23 @@ pub struct NotesPage {
     pub books: Vec<CoverRef>,
     /// Every tag a note has, for filtering by tag.
     pub tags: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_results_match_the_typescript_shape() {
+        let json = serde_json::to_value(ImportResult::AlreadyInLibrary {
+            path: "a.epub".into(),
+            book_id: "sha256:00".into(),
+            title: "A".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"outcome": "alreadyInLibrary", "path": "a.epub", "bookId": "sha256:00", "title": "A"})
+        );
+    }
 }

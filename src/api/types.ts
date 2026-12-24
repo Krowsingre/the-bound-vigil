@@ -159,6 +159,8 @@ export interface SyncStatus {
   uploads?: SyncUploads[];
   /** Places whose uploads are paused for a while (full, or asked TBV to slow down). */
   uploadPauses?: SyncUploadPause[];
+  /** The last sync couldn't tell whether other devices have more (0.251.45 on). */
+  unchecked?: boolean;
 }
 
 /** Uploads to a place stopped until a time (sync plan step 4). */
@@ -195,6 +197,8 @@ export interface SyncBehind {
   books: number;
   /** Since when nothing more has come through from it (0.251.44 on). */
   since?: string;
+  /** Its change files that arrived empty or broken here, waiting to be put right (0.251.45 on). */
+  repair?: number;
 }
 
 

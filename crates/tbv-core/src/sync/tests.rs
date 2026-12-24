@@ -3012,3 +3012,194 @@ fn a_new_book_never_goes_by_a_light_sync_alone() {
     assert!(b.lib().book(&book).unwrap().is_some());
     assert!(b.sync(&cloud).files_received > 0, "the full sync that follows brings its files");
 }
+
+/// Phase 0A (24 December): a change file found empty is never forgotten.
+/// It stays an open gap in its own table, which a restart of the sync
+/// position can't empty, it shows in the sync menu, and only reading the
+/// file whole closes it.
+#[test]
+fn a_passed_over_change_file_stays_a_gap_until_read_whole() {
+    let folder = tempfile::tempdir().unwrap();
+    let provider = Provider::Folder {
+        service: "icloud".into(),
+        path: folder.path().display().to_string(),
+    };
+    let (a, b) = (Device::new(), Device::new());
+    for device in [&a, &b] {
+        device.lib().set_sync_provider(&provider).unwrap();
+    }
+    let sync = |device: &Device| {
+        let mut cloud = device.lib().connect().unwrap().unwrap();
+        sync_once(&device.library, &mut cloud).unwrap()
+    };
+    let mut books = Vec::new();
+    for title in ["One", "Two", "Three"] {
+        books.push(a.import(title));
+        sync(&a);
+        tick();
+    }
+    let changes = folder.path().join(files::LIBRARY_FOLDER).join("changes");
+    let writer = fs::read_dir(&changes)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .into_owned();
+    let mut names: Vec<_> = fs::read_dir(changes.join(&writer))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    names.sort();
+    assert!(names.len() >= 3, "{names:?}");
+    let second = names[1].clone();
+    let number: u64 = second
+        .file_stem()
+        .unwrap()
+        .to_string_lossy()
+        .parse()
+        .unwrap();
+    let good = fs::read(&second).unwrap();
+    fs::write(&second, b"").unwrap();
+
+    // Found empty, then passed over once it's been so a while.
+    sync(&b);
+    let key = Lane::Main.cursor_key();
+    let saved = b.lib().setting(key).unwrap().unwrap();
+    let mut cursor: Cursor = serde_json::from_str(&saved).unwrap();
+    let mut at: BTreeMap<String, u64> =
+        serde_json::from_str(cursor.at.as_deref().unwrap()).unwrap();
+    let eight_days_ago = files::unix_now() - 8 * 24 * 60 * 60;
+    at.insert(format!("{writer}@unreadable{number}"), eight_days_ago);
+    cursor.at = Some(serde_json::to_string(&at).unwrap());
+    b.lib()
+        .put_setting(key, Some(&serde_json::to_string(&cursor).unwrap()))
+        .unwrap();
+    sync(&b);
+    let gaps = |device: &Device| -> Vec<(String, i64, String, i64)> {
+        device
+            .lib()
+            .conn
+            .prepare("SELECT device, batch, state, first_seen FROM sync_gaps")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect()
+    };
+    let open = gaps(&b);
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(
+        (open[0].0.as_str(), open[0].1, open[0].2.as_str()),
+        (writer.as_str(), number as i64, "open")
+    );
+    assert!(
+        open[0].3 as u64 > eight_days_ago,
+        "kept with the time it was first found"
+    );
+    // A week on: not forgotten, and shown as "1 update awaiting repair".
+    b.lib()
+        .conn
+        .execute(
+            "UPDATE sync_gaps SET first_seen = ?1",
+            [eight_days_ago as i64],
+        )
+        .unwrap();
+    sync(&b);
+    assert_eq!(gaps(&b)[0].2, "open");
+    let behind = b.lib().behind().unwrap();
+    assert_eq!(
+        behind.iter().map(|x| x.repair).sum::<u32>(),
+        1,
+        "{behind:?}"
+    );
+
+    // Importing again adds nothing twice.
+    let at = b.lib().saved_cursor_at(Lane::Main).unwrap();
+    let library = b.lib();
+    let id: String = library
+        .conn
+        .query_row("SELECT library FROM sync_gaps", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(library.import_gaps(Lane::Main, &id, &at).unwrap(), 0);
+    // The sync position started over (a restart, or a category turned on): the gap stays.
+    library.put_setting(key, None).unwrap();
+    drop(library);
+    sync(&b);
+    assert_eq!(gaps(&b)[0].2, "open", "a fresh start doesn't close it");
+
+    // The good copy comes: read whole, so the gap closes.
+    fs::write(&second, &good).unwrap();
+    sync(&b);
+    assert_eq!(gaps(&b)[0].2, "recovered");
+    assert_eq!(
+        b.lib()
+            .behind()
+            .unwrap()
+            .iter()
+            .map(|x| x.repair)
+            .sum::<u32>(),
+        0
+    );
+    for book in &books {
+        assert!(
+            b.lib().book(book).unwrap().is_some(),
+            "every change came through"
+        );
+    }
+}
+
+/// The computer's own sync position on 24 December, whose passed-over file
+/// 0.251.44 would have forgotten a week on.
+#[test]
+fn passed_over_files_in_an_old_sync_position_become_gaps_once() {
+    let (_dir, library) = open_temp_library();
+    let old = files::unix_now() - 9 * 24 * 60 * 60;
+    let cursor = format!(
+        r#"{{"dev-x":199,"dev-p":1817,"dev-p@skipped1667":{old},"dev-p@unreadable1900":{old}}}"#
+    );
+    assert_eq!(library.import_gaps(Lane::Main, "lib", &cursor).unwrap(), 2);
+    assert_eq!(
+        library.import_gaps(Lane::Main, "lib", &cursor).unwrap(),
+        0,
+        "nothing twice"
+    );
+    assert_eq!(
+        library.import_gaps(Lane::Main, "", &cursor).unwrap(),
+        0,
+        "Supabase keeps none"
+    );
+    assert_eq!(
+        library.open_gaps(Lane::Main, "lib").unwrap(),
+        vec![("dev-p".into(), 1667, old), ("dev-p".into(), 1900, old)]
+    );
+    assert!(
+        library.open_gaps(Lane::Also, "lib").unwrap().is_empty(),
+        "each place keeps its own"
+    );
+    let back = files::cursor_with_gaps(
+        r#"{"dev-p":10}"#,
+        &library.open_gaps(Lane::Main, "lib").unwrap(),
+    );
+    assert!(
+        back.contains("dev-p@skipped1667") && back.contains("dev-p@skipped1900"),
+        "{back}"
+    );
+}
+
+/// Gaps of a place no longer synced stay for the record, but don't show.
+#[test]
+fn only_the_places_synced_now_show_updates_awaiting_repair() {
+    let (_dir, mut library) = open_temp_library();
+    let old = files::unix_now() - 24 * 60 * 60;
+    library.import_gaps(Lane::Main, "old-place", &format!(r#"{{"dev-p":5,"dev-p@skipped3":{old}}}"#)).unwrap();
+    let repair = |l: &Library| l.behind().unwrap().iter().map(|b| b.repair).sum::<u32>();
+    assert_eq!(repair(&library), 0, "no place synced yet");
+    library.put_setting(&lane_library_key(Lane::Main), Some("old-place")).unwrap();
+    assert_eq!(repair(&library), 1);
+    library.put_setting(&lane_library_key(Lane::Main), Some("new-place")).unwrap();
+    assert_eq!(repair(&library), 0, "another library now");
+    library.reset_sync("test").unwrap();
+    assert_eq!(library.open_gaps(Lane::Main, "old-place").unwrap().len(), 1, "kept for the record");
+}

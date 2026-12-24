@@ -285,6 +285,10 @@ pub trait Store {
     fn remove(&mut self, path: &str) -> Result<()>;
     /// Renames a file where that's cheap (a folder on this computer). False
     /// where this store can't, so the file keeps its name.
+    /// Whether the cloud app keeps this file online only for now (`None`: can't tell).
+    fn cloud_only(&mut self, _path: &str) -> Option<bool> {
+        None
+    }
     fn rename(&mut self, _from: &str, _to: &str) -> Result<bool> {
         Ok(false)
     }
@@ -350,6 +354,9 @@ impl<T: Store + ?Sized> Store for Box<T> {
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {
         (**self).rename(from, to)
     }
+    fn cloud_only(&mut self, path: &str) -> Option<bool> {
+        (**self).cloud_only(path)
+    }
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         (**self).read_range(path, start, end)
     }
@@ -408,6 +415,10 @@ struct DeviceNote {
     /// device that asked, so each is written again only once.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     rewrote: BTreeMap<String, Vec<u64>>,
+    /// The device whose note this is (0.251.45 on), so a copy under another
+    /// device's name is never taken for that device's note.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    device: String,
 }
 
 /// A device's batches up to `through`, packed: the latest record of each
@@ -433,9 +444,23 @@ fn partial_key(device: &str, through: u64) -> String {
 /// embre's computer empty, and every change from the phone after it waited
 /// behind it for a day (24 December).
 const UNREADABLE_WAIT_SECS: u64 = 15 * 60;
-/// How long a passed-over batch is looked at again, in case a good copy
-/// arrives (the device that wrote it is asked to write it again).
-const SKIPPED_KEPT_SECS: u64 = 7 * 24 * 60 * 60;
+/// A passed-over batch is never forgotten (audit, 24 December: a time
+/// limit let a missing change go for good). It's looked at again every sync
+/// for its first day, then hourly for a week, then daily, reading only that
+/// one file each time.
+fn skipped_check_due(skipped_at: u64, checked_at: Option<u64>, now: u64) -> bool {
+    const HOUR: u64 = 60 * 60;
+    const DAY: u64 = 24 * HOUR;
+    let age = now.saturating_sub(skipped_at);
+    let every = if age < DAY {
+        0
+    } else if age < 7 * DAY {
+        HOUR
+    } else {
+        DAY
+    };
+    checked_at.is_none_or(|at| now.saturating_sub(at) >= every)
+}
 
 /// Cursor keys (never shown to other devices: they hold `@`): when a batch
 /// was first found unreadable, and when one was passed over.
@@ -449,9 +474,57 @@ fn skipped_of(key: &str) -> Option<(&str, u64)> {
     let (device, n) = key.split_once("@skipped")?;
     Some((device, n.parse().ok()?))
 }
+/// When a passed-over batch was last looked at again.
+fn checked_key(device: &str, n: u64) -> String {
+    format!("{device}@checked{n}")
+}
 
-fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+/// A passed-over or unreadable batch named in a cursor: device, number,
+/// and the time stored with it (when it was passed over, or first found).
+pub(crate) fn cursor_gaps(cursor: &str) -> Vec<(String, u64, u64, &'static str)> {
+    let read: BTreeMap<String, u64> = serde_json::from_str(cursor).unwrap_or_default();
+    let mut gaps = Vec::new();
+    for (key, &at) in &read {
+        for (marker, failure) in [("@skipped", "passed over"), ("@unreadable", "unreadable")] {
+            if let Some((device, n)) = key
+                .split_once(marker)
+                .and_then(|(d, n)| Some((d, n.parse::<u64>().ok()?)))
+            {
+                gaps.push((device.to_string(), n, at, failure));
+            }
+        }
+    }
+    gaps
+}
+
+/// `cursor` with each of `gaps` (device, number, when passed over) put back
+/// as passed over where the cursor no longer names it at all: a sync that
+/// started over, or a category turned on, empties the cursor, and the gap
+/// must still be looked at (audit, 24 December).
+pub(crate) fn cursor_with_gaps(cursor: &str, gaps: &[(String, u64, u64)]) -> String {
+    if gaps.is_empty() {
+        return cursor.to_string();
+    }
+    let mut read: BTreeMap<String, u64> = if cursor.is_empty() {
+        BTreeMap::new()
+    } else {
+        serde_json::from_str(cursor).unwrap_or_default()
+    };
+    for (device, n, at) in gaps {
+        if !read.contains_key(&skipped_key(device, *n))
+            && !read.contains_key(&unreadable_key(device, *n))
+        {
+            read.insert(skipped_key(device, *n), *at);
+        }
+    }
+    serde_json::to_string(&read).unwrap_or_else(|_| cursor.to_string())
+}
+
+pub(crate) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
 }
 
 /// Whether TBV `version` reads snapshots (0.251.15 on).
@@ -471,6 +544,11 @@ fn latest_of(into: &mut BTreeMap<(String, String), Record>, records: Vec<Record>
         }
     }
 }
+
+/// A device seen within this many days still has a say before this device's
+/// change files are tidied away, so one that only receives, or was away a
+/// while, isn't left without them (audit, 24 December; was 30).
+const KNOWN_DEVICE_DAYS: i64 = 90;
 
 /// A device that hasn't synced for this many days doesn't hold up renaming
 /// book files to their short names.
@@ -500,6 +578,236 @@ fn is_device(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+/// The sorts of name a device's note can be under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum NoteName {
+    /// `devices/<id>.json`, the name older TBVs read and write.
+    Plain,
+    /// A cloud app's copy: `<id> 747.json`, `<id>(1).json`, `<id> (2).json`.
+    Copy(u64),
+    /// A copy TBV writes under a fresh name each time the note changes
+    /// (0.251.45 on): `<id>.n42.json`. A new name is a new file, which iCloud
+    /// for Windows uploads, where it turns a replaced one into a numbered copy.
+    Fresh(u64),
+}
+
+/// The device a name in devices/ is a note of, and which sort of name it
+/// is. Kept apart from `is_device`, so a copy never counts as a device.
+fn note_owner(name: &str) -> Option<(&str, NoteName)> {
+    let stem = name.strip_suffix(".json")?;
+    if is_device(stem) {
+        return Some((stem, NoteName::Plain));
+    }
+    if let Some((id, g)) = stem.rsplit_once(".n") {
+        if is_device(id) {
+            return g.parse().ok().map(|g| (id, NoteName::Fresh(g)));
+        }
+    }
+    let (id, n) = match stem.strip_suffix(')') {
+        Some(rest) => {
+            let (id, n) = rest.rsplit_once('(')?;
+            (id.trim_end(), n)
+        }
+        None => stem.rsplit_once(' ')?,
+    };
+    let n = n.parse().ok()?;
+    is_device(id).then_some((id, NoteName::Copy(n)))
+}
+
+/// How many of each sort of name, newest first, are looked at per device.
+const NOTE_CANDIDATES: usize = 3;
+/// How long a note file read before is trusted without reading it again.
+const NOTE_RECHECK_SECS: u64 = 24 * 60 * 60;
+
+/// What's kept between syncs of the devices' notes (saved in the library,
+/// `Remote::note_cache`): each note file read, by name, while it's still
+/// looked at, and each device's last good note. Only files that read whole
+/// are kept, never one that couldn't be read or wasn't brought down.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct NoteCache {
+    #[serde(default)]
+    files: BTreeMap<String, CachedNoteFile>,
+    #[serde(default)]
+    last_good: BTreeMap<String, DeviceNote>,
+    /// The diagnostics last written (without its time), to write only changes.
+    #[serde(default)]
+    diagnostics: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CachedNoteFile {
+    size: Option<u64>,
+    read_at: u64,
+    note: DeviceNote,
+}
+
+/// A device's note as worked out this sync.
+#[derive(Debug, Clone, Default)]
+struct ResolvedNote {
+    note: Option<DeviceNote>,
+    /// Not sure this is the device's latest: a newer-looking name couldn't
+    /// be read, or what was read shows less than its last good note.
+    uncertain: bool,
+    /// The newest-looking name, or every name, couldn't be read this sync:
+    /// how far the device has got can't be told ("Couldn't check sync").
+    unread: bool,
+    /// The file the note came from, and every name looked at.
+    chosen: Option<String>,
+    looked_at: Vec<String>,
+    /// How many names in all the device's note is under.
+    names: usize,
+    /// The highest fresh-name number seen, so the next one is one more.
+    fresh: u64,
+}
+
+/// A name in devices/: its sort, the name, its size.
+type Listed<'a> = (NoteName, &'a str, Option<u64>);
+
+/// Works out each device's note from a listing of devices/ (see `FileRemote::resolve_notes`).
+fn resolve_listed<S: Store + ?Sized>(
+    store: &mut S,
+    cache: &mut NoteCache,
+    listed: &[(String, Option<u64>)],
+    now: u64,
+    reads: &mut u32,
+) -> BTreeMap<String, ResolvedNote> {
+    let mut by_device: BTreeMap<String, Vec<Listed<'_>>> = BTreeMap::new();
+    for (name, size) in listed {
+        if let Some((device, sort)) = note_owner(name) {
+            by_device
+                .entry(device.to_string())
+                .or_default()
+                .push((sort, name.as_str(), *size));
+        }
+    }
+    let mut out = BTreeMap::new();
+    let mut still_looked_at = Vec::new();
+    for (device, mut names) in by_device {
+        let mut resolved = ResolvedNote {
+            names: names.len(),
+            ..Default::default()
+        };
+        resolved.fresh = names
+            .iter()
+            .filter_map(|(s, _, _)| {
+                if let NoteName::Fresh(g) = s {
+                    Some(*g)
+                } else {
+                    None
+                }
+            })
+            .max()
+            .unwrap_or(0);
+        names.sort_by_key(|n| std::cmp::Reverse(n.0));
+        let plain = names
+            .iter()
+            .filter(|(s, _, _)| *s == NoteName::Plain)
+            .take(1);
+        let copies = names
+            .iter()
+            .filter(|(s, _, _)| matches!(s, NoteName::Copy(_)))
+            .take(NOTE_CANDIDATES);
+        let fresh = names
+            .iter()
+            .filter(|(s, _, _)| matches!(s, NoteName::Fresh(_)))
+            .take(NOTE_CANDIDATES);
+        let candidates: Vec<(NoteName, &str, Option<u64>)> =
+            fresh.chain(copies).chain(plain).copied().collect();
+        let mut best: Option<(String, NoteName, String, DeviceNote)> = None;
+        // The newest-looking name of each sort that couldn't be read.
+        let mut missed_newest = false;
+        let mut foreign = 0;
+        let mut seen_sorts: Vec<std::mem::Discriminant<NoteName>> = Vec::new();
+        for (sort, name, size) in candidates {
+            let first_of_sort = !seen_sorts.contains(&std::mem::discriminant(&sort));
+            seen_sorts.push(std::mem::discriminant(&sort));
+            resolved.looked_at.push(name.to_string());
+            still_looked_at.push(name.to_string());
+            // A device rewrites its own name in place, often at the same size,
+            // so that one is always read; copies and fresh names never change.
+            let kept = cache.files.get(name).filter(|f| {
+                sort != NoteName::Plain
+                    && size.is_some()
+                    && f.size == size
+                    && now.saturating_sub(f.read_at) < NOTE_RECHECK_SECS
+            });
+            let note = match kept {
+                Some(f) => Some(f.note.clone()),
+                None => {
+                    *reads += 1;
+                    // A note that can't be brought down now is only uncertain, never a failed sync.
+                    let note = store
+                        .read(&format!("{DEVICES}{name}"))
+                        .ok()
+                        .flatten()
+                        .and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok());
+                    match &note {
+                        Some(n) if sort != NoteName::Plain => {
+                            cache.files.insert(
+                                name.to_string(),
+                                CachedNoteFile {
+                                    size,
+                                    read_at: now,
+                                    note: n.clone(),
+                                },
+                            );
+                        }
+                        _ => {
+                            cache.files.remove(name);
+                        }
+                    }
+                    note
+                }
+            };
+            // Another device's note under this one's name isn't this one's,
+            // nor a failed read: it's passed by.
+            if note.as_ref().is_some_and(|n| (!n.device.is_empty() && n.device != device) || n.read.contains_key(&device)) {
+                foreign += 1;
+                continue;
+            }
+            let Some(note) = note else {
+                missed_newest |= first_of_sort && sort != NoteName::Plain;
+                continue;
+            };
+            if best
+                .as_ref()
+                .is_none_or(|(at, s, _, _)| (&note.at, sort) > (at, *s))
+            {
+                best = Some((note.at.clone(), sort, name.to_string(), note));
+            }
+        }
+        let last = cache.last_good.get(&device).cloned();
+        // Only other devices' notes under this name: no device of its own.
+        if best.is_none() && last.is_none() && foreign == resolved.looked_at.len() {
+            continue;
+        }
+        match (best, last) {
+            (Some((_, _, name, note)), Some(last))
+                if note.at < last.at || note.written < last.written =>
+            {
+                resolved.uncertain = true;
+                resolved.chosen = Some(name);
+                resolved.note = Some(last);
+            }
+            (Some((_, _, name, note)), _) => {
+                resolved.uncertain = missed_newest;
+                resolved.unread = missed_newest;
+                resolved.chosen = Some(name);
+                cache.last_good.insert(device.clone(), note.clone());
+                resolved.note = Some(note);
+            }
+            (None, last) => {
+                resolved.uncertain = true;
+                resolved.unread = true;
+                resolved.note = last;
+            }
+        }
+        out.insert(device, resolved);
+    }
+    cache.files.retain(|name, _| still_looked_at.contains(name));
+    out
+}
+
 /// Whether a file that changed in a synced library folder is news from
 /// another device: a change batch or device note of a device other than
 /// `mine`. TBV's own writes, half-written files and cloud apps' clash
@@ -511,7 +819,14 @@ pub fn is_news_from_elsewhere(path: &Path, mine: &str) -> bool {
     let (device, file) = match (parts[at].as_str(), rest) {
         // A snapshot can arrive after the note that points at it.
         ("changes" | "snapshots", [device, file]) => (device.as_str(), file.as_str()),
-        ("devices", [file]) => (file.strip_suffix(".json").unwrap_or(""), file.as_str()),
+        // Its own name, or a fresh one TBV wrote (`NoteName::Fresh`); a cloud app's copy isn't news.
+        ("devices", [file]) => (
+            match note_owner(file) {
+                Some((device, NoteName::Plain | NoteName::Fresh(_))) => device,
+                _ => "",
+            },
+            file.as_str(),
+        ),
         _ => return false,
     };
     is_device(device) && device != mine && file.ends_with(".json") && !file.starts_with('.')
@@ -535,6 +850,26 @@ pub struct FileRemote<S: Store> {
     unreadable: BTreeMap<String, Vec<u64>>,
     /// Lines for the sync log since last asked (`Remote::sync_notes`).
     said: Vec<String>,
+    /// Devices' notes as last worked out this sync, and what was kept of
+    /// them between syncs (`Remote::note_cache`).
+    resolved: Option<BTreeMap<String, ResolvedNote>>,
+    cache: NoteCache,
+    /// Batches of other devices this one is missing (open gaps), and those
+    /// of them read whole this sync.
+    watched: Vec<(String, u64)>,
+    recovered: Vec<(String, u64)>,
+    /// Batches other devices asked this one to write again, as found here.
+    asked: Vec<(String, u64)>,
+    /// What this sync cost, for the log.
+    counts: Counts,
+}
+
+/// What a sync's note and gap work cost, for the sync log (audit, 24 December).
+#[derive(Debug, Default, Clone, Copy)]
+struct Counts {
+    note_reads: u32,
+    gap_checks: u32,
+    note_writes: u32,
 }
 
 impl<S: Store> FileRemote<S> {
@@ -549,6 +884,12 @@ impl<S: Store> FileRemote<S> {
             reading: None,
             unreadable: BTreeMap::new(),
             said: Vec::new(),
+            resolved: None,
+            cache: NoteCache::default(),
+            watched: Vec::new(),
+            recovered: Vec::new(),
+            asked: Vec::new(),
+            counts: Counts::default(),
         }
     }
 
@@ -581,50 +922,69 @@ impl<S: Store> FileRemote<S> {
 }
 
 impl<S: Store> FileRemote<S> {
-    /// Writes again, byte for byte, this device's batches that another
-    /// device says reached it empty or broken, once each: the cloud app
-    /// sends the fresh copy. `rewrote` is what was written again before;
-    /// what's still asked of it comes back.
-    fn write_again(&mut self, rewrote: BTreeMap<String, Vec<u64>>) -> Result<BTreeMap<String, Vec<u64>>> {
-        let mut still = BTreeMap::new();
+    /// Notes the batches of this device's that another device says reached
+    /// it empty or broken. Phase 0A (24 December) only reports how this
+    /// device's own copy looks (`write_sync_diagnostics`); writing it again
+    /// waits for Phase 0B. What was written again before stays as it was.
+    fn write_again(
+        &mut self,
+        rewrote: BTreeMap<String, Vec<u64>>,
+    ) -> Result<BTreeMap<String, Vec<u64>>> {
+        let mut asked = Vec::new();
         for (reader, note) in self.notes()? {
-            let Some(asked) = note.unreadable.get(&self.device) else { continue };
-            let done = rewrote.get(&reader).cloned().unwrap_or_default();
-            let mut now_done = Vec::new();
-            for &n in asked {
-                if !done.contains(&n) {
-                    let path = format!("{CHANGES}{}/{}", self.device, batch_name(n));
-                    // Broken here too: tried again each sync, in case a good copy turns up.
-                    let Some(bytes) = self.store.read(&path)?.filter(|b| serde_json::from_slice::<Batch>(b).is_ok()) else { continue };
-                    self.store.write(&path, &bytes)?;
-                    self.said.push(format!("{} couldn't read this device's change file {n}: wrote it again", note.label));
-                }
-                now_done.push(n);
+            for &n in note.unreadable.get(&self.device).into_iter().flatten() {
+                asked.push((reader.clone(), n));
             }
-            still.insert(reader, now_done);
         }
-        Ok(still)
+        self.asked = asked;
+        Ok(rewrote)
     }
 
-    /// The other devices' notes, by device.
+    /// The other devices' notes, by device, as `resolve_notes` works them out.
     fn notes(&mut self) -> Result<BTreeMap<String, DeviceNote>> {
-        let mut notes = BTreeMap::new();
-        for name in self.store.list(DEVICES)? {
-            let Some(device) = name.strip_suffix(".json") else { continue };
-            if device == self.device || !is_device(device) {
-                continue;
-            }
-            if let Some(note) = self.store.read(&format!("{DEVICES}{name}"))?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok()) {
-                notes.insert(device.to_string(), note);
-            }
-        }
-        Ok(notes)
+        let mine = self.device.clone();
+        Ok(self
+            .resolve_notes()?
+            .iter()
+            .filter(|(d, _)| **d != mine)
+            .filter_map(|(d, r)| Some((d.clone(), r.note.clone()?)))
+            .collect())
     }
 
     /// This device's own note, as the place has it.
     fn own_note(&mut self) -> Result<Option<DeviceNote>> {
-        let path = format!("{DEVICES}{}.json", self.device);
-        Ok(self.store.read(&path)?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok()))
+        let mine = self.device.clone();
+        Ok(self
+            .resolve_notes()?
+            .get(&mine)
+            .and_then(|r| r.note.clone()))
+    }
+
+    /// Every device's note, worked out once a sync from every name it can
+    /// be under: its own name, a cloud app's numbered copies, and the copies
+    /// TBV writes under fresh names. iCloud for Windows never kept the
+    /// computer's note under its own name, and the phone held a week-old one
+    /// there beside newer numbered copies (24 December). Only the newest few
+    /// names of each sort are looked at, each file read once and kept
+    /// between syncs until its size changes or a day goes by (its own name,
+    /// rewritten in place, is read every time); the hundreds
+    /// of older copies are never opened, so the cloud app never brings them
+    /// down. The note with the latest time inside it wins, except that one
+    /// showing less than the last good note doesn't: that note stays, marked
+    /// uncertain, and an uncertain note never lets anything be tidied away.
+    fn resolve_notes(&mut self) -> Result<&BTreeMap<String, ResolvedNote>> {
+        if self.resolved.is_none() {
+            let listed = self.store.list_sizes(DEVICES)?;
+            let resolved = resolve_listed(
+                &mut self.store,
+                &mut self.cache,
+                &listed,
+                unix_now(),
+                &mut self.counts.note_reads,
+            );
+            self.resolved = Some(resolved);
+        }
+        Ok(self.resolved.as_ref().expect("just worked out"))
     }
 
     /// A device's snapshot through `through`, if it's there and whole.
@@ -688,6 +1048,54 @@ impl<S: Store> FileRemote<S> {
         Ok(gone)
     }
 
+    /// Why nothing of this device's may be tidied away now, if anything:
+    /// another device lists one of its change files as unreadable or passed
+    /// over, or a device's note is uncertain, or a device with change files
+    /// here has no note that can be read (Phase 0A, 24 December).
+    fn tidying_held(&mut self) -> Result<Option<String>> {
+        let mine = self.device.clone();
+        let mut writers: Vec<String> = self
+            .store
+            .list(CHANGES)?
+            .into_iter()
+            .map(|d| d.trim_end_matches('/').to_string())
+            .filter(|d| is_device(d) && *d != mine)
+            .collect();
+        writers.sort();
+        let resolved = self.resolve_notes()?.clone();
+        for (device, r) in &resolved {
+            if *device == mine {
+                continue;
+            }
+            let label = r
+                .note
+                .as_ref()
+                .map(|n| n.label.clone())
+                .filter(|l| !l.is_empty())
+                .unwrap_or_else(|| "another device".into());
+            if r.uncertain {
+                return Ok(Some(format!("{label}'s note can't be read for sure")));
+            }
+            if let Some(n) = r
+                .note
+                .as_ref()
+                .and_then(|n| n.unreadable.get(&mine))
+                .and_then(|l| l.first())
+            {
+                return Ok(Some(format!("{label} still needs change file {n}")));
+            }
+        }
+        if let Some(device) = writers
+            .iter()
+            .find(|d| !resolved.get(*d).is_some_and(|r| r.note.is_some()))
+        {
+            return Ok(Some(format!(
+                "device {device} has no note that can be read"
+            )));
+        }
+        Ok(None)
+    }
+
     /// Deletes this device's packed batches (and older snapshots) once the
     /// snapshot has stood for a week and every device that synced lately
     /// reads snapshots and has read past it. How many files went.
@@ -697,7 +1105,8 @@ impl<S: Store> FileRemote<S> {
         if packed == 0 || packed_at.is_empty() || packed_at > week {
             return Ok(0);
         }
-        let lately = (chrono::Utc::now() - chrono::Duration::days(OLD_DEVICE_DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let lately = (chrono::Utc::now() - chrono::Duration::days(KNOWN_DEVICE_DAYS))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         for note in self.notes()?.values() {
             if note.at >= lately && (!reads_snapshots(&note.version) || note.read.get(&self.device).copied().unwrap_or(0) < packed) {
                 return Ok(0);
@@ -786,15 +1195,27 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let skipped: Vec<(String, String, u64, u64)> =
             read.iter().filter_map(|(k, &at)| skipped_of(k).map(|(d, n)| (k.clone(), d.to_string(), n, at))).collect();
         for (key, device, n, at) in skipped {
-            let bytes = self.store.read(&format!("{CHANGES}{device}/{}", batch_name(n)))?;
-            if let Some(batch) = bytes.as_deref().and_then(|b| serde_json::from_slice::<Batch>(b).ok()) {
+            let checked = checked_key(&device, n);
+            if !skipped_check_due(at, read.get(&checked).copied(), now) {
+                continue;
+            }
+            read.insert(checked.clone(), now);
+            self.counts.gap_checks += 1;
+            // A cloud app that can't bring it down now isn't a reason to stop the sync.
+            let bytes = self
+                .store
+                .read(&format!("{CHANGES}{device}/{}", batch_name(n)))
+                .ok()
+                .flatten();
+            if let Some(batch) = bytes
+                .as_deref()
+                .and_then(|b| serde_json::from_slice::<Batch>(b).ok())
+            {
                 self.said.push(format!("change file {n} from {}, passed over earlier, can be read now: took in its {} changes", name_of(&device), batch.records.len()));
                 records.extend(batch.records);
                 read.remove(&key);
-            } else if now.saturating_sub(at) >= SKIPPED_KEPT_SECS {
-                // A week has gone by (the device that wrote it may have tidied it away).
-                self.said.push(format!("change file {n} from {} never arrived whole; stopped looking for it", name_of(&device)));
-                read.remove(&key);
+                read.remove(&checked);
+                self.recovered.push((device.clone(), n));
             }
         }
         'devices: for (device, snapshot, numbers) in waiting {
@@ -866,6 +1287,11 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                     break;
                 };
                 read.remove(&unreadable_key(&device, n));
+                if self.watched.contains(&(device.clone(), n)) {
+                    self.recovered.push((device.clone(), n));
+                    read.remove(&skipped_key(&device, n));
+                    read.remove(&checked_key(&device, n));
+                }
                 records.extend(batch.records);
                 read.insert(device.clone(), n);
             }
@@ -876,6 +1302,11 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             Some((device, n)) => n.parse::<u64>().is_ok_and(|n| upto.get(device).copied().unwrap_or(0) < n),
             None => true,
         });
+        let still_skipped: Vec<String> = read
+            .keys()
+            .filter_map(|k| skipped_of(k).map(|(d, n)| checked_key(d, n)))
+            .collect();
+        read.retain(|k, _| !k.contains("@checked") || still_skipped.contains(k));
         // Other devices see only how far whole files were read…
         self.read = Some(upto);
         // …and which batches couldn't be, for their writers to write again.
@@ -920,7 +1351,17 @@ impl<S: Store + Send> Remote for FileRemote<S> {
     fn note_this_device(&mut self, books: u64, label: &str) -> Result<()> {
         let written = self.next_number()? - 1;
         let path = format!("{DEVICES}{}.json", self.device);
-        let before = self.store.read(&path)?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok());
+        // As other devices would work it out, so a note the cloud app only
+        // keeps as a numbered copy isn't written again every sync (iCloud
+        // for Windows made 41 copies of the computer's in a day, 24 December).
+        let before = self.own_note()?;
+        let fresh = self
+            .resolved
+            .as_ref()
+            .and_then(|r| r.get(&self.device))
+            .map(|r| r.fresh)
+            .unwrap_or(0)
+            + 1;
         let version = env!("CARGO_PKG_VERSION");
         let read = self.read.clone().or_else(|| before.as_ref().map(|b| b.read.clone())).unwrap_or_default();
         let (packed, packed_at) =
@@ -939,9 +1380,46 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         }) {
             return Ok(());
         }
-        let note =
-            DeviceNote { written, books, label: label.into(), at: crate::time::now_utc(), version: version.into(), read, packed, packed_at, unreadable, rewrote };
-        self.store.write(&path, &serde_json::to_vec(&note)?)
+        let note = DeviceNote {
+            written,
+            books,
+            label: label.into(),
+            at: crate::time::now_utc(),
+            version: version.into(),
+            read,
+            packed,
+            packed_at,
+            unreadable,
+            rewrote,
+            device: self.device.clone(),
+        };
+        let bytes = serde_json::to_vec(&note)?;
+        // Under its own name for older TBVs, and under a fresh name that
+        // every cloud app takes as a new file. Neither is ever deleted here.
+        self.store.write(&path, &bytes)?;
+        let fresh_name = format!("{}.n{fresh}.json", self.device);
+        self.store
+            .write(&format!("{DEVICES}{fresh_name}"), &bytes)?;
+        self.counts.note_writes += 2;
+        self.cache
+            .last_good
+            .insert(self.device.clone(), note.clone());
+        self.cache.files.insert(
+            fresh_name.clone(),
+            CachedNoteFile {
+                size: Some(bytes.len() as u64),
+                read_at: unix_now(),
+                note: note.clone(),
+            },
+        );
+        if let Some(resolved) = self.resolved.as_mut() {
+            let mine = resolved.entry(self.device.clone()).or_default();
+            mine.note = Some(note);
+            mine.chosen = Some(fresh_name);
+            mine.uncertain = false;
+            mine.fresh = fresh;
+        }
+        Ok(())
     }
 
     fn note_missing(&mut self, path: &str, missing: bool) -> Result<()> {
@@ -1021,6 +1499,8 @@ impl<S: Store + Send> Remote for FileRemote<S> {
     }
 
     fn tidy_changes(&mut self) -> Result<Option<String>> {
+        // Whether anything may go is judged on the notes as they are now.
+        self.resolved = None;
         // This device's own snapshots, newest last. Only checked ones are
         // kept (`pack` lets a bad one go), so the newest says how far this
         // device has packed, even when its note in the place reads wrong:
@@ -1047,6 +1527,16 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             let through = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
             snapshots.push(through);
         }
+        // Neither of the two ways files are tidied away runs while another
+        // device may still need them (Phase 0A, 24 December).
+        if let Some(why) = self.tidying_held()? {
+            return Ok(Some(match newly {
+                0 => format!("tidying waits: {why}"),
+                _ => format!(
+                    "packed {newly} change files into a checked snapshot; tidying waits: {why}"
+                ),
+            }));
+        }
         let spare = self.drop_spare_snapshots(&snapshots)?;
         let spare = if spare > 0 { format!("; deleted {spare} older snapshots of this device's") } else { String::new() };
         if newly > 0 {
@@ -1064,23 +1554,149 @@ impl<S: Store + Send> Remote for FileRemote<S> {
     }
 
     fn sync_notes(&mut self) -> Vec<String> {
+        let c = std::mem::take(&mut self.counts);
+        if c.note_reads > 0 || c.gap_checks > 0 || c.note_writes > 0 {
+            self.said.push(format!("notes and gaps: {} note files read, {} passed-over files looked at again, {} note files written", c.note_reads, c.gap_checks, c.note_writes));
+        }
         std::mem::take(&mut self.said)
+    }
+
+    fn library_id(&self) -> String {
+        self.wake.clone().unwrap_or_default()
+    }
+
+    fn note_cache(&self) -> Option<String> {
+        serde_json::to_string(&self.cache).ok()
+    }
+
+    fn load_note_cache(&mut self, saved: &str) {
+        if let Ok(cache) = serde_json::from_str(saved) {
+            self.cache = cache;
+            self.resolved = None;
+        }
+    }
+
+    fn watch_gaps(&mut self, gaps: Vec<(String, u64)>) {
+        self.watched = gaps;
+    }
+
+    fn recovered_gaps(&mut self) -> Vec<(String, u64)> {
+        std::mem::take(&mut self.recovered)
+    }
+
+    fn device_labels(&mut self) -> BTreeMap<String, String> {
+        self.notes()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(d, n)| (d, n.label))
+            .filter(|(_, l)| !l.is_empty())
+            .collect()
+    }
+
+    fn write_sync_diagnostics(&mut self) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let hex = |b: &[u8]| {
+            Sha256::digest(b)
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect::<String>()
+        };
+        let labels = self.device_labels();
+        let resolved = self.resolve_notes()?.clone();
+        let notes: serde_json::Map<String, serde_json::Value> = resolved
+            .iter()
+            .map(|(device, r)| {
+                (
+                    device.clone(),
+                    serde_json::json!({ "names": r.names, "lookedAt": r.looked_at, "chosen": r.chosen, "uncertain": r.uncertain, "at": r.note.as_ref().map(|n| n.at.clone()) }),
+                )
+            })
+            .collect();
+        // This device's own copy of each file another device asked about,
+        // and the copy here of each file this device is missing.
+        let mut files = Vec::new();
+        let asked: Vec<(String, String, u64)> = self
+            .asked
+            .iter()
+            .map(|(by, n)| (by.clone(), self.device.clone(), *n))
+            .collect();
+        let missing: Vec<(String, String, u64)> = self
+            .watched
+            .iter()
+            .map(|(d, n)| (self.device.clone(), d.clone(), *n))
+            .collect();
+        for (by, of, n) in asked.into_iter().chain(missing) {
+            let path = format!("{CHANGES}{of}/{}", batch_name(n));
+            let cloud_only = self.store.cloud_only(&path);
+            let bytes = self.store.read(&path);
+            let (here, size, sha256, changes, error) = match &bytes {
+                Ok(Some(b)) => (
+                    true,
+                    Some(b.len()),
+                    Some(hex(b)),
+                    serde_json::from_slice::<Batch>(b)
+                        .ok()
+                        .map(|batch| batch.records.len()),
+                    None,
+                ),
+                Ok(None) => (false, None, None, None, None),
+                Err(e) => (false, None, None, None, Some(e.to_string())),
+            };
+            files.push(serde_json::json!({
+                "askedBy": labels.get(&by).cloned().unwrap_or(by.clone()),
+                "of": labels.get(&of).cloned().unwrap_or(of.clone()),
+                "batch": n,
+                "here": here,
+                "bytes": size,
+                "sha256": sha256,
+                "readsAsChangeFile": changes.is_some(),
+                "changes": changes,
+                "cloudOnlyBefore": cloud_only,
+                "error": error,
+            }));
+        }
+        let body = serde_json::json!({
+            "device": self.device,
+            "version": env!("CARGO_PKG_VERSION"),
+            "wake": self.wake.as_deref().map(|w| hex(w.as_bytes())[..8].to_string()),
+            "notes": notes,
+            "files": files,
+        });
+        let text = body.to_string();
+        if text == self.cache.diagnostics {
+            return Ok(());
+        }
+        let mut whole = body;
+        whole["writtenAt"] = serde_json::Value::String(crate::time::now_utc());
+        self.store.write(
+            &format!("diagnostics/{}-sync.json", self.device),
+            serde_json::to_string_pretty(&whole)?.as_bytes(),
+        )?;
+        self.cache.diagnostics = text;
+        Ok(())
     }
 
     fn behind(&mut self, cursor: &str) -> Result<Vec<super::Behind>> {
         let read: BTreeMap<String, u64> = serde_json::from_str(cursor).unwrap_or_default();
+        // Looked at afresh once reading is done, for what came in meanwhile.
+        self.resolved = None;
+        // A note that couldn't be read is said so, not taken as caught up (Codex review).
+        let mine = self.device.clone();
+        if let Some(device) = self.resolve_notes()?.iter().find(|(d, r)| **d != mine && r.unread).map(|(d, _)| d.clone()) {
+            return Err(Error::Unsuitable(format!("the note of device {device} couldn't be read this time")));
+        }
         let mut behind = Vec::new();
-        for name in self.store.list(DEVICES)? {
-            let Some(device) = name.strip_suffix(".json") else { continue };
-            if device == self.device || !is_device(device) {
-                continue;
-            }
-            let Some(note) = self.store.read(&format!("{DEVICES}{name}"))?.and_then(|b| serde_json::from_slice::<DeviceNote>(&b).ok()) else {
-                continue;
-            };
-            let done = read.get(device).copied().unwrap_or(0);
+        for (device, note) in self.notes()? {
+            let done = read.get(&device).copied().unwrap_or(0);
             if note.written > done {
-                behind.push(super::Behind { label: note.label, read: done, written: note.written, books: note.books, since: None });
+                behind.push(super::Behind {
+                    label: note.label,
+                    read: done,
+                    written: note.written,
+                    books: note.books,
+                    since: None,
+                    repair: 0,
+                });
             }
         }
         Ok(behind)
@@ -1235,6 +1851,11 @@ impl Store for FolderStore {
         }
         let id = crate::ids::book_id_for_file(&at)?;
         Ok(Some(Fingerprint::Sha256(crate::ids::book_id_hex(&id).to_string())))
+    }
+
+    fn cloud_only(&mut self, path: &str) -> Option<bool> {
+        let at = self.at(path);
+        Some(stand_in(&at).is_some_and(|s| s.exists()) || online_only(&at))
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {
@@ -1673,19 +2294,24 @@ pub(crate) mod tests {
         assert_eq!(note.read.get("device-a"), Some(&3));
         assert_eq!(note.unreadable.get("device-a"), Some(&vec![2]));
 
-        // Broken on the writer's side too: nothing to write yet, asked again next time.
+        // The writer only notes the request (Phase 0A): nothing is written again yet.
+        let _ = a.sync_notes();
+        let _ = a.behind("{}").unwrap(); // as each sync does, before the note
         a.note_this_device(10, "Kenna Phone").unwrap();
-        assert!(a.sync_notes().is_empty());
-        // The writer writes its copy again, once.
-        fs::write(&second, &good).unwrap();
-        a.note_this_device(10, "Kenna Phone").unwrap();
-        assert!(a.sync_notes().iter().any(|l| l.contains("Windows PC couldn't read this device's change file 2: wrote it again")));
-        a.note_this_device(11, "Kenna Phone").unwrap();
-        assert!(a.sync_notes().is_empty(), "not written again every sync");
+        assert!(!a.sync_notes().iter().any(|l| l.contains("wrote it again")));
+        assert_eq!(a.asked, vec![("device-b".to_string(), 2)]);
+        assert_eq!(
+            fs::read(&second).unwrap(),
+            b"",
+            "the writer's copy is left as it is"
+        );
 
-        // The good copy is taken in, and the request goes away.
+        // The cloud app brings a good copy: taken in, the gap closes, and the request goes away.
+        fs::write(&second, &good).unwrap();
+        b.watch_gaps(vec![("device-a".into(), 2)]);
         let page = b.pull(&page.cursor, 500).unwrap();
         assert_eq!(page.records, vec![record(2)]);
+        assert_eq!(b.recovered_gaps(), vec![("device-a".to_string(), 2)]);
         let cursor: BTreeMap<String, u64> = serde_json::from_str(&page.cursor).unwrap();
         assert!(!cursor.keys().any(|k| k.contains('@')));
         b.note_this_device(10, "Windows PC").unwrap();
@@ -1741,6 +2367,213 @@ pub(crate) mod tests {
         assert!(!watched("changes", "device-b (1)", "device-a"));
         assert!(watched("devices", "device-b.json", "device-a"));
         assert!(!watched("devices", "device-a.json", "device-a"));
+    }
+
+    fn note_file(root: &Path, name: &str, written: u64, at: &str) {
+        let note = DeviceNote {
+            written,
+            books: written,
+            label: "Windows PC".into(),
+            at: at.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            ..Default::default()
+        };
+        fs::create_dir_all(root.join("devices")).unwrap();
+        fs::write(
+            root.join("devices").join(name),
+            serde_json::to_vec(&note).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn written_by_b(a: &mut FileRemote<FolderStore>) -> Option<(u64, bool)> {
+        a.resolved = None;
+        let r = a.resolve_notes().unwrap().get("device-b")?.clone();
+        Some((r.note?.written, r.uncertain))
+    }
+
+    /// iCloud for Windows kept the computer's note only as numbered copies,
+    /// and the phone had a week-old one under the plain name (24 December).
+    #[test]
+    fn a_devices_note_is_its_newest_whatever_name_its_under() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        note_file(&root, "device-b.json", 5, "2026-12-18T10:00:00.000Z");
+        note_file(&root, "device-b 3.json", 9, "2026-12-24T13:00:00.000Z");
+        // The highest number isn't always the newest.
+        note_file(&root, "device-b 10.json", 7, "2026-12-20T13:00:00.000Z");
+        assert_eq!(
+            written_by_b(&mut a),
+            Some((9, false)),
+            "the stale plain note doesn't win"
+        );
+        let behind = a.behind(r#"{"device-b":0}"#).unwrap();
+        assert_eq!(behind[0].written, 9);
+        // TBV's own fresh names count too.
+        note_file(&root, "device-b.n2.json", 12, "2026-12-24T14:00:00.000Z");
+        assert_eq!(written_by_b(&mut a), Some((12, false)));
+        // Older copies than the newest three of each sort are never opened.
+        for n in 20..30 {
+            fs::write(
+                root.join(format!("devices/device-b {n}.json")),
+                b"never read",
+            )
+            .unwrap();
+        }
+        a.counts = Counts::default();
+        let (written, uncertain) = written_by_b(&mut a).unwrap();
+        assert_eq!(written, 12);
+        assert!(
+            uncertain,
+            "the newest copy couldn't be read, so it's not sure"
+        );
+        assert!(
+            a.counts.note_reads <= (1 + 1 + NOTE_CANDIDATES) as u32,
+            "{:?}",
+            a.counts.note_reads
+        );
+    }
+
+    #[test]
+    fn a_note_showing_less_than_before_is_kept_back_and_holds_tidying() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        note_file(&root, "device-b.json", 9, "2026-12-24T13:00:00.000Z");
+        fs::create_dir_all(root.join("changes/device-b")).unwrap();
+        assert_eq!(written_by_b(&mut a), Some((9, false)));
+        assert_eq!(a.tidying_held().unwrap(), None);
+        // A restored older copy: the last good note stands, marked uncertain.
+        note_file(&root, "device-b.json", 4, "2026-12-01T13:00:00.000Z");
+        assert_eq!(written_by_b(&mut a), Some((9, true)));
+        a.resolved = None;
+        assert!(a
+            .tidying_held()
+            .unwrap()
+            .unwrap()
+            .contains("can't be read for sure"));
+        // Unreadable altogether: still uncertain, still held.
+        fs::write(root.join("devices/device-b.json"), b"").unwrap();
+        assert_eq!(written_by_b(&mut a), Some((9, true)));
+        // And the behind check says it couldn't tell, rather than caught up.
+        assert!(a.behind(r#"{"device-b":9}"#).is_err());
+    }
+
+    #[test]
+    fn tidying_waits_while_another_device_needs_a_file_or_has_no_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        a.push(&[record(1)]).unwrap();
+        // A device that only reads (no change files of its own) holds nothing up.
+        note_file(&root, "device-r.json", 0, "2026-12-24T13:00:00.000Z");
+        assert_eq!(a.tidying_held().unwrap(), None);
+        // A device writing changes with no note that can be read does.
+        fs::create_dir_all(root.join("changes/device-w")).unwrap();
+        fs::write(root.join("changes/device-w/0000000001.json"), b"{}").unwrap();
+        a.resolved = None;
+        assert!(a.tidying_held().unwrap().unwrap().contains("device-w"));
+        note_file(&root, "device-w.json", 1, "2026-12-24T13:00:00.000Z");
+        a.resolved = None;
+        assert_eq!(a.tidying_held().unwrap(), None);
+        // One still asking for a file of this device's holds both tidying steps.
+        let mut asking = DeviceNote {
+            written: 1,
+            label: "Windows PC".into(),
+            at: crate::time::now_utc(),
+            ..Default::default()
+        };
+        asking.unreadable.insert("device-a".into(), vec![1]);
+        fs::write(
+            root.join("devices/device-w.json"),
+            serde_json::to_vec(&asking).unwrap(),
+        )
+        .unwrap();
+        let note = a.tidy_changes().unwrap().unwrap();
+        assert!(
+            note.contains("tidying waits: Windows PC still needs change file 1"),
+            "{note}"
+        );
+    }
+
+    #[test]
+    fn the_note_is_written_only_when_it_changes_and_also_under_a_fresh_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        a.push(&[record(1)]).unwrap();
+        a.note_this_device(10, "Windows PC").unwrap();
+        let names = || {
+            let mut n: Vec<String> = fs::read_dir(root.join("devices"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            n.sort();
+            n
+        };
+        assert_eq!(names(), ["device-a.json", "device-a.n1.json"]);
+        a.counts = Counts::default();
+        a.note_this_device(10, "Windows PC").unwrap();
+        assert_eq!(a.counts.note_writes, 0, "nothing changed, nothing written");
+        assert_eq!(names(), ["device-a.json", "device-a.n1.json"]);
+        a.note_this_device(11, "Windows PC").unwrap();
+        assert_eq!(
+            names(),
+            ["device-a.json", "device-a.n1.json", "device-a.n2.json"]
+        );
+        // With the plain name gone (as iCloud for Windows leaves it), the fresh one is read.
+        fs::remove_file(root.join("devices/device-a.json")).unwrap();
+        let mut b = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-b".into());
+        b.prepare().unwrap();
+        let behind = b.behind("{}").unwrap();
+        assert_eq!((behind.len(), behind[0].books), (1, 11));
+        let note: DeviceNote =
+            serde_json::from_slice(&fs::read(root.join("devices/device-a.n2.json")).unwrap())
+                .unwrap();
+        assert_eq!(note.device, "device-a");
+    }
+
+    #[test]
+    fn note_names_are_told_apart() {
+        assert_eq!(
+            note_owner("device-b.json"),
+            Some(("device-b", NoteName::Plain))
+        );
+        assert_eq!(
+            note_owner("device-b 747.json"),
+            Some(("device-b", NoteName::Copy(747)))
+        );
+        assert_eq!(
+            note_owner("device-b(1).json"),
+            Some(("device-b", NoteName::Copy(1)))
+        );
+        assert_eq!(
+            note_owner("device-b (2).json"),
+            Some(("device-b", NoteName::Copy(2)))
+        );
+        assert_eq!(
+            note_owner("device-b.n42.json"),
+            Some(("device-b", NoteName::Fresh(42)))
+        );
+        assert_eq!(note_owner("device-b.json.tbv-partial"), None);
+        let root = Path::new("/cloud/The Bound Vigil");
+        assert!(is_news_from_elsewhere(
+            &root.join("devices/device-b.n3.json"),
+            "device-a"
+        ));
+        assert!(
+            !is_news_from_elsewhere(&root.join("devices/device-b 3.json"), "device-a"),
+            "a cloud app's copy isn't news"
+        );
+        assert!(!is_news_from_elsewhere(
+            &root.join("devices/device-a.n3.json"),
+            "device-a"
+        ));
     }
 
     #[test]
