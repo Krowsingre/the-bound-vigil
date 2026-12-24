@@ -132,16 +132,17 @@ test("on a computer Downloaded and Finished are three-state icon buttons, and no
   // Downloaded: only downloaded, then only on the cloud, then off.
   fireEvent.click(screen.getByRole("button", { name: "Downloaded: no filter" }));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ location: "on_device" }));
+  // Finished: finished hidden comes first (embre, 24 December).
   fireEvent.click(screen.getByRole("button", { name: "Finished: no filter" }));
-  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ onlyRead: true, hideRead: false }));
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ onlyRead: false, hideRead: true }));
 });
 
-test("the Finished button moves on from only, to hidden, to off", async () => {
+test("the Finished button moves on from hidden, to only, to off", async () => {
   getLibrary.mockResolvedValue({ books: [book(1)], total: 1, page: 0, pageSize: 24, counts, formats: ["epub"], tags: [], genres: [], languages: [], authors: [], narrators: [] });
-  const onChange = renderLibrary({ view: { ...view, onlyRead: true, location: "cloud_only" } });
+  const onChange = renderLibrary({ view: { ...view, hideRead: true, location: "cloud_only" } });
   await screen.findAllByText("Book 1");
-  fireEvent.click(screen.getByRole("button", { name: "Only finished" }));
-  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ onlyRead: false, hideRead: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Finished hidden" }));
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ onlyRead: true, hideRead: false }));
   fireEvent.click(screen.getByRole("button", { name: "Only on the cloud" }));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ location: null }));
 });

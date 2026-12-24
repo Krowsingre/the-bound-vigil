@@ -107,6 +107,7 @@ export function LibraryToolbar({
                   state={view.onlyRead ? "only" : view.hideRead ? "hide" : "off"}
                   icons={{ only: "bookClosed", hide: "bookOpen", off: "bookClosed" }}
                   titles={{ only: "Only finished", hide: "Finished hidden", off: "Finished: no filter" }}
+                  hideFirst
                   onNext={(next) => onChange({ onlyRead: next === "only", hideRead: next === "hide", page: 0 })}
                 />
               </>
@@ -290,15 +291,19 @@ type FilterState = "only" | "hide" | "off";
  * One of the toolbar's three-state buttons (embre, 5 December): each click
  * moves on, only these, then these hidden, then no filter. The icon and its
  * colour say which: the accent colour, the highlight colour, or the plain one.
+ * Finished starts with hidden instead (embre, 24 December): finished hidden,
+ * then only finished, then no filter.
  */
-function StateButton({ base, state, icons, titles, onNext }: {
+function StateButton({ base, state, icons, titles, hideFirst = false, onNext }: {
   base: string;
   state: FilterState;
   icons: Record<FilterState, "computer" | "cloud" | "bookClosed" | "bookOpen">;
   titles: Record<FilterState, string>;
+  hideFirst?: boolean;
   onNext: (next: FilterState) => void;
 }) {
-  const next: FilterState = state === "only" ? "hide" : state === "hide" ? "off" : "only";
+  const order: FilterState[] = hideFirst ? ["hide", "only", "off"] : ["only", "hide", "off"];
+  const next: FilterState = state === "off" ? order[0] : order[(order.indexOf(state) + 1) % order.length];
   return (
     <button
       type="button"
