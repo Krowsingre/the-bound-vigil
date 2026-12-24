@@ -3187,3 +3187,19 @@ fn passed_over_files_in_an_old_sync_position_become_gaps_once() {
         "{back}"
     );
 }
+
+/// Gaps of a place no longer synced stay for the record, but don't show.
+#[test]
+fn only_the_places_synced_now_show_updates_awaiting_repair() {
+    let (_dir, mut library) = open_temp_library();
+    let old = files::unix_now() - 24 * 60 * 60;
+    library.import_gaps(Lane::Main, "old-place", &format!(r#"{{"dev-p":5,"dev-p@skipped3":{old}}}"#)).unwrap();
+    let repair = |l: &Library| l.behind().unwrap().iter().map(|b| b.repair).sum::<u32>();
+    assert_eq!(repair(&library), 0, "no place synced yet");
+    library.put_setting(&lane_library_key(Lane::Main), Some("old-place")).unwrap();
+    assert_eq!(repair(&library), 1);
+    library.put_setting(&lane_library_key(Lane::Main), Some("new-place")).unwrap();
+    assert_eq!(repair(&library), 0, "another library now");
+    library.reset_sync("test").unwrap();
+    assert_eq!(library.open_gaps(Lane::Main, "old-place").unwrap().len(), 1, "kept for the record");
+}

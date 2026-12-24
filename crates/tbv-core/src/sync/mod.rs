@@ -1761,11 +1761,17 @@ impl Library {
         }
         // Open gaps, whatever other devices' notes say now (audit, 24 December).
         let shown_before = Utc::now().timestamp() - GAP_SHOWN_AFTER_SECS;
-        let gaps: Vec<(String, String, u32)> = self
-            .conn
-            .prepare("SELECT device, label, COUNT(*) FROM sync_gaps WHERE state = 'open' AND first_seen <= ?1 GROUP BY device, label")?
-            .query_map(params![shown_before], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-            .collect::<rusqlite::Result<_>>()?;
+        // Only those of the places synced now: an old place's gaps are kept, but can't close.
+        let mut gaps: Vec<(String, String, u32)> = Vec::new();
+        for lane in [Lane::Main, Lane::Also] {
+            let Some(library) = self.setting(&lane_library_key(lane))? else { continue };
+            gaps.extend(
+                self.conn
+                    .prepare("SELECT device, label, COUNT(*) FROM sync_gaps WHERE state = 'open' AND first_seen <= ?1 AND lane = ?2 AND library = ?3 GROUP BY device, label")?
+                    .query_map(params![shown_before, lane.name(), library], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
         for (device, label, count) in gaps {
             let label = if label.is_empty() {
                 format!(
@@ -1856,6 +1862,16 @@ impl Library {
                 "UPDATE sync_gaps SET label = ?4 WHERE lane = ?1 AND library = ?2 AND device = ?3 AND label != ?4",
                 params![lane.name(), library, device, label],
             )?;
+        }
+        Ok(())
+    }
+
+    /// Forgets which library a place held, what was learnt of its notes,
+    /// and whether it could be checked, once sync starts over or the place
+    /// goes. Its gaps stay, kept for the record.
+    fn forget_lane_place(&self, lane: Lane) -> Result<()> {
+        for key in [lane_library_key(lane), Library::note_cache_key(lane), unchecked_key(lane)] {
+            self.put_setting(&key, None)?;
         }
         Ok(())
     }
@@ -2018,6 +2034,7 @@ impl Library {
         for key in [CURSOR, LAST_SUCCESS, LAST_ERROR, Lane::Main.behind_key(), inventory::uploads_key(Lane::Main), pause_key(Lane::Main)] {
             self.put_setting(key, None)?;
         }
+        self.forget_lane_place(Lane::Main)?;
         Ok(())
     }
 
@@ -2071,6 +2088,7 @@ impl Library {
         for key in [ALSO_CURSOR, ALSO_ERASE, ALSO_LAST_SUCCESS, ALSO_LAST_ERROR, Lane::Also.behind_key(), inventory::uploads_key(Lane::Also), pause_key(Lane::Also)] {
             self.put_setting(key, None)?;
         }
+        self.forget_lane_place(Lane::Also)?;
         Ok(())
     }
 
@@ -3798,8 +3816,18 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
     let library_id = remote.library_id();
     let gaps = {
         let library = lock()?;
+        // Kept with the library it was learnt from: another place's notes never count here.
         if let Some(saved) = library.setting(&Library::note_cache_key(lane))? {
-            remote.load_note_cache(&saved);
+            if let Some((of, cache)) = saved.split_once('\n') {
+                if of == library_id && !library_id.is_empty() {
+                    remote.load_note_cache(cache);
+                }
+            }
+        }
+        if library_id.is_empty() {
+            library.put_setting(&lane_library_key(lane), None)?;
+        } else {
+            library.put_setting(&lane_library_key(lane), Some(&library_id))?;
         }
         library.import_gaps(lane, &library_id, &library.saved_cursor_at(lane)?)?;
         library.open_gaps(lane, &library_id)?
@@ -3959,10 +3987,16 @@ fn note_and_diagnose(
             note: format!("couldn't write the sync diagnostics: {e}"),
         });
     }
-    if let Some(cache) = remote.note_cache() {
-        lock()?.put_setting(&Library::note_cache_key(lane), Some(&cache))?;
+    let library_id = remote.library_id();
+    if let (Some(cache), false) = (remote.note_cache(), library_id.is_empty()) {
+        lock()?.put_setting(&Library::note_cache_key(lane), Some(&format!("{library_id}\n{cache}")))?;
     }
     Ok(())
+}
+
+/// The library (wake-up name) a place held at its last sync.
+fn lane_library_key(lane: Lane) -> String {
+    format!("{}.library", lane.cursor_key())
 }
 
 /// Set while the last sync of a place couldn't tell whether other devices have more.

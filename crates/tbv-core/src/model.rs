@@ -632,25 +632,6 @@ impl ImportResult {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn import_results_match_the_typescript_shape() {
-        let json = serde_json::to_value(ImportResult::AlreadyInLibrary {
-            path: "a.epub".into(),
-            book_id: "sha256:00".into(),
-            title: "A".into(),
-        })
-        .unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({"outcome": "alreadyInLibrary", "path": "a.epub", "bookId": "sha256:00", "title": "A"})
-        );
-    }
-}
-
 /// Everything the reader needs about a book besides its file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1005,4 +986,23 @@ pub struct NotesPage {
     pub books: Vec<CoverRef>,
     /// Every tag a note has, for filtering by tag.
     pub tags: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_results_match_the_typescript_shape() {
+        let json = serde_json::to_value(ImportResult::AlreadyInLibrary {
+            path: "a.epub".into(),
+            book_id: "sha256:00".into(),
+            title: "A".into(),
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"outcome": "alreadyInLibrary", "path": "a.epub", "bookId": "sha256:00", "title": "A"})
+        );
+    }
 }

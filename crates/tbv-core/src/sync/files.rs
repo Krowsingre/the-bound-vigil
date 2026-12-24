@@ -648,6 +648,9 @@ struct ResolvedNote {
     /// Not sure this is the device's latest: a newer-looking name couldn't
     /// be read, or what was read shows less than its last good note.
     uncertain: bool,
+    /// The newest-looking name, or every name, couldn't be read this sync:
+    /// how far the device has got can't be told ("Couldn't check sync").
+    unread: bool,
     /// The file the note came from, and every name looked at.
     chosen: Option<String>,
     looked_at: Vec<String>,
@@ -713,6 +716,7 @@ fn resolve_listed<S: Store + ?Sized>(
         let mut best: Option<(String, NoteName, String, DeviceNote)> = None;
         // The newest-looking name of each sort that couldn't be read.
         let mut missed_newest = false;
+        let mut foreign = 0;
         let mut seen_sorts: Vec<std::mem::Discriminant<NoteName>> = Vec::new();
         for (sort, name, size) in candidates {
             let first_of_sort = !seen_sorts.contains(&std::mem::discriminant(&sort));
@@ -755,10 +759,12 @@ fn resolve_listed<S: Store + ?Sized>(
                     note
                 }
             };
-            // Another device's note under this one's name isn't this one's.
-            let note = note.filter(|n| {
-                (n.device.is_empty() || n.device == device) && !n.read.contains_key(&device)
-            });
+            // Another device's note under this one's name isn't this one's,
+            // nor a failed read: it's passed by.
+            if note.as_ref().is_some_and(|n| (!n.device.is_empty() && n.device != device) || n.read.contains_key(&device)) {
+                foreign += 1;
+                continue;
+            }
             let Some(note) = note else {
                 missed_newest |= first_of_sort && sort != NoteName::Plain;
                 continue;
@@ -771,6 +777,10 @@ fn resolve_listed<S: Store + ?Sized>(
             }
         }
         let last = cache.last_good.get(&device).cloned();
+        // Only other devices' notes under this name: no device of its own.
+        if best.is_none() && last.is_none() && foreign == resolved.looked_at.len() {
+            continue;
+        }
         match (best, last) {
             (Some((_, _, name, note)), Some(last))
                 if note.at < last.at || note.written < last.written =>
@@ -781,12 +791,14 @@ fn resolve_listed<S: Store + ?Sized>(
             }
             (Some((_, _, name, note)), _) => {
                 resolved.uncertain = missed_newest;
+                resolved.unread = missed_newest;
                 resolved.chosen = Some(name);
                 cache.last_good.insert(device.clone(), note.clone());
                 resolved.note = Some(note);
             }
             (None, last) => {
                 resolved.uncertain = true;
+                resolved.unread = true;
                 resolved.note = last;
             }
         }
@@ -1668,6 +1680,11 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let read: BTreeMap<String, u64> = serde_json::from_str(cursor).unwrap_or_default();
         // Looked at afresh once reading is done, for what came in meanwhile.
         self.resolved = None;
+        // A note that couldn't be read is said so, not taken as caught up (Codex review).
+        let mine = self.device.clone();
+        if let Some(device) = self.resolve_notes()?.iter().find(|(d, r)| **d != mine && r.unread).map(|(d, _)| d.clone()) {
+            return Err(Error::Unsuitable(format!("the note of device {device} couldn't be read this time")));
+        }
         let mut behind = Vec::new();
         for (device, note) in self.notes()? {
             let done = read.get(&device).copied().unwrap_or(0);
@@ -2441,6 +2458,8 @@ pub(crate) mod tests {
         // Unreadable altogether: still uncertain, still held.
         fs::write(root.join("devices/device-b.json"), b"").unwrap();
         assert_eq!(written_by_b(&mut a), Some((9, true)));
+        // And the behind check says it couldn't tell, rather than caught up.
+        assert!(a.behind(r#"{"device-b":9}"#).is_err());
     }
 
     #[test]
