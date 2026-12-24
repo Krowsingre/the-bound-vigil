@@ -594,13 +594,10 @@ impl<S: Store> FileRemote<S> {
             for &n in asked {
                 if !done.contains(&n) {
                     let path = format!("{CHANGES}{}/{}", self.device, batch_name(n));
-                    match self.store.read(&path)? {
-                        Some(bytes) if serde_json::from_slice::<Batch>(&bytes).is_ok() => {
-                            self.store.write(&path, &bytes)?;
-                            self.said.push(format!("{} couldn't read this device's change file {n}: wrote it again", note.label));
-                        }
-                        _ => self.said.push(format!("{} couldn't read this device's change file {n}, and it's broken here too, so it can't be written again", note.label)),
-                    }
+                    // Broken here too: tried again each sync, in case a good copy turns up.
+                    let Some(bytes) = self.store.read(&path)?.filter(|b| serde_json::from_slice::<Batch>(b).is_ok()) else { continue };
+                    self.store.write(&path, &bytes)?;
+                    self.said.push(format!("{} couldn't read this device's change file {n}: wrote it again", note.label));
                 }
                 now_done.push(n);
             }
@@ -653,12 +650,11 @@ impl<S: Store> FileRemote<S> {
         }
         for n in &waiting {
             let path = format!("{CHANGES}{}/{}", self.device, batch_name(*n));
-            // One that isn't there yet stops packing; one that's there but
-            // broken would stop it for good, so it's passed over.
-            let Some(bytes) = self.store.read(&path)? else { return Ok(0) };
-            if let Ok(batch) = serde_json::from_slice::<Batch>(&bytes) {
-                latest_of(&mut latest, batch.records);
-            }
+            // One that isn't there or can't be read stops packing: a
+            // snapshot past it would hide it from devices that could still
+            // take in a good copy later. The change files just stay.
+            let Some(batch) = self.store.read(&path)?.and_then(|b| serde_json::from_slice::<Batch>(&b).ok()) else { return Ok(0) };
+            latest_of(&mut latest, batch.records);
         }
         let mut records: Vec<Record> = latest.into_values().collect();
         records.sort_by(|a, b| (&a.changed_at, &a.kind, &a.key).cmp(&(&b.changed_at, &b.kind, &b.key)));
@@ -1677,6 +1673,9 @@ pub(crate) mod tests {
         assert_eq!(note.read.get("device-a"), Some(&3));
         assert_eq!(note.unreadable.get("device-a"), Some(&vec![2]));
 
+        // Broken on the writer's side too: nothing to write yet, asked again next time.
+        a.note_this_device(10, "Kenna Phone").unwrap();
+        assert!(a.sync_notes().is_empty());
         // The writer writes its copy again, once.
         fs::write(&second, &good).unwrap();
         a.note_this_device(10, "Kenna Phone").unwrap();
