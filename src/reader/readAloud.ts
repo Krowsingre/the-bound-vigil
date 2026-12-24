@@ -2,6 +2,11 @@
 // each paragraph as SSML with a <mark> before every sentence; here that becomes
 // plain sentences to speak, and the voice to speak them is chosen.
 
+/** Shown when read aloud fails to start, instead of the code's own error. */
+export const CANT_START = "Read aloud couldn't start on this page. Try again, or turn to another page and press play.";
+/** Shown when a narration control (pause, skip) fails. */
+export const CONTROL_FAILED = "Narration didn't respond. Press play to carry on.";
+
 export interface Sentence {
   /** The engine's mark for this sentence, used to highlight it. */
   mark: string;

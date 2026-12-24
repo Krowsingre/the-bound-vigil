@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { View } from "../vendor/foliate-js/view.js";
 import { AUDIOBOOK_STARTING, claimNarrationAudio } from "../audio/iosNarration";
-import { pickVoice } from "./readAloud";
+import { CANT_START, CONTROL_FAILED, pickVoice } from "./readAloud";
 import { keepInClearView, stageNarration, type AnchoredSentence } from "./nativeReadAloud";
 import type { ListenTimer } from "./ListeningSheet";
 import type { ReadAloud, ReadAloudStatus } from "./useReadAloud";
@@ -150,7 +150,8 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
       if (state.session !== session) return;
       return apply(await request({ action, session, ...extra }), session, revision);
     }).catch((e: unknown) => {
-      if (state.session === session) setError(String(e));
+      console.warn("Narration control failed", e);
+      if (state.session === session) setError(CONTROL_FAILED);
     });
     controls.current = work;
     return work;
@@ -220,8 +221,9 @@ export function useNativeReadAloud(options: Options): ReadAloud & { yieldAudio: 
       return work;
     }).catch((e: unknown) => {
       if (state.session !== session) return;
+      console.warn("Read aloud couldn't start", e);
       stop();
-      setError(String(e));
+      setError(CANT_START);
     });
   };
 

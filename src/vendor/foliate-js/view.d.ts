@@ -109,7 +109,7 @@ export interface View extends HTMLElement {
   resolveNavigation(target: string | number | { fraction: number }): { index: number; anchor?: unknown } | undefined;
   deselect(): void;
   /** Sets up `tts` for the section on screen; kept while that section stays. */
-  initTTS(granularity?: "word" | "sentence", highlight?: (range: Range) => void): Promise<void>;
+  initTTS(granularity?: "word" | "sentence", highlight?: (range: Range) => void, lang?: string | null): Promise<void>;
   tts?: TTS | null;
 }
 
