@@ -19,8 +19,9 @@ use crate::activity;
 
 enum Wake {
     Now,
-    /// Something changed in the cloud: sync, if sync runs by itself.
-    Nudge,
+    /// Something changed in the cloud, or a reading place is ready: sync, if
+    /// sync runs by itself. Why, for the heat note.
+    Nudge(&'static str),
     /// Sync one last time (if the user wants that), then say so.
     Closing(mpsc::Sender<()>),
     /// iOS woke TBV in the background to sync: sync once, then say so.
@@ -54,7 +55,7 @@ impl SyncWorker {
             // at least every QUIET_PULL.
             let mut last_full = if startup { None } else { Some(Instant::now()) };
             // A light sync was asked for (a reading place, another device's news).
-            let mut light_asked = false;
+            let mut light_asked: Option<&'static str> = None;
             // A light sync failed partway: what it took in may need file work
             // it can't say, so the next sync is a full one.
             let mut full_owed = false;
@@ -73,7 +74,16 @@ impl SyncWorker {
                             why = "every 30 minutes";
                             Some(Depth::Full)
                         }
-                        Frequency::Automatic => (light_asked || has_changes(&library, &mut waiting_since)).then_some(Depth::Records),
+                        Frequency::Automatic => match light_asked {
+                            Some(asked) => {
+                                why = asked;
+                                Some(Depth::Records)
+                            }
+                            None => has_changes(&library, &mut waiting_since).then(|| {
+                                why = "changes made here";
+                                Depth::Records
+                            }),
+                        },
                         Frequency::Every15Minutes | Frequency::Hourly => {
                             why = "on its schedule";
                             let every = if options.frequency == Frequency::Hourly { 60 * 60 } else { 15 * 60 };
@@ -96,7 +106,7 @@ impl SyncWorker {
                     other => other,
                 };
                 if let Some(depth) = depth {
-                    light_asked = false;
+                    light_asked = None;
                     // What was waiting goes now; anything still left is timed afresh.
                     waiting_since = None;
                     match run_noted(&app, &library, &worker_busy, depth, why) {
@@ -115,8 +125,8 @@ impl SyncWorker {
                 }
                 match rx.recv_timeout(AUTOMATIC_TICK) {
                     Ok(Wake::Now) => last_full = None,
-                    Ok(Wake::Nudge) if options.frequency == Frequency::Automatic => light_asked = true,
-                    Ok(Wake::Nudge) => {}
+                    Ok(Wake::Nudge(asked)) if options.frequency == Frequency::Automatic => light_asked = Some(light_asked.unwrap_or(asked)),
+                    Ok(Wake::Nudge(_)) => {}
                     #[cfg(target_os = "ios")]
                     Ok(Wake::Background(done)) => {
                         // "Only when I ask" means only when asked, even in the background.
@@ -155,8 +165,13 @@ impl SyncWorker {
     /// "Only when I ask" and the 15-minute and hourly choices keep to their
     /// own times.
     pub fn nudge(&self) {
+        self.nudge_because("news from another device");
+    }
+
+    /// As `nudge`, saying why (for the heat note).
+    pub fn nudge_because(&self, why: &'static str) {
         if let Ok(tx) = self.wake.lock() {
-            let _ = tx.send(Wake::Nudge);
+            let _ = tx.send(Wake::Nudge(why));
         }
     }
 
@@ -395,6 +410,7 @@ pub struct SyncCounts {
     pub light: u32,
     pub full: u32,
     pub full_why: std::collections::BTreeMap<String, u32>,
+    pub light_why: std::collections::BTreeMap<String, u32>,
     pub sent: u32,
     pub received: u32,
 }
@@ -411,7 +427,10 @@ fn run_noted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, 
     if let Ok(mut counts) = COUNTS.lock() {
         let c = counts.get_or_insert_with(SyncCounts::default);
         match depth {
-            Depth::Records => c.light += 1,
+            Depth::Records => {
+                c.light += 1;
+                *c.light_why.entry(why.to_string()).or_default() += 1;
+            }
             Depth::Full => {
                 c.full += 1;
                 *c.full_why.entry(why.to_string()).or_default() += 1;

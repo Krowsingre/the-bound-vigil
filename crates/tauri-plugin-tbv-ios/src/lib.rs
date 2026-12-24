@@ -455,6 +455,25 @@ pub fn thermal_state() -> u8 {
     0
 }
 
+/// The phone's state for the heat note (24 December): battery percent (-1
+/// unknown), battery state (0 unknown, 1 on battery, 2 charging, 3 full),
+/// Low Power Mode, and screen brightness 0 to 100. Elsewhere all unknown.
+pub fn phone_state() -> (i32, i32, bool, i32) {
+    #[cfg(target_os = "ios")]
+    {
+        extern "C" {
+            fn tbv_battery_percent() -> i32;
+            fn tbv_battery_state() -> i32;
+            fn tbv_low_power() -> i32;
+            fn tbv_brightness() -> i32;
+        }
+        // Safety: Swift functions taking nothing and giving a number, in this plugin.
+        unsafe { (tbv_battery_percent(), tbv_battery_state(), tbv_low_power() == 1, tbv_brightness()) }
+    }
+    #[cfg(not(target_os = "ios"))]
+    (-1, 0, false, -1)
+}
+
 /// Takes the sign-in page away once its answer is in (or it timed out).
 pub fn close_sign_in() {
     #[cfg(target_os = "ios")]

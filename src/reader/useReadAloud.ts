@@ -4,6 +4,7 @@
 // sentences; each sentence is spoken as its own utterance, highlighted while
 // it's read, and the pages turn to follow it.
 
+import { noteSound } from "../lib/heatLog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Draw } from "../vendor/foliate-js/overlayer.js";
 import type { TTS, View } from "../vendor/foliate-js/view.js";
@@ -166,6 +167,7 @@ export function useReadAloud({
 
   const setStatus = (next: ReadAloudStatus) => {
     s.status = next;
+    noteSound("read aloud", next === "playing");
     setStatusState(next);
   };
 

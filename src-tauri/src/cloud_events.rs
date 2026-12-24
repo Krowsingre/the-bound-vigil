@@ -32,7 +32,7 @@ pub fn listen(app: AppHandle) {
                 }
             }
             last_sync = Instant::now();
-            worker.nudge();
+            worker.nudge_because(if event.came_back { "TBV back on screen" } else { "news from another device" });
         }
     });
 }

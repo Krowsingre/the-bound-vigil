@@ -12,6 +12,7 @@ import { onBeforeQuit } from "../lib/beforeQuit";
 import { useAppSettings } from "../settings/appSettings";
 import { refreshWidgets } from "../widgets";
 import { NARRATION_STARTING, prepareAudiobookAudio } from "./iosNarration";
+import { noteSound } from "../lib/heatLog";
 
 export const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 const SAVE_EVERY_MS = 15_000;
@@ -155,6 +156,7 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   // The live values, for event handlers that outlive a render.
   const now = useRef(state);
   now.current = state;
+  useEffect(() => noteSound("audiobook", state.playing), [state.playing]);
   const part = useRef(-1);
   const playbackTurn = useRef(0);
   const ownsBrowserMedia = useRef(false);

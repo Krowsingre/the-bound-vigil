@@ -231,7 +231,7 @@ export const seriesCheckProgress = () => progress;
  * by the schedule, so it keeps its place (SCAN_KEY), and stops while a book
  * is open to carry on later; one asked for (Check now) looks at every series.
  */
-export function checkAllSeries(only?: string[], { scheduled = false }: { scheduled?: boolean } = {}): Promise<void> {
+export function checkAllSeries(only?: string[], { scheduled = false, yieldToReading = scheduled }: { scheduled?: boolean; yieldToReading?: boolean } = {}): Promise<void> {
   running ??= (async () => {
     let stopped = false;
     try {
@@ -248,13 +248,19 @@ export function checkAllSeries(only?: string[], { scheduled = false }: { schedul
       let reached = series.length === 0;
       for (const s of series) {
         // A scheduled check gives way to reading, and carries on afterwards.
-        if (scheduled && readingNow()) {
+        if (yieldToReading && readingNow()) {
           stopped = true;
           logTiming("series check", `paused while a book is open, after ${progress.done} of ${progress.total} series`);
           break;
         }
         try {
           const before = await api.seriesReview(s.name);
+          // A book can open while the library is read: look again before going online (heat, 24 December).
+          if (yieldToReading && readingNow()) {
+            stopped = true;
+            logTiming("series check", `paused while a book is open, after ${progress.done} of ${progress.total} series`);
+            break;
+          }
           noteSeriesLookup();
           const after = await api.findSeriesBooks(s.name, s.authors[0] ?? "");
           reached = true;
@@ -654,7 +660,15 @@ export function lookForSeriesMatches({ quiet = false }: { quiet?: boolean } = {}
         // Offered again next time, then.
       }
       // Their lists, once looked up, say whether those books belong here or there.
-      if (labels.length) void checkAllSeries(labels).then(() => lookForSeriesMatches({ quiet }));
+      // Not while a book is open: then the whole look is made again once it's closed.
+      if (labels.length) {
+        if (readingNow()) void afterReading(!quiet);
+        else
+          void checkAllSeries(labels, { yieldToReading: true }).then(() => {
+            if (readingNow()) void afterReading(!quiet);
+            else void lookForSeriesMatches({ quiet });
+          });
+      }
       return fresh;
     } catch {
       return 0;
