@@ -96,6 +96,9 @@ impl Remote for Listed<'_> {
     fn behind(&mut self, cursor: &str) -> Result<Vec<Behind>> {
         self.inner.behind(cursor)
     }
+    fn sync_notes(&mut self) -> Vec<String> {
+        self.inner.sync_notes()
+    }
     fn wake_key(&mut self) -> Result<Option<String>> {
         self.inner.wake_key()
     }
