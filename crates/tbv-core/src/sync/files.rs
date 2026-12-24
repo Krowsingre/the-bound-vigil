@@ -289,6 +289,11 @@ pub trait Store {
     fn cloud_only(&mut self, _path: &str) -> Option<bool> {
         None
     }
+    /// Whether only iCloud's stand-in for the file is here (an iPhone or
+    /// Mac that let it go), which deleting the file's own name leaves.
+    fn only_stand_in(&mut self, _path: &str) -> bool {
+        false
+    }
     fn rename(&mut self, _from: &str, _to: &str) -> Result<bool> {
         Ok(false)
     }
@@ -356,6 +361,9 @@ impl<T: Store + ?Sized> Store for Box<T> {
     }
     fn cloud_only(&mut self, path: &str) -> Option<bool> {
         (**self).cloud_only(path)
+    }
+    fn only_stand_in(&mut self, path: &str) -> bool {
+        (**self).only_stand_in(path)
     }
     fn read_range(&mut self, path: &str, start: u64, end: u64) -> Result<Option<(Vec<u8>, u64)>> {
         (**self).read_range(path, start, end)
@@ -616,6 +624,9 @@ fn note_owner(name: &str) -> Option<(&str, NoteName)> {
 
 /// How many of each sort of name, newest first, are looked at per device.
 const NOTE_CANDIDATES: usize = 3;
+/// How many old copies of this device's note go in one sync, so a cloud app
+/// isn't handed hundreds of deletions at once.
+const NOTE_COPIES_PER_SYNC: usize = 100;
 /// How long a note file read before is trusted without reading it again.
 const NOTE_RECHECK_SECS: u64 = 24 * 60 * 60;
 
@@ -857,6 +868,8 @@ pub struct FileRemote<S: Store> {
     /// Batches of other devices this one is missing (open gaps), and those
     /// of them read whole this sync.
     watched: Vec<(String, u64)>,
+    /// devices/ as last listed (`resolve_notes`), for tidying this device's old note copies.
+    listed_notes: Vec<(String, Option<u64>)>,
     recovered: Vec<(String, u64)>,
     /// Batches other devices asked this one to write again, as found here.
     asked: Vec<(String, u64)>,
@@ -887,6 +900,7 @@ impl<S: Store> FileRemote<S> {
             resolved: None,
             cache: NoteCache::default(),
             watched: Vec::new(),
+            listed_notes: Vec::new(),
             recovered: Vec::new(),
             asked: Vec::new(),
             counts: Counts::default(),
@@ -983,6 +997,7 @@ impl<S: Store> FileRemote<S> {
                 &mut self.counts.note_reads,
             );
             self.resolved = Some(resolved);
+            self.listed_notes = listed;
         }
         Ok(self.resolved.as_ref().expect("just worked out"))
     }
@@ -1094,6 +1109,57 @@ impl<S: Store> FileRemote<S> {
             )));
         }
         Ok(None)
+    }
+
+    /// Deletes old copies of this device's own note: the numbered copies a
+    /// cloud app made of it (iCloud for Windows made one for every change,
+    /// 754 by 24 December) and TBV's own older fresh names. The newest
+    /// `NOTE_CANDIDATES` of each, and its own name, always stay, which are
+    /// all any device reads. Only this device's own note, only once its own
+    /// newest note reads back for sure, and never while a change file is
+    /// missing here or anywhere (`tidying_held` runs first), since the
+    /// copies are evidence for putting it right. At most
+    /// `NOTE_COPIES_PER_SYNC` go each sync (embre, 24 December).
+    fn drop_old_note_copies(&mut self) -> Result<usize> {
+        let mine = self.device.clone();
+        let missing_here = !self.watched.is_empty() || self.unreadable.values().any(|l| !l.is_empty());
+        let own = self.resolve_notes()?.get(&mine).cloned();
+        let Some(own) = own.filter(|r| r.note.is_some() && !r.uncertain) else { return Ok(0) };
+        if missing_here {
+            return Ok(0);
+        }
+        let mut copies: Vec<(u64, String)> = Vec::new();
+        let mut fresh: Vec<(u64, String)> = Vec::new();
+        for (name, _) in &self.listed_notes {
+            match note_owner(name) {
+                Some((device, NoteName::Copy(n))) if device == mine => copies.push((n, name.clone())),
+                Some((device, NoteName::Fresh(g))) if device == mine => fresh.push((g, name.clone())),
+                _ => {}
+            }
+        }
+        let mut old: Vec<String> = Vec::new();
+        for mut names in [copies, fresh] {
+            names.sort_unstable_by(|a, b| b.cmp(a));
+            old.extend(names.into_iter().skip(NOTE_CANDIDATES).map(|(_, name)| name));
+        }
+        let mut gone = 0;
+        // Whatever the reader looked at stays, however the names sort (Codex review).
+        for name in old.into_iter().filter(|n| !own.looked_at.contains(n)) {
+            let path = format!("{DEVICES}{name}");
+            // Deleting would leave iCloud's stand-in, and reading it would bring it down: left be.
+            if self.store.only_stand_in(&path) {
+                continue;
+            }
+            self.store.remove(&path)?;
+            gone += 1;
+            if gone == NOTE_COPIES_PER_SYNC {
+                break;
+            }
+        }
+        if gone > 0 {
+            self.resolved = None;
+        }
+        Ok(gone)
     }
 
     /// Deletes this device's packed batches (and older snapshots) once the
@@ -1537,8 +1603,12 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 ),
             }));
         }
+        let copies = self.drop_old_note_copies()?;
         let spare = self.drop_spare_snapshots(&snapshots)?;
-        let spare = if spare > 0 { format!("; deleted {spare} older snapshots of this device's") } else { String::new() };
+        let mut spare = if spare > 0 { format!("; deleted {spare} older snapshots of this device's") } else { String::new() };
+        if copies > 0 {
+            spare.push_str(&format!("; deleted {copies} old copies of this device's note"));
+        }
         if newly > 0 {
             let through = self.packed.as_ref().map(|p| p.0).unwrap_or(0);
             return Ok(Some(format!(
@@ -1856,6 +1926,10 @@ impl Store for FolderStore {
     fn cloud_only(&mut self, path: &str) -> Option<bool> {
         let at = self.at(path);
         Some(stand_in(&at).is_some_and(|s| s.exists()) || online_only(&at))
+    }
+    fn only_stand_in(&mut self, path: &str) -> bool {
+        let at = self.at(path);
+        !at.exists() && stand_in(&at).is_some_and(|s| s.exists())
     }
 
     fn rename(&mut self, from: &str, to: &str) -> Result<bool> {
@@ -2536,6 +2610,70 @@ pub(crate) mod tests {
             serde_json::from_slice(&fs::read(root.join("devices/device-a.n2.json")).unwrap())
                 .unwrap();
         assert_eq!(note.device, "device-a");
+    }
+
+    /// iCloud for Windows left 754 numbered copies of the computer's note (24 December).
+    #[test]
+    fn old_copies_of_this_devices_own_note_go_only_when_nothing_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(LIBRARY_FOLDER);
+        let mut a = FileRemote::new(FolderStore::open(dir.path()).unwrap(), "device-a".into());
+        a.prepare().unwrap();
+        a.push(&[record(1)]).unwrap();
+        a.note_this_device(1, "Windows PC").unwrap();
+        for n in 1..=150 {
+            note_file(&root, &format!("device-a {n}.json"), 1, "2026-12-01T00:00:00.000Z");
+        }
+        note_file(&root, "device-a(1).json", 1, "2026-11-01T00:00:00.000Z");
+        // Another device's copies are never touched.
+        note_file(&root, "device-b.json", 0, &crate::time::now_utc());
+        for n in 1..=5 {
+            note_file(&root, &format!("device-b {n}.json"), 0, "2026-12-01T00:00:00.000Z");
+        }
+        let count = |prefix: &str| fs::read_dir(root.join("devices")).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(prefix)).count();
+        // A change file missing here: nothing goes.
+        a.watch_gaps(vec![("device-b".into(), 7)]);
+        let note = a.tidy_changes().unwrap().unwrap_or_default();
+        assert!(!note.contains("copies"), "{note}");
+        assert_eq!(count("device-a"), 1 + 1 + 150 + 1);
+        // Another device still asking for one of this device's files: nothing goes.
+        a.watch_gaps(Vec::new());
+        let mut asking = DeviceNote { label: "Kenna Phone".into(), at: crate::time::now_utc(), ..Default::default() };
+        asking.unreadable.insert("device-a".into(), vec![1]);
+        fs::write(root.join("devices/device-b.json"), serde_json::to_vec(&asking).unwrap()).unwrap();
+        assert!(a.tidy_changes().unwrap().unwrap().contains("tidying waits"));
+        assert_eq!(count("device-a"), 153);
+        // Nothing missing: at most 100 a sync, then the rest, keeping the newest three.
+        note_file(&root, "device-b.json", 0, &crate::time::now_utc());
+        let note = a.tidy_changes().unwrap().unwrap();
+        assert!(note.contains("deleted 100 old copies of this device's note"), "{note}");
+        a.tidy_changes().unwrap();
+        let mut left: Vec<String> = fs::read_dir(root.join("devices")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with("device-a")).collect();
+        left.sort();
+        assert_eq!(left, ["device-a 148.json", "device-a 149.json", "device-a 150.json", "device-a.json", "device-a.n1.json"]);
+        assert_eq!(count("device-b"), 6, "another device's copies stay");
+        // Older fresh names go the same way.
+        for books in 2..=6 {
+            a.note_this_device(books, "Windows PC").unwrap();
+        }
+        a.tidy_changes().unwrap();
+        assert_eq!(count("device-a.n"), NOTE_CANDIDATES);
+        assert!(root.join("devices/device-a.n6.json").exists());
+
+        // Numbers shared by two copy formats: whatever the reader opened stays.
+        for name in ["device-a 1.json", "device-a(1).json", "device-a 2.json"] {
+            note_file(&root, name, 1, "2026-12-01T00:00:00.000Z");
+        }
+        a.resolved = None;
+        let looked: Vec<String> = a.resolve_notes().unwrap()["device-a"].looked_at.clone();
+        a.tidy_changes().unwrap();
+        for name in looked {
+            assert!(root.join("devices").join(&name).exists(), "{name} was looked at");
+        }
+        // A copy only iCloud's stand-in holds is passed by, not counted.
+        fs::write(root.join("devices/.device-a 0.json.icloud"), b"stand-in").unwrap();
+        assert!(a.store.only_stand_in("devices/device-a 0.json"));
+        assert!(!a.store.only_stand_in("devices/device-a.json"));
     }
 
     #[test]
