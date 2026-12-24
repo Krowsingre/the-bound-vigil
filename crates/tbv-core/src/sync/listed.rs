@@ -6,6 +6,7 @@
 //! books), the first ask is kept for the rest of the sync and brought up to
 //! date as TBV uploads and removes files there.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::{Behind, Page, Record, Remote};
@@ -114,6 +115,27 @@ impl Remote for Listed<'_> {
     }
     fn note_missing(&mut self, path: &str, missing: bool) -> Result<()> {
         self.inner.note_missing(path, missing)
+    }
+    fn library_id(&self) -> String {
+        self.inner.library_id()
+    }
+    fn note_cache(&self) -> Option<String> {
+        self.inner.note_cache()
+    }
+    fn load_note_cache(&mut self, saved: &str) {
+        self.inner.load_note_cache(saved)
+    }
+    fn watch_gaps(&mut self, gaps: Vec<(String, u64)>) {
+        self.inner.watch_gaps(gaps)
+    }
+    fn recovered_gaps(&mut self) -> Vec<(String, u64)> {
+        self.inner.recovered_gaps()
+    }
+    fn device_labels(&mut self) -> BTreeMap<String, String> {
+        self.inner.device_labels()
+    }
+    fn write_sync_diagnostics(&mut self) -> Result<()> {
+        self.inner.write_sync_diagnostics()
     }
     fn missing_elsewhere(&mut self) -> Result<Vec<String>> {
         self.inner.missing_elsewhere()

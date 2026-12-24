@@ -14,4 +14,9 @@ describe("behindText", () => {
     expect(behindText([{ ...phone, since: "2026-12-23T13:25:00Z" }], now)).toBe("136 pending updates from Kenna Phone, none received for 14 hours.");
     expect(behindText([{ ...phone, since: "2026-12-21T13:25:00Z" }], now)).toBe("136 pending updates from Kenna Phone, none received for 2 days.");
   });
+
+  it("names files waiting to be put right, even when nothing else is pending", () => {
+    expect(behindText([{ ...phone, read: 1803, repair: 1 }], now)).toBe("1 update awaiting repair from Kenna Phone.");
+    expect(behindText([{ ...phone, read: 1802, repair: 2 }], now)).toBe("2 updates awaiting repair from Kenna Phone. Syncing 1 pending update from Kenna Phone.");
+  });
 });

@@ -1089,6 +1089,28 @@ const MIGRATIONS: &[&str] = &[
         key TEXT NOT NULL,
         PRIMARY KEY (kind, key)
     );
+    "#,    // v70: change files of other devices this one is missing: found empty or
+    // broken and passed over (Phase 0A, 24 December). Kept apart from the
+    // sync position, which a restart or a category turned on empties, and
+    // never forgotten with time: a gap closes only when this device reads
+    // the file whole. One row per sync place, library (its wake-up name),
+    // device and file. Kept on this device only.
+    r#"
+    CREATE TABLE sync_gaps (
+        lane TEXT NOT NULL,
+        library TEXT NOT NULL,
+        device TEXT NOT NULL,
+        batch INTEGER NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        failure TEXT NOT NULL,
+        first_seen INTEGER NOT NULL,
+        last_checked INTEGER,
+        checks INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'open',
+        resolution TEXT,
+        resolved_at TEXT,
+        PRIMARY KEY (lane, library, device, batch)
+    );
     "#,
 ];
 

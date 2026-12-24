@@ -245,6 +245,10 @@ pub struct SyncStatus {
     /// Places whose uploads are paused for a while (full, or asked TBV to slow down).
     #[serde(default)]
     pub upload_pauses: Vec<crate::sync::UploadPause>,
+    /// The last sync couldn't tell whether other devices have more
+    /// (Phase 0A): shown as "Couldn't check sync", never as up to date.
+    #[serde(default)]
+    pub unchecked: bool,
 }
 
 /// Reading activity is only reported once reading sessions are recorded.

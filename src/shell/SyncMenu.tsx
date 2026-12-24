@@ -26,13 +26,19 @@ const RING_SPAN = (292 / 360) * 100;
 
 export function behindText(behind: SyncBehind[], now = Date.now()): string {
   return behind
-    .map((b) => {
+    .flatMap((b) => {
+      const lines: string[] = [];
+      // Passed over because they arrived empty or broken (Phase 0A, 24 December).
+      const repair = b.repair ?? 0;
+      if (repair > 0) lines.push(`${repair.toLocaleString()} ${repair === 1 ? "update" : "updates"} awaiting repair from ${b.label}.`);
       const n = b.written - b.read;
+      if (n <= 0) return lines;
       const what = `${n.toLocaleString()} pending ${n === 1 ? "update" : "updates"} from ${b.label}`;
       // Kept to one line like "Syncing 126 pending updates from Kenna Phone." (embre, 24 December),
       // but truthful when nothing has come through for a while.
       const still = b.since ? now - Date.parse(b.since) : 0;
-      return still >= STUCK_AFTER_MS ? `${what[0].toUpperCase()}${what.slice(1)}, none received for ${since(still)}.` : `Syncing ${what}.`;
+      lines.push(still >= STUCK_AFTER_MS ? `${what[0].toUpperCase()}${what.slice(1)}, none received for ${since(still)}.` : `Syncing ${what}.`);
+      return lines;
     })
     .join(" ");
 }
@@ -136,6 +142,8 @@ export function SyncMenu({
       ? "Some changes need your choice."
       : behind
       ? behindText(behind)
+      : state === "idle" && sync?.unchecked
+      ? "Couldn't check sync."
       : uploadsText(sync?.uploads, true, sync?.uploadPauses)
       ? uploadsText(sync?.uploads, true, sync?.uploadPauses)
       : sync?.lastSuccessAt
