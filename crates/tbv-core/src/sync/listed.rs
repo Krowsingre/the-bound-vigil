@@ -158,6 +158,9 @@ impl Remote for Listed<'_> {
     fn answer_state_list(&mut self, reader: &str, g: u64) {
         self.inner.answer_state_list(reader, g)
     }
+    fn answered_in_note(&mut self, reader: &str) -> Option<u64> {
+        self.inner.answered_in_note(reader)
+    }
     fn forget_gaps(&mut self, gaps: &[(String, u64)]) {
         self.inner.forget_gaps(gaps)
     }

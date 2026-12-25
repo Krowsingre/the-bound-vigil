@@ -1500,7 +1500,10 @@ impl<S: Store + Send> Remote for FileRemote<S> {
         let cannot_rewrite = self.cannot.clone();
         let mut answered = before.as_ref().map(|b| b.answered.clone()).unwrap_or_default();
         for (reader, g) in std::mem::take(&mut self.answering) {
-            answered.insert(reader, (g, written));
+            // Already shown with this number: keep it as it stands.
+            if answered.get(&reader).is_none_or(|(had, _)| *had != g) {
+                answered.insert(reader, (g, written));
+            }
         }
         if before.as_ref().is_some_and(|b| {
             b.written == written
@@ -1773,6 +1776,10 @@ impl<S: Store + Send> Remote for FileRemote<S> {
 
     fn answer_state_list(&mut self, reader: &str, g: u64) {
         self.answering.push((reader.to_string(), g));
+    }
+
+    fn answered_in_note(&mut self, reader: &str) -> Option<u64> {
+        self.own_note().ok().flatten().and_then(|n| n.answered.get(reader).map(|(g, _)| *g))
     }
 
     fn forget_gaps(&mut self, gaps: &[(String, u64)]) {

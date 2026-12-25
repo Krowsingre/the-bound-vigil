@@ -1097,6 +1097,9 @@ impl Remote for Cloud {
     fn answer_state_list(&mut self, reader: &str, g: u64) {
         self.remote().answer_state_list(reader, g)
     }
+    fn answered_in_note(&mut self, reader: &str) -> Option<u64> {
+        self.remote().answered_in_note(reader)
+    }
     fn forget_gaps(&mut self, gaps: &[(String, u64)]) {
         self.remote().forget_gaps(gaps)
     }
@@ -1370,6 +1373,11 @@ pub trait Remote: Send {
     }
     /// Says in this device's next note that the list is answered.
     fn answer_state_list(&mut self, _reader: &str, _g: u64) {}
+    /// The state list number this device's note in the place shows as
+    /// answered for `reader`, if any.
+    fn answered_in_note(&mut self, _reader: &str) -> Option<u64> {
+        None
+    }
     /// Gaps closed without the file being read (a state check): no longer
     /// asked for in this device's note.
     fn forget_gaps(&mut self, _gaps: &[(String, u64)]) {}

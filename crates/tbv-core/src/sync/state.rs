@@ -61,6 +61,12 @@ fn sent_key(lane: Lane, library: &str) -> String {
     format!("{}.state_sent.{library}", lane.cursor_key())
 }
 
+/// The last number given to a state list for each writer, kept after the
+/// list itself is gone, so a later list never reuses an answered number.
+fn numbers_key(lane: Lane, library: &str) -> String {
+    format!("{}.state_numbers.{library}", lane.cursor_key())
+}
+
 fn answers_key(lane: Lane, library: &str) -> String {
     format!("{}.state_answers.{library}", lane.cursor_key())
 }
@@ -194,6 +200,7 @@ pub(super) fn after_reading(lock: Lock, tell: Tell, remote: &mut dyn Remote, opt
         by_writer.entry(device.clone()).or_default().push(*n);
     }
     let mut sent: BTreeMap<String, Sent> = lock()?.load(&sent_key(lane, library))?;
+    let mut numbers: BTreeMap<String, u64> = lock()?.load(&numbers_key(lane, library))?;
     let cannot = remote.cannot_rewrite_for_me();
     let answers = remote.state_answers();
     let now = unix_now();
@@ -229,7 +236,13 @@ pub(super) fn after_reading(lock: Lock, tell: Tell, remote: &mut dyn Remote, opt
         if before.as_ref().is_some_and(|b| now.saturating_sub(b.at) < RESEND_AFTER_SECS) {
             continue;
         }
-        let g = before.as_ref().map(|b| b.g + 1).unwrap_or(1);
+        let last = before.as_ref().map(|b| b.g).unwrap_or(0).max(numbers.get(writer).copied().unwrap_or(0));
+        // Never below an answer the writer still shows, should this
+        // device's own record of numbers have been lost.
+        let shown = answers.get(writer).map(|(g, _)| *g).unwrap_or(0);
+        let g = last.max(shown) + 1;
+        numbers.insert(writer.clone(), g);
+        lock()?.save(&numbers_key(lane, library), &numbers)?;
         let list = lock()?.state_list(options, me, writer, g, &need)?;
         let count = list.entries.len();
         remote.write_state_list(writer, g, &pack(&list)?)?;
@@ -279,12 +292,25 @@ pub(super) fn before_note(lock: Lock, remote: &mut dyn Remote, options: &SyncOpt
     }
     let library_ = lock()?;
     let mut done: BTreeMap<String, Answer> = library_.load(&answers_key(lane, library))?;
-    if !done.values().any(|a| a.pending) || !library_.lane_outbox(options, 1, lane)?.is_empty() {
+    if !done.values().any(|a| a.pending) {
         return Ok(());
     }
+    // An answer stops being pending only once this device's note in the
+    // place shows it, so a note that failed to be written is tried again.
+    let mut changed = false;
     for (reader, answer) in done.iter_mut().filter(|(_, a)| a.pending) {
-        remote.answer_state_list(reader, answer.g);
-        answer.pending = false;
+        if remote.answered_in_note(reader).is_some_and(|g| g >= answer.g) {
+            answer.pending = false;
+            changed = true;
+        }
     }
-    library_.save(&answers_key(lane, library), &done)
+    if done.values().any(|a| a.pending) && library_.lane_outbox(options, 1, lane)?.is_empty() {
+        for (reader, answer) in done.iter().filter(|(_, a)| a.pending) {
+            remote.answer_state_list(reader, answer.g);
+        }
+    }
+    if changed {
+        library_.save(&answers_key(lane, library), &done)?;
+    }
+    Ok(())
 }
