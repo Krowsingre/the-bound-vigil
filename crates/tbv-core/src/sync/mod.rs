@@ -14,6 +14,7 @@ pub mod files;
 pub mod holdings;
 pub mod inventory;
 mod listed;
+mod state;
 pub mod verify;
 pub mod moving;
 pub mod places;
@@ -1075,6 +1076,30 @@ impl Remote for Cloud {
     fn write_sync_diagnostics(&mut self) -> Result<()> {
         self.remote().write_sync_diagnostics()
     }
+    fn cannot_rewrite_for_me(&mut self) -> BTreeMap<String, Vec<u64>> {
+        self.remote().cannot_rewrite_for_me()
+    }
+    fn write_state_list(&mut self, writer: &str, g: u64, bytes: &[u8]) -> Result<()> {
+        self.remote().write_state_list(writer, g, bytes)
+    }
+    fn remove_state_list(&mut self, writer: &str, g: u64) -> Result<()> {
+        self.remote().remove_state_list(writer, g)
+    }
+    fn state_answers(&mut self) -> BTreeMap<String, (u64, u64)> {
+        self.remote().state_answers()
+    }
+    fn state_lists_for_me(&mut self) -> Result<Vec<(String, u64)>> {
+        self.remote().state_lists_for_me()
+    }
+    fn read_state_list(&mut self, reader: &str, g: u64) -> Result<Option<Vec<u8>>> {
+        self.remote().read_state_list(reader, g)
+    }
+    fn answer_state_list(&mut self, reader: &str, g: u64) {
+        self.remote().answer_state_list(reader, g)
+    }
+    fn forget_gaps(&mut self, gaps: &[(String, u64)]) {
+        self.remote().forget_gaps(gaps)
+    }
 }
 
 /// Opens a folder or WebDAV library and makes sure it's one TBV can use.
@@ -1318,6 +1343,36 @@ pub trait Remote: Send {
     fn write_sync_diagnostics(&mut self) -> Result<()> {
         Ok(())
     }
+    /// Phase 0B, reading side: devices whose own copy of a file this one
+    /// is missing is broken too, with those files.
+    fn cannot_rewrite_for_me(&mut self) -> BTreeMap<String, Vec<u64>> {
+        BTreeMap::new()
+    }
+    /// Phase 0B: this device's state list for `writer`, number `g`.
+    fn write_state_list(&mut self, _writer: &str, _g: u64, _bytes: &[u8]) -> Result<()> {
+        Ok(())
+    }
+    fn remove_state_list(&mut self, _writer: &str, _g: u64) -> Result<()> {
+        Ok(())
+    }
+    /// Phase 0B, reading side: state lists other devices answered, by
+    /// device: the list's number and the last change file the answer needs.
+    fn state_answers(&mut self) -> BTreeMap<String, (u64, u64)> {
+        BTreeMap::new()
+    }
+    /// Phase 0B, writing side: state lists other devices sent this one
+    /// (device, number), and reading one.
+    fn state_lists_for_me(&mut self) -> Result<Vec<(String, u64)>> {
+        Ok(Vec::new())
+    }
+    fn read_state_list(&mut self, _reader: &str, _g: u64) -> Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    /// Says in this device's next note that the list is answered.
+    fn answer_state_list(&mut self, _reader: &str, _g: u64) {}
+    /// Gaps closed without the file being read (a state check): no longer
+    /// asked for in this device's note.
+    fn forget_gaps(&mut self, _gaps: &[(String, u64)]) {}
 }
 
 /// Another device whose changes haven't all reached this one.
@@ -3889,6 +3944,11 @@ fn pull(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         library.close_gaps(lane, &library_id, &recovered)?;
         library.label_gaps(lane, &library_id, &labels)?;
     }
+    // A file neither device can read: put right by a state check (Phase
+    // 0B). Never a reason to fail the sync; tried again next time.
+    if let Err(e) = state::after_reading(lock, tell, remote, options, lane, &library_id, &cursor) {
+        tell(SyncEvent::Uploads { lane, note: format!("the state check didn't finish, tried again next sync: {e}") });
+    }
     // Not being able to tell is said so, never taken as up to date (audit, 24 December).
     let mut behind = match remote.behind(&cursor) {
         Ok(behind) => {
@@ -3934,7 +3994,7 @@ fn push(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncOptions, 
         Ok(None) => {}
         Err(e) => tell(SyncEvent::Uploads { lane, note: format!("tidying the change files waits for next time: {e}") }),
     }
-    note_and_diagnose(lock, tell, remote, lane, books, &label)?;
+    note_and_diagnose(lock, tell, remote, options, lane, books, &label)?;
     for note in remote.sync_notes() {
         tell(SyncEvent::Uploads { lane, note });
     }
@@ -3957,7 +4017,7 @@ fn push_records(lock: Lock, tell: Tell, remote: &mut dyn Remote, options: &SyncO
         let library = lock()?;
         (library.listed_books()?, library.device_name()?)
     };
-    note_and_diagnose(lock, tell, remote, lane, books, &label)?;
+    note_and_diagnose(lock, tell, remote, options, lane, books, &label)?;
     for note in remote.sync_notes() {
         tell(SyncEvent::Uploads { lane, note });
     }
@@ -3971,10 +4031,16 @@ fn note_and_diagnose(
     lock: Lock,
     tell: Tell,
     remote: &mut dyn Remote,
+    options: &SyncOptions,
     lane: Lane,
     books: u64,
     label: &str,
 ) -> Result<()> {
+    // A state list answered once all it called for has gone (Phase 0B).
+    let place = remote.library_id();
+    if let Err(e) = state::before_note(lock, remote, options, lane, &place) {
+        tell(SyncEvent::Uploads { lane, note: format!("couldn't finish answering a state list, tried again next sync: {e}") });
+    }
     if let Err(e) = remote.note_this_device(books, label) {
         tell(SyncEvent::Uploads {
             lane,
