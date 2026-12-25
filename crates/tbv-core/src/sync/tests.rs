@@ -3203,3 +3203,115 @@ fn only_the_places_synced_now_show_updates_awaiting_repair() {
     library.reset_sync("test").unwrap();
     assert_eq!(library.open_gaps(Lane::Main, "old-place").unwrap().len(), 1, "kept for the record");
 }
+
+/// Phase 0B (25 December): the phone's change file 1667 was empty on the
+/// computer and on the phone too. The computer sends a state list; the
+/// phone sends again what it has newer; the gap closes as state checked,
+/// and nothing the computer changed since is overwritten.
+#[test]
+fn a_file_broken_everywhere_is_put_right_by_a_state_check() {
+    let folder = tempfile::tempdir().unwrap();
+    let provider = Provider::Folder { service: "icloud".into(), path: folder.path().display().to_string() };
+    let (phone, pc) = (Device::new(), Device::new());
+    for device in [&phone, &pc] {
+        device.lib().set_sync_provider(&provider).unwrap();
+    }
+    let sync = |device: &Device| {
+        let mut cloud = device.lib().connect().unwrap().unwrap();
+        sync_once(&device.library, &mut cloud).unwrap()
+    };
+    let (one, two) = (phone.import("One"), phone.import("Two"));
+    sync(&phone);
+    sync(&pc);
+    let root = folder.path().join(files::LIBRARY_FOLDER);
+    let writer = phone.lib().device_id().unwrap();
+    let names = || {
+        let mut n: Vec<_> = fs::read_dir(root.join("changes").join(&writer)).unwrap().map(|e| e.unwrap().path()).collect();
+        n.sort();
+        n
+    };
+    // The file that breaks: both favourites. Then one more after it.
+    tick();
+    phone.lib().set_favorite(&one, true).unwrap();
+    phone.lib().set_favorite(&two, true).unwrap();
+    sync(&phone);
+    let broken = names().last().unwrap().clone();
+    let number: u64 = broken.file_stem().unwrap().to_string_lossy().parse().unwrap();
+    tick();
+    phone.import("Three");
+    sync(&phone);
+    fs::write(&broken, b"").unwrap();
+
+    // The computer passes it over, and changes one of the two since.
+    sync(&pc);
+    let key = Lane::Main.cursor_key();
+    let mut cursor: Cursor = serde_json::from_str(&pc.lib().setting(key).unwrap().unwrap()).unwrap();
+    let mut at: BTreeMap<String, u64> = serde_json::from_str(cursor.at.as_deref().unwrap()).unwrap();
+    at.insert(format!("{writer}@unreadable{number}"), files::unix_now() - 3600);
+    cursor.at = Some(serde_json::to_string(&at).unwrap());
+    pc.lib().put_setting(key, Some(&serde_json::to_string(&cursor).unwrap())).unwrap();
+    sync(&pc);
+    assert!(!pc.lib().book(&two).unwrap().unwrap().favorite, "lost with the file");
+    tick();
+    pc.lib().set_favorite(&one, false).unwrap();
+    pc.lib().set_favorite(&one, true).unwrap();
+    pc.lib().set_favorite(&one, false).unwrap();
+    sync(&pc);
+
+    // The phone can't write it again: its own copy is the same broken one.
+    sync(&phone);
+    // The computer sends its state list, the phone answers, the computer reads the answer.
+    sync(&pc);
+    assert!(root.join("state").exists(), "a state list was sent");
+    sync(&phone);
+    sync(&phone);
+    sync(&pc);
+
+    let gaps: Vec<(String, String)> = pc.lib().conn.prepare("SELECT state, IFNULL(resolution, '') FROM sync_gaps").unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(gaps, vec![("recovered".to_string(), "state checked".to_string())]);
+    assert!(pc.lib().book(&two).unwrap().unwrap().favorite, "what the file held came back");
+    assert!(!pc.lib().book(&one).unwrap().unwrap().favorite, "the computer's later change stands");
+    let saved = pc.lib().saved_cursor_at(Lane::Main).unwrap();
+    assert!(!saved.contains(&format!("@skipped{number}")) && !saved.contains(&format!("@unreadable{number}")), "{saved}");
+    let lists = fs::read_dir(root.join("state")).map(|d| d.flat_map(|e| fs::read_dir(e.unwrap().path()).unwrap()).count()).unwrap_or(0);
+    assert_eq!(lists, 0, "the state list is taken away once answered");
+    // And nothing more happens.
+    sync(&phone);
+    let report = sync(&pc);
+    assert_eq!(report.received, 0, "{report:?}");
+
+    // A second file broken everywhere from the same device: its list gets a
+    // new number, so the first answer can't close it before its changes come.
+    let three = phone.import("Four");
+    sync(&phone);
+    sync(&pc);
+    tick();
+    phone.lib().set_favorite(&three, true).unwrap();
+    sync(&phone);
+    let second = names().last().unwrap().clone();
+    let number2: u64 = second.file_stem().unwrap().to_string_lossy().parse().unwrap();
+    tick();
+    phone.import("Five");
+    sync(&phone);
+    fs::write(&second, b"").unwrap();
+    let mut cursor: Cursor = serde_json::from_str(&pc.lib().setting(key).unwrap().unwrap()).unwrap();
+    let mut at: BTreeMap<String, u64> = serde_json::from_str(cursor.at.as_deref().unwrap()).unwrap();
+    at.insert(format!("{writer}@unreadable{number2}"), files::unix_now() - 3600);
+    cursor.at = Some(serde_json::to_string(&at).unwrap());
+    pc.lib().put_setting(key, Some(&serde_json::to_string(&cursor).unwrap())).unwrap();
+    sync(&pc);
+    assert!(!pc.lib().book(&three).unwrap().unwrap().favorite, "lost with the second file");
+    sync(&phone);
+    sync(&pc);
+    assert!(!pc.lib().book(&three).unwrap().unwrap().favorite, "the first answer doesn't close the second gap");
+    let open: Vec<String> = pc.lib().conn.prepare("SELECT state FROM sync_gaps WHERE batch = ?1").unwrap()
+        .query_map([number2 as i64], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect();
+    assert_eq!(open, vec!["open".to_string()]);
+    sync(&phone);
+    sync(&phone);
+    sync(&pc);
+    assert!(pc.lib().book(&three).unwrap().unwrap().favorite, "the second file's change came back");
+    let recovered: i64 = pc.lib().conn.query_row("SELECT COUNT(*) FROM sync_gaps WHERE resolution = 'state checked'", [], |r| r.get(0)).unwrap();
+    assert_eq!(recovered, 2);
+}

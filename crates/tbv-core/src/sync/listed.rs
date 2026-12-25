@@ -137,6 +137,33 @@ impl Remote for Listed<'_> {
     fn write_sync_diagnostics(&mut self) -> Result<()> {
         self.inner.write_sync_diagnostics()
     }
+    fn cannot_rewrite_for_me(&mut self) -> BTreeMap<String, Vec<u64>> {
+        self.inner.cannot_rewrite_for_me()
+    }
+    fn write_state_list(&mut self, writer: &str, g: u64, bytes: &[u8]) -> Result<()> {
+        self.inner.write_state_list(writer, g, bytes)
+    }
+    fn remove_state_list(&mut self, writer: &str, g: u64) -> Result<()> {
+        self.inner.remove_state_list(writer, g)
+    }
+    fn state_answers(&mut self) -> BTreeMap<String, (u64, u64)> {
+        self.inner.state_answers()
+    }
+    fn state_lists_for_me(&mut self) -> Result<Vec<(String, u64)>> {
+        self.inner.state_lists_for_me()
+    }
+    fn read_state_list(&mut self, reader: &str, g: u64) -> Result<Option<Vec<u8>>> {
+        self.inner.read_state_list(reader, g)
+    }
+    fn answer_state_list(&mut self, reader: &str, g: u64) {
+        self.inner.answer_state_list(reader, g)
+    }
+    fn answered_in_note(&mut self, reader: &str) -> Option<u64> {
+        self.inner.answered_in_note(reader)
+    }
+    fn forget_gaps(&mut self, gaps: &[(String, u64)]) {
+        self.inner.forget_gaps(gaps)
+    }
     fn missing_elsewhere(&mut self) -> Result<Vec<String>> {
         self.inner.missing_elsewhere()
     }

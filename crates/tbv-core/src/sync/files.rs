@@ -427,6 +427,15 @@ struct DeviceNote {
     /// device's name is never taken for that device's note.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     device: String,
+    /// Of the files other devices asked for, the ones whose copy here is
+    /// broken too, by the device that asked: that device then sends a
+    /// state list instead (Phase 0B, 0.251.50 on).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    cannot_rewrite: BTreeMap<String, Vec<u64>>,
+    /// State lists answered, by the device that sent each: its number, and
+    /// the last of this device's change files that answer needs.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    answered: BTreeMap<String, (u64, u64)>,
 }
 
 /// A device's batches up to `through`, packed: the latest record of each
@@ -572,6 +581,21 @@ fn reads_short_names(version: &str) -> bool {
 /// Change file names: numbers padded so they sort as text too.
 fn batch_name(n: u64) -> String {
     format!("{n:010}.json")
+}
+
+/// The name a change file is written again under when a device asks for
+/// it (Phase 0B): a new name, which every cloud app takes as a new file,
+/// where iCloud for Windows turns a replaced one into a numbered copy.
+/// Readers take it as the change file itself; `batch_number` doesn't.
+fn rewrite_name(n: u64) -> String {
+    format!("{n:010}.r1.json")
+}
+
+/// Where a device's state list for another device goes (Phase 0B).
+const STATE: &str = "state/";
+
+fn state_list_path(reader: &str, writer: &str, g: u64) -> String {
+    format!("{STATE}{reader}/{writer}.{g}.json.gz")
 }
 
 fn batch_number(name: &str) -> Option<u64> {
@@ -873,6 +897,10 @@ pub struct FileRemote<S: Store> {
     recovered: Vec<(String, u64)>,
     /// Batches other devices asked this one to write again, as found here.
     asked: Vec<(String, u64)>,
+    /// Asked-for files whose copy here is broken too, by the device asking.
+    cannot: BTreeMap<String, Vec<u64>>,
+    /// State lists answered this sync: device that sent it, its number.
+    answering: Vec<(String, u64)>,
     /// What this sync cost, for the log.
     counts: Counts,
 }
@@ -903,6 +931,8 @@ impl<S: Store> FileRemote<S> {
             listed_notes: Vec::new(),
             recovered: Vec::new(),
             asked: Vec::new(),
+            cannot: BTreeMap::new(),
+            answering: Vec::new(),
             counts: Counts::default(),
         }
     }
@@ -942,14 +972,40 @@ impl<S: Store> FileRemote<S> {
     /// waits for Phase 0B. What was written again before stays as it was.
     fn write_again(
         &mut self,
-        rewrote: BTreeMap<String, Vec<u64>>,
+        mut rewrote: BTreeMap<String, Vec<u64>>,
     ) -> Result<BTreeMap<String, Vec<u64>>> {
         let mut asked = Vec::new();
+        let mut labels = BTreeMap::new();
         for (reader, note) in self.notes()? {
             for &n in note.unreadable.get(&self.device).into_iter().flatten() {
                 asked.push((reader.clone(), n));
             }
+            labels.insert(reader, note.label);
         }
+        // Phase 0B: a copy that reads whole here is written again under a
+        // new name, once; one broken here too is said so, and the device
+        // that asked sends a state list instead.
+        self.cannot = BTreeMap::new();
+        for (reader, n) in &asked {
+            if rewrote.get(reader).is_some_and(|l| l.contains(n)) {
+                continue;
+            }
+            let own = self.store.read(&format!("{CHANGES}{}/{}", self.device, batch_name(*n))).ok().flatten();
+            match own.filter(|b| serde_json::from_slice::<Batch>(b).is_ok()) {
+                Some(bytes) => {
+                    self.store.write(&format!("{CHANGES}{}/{}", self.device, rewrite_name(*n)), &bytes)?;
+                    rewrote.entry(reader.clone()).or_default().push(*n);
+                    let who = labels.get(reader).filter(|l| !l.is_empty()).cloned().unwrap_or_else(|| "another device".into());
+                    self.said.push(format!("{who} couldn't read this device's change file {n}: wrote it again under a new name"));
+                }
+                None => self.cannot.entry(reader.clone()).or_default().push(*n),
+            }
+        }
+        // What nobody asks for any more is forgotten.
+        rewrote.retain(|reader, l| {
+            l.retain(|n| asked.contains(&(reader.clone(), *n)));
+            !l.is_empty()
+        });
         self.asked = asked;
         Ok(rewrote)
     }
@@ -1000,6 +1056,19 @@ impl<S: Store> FileRemote<S> {
             self.listed_notes = listed;
         }
         Ok(self.resolved.as_ref().expect("just worked out"))
+    }
+
+    /// A change file of `device`, from its own name or, failing that, the
+    /// name it's written again under when asked (Phase 0B). A cloud app
+    /// that can't bring either down now gives none, never an error.
+    fn batch_or_rewrite(&mut self, device: &str, n: u64) -> Option<Batch> {
+        let bytes = self.store.read(&format!("{CHANGES}{device}/{}", batch_name(n))).ok().flatten();
+        bytes.and_then(|b| serde_json::from_slice::<Batch>(&b).ok()).or_else(|| self.rewritten(device, n))
+    }
+
+    fn rewritten(&mut self, device: &str, n: u64) -> Option<Batch> {
+        let bytes = self.store.read(&format!("{CHANGES}{device}/{}", rewrite_name(n))).ok().flatten()?;
+        serde_json::from_slice::<Batch>(&bytes).ok()
     }
 
     /// A device's snapshot through `through`, if it's there and whole.
@@ -1268,15 +1337,7 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             read.insert(checked.clone(), now);
             self.counts.gap_checks += 1;
             // A cloud app that can't bring it down now isn't a reason to stop the sync.
-            let bytes = self
-                .store
-                .read(&format!("{CHANGES}{device}/{}", batch_name(n)))
-                .ok()
-                .flatten();
-            if let Some(batch) = bytes
-                .as_deref()
-                .and_then(|b| serde_json::from_slice::<Batch>(b).ok())
-            {
+            if let Some(batch) = self.batch_or_rewrite(&device, n) {
                 self.said.push(format!("change file {n} from {}, passed over earlier, can be read now: took in its {} changes", name_of(&device), batch.records.len()));
                 records.extend(batch.records);
                 read.remove(&key);
@@ -1329,7 +1390,9 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 reading(opened, total);
                 // Not here yet (its cloud app is still bringing it down): wait.
                 let Some(bytes) = self.store.read(&format!("{CHANGES}{device}/{}", batch_name(n)))? else { break };
-                let Ok(batch) = serde_json::from_slice::<Batch>(&bytes) else {
+                // Written again under a new name when asked (Phase 0B).
+                let parsed = serde_json::from_slice::<Batch>(&bytes).ok().or_else(|| self.rewritten(&device, n));
+                let Some(batch) = parsed else {
                     // Here but empty or broken. Every device writes a batch
                     // whole and then renames it, so this one may never come
                     // right: after a while it's passed over, so the batches
@@ -1434,6 +1497,14 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             self.packed.clone().or_else(|| before.as_ref().map(|b| (b.packed, b.packed_at.clone()))).unwrap_or_default();
         let unreadable = if self.read.is_some() { self.unreadable.clone() } else { before.as_ref().map(|b| b.unreadable.clone()).unwrap_or_default() };
         let rewrote = self.write_again(before.as_ref().map(|b| b.rewrote.clone()).unwrap_or_default())?;
+        let cannot_rewrite = self.cannot.clone();
+        let mut answered = before.as_ref().map(|b| b.answered.clone()).unwrap_or_default();
+        for (reader, g) in std::mem::take(&mut self.answering) {
+            // Already shown with this number: keep it as it stands.
+            if answered.get(&reader).is_none_or(|(had, _)| *had != g) {
+                answered.insert(reader, (g, written));
+            }
+        }
         if before.as_ref().is_some_and(|b| {
             b.written == written
                 && b.books == books
@@ -1443,6 +1514,8 @@ impl<S: Store + Send> Remote for FileRemote<S> {
                 && b.packed == packed
                 && b.unreadable == unreadable
                 && b.rewrote == rewrote
+                && b.cannot_rewrite == cannot_rewrite
+                && b.answered == answered
         }) {
             return Ok(());
         }
@@ -1458,6 +1531,8 @@ impl<S: Store + Send> Remote for FileRemote<S> {
             unreadable,
             rewrote,
             device: self.device.clone(),
+            cannot_rewrite,
+            answered,
         };
         let bytes = serde_json::to_vec(&note)?;
         // Under its own name for older TBVs, and under a fresh name that
@@ -1652,6 +1727,68 @@ impl<S: Store + Send> Remote for FileRemote<S> {
 
     fn recovered_gaps(&mut self) -> Vec<(String, u64)> {
         std::mem::take(&mut self.recovered)
+    }
+
+    fn cannot_rewrite_for_me(&mut self) -> BTreeMap<String, Vec<u64>> {
+        let mine = self.device.clone();
+        self.notes()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|(device, note)| Some((device, note.cannot_rewrite.get(&mine)?.clone())))
+            .filter(|(_, l)| !l.is_empty())
+            .collect()
+    }
+
+    fn write_state_list(&mut self, writer: &str, g: u64, bytes: &[u8]) -> Result<()> {
+        self.store.write(&state_list_path(&self.device, writer, g), bytes)
+    }
+
+    fn remove_state_list(&mut self, writer: &str, g: u64) -> Result<()> {
+        self.store.remove(&state_list_path(&self.device, writer, g))
+    }
+
+    fn state_answers(&mut self) -> BTreeMap<String, (u64, u64)> {
+        let mine = self.device.clone();
+        self.notes().unwrap_or_default().into_iter().filter_map(|(device, note)| Some((device, *note.answered.get(&mine)?))).collect()
+    }
+
+    fn state_lists_for_me(&mut self) -> Result<Vec<(String, u64)>> {
+        let mine = self.device.clone();
+        let mut found = Vec::new();
+        for reader in self.store.list(STATE)? {
+            let reader = reader.trim_end_matches('/').to_string();
+            if !is_device(&reader) || reader == mine {
+                continue;
+            }
+            for name in self.store.list(&format!("{STATE}{reader}/"))? {
+                let g = name.strip_prefix(&format!("{mine}.")).and_then(|r| r.strip_suffix(".json.gz")).and_then(|g| g.parse::<u64>().ok());
+                if let Some(g) = g {
+                    found.push((reader.clone(), g));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn read_state_list(&mut self, reader: &str, g: u64) -> Result<Option<Vec<u8>>> {
+        self.store.read(&state_list_path(reader, &self.device, g))
+    }
+
+    fn answer_state_list(&mut self, reader: &str, g: u64) {
+        self.answering.push((reader.to_string(), g));
+    }
+
+    fn answered_in_note(&mut self, reader: &str) -> Option<u64> {
+        self.own_note().ok().flatten().and_then(|n| n.answered.get(reader).map(|(g, _)| *g))
+    }
+
+    fn forget_gaps(&mut self, gaps: &[(String, u64)]) {
+        for (device, n) in gaps {
+            if let Some(l) = self.unreadable.get_mut(device) {
+                l.retain(|m| m != n);
+            }
+        }
+        self.unreadable.retain(|_, l| !l.is_empty());
     }
 
     fn device_labels(&mut self) -> BTreeMap<String, String> {
@@ -2368,29 +2505,44 @@ pub(crate) mod tests {
         assert_eq!(note.read.get("device-a"), Some(&3));
         assert_eq!(note.unreadable.get("device-a"), Some(&vec![2]));
 
-        // The writer only notes the request (Phase 0A): nothing is written again yet.
+        // Broken on the writer's side too: it says so, for a state check (Phase 0B).
         let _ = a.sync_notes();
         let _ = a.behind("{}").unwrap(); // as each sync does, before the note
         a.note_this_device(10, "Kenna Phone").unwrap();
         assert!(!a.sync_notes().iter().any(|l| l.contains("wrote it again")));
         assert_eq!(a.asked, vec![("device-b".to_string(), 2)]);
-        assert_eq!(
-            fs::read(&second).unwrap(),
-            b"",
-            "the writer's copy is left as it is"
-        );
+        let note: DeviceNote = serde_json::from_slice(&fs::read(dir.path().join(LIBRARY_FOLDER).join("devices/device-a.json")).unwrap()).unwrap();
+        assert_eq!(note.cannot_rewrite.get("device-b"), Some(&vec![2]));
+        assert_eq!(b.cannot_rewrite_for_me(), BTreeMap::new(), "b's notes as read before");
+        b.resolved = None;
+        assert_eq!(b.cannot_rewrite_for_me(), BTreeMap::from([("device-a".to_string(), vec![2])]));
 
-        // The cloud app brings a good copy: taken in, the gap closes, and the request goes away.
+        // Whole on the writer's side: written again once, under a new name.
         fs::write(&second, &good).unwrap();
+        let _ = a.behind("{}").unwrap();
+        a.note_this_device(10, "Kenna Phone").unwrap();
+        assert!(a.sync_notes().iter().any(|l| l.contains("Windows PC couldn't read this device's change file 2: wrote it again under a new name")));
+        let again = dir.path().join(LIBRARY_FOLDER).join("changes/device-a").join(rewrite_name(2));
+        assert_eq!(fs::read(&again).unwrap(), good);
+        let _ = a.behind("{}").unwrap();
+        a.note_this_device(11, "Kenna Phone").unwrap();
+        assert!(!a.sync_notes().iter().any(|l| l.contains("wrote it again")), "only once");
+        let note: DeviceNote = serde_json::from_slice(&fs::read(dir.path().join(LIBRARY_FOLDER).join("devices/device-a.json")).unwrap()).unwrap();
+        assert!(note.cannot_rewrite.is_empty());
+
+        // The reader still has only the broken one under the old name, and takes the new one.
+        fs::write(&second, b"").unwrap();
         b.watch_gaps(vec![("device-a".into(), 2)]);
         let page = b.pull(&page.cursor, 500).unwrap();
         assert_eq!(page.records, vec![record(2)]);
         assert_eq!(b.recovered_gaps(), vec![("device-a".to_string(), 2)]);
+        assert!(batch_number(&rewrite_name(2)).is_none(), "never taken for a change file of its own");
         let cursor: BTreeMap<String, u64> = serde_json::from_str(&page.cursor).unwrap();
         assert!(!cursor.keys().any(|k| k.contains('@')));
         b.note_this_device(10, "Windows PC").unwrap();
         let note: DeviceNote = serde_json::from_slice(&fs::read(dir.path().join(LIBRARY_FOLDER).join("devices/device-b.json")).unwrap()).unwrap();
         assert!(note.unreadable.is_empty());
+        let _ = a.behind("{}").unwrap();
         a.note_this_device(12, "Kenna Phone").unwrap();
         let note: DeviceNote = serde_json::from_slice(&fs::read(dir.path().join(LIBRARY_FOLDER).join("devices/device-a.json")).unwrap()).unwrap();
         assert!(note.rewrote.get("device-b").is_none_or(|n| n.is_empty()));
