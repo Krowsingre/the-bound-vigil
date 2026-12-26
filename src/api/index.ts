@@ -850,7 +850,8 @@ export interface Api {
   browserLayout(panes: import("./types").BrowserPane[], active: string): Promise<void>;
   /** Hides every tab; they keep their pages. */
   browserHide(): Promise<void>;
-  browserAct(tab: string, action: "go" | "back" | "forward" | "reload" | "reloadFresh" | "stop" | "close", url?: string): Promise<void>;
+  /** `referrer`: with "go", the page the address came from (a redirect allowed by hand). */
+  browserAct(tab: string, action: "go" | "back" | "forward" | "reload" | "reloadFresh" | "stop" | "close", url?: string, referrer?: string): Promise<void>;
   /** Clears every site's cookies, saved logins and data. */
   browserClear(): Promise<void>;
   /** The reader's Define: Apple's dictionary shown over TBV on iPhone, iPad and Mac; the offline dictionary's meanings elsewhere. */
@@ -1788,7 +1789,7 @@ function appApi(): Api {
     browserPlace: async (frame) => (await core).invoke("browser_place", { frame }),
     browserLayout: async (panes, active) => (await core).invoke("browser_layout", { panes, active }),
     browserHide: async () => (await core).invoke("browser_hide"),
-    browserAct: async (tab, action, url) => (await core).invoke("browser_act", { tab, action, url: url ?? null }),
+    browserAct: async (tab, action, url, referrer) => (await core).invoke("browser_act", { tab, action, url: url ?? null, referrer: referrer ?? null }),
     browserClear: async () => (await core).invoke("browser_clear"),
     lookUpWord: async (text, spot) => (await core).invoke("look_up_word", { text, spot }),
     translateText: async (text, spot) => (await core).invoke("translate_text", { text, spot }),

@@ -213,8 +213,16 @@ pub(crate) enum Event {
     #[serde(rename_all = "camelCase")]
     Download { tab: String, id: String, path: String, name: String, ok: bool, error: Option<String>, security_blocked: bool },
     /// A link that opens a new window: it opens in a new tab instead.
+    /// `tab`: the new tab's page is made already, carrying the page's own
+    /// request (a form's details, where it came from, its opener), as on iPhone.
     #[serde(rename_all = "camelCase")]
-    NewTab { url: String, from: String, foreground: bool },
+    NewTab {
+        url: String,
+        from: String,
+        foreground: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+    },
     /// The page closed itself (window.close()). Told by Windows' web view.
     #[serde(rename_all = "camelCase")]
     #[cfg_attr(not(windows), allow(dead_code))]
@@ -613,6 +621,19 @@ mod view {
     }
 
     pub fn show(app: &tauri::AppHandle, tab: &str, url: Option<tauri::Url>, frame: Frame, protection: Option<Protection>, private: bool, background: bool) -> CommandResult<()> {
+        make(app, tab, url, frame, protection, private, background, false)
+    }
+
+    /// Makes a tab's page for a page's own new window, left blank: the web
+    /// engine fills it with the request the page made (see windows::adopt).
+    #[cfg(windows)]
+    pub(super) fn show_for_new_window(app: &tauri::AppHandle, tab: &str, frame: Frame, private: bool) -> CommandResult<()> {
+        make(app, tab, None, frame, None, private, true, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make(app: &tauri::AppHandle, tab: &str, url: Option<tauri::Url>, frame: Frame, protection: Option<Protection>, private: bool, background: bool, blank: bool) -> CommandResult<()> {
+        let _ = blank;
         if let Some(p) = protection {
             set_protection(app, p);
         }
@@ -704,6 +725,8 @@ mod view {
                 let site = site_of(&window_tab);
                 if self::protection().blocks(url.as_str(), &site, &page_of(&site), "popup") {
                     super::note(&window_tab, "  blocked: it goes to a site on the block lists");
+                    #[cfg(windows)]
+                    super::windows::let_go(&windows, window_tab.clone(), url.to_string());
                     tell(&windows, Event::PopupBlocked { tab: window_tab.clone(), url: url.to_string(), listed: true });
                     return NewWindowResponse::Deny;
                 }
@@ -754,7 +777,7 @@ mod view {
                 #[cfg(windows)]
                 super::windows::unless_clicked(&windows, window_tab.clone(), url.to_string(), super::windows::Opening::Tab { foreground });
                 #[cfg(not(windows))]
-                tell(&windows, Event::NewTab { url: url.to_string(), from: window_tab.clone(), foreground });
+                tell(&windows, Event::NewTab { url: url.to_string(), from: window_tab.clone(), foreground, tab: None });
                 NewWindowResponse::Deny
             })
             .on_download(move |_, event| track_download(&downloads, &download_tab, &saves, event));
@@ -762,7 +785,10 @@ mod view {
         #[cfg(windows)]
         {
             super::windows::tab(&view, app.clone(), tab.to_string());
-            navigate(&view, tab, start).map_err(|e| e.to_string())?;
+            // A page's own new window must not be sent anywhere before the engine fills it.
+            if !blank {
+                navigate(&view, tab, start).map_err(|e| e.to_string())?;
+            }
         }
         #[cfg(target_os = "macos")]
         {
@@ -835,12 +861,22 @@ mod view {
         view.clear_all_browsing_data().map_err(|e| e.to_string())
     }
 
-    pub fn act(app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>) -> CommandResult<()> {
+    pub fn act(app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>, referrer: Option<tauri::Url>) -> CommandResult<()> {
         let Some(view) = app.get_webview(&label(tab)) else {
             return if action == "close" { Ok(()) } else { Err("That tab isn't open.".into()) };
         };
         match (action, url) {
+            // A redirect allowed by hand: it still says which page sent you, as it would have.
+            #[cfg(windows)]
+            ("go", Some(url)) if referrer.is_some() => {
+                set_site(tab, &url);
+                if let Ok(mut pending) = APP_NAVIGATIONS.lock() {
+                    pending.get_or_insert_with(HashMap::new).insert(tab.to_owned(), url.clone());
+                }
+                super::windows::navigate_from(&view, url, referrer.expect("checked just above"))
+            }
             ("go", Some(url)) => {
+                let _ = referrer;
                 set_site(tab, &url);
                 navigate(&view, tab, url)
             }
@@ -1053,7 +1089,7 @@ mod view {
 #[cfg(windows)]
 mod windows {
     use std::cell::RefCell;
-    use std::collections::HashMap;
+    use std::collections::{HashMap, VecDeque};
 
     use tauri::Manager;
 
@@ -1177,6 +1213,89 @@ mod windows {
         static CLICKED: RefCell<HashMap<String, bool>> = RefCell::new(HashMap::new());
     }
 
+    /// A page's request for a new window, held open (by Windows' deferral)
+    /// until TBV has made the tab for it. Letting it go without a tab tells
+    /// Windows not to open it.
+    pub(super) struct Waiting {
+        args: ICoreWebView2NewWindowRequestedEventArgs,
+        deferral: ICoreWebView2Deferral,
+        private: bool,
+        url: String,
+    }
+
+    impl Drop for Waiting {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = self.deferral.Complete();
+            }
+        }
+    }
+
+    thread_local! {
+        /// Each tab's new-window requests not yet answered, oldest first.
+        static WAITING: RefCell<HashMap<String, VecDeque<Waiting>>> = RefCell::new(HashMap::new());
+        /// Requests whose new tab is being made, by the new tab.
+        static ADOPTING: RefCell<HashMap<String, Waiting>> = RefCell::new(HashMap::new());
+    }
+
+    /// The tab's request for this address (the oldest, if none matches it).
+    fn take_waiting(tab: &str, url: &str) -> Option<Waiting> {
+        let same = |a: &str| a == url || tauri::Url::parse(a).is_ok_and(|a| a.as_str() == url);
+        WAITING.with(|w| {
+            let mut w = w.borrow_mut();
+            let queue = w.get_mut(tab)?;
+            let at = queue.iter().position(|waiting| same(&waiting.url)).unwrap_or(0);
+            let first = queue.remove(at);
+            if queue.is_empty() {
+                w.remove(tab);
+            }
+            first
+        })
+    }
+
+    /// A request TBV turned down (a site on the block lists): Windows is told now.
+    pub(super) fn let_go(app: &tauri::AppHandle, tab: String, url: String) {
+        let _ = app.run_on_main_thread(move || drop(take_waiting(&tab, &url)));
+    }
+
+    /// Makes the new tab for a page's new window and hands it to the web
+    /// engine, which loads the page's own request in it. Returns the new tab.
+    fn adopt(app: &tauri::AppHandle, from: &str, url: &str, waiting: Waiting) -> Option<String> {
+        let opener = app.get_webview(&view::label(from))?;
+        let scale = opener.window().scale_factor().unwrap_or(1.0);
+        let size = opener.size().ok()?.to_logical::<f64>(scale);
+        let id = format!("w{}", &tbv_core::ids::new_record_id().replace('-', "")[20..]);
+        let private = waiting.private;
+        ADOPTING.with(|a| a.borrow_mut().insert(id.clone(), waiting));
+        let frame = super::Frame { x: 0.0, y: 0.0, width: size.width, height: size.height };
+        if let Err(e) = view::show_for_new_window(app, &id, frame, private) {
+            crate::browser::note(from, format!("  couldn't make the new tab for it ({e}), so it opens afresh"));
+            ADOPTING.with(|a| a.borrow_mut().remove(&id));
+            return None;
+        }
+        let Some(made) = app.get_webview(&view::label(&id)) else {
+            ADOPTING.with(|a| a.borrow_mut().remove(&id));
+            return None;
+        };
+        let (tab, from, url) = (id.clone(), from.to_owned(), url.to_owned());
+        let handed = made.with_webview(move |platform| unsafe {
+            let Some(waiting) = ADOPTING.with(|a| a.borrow_mut().remove(&tab)) else { return };
+            let joined = platform.controller().CoreWebView2().and_then(|core| {
+                waiting.args.SetNewWindow(&core)?;
+                waiting.args.SetHandled(true)
+            });
+            match joined {
+                Ok(()) => crate::browser::note(&from, format!("  the new tab {tab} carries the page's own request for {url}")),
+                Err(e) => crate::browser::note(&from, format!("  Windows wouldn't join the new tab {tab} to the page: {e}")),
+            }
+            drop(waiting);
+        });
+        if handed.is_err() {
+            ADOPTING.with(|a| a.borrow_mut().remove(&id));
+        }
+        Some(id)
+    }
+
     /// How a new window was going to open.
     pub(super) enum Opening {
         Tab { foreground: bool },
@@ -1191,12 +1310,19 @@ mod windows {
         let later = app.clone();
         let _ = app.run_on_main_thread(move || {
             let clicked = CLICKED.with(|c| c.borrow_mut().remove(&tab)).unwrap_or(true);
+            let waiting = take_waiting(&tab, &url);
             if clicked {
                 if let Opening::Tab { foreground } = opening {
-                    tell(&later, Event::NewTab { url, from: tab, foreground });
+                    // The new tab takes over the window the page asked for, so what the
+                    // page sent with it (a form's details, where it came from) arrives,
+                    // as in other browsers. Only if that can't be done is the address
+                    // opened afresh, as before.
+                    let made = waiting.and_then(|waiting| adopt(&later, &tab, &url, waiting));
+                    tell(&later, Event::NewTab { url, from: tab, foreground, tab: made });
                 }
                 return;
             }
+            drop(waiting);
             crate::browser::note(&tab, "  blocked: the page opened it without a click");
             if let Opening::Popup { label } = opening {
                 if let Some(window) = later.get_webview_window(&label) {
@@ -1285,11 +1411,22 @@ mod windows {
         // Whether a new window came from a click (see unless_clicked).
         let clicked_tab = tab.clone();
         core.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+            &NewWindowRequestedEventHandler::create(Box::new(move |sender, args| {
                 let Some(args) = args else { return Ok(()) };
                 let mut user = BOOL::default();
                 args.IsUserInitiated(&mut user)?;
                 CLICKED.with(|c| c.borrow_mut().insert(clicked_tab.clone(), user.as_bool()));
+                // Held until TBV decides (see Waiting): a new tab then takes it over.
+                let mut private = BOOL::default();
+                if let Some(profile) = sender.and_then(|core| core.cast::<ICoreWebView2_13>().ok()).and_then(|core| core.Profile().ok()) {
+                    let _ = profile.IsInPrivateModeEnabled(&mut private);
+                }
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                let url = take_pwstr(uri);
+                let deferral = args.GetDeferral()?;
+                let waiting = Waiting { args: args.clone(), deferral, private: private.as_bool(), url };
+                WAITING.with(|w| w.borrow_mut().entry(clicked_tab.clone()).or_default().push_back(waiting));
                 Ok(())
             })),
             &mut token,
@@ -1973,6 +2110,29 @@ mod windows {
     }
 
     /// A sign-in pop-up: it closes itself when the site is done with it.
+    /// Opens `url` saying it came from `referrer`, as the page's own redirect
+    /// would have (some sites only hand over a download that way). Without
+    /// Windows' way to do that, it opens plainly.
+    pub fn navigate_from(view: &tauri::Webview, url: tauri::Url, referrer: tauri::Url) -> tauri::Result<()> {
+        view.with_webview(move |platform| unsafe {
+            let Ok(core) = platform.controller().CoreWebView2() else { return };
+            let to = HSTRING::from(url.as_str());
+            let sent = (|| -> windows_core::Result<()> {
+                let request = platform.environment().cast::<ICoreWebView2Environment2>()?.CreateWebResourceRequest(
+                    &to,
+                    &HSTRING::from("GET"),
+                    None::<&::windows::Win32::System::Com::IStream>,
+                    // Only the site, as browsers send it when going on to another site.
+                    &HSTRING::from(format!("Referer: {}/", referrer.origin().ascii_serialization())),
+                )?;
+                core.cast::<ICoreWebView2_2>()?.NavigateWithWebResourceRequest(&request)
+            })();
+            if sent.is_err() {
+                let _ = core.Navigate(&to);
+            }
+        })
+    }
+
     pub fn popup(window: &tauri::WebviewWindow, tab: String) {
         let closing = window.clone();
         let _ = window.with_webview(move |platform| unsafe {
@@ -2115,7 +2275,7 @@ mod view {
         ask(serde_json::json!({ "action": "clear" })).map(|_| ())
     }
 
-    pub fn act(_app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>) -> CommandResult<()> {
+    pub fn act(_app: &tauri::AppHandle, tab: &str, action: &str, url: Option<tauri::Url>, _referrer: Option<tauri::Url>) -> CommandResult<()> {
         // Apple's web view has no "skip saved copies" reload of its own here: a normal reload.
         let action = if action == "reloadFresh" { "reload" } else { action };
         ask(serde_json::json!({ "action": action, "tab": tab, "url": url.map(|u| u.to_string()) })).map(|_| ())
@@ -2326,10 +2486,11 @@ pub async fn browser_hide(app: tauri::AppHandle) -> CommandResult<()> {
 
 /// `go` (to `url`), `back`, `forward`, `reload`, `stop` or `close`, in tab `tab`.
 #[tauri::command]
-pub async fn browser_act(app: tauri::AppHandle, tab: String, action: String, url: Option<String>) -> CommandResult<()> {
+pub async fn browser_act(app: tauri::AppHandle, tab: String, action: String, url: Option<String>, referrer: Option<String>) -> CommandResult<()> {
     let tab = tab_name(&tab)?;
     let url = url.as_deref().map(web_url).transpose()?;
-    view::act(&app, &tab, &action, url)
+    let referrer = referrer.as_deref().and_then(|r| web_url(r).ok());
+    view::act(&app, &tab, &action, url, referrer)
 }
 
 /// Clears every site's cookies, saved logins and storage.
