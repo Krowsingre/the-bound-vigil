@@ -262,6 +262,10 @@ pub(crate) enum Event {
     /// The page was zoomed with Ctrl + mouse wheel: kept as the site's zoom.
     #[cfg_attr(not(windows), allow(dead_code))]
     Zoom { tab: String, zoom: f64 },
+    /// Whether the tab's page is playing sound (or, muted, trying to): its
+    /// tab shows a speaker that mutes it (Windows, Mac and iPad).
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    Sound { tab: String, playing: bool },
 }
 
 /// A page the tab went through, for the Back and Forward buttons' menus.
@@ -808,6 +812,7 @@ mod view {
         #[cfg(target_os = "macos")]
         {
             super::mac_redirects::attach(&view, app.clone(), tab.to_owned()).map_err(|e| e.to_string())?;
+            super::mac_redirects::hear_sound(&view, app.clone(), tab.to_owned()).map_err(|e| e.to_string())?;
             navigate(&view, tab, start).map_err(|e| e.to_string())?;
         }
         if background {
@@ -1006,6 +1011,11 @@ mod view {
             #[cfg(not(windows))]
             ("reloadFresh", _) => view.reload(),
             ("stop", _) => view.eval("window.stop()"),
+            // Tab sound: Edge's own mute on Windows; on the Mac, the page's players.
+            #[cfg(windows)]
+            ("mute" | "unmute", _) => super::windows::mute(&view, action == "mute"),
+            #[cfg(not(windows))]
+            ("mute" | "unmute", _) => view.eval(format!("window.__tbvSound && window.__tbvSound.mute({})", action == "mute")),
             ("close", _) => {
                 if let Ok(mut sites) = SITES.lock() {
                     sites.get_or_insert_with(HashMap::new).remove(tab);
@@ -1209,7 +1219,7 @@ mod windows {
 
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, ContextMenuRequestedEventHandler, IsDocumentPlayingAudioChangedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
         NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
@@ -1537,6 +1547,20 @@ mod windows {
         );
         let _ = redirects(&core, app.clone(), tab.clone());
         let _ = watch_frames(&core, tab.clone());
+        // A page playing sound (or trying to, muted): its tab shows a speaker.
+        if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
+            let (sound_app, sound_tab) = (app.clone(), tab.clone());
+            let _ = core8.add_IsDocumentPlayingAudioChanged(
+                &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                    let Some(core) = sender.and_then(|core| core.cast::<ICoreWebView2_8>().ok()) else { return Ok(()) };
+                    let mut playing = BOOL::default();
+                    core.IsDocumentPlayingAudio(&mut playing)?;
+                    tell(&sound_app, Event::Sound { tab: sound_tab.clone(), playing: playing.as_bool() });
+                    Ok(())
+                })),
+                &mut token,
+            );
+        }
         // A site's full-screen button (a video's): TBV's window goes full screen with the page filling it.
         let (full_app, full_tab) = (app.clone(), tab.clone());
         let _ = core.add_ContainsFullScreenElementChanged(
@@ -1725,6 +1749,15 @@ mod windows {
     }
 
     /// Ctrl+Shift+R: the page again from the site, skipping saved copies.
+    /// Mutes or unmutes everything the tab's page plays (it stays so on other pages).
+    pub fn mute(view: &tauri::Webview, on: bool) -> tauri::Result<()> {
+        view.with_webview(move |platform| unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2().and_then(|core| core.cast::<ICoreWebView2_8>()) {
+                let _ = core.SetIsMuted(on);
+            }
+        })
+    }
+
     pub fn reload_fresh(view: &tauri::Webview) -> tauri::Result<()> {
         view.with_webview(move |platform| unsafe {
             if let Ok(core) = platform.controller().CoreWebView2() {
@@ -2530,6 +2563,8 @@ fn sent_behind() -> bool {
 const PIP_SCRIPT: &str = include_str!("browser_pip.js");
 /// Keeps videos playing in the background, when chosen (browser_keep_playing.js).
 const KEEP_PLAYING_SCRIPT: &str = include_str!("browser_keep_playing.js");
+/// Tab sound where the web view has none of its own (Mac, iPad).
+const SOUND_SCRIPT: &str = include_str!("browser_sound.js");
 
 /// Attune › Discover › Keep videos playing in the background.
 static KEEP_PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -2562,7 +2597,8 @@ fn all_frames_script() -> String {
     };
     let keep = start(KEEP_PLAYING_SCRIPT, &KEEP_PLAYING);
     let tab = start(TAB_KEYS_SCRIPT, &TAB_KEYS);
-    format!("{keep}\n{tab}\n{PIP_SCRIPT}\n{KOBO_CODE_SCRIPT}")
+    let sound = if cfg!(windows) { "" } else { SOUND_SCRIPT };
+    format!("{keep}\n{tab}\n{PIP_SCRIPT}\n{KOBO_CODE_SCRIPT}\n{sound}")
 }
 
 /// The script that changes the background choice on a page already open.

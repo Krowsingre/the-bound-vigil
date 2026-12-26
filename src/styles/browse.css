@@ -353,7 +353,8 @@
 }
 
 .browser-tab-close,
-.browser-tab-new {
+.browser-tab-new,
+.browser-tab-sound {
   display: grid;
   place-items: center;
   flex: none;
@@ -375,8 +376,18 @@
 }
 
 .browser-tab-close:hover,
-.browser-tab-new:hover {
+.browser-tab-new:hover,
+.browser-tab-sound:hover {
   background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+/* Tab sound: the speaker on a tab playing sound; muted, it's dimmer. */
+.browser-tab-sound {
+  margin-right: 0;
+}
+
+.browser-tab-sound.is-muted {
+  color: var(--text-muted);
 }
 
 /* Find on page. */
@@ -649,6 +660,12 @@
   position: absolute;
   top: 6px;
   right: 2px;
+}
+
+.browser-grid-tab .browser-tab-sound {
+  position: absolute;
+  top: 6px;
+  right: 58px;
 }
 
 /* Downloads. */
