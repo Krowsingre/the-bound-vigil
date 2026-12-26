@@ -93,6 +93,7 @@ import { articleByline, articleEpub, articleFrom, cleanArticle, readerScript } f
 import { useShortcuts } from "../lib/shortcuts";
 import { SearchBox } from "../components/SearchBox";
 import { Dialog } from "../components/Dialog";
+import { FindBar } from "./FindBar";
 
 /** The header's search box, on Discover, sends what's typed here. */
 export const BROWSER_NEW = "tbv:browser-new";
@@ -487,7 +488,7 @@ export function Browser({
   /** A link for another app, waiting for an answer. */
   const [redirects, setRedirects] = useState<Extract<BrowserEvent, { kind: "redirect" }>[]>([]);
   const [appLink, setAppLink] = useState<string | null>(null);
-  const [finding, setFinding] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
   const [article, setArticle] = useState<ReaderArticle | null>(null);
   /** Video reader view: the page's video, playing in TBV's own player. */
   /** Eidolon open over the page. What it plays lives in eidolonPlayer, so it
@@ -1300,11 +1301,17 @@ export function Browser({
       { label: "Close other tabs", icon: "layers", disabled: !othersOf(tabsRef.current, id).length, onSelect: () => closeOthers(id) },
     ];
   };
+  /** Find on page opens, or its box gets the keyboard again when it's open already. */
+  const openFind = () => {
+    setFinding(true);
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".browser-find input")?.select());
+  };
   shortcut.current = (key) => {
     const list = tabsRef.current.tabs;
     const at = list.findIndex((t) => t.id === tabsRef.current.active);
     if (key === "focusAddress") document.getElementById(companionRef.current ? "discover-split-search" : "global-search")?.focus();
     else if (key === "refreshApp") void workspaceHost.tbvWorkspace?.refresh?.();
+    else if (key === "find") { if (!covered()) openFind(); }
     else if (key === "zoomIn" || key === "zoomOut" || key === "zoomReset") {
       const site = siteOf(list[at]?.url ?? "");
       if (!site || covered()) return;
@@ -1738,7 +1745,7 @@ export function Browser({
       { label: "Share...", icon: "share", onSelect: () => share(url, titleOf(active.title, url)) },
       { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(url) },
     ] },
-    { label: "Find on page", icon: "search", onSelect: () => setFinding("") },
+    { label: "Find on page", icon: "search", onSelect: () => openFind() },
     // iPhone and iPad: the page's words in your language with Apple Translate, the page itself left loaded (embre, 22 December).
     ...(isIOS && appleReady ? [{ label: "Translate page", icon: "translate" as const, disabled: !web || !!article, onSelect: () => void translatePage(active.id) }] : []),
     // Pages that stopped loading: every tab's page is made again, without restarting TBV (embre, 5 December).
@@ -1936,21 +1943,8 @@ export function Browser({
           {more}
         </div>
       )}
-      {finding !== null && (
-        <form
-          className="browser-find"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (finding) void api.browserFind(active.id, finding, false);
-          }}
-        >
-          <Icon name="search" size={15} />
-          <input autoFocus value={finding} onChange={(e) => setFinding(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setFinding(null)} placeholder="Find on page" aria-label="Find on page" />
-          {button("Previous", "chevronUp", () => finding && void api.browserFind(active.id, finding, true))}
-          {button("Next", "chevronDown", () => finding && void api.browserFind(active.id, finding, false))}
-          {button("Close find", "close", () => setFinding(null))}
-        </form>
+      {finding && (
+        <FindBar tab={active.id} searchable={/^https?:/i.test(active.url) && !failed[active.id] && !article} onClose={() => setFinding(false)} />
       )}
       {asking.map((d) => (
         <div key={d.id} className="browser-offer" role="status">

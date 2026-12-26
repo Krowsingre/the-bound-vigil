@@ -2192,7 +2192,7 @@ export type BrowserEvent =
   /** The web engine behind a tab (or, with `whole`, every tab) stopped or stopped answering: its page is made again. */
   | { kind: "stuck"; tab: string; whole: boolean; why: string }
   | { kind: "focus"; tab: string }
-  | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" | "zoomIn" | "zoomOut" | "zoomReset" }
+  | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" | "zoomIn" | "zoomOut" | "zoomReset" | "find" }
   /** The page was zoomed with Ctrl + mouse wheel (Windows): kept as its site's zoom. */
   | { kind: "zoom"; tab: string; zoom: number };
 

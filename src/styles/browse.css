@@ -403,6 +403,20 @@
   user-select: text;
 }
 
+/* "3 of 17", or "No matches". */
+.browser-find-count {
+  flex: none;
+  padding: 0 6px;
+  color: var(--text-muted);
+  font: 400 13px var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.browser-find-count.is-none {
+  color: var(--danger);
+}
+
 .browser-find .toolbar-button {
   width: 32px;
   height: 32px;
