@@ -375,6 +375,7 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
     if key.is_empty() {
         return Ok(None);
     }
+    let whole_title = title;
     let (title, author) = (main_title(title), author.trim());
     let with_author = |mut params: Vec<(&'static str, String)>| {
         if !author.is_empty() {
@@ -415,10 +416,18 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
                 token,
                 // The main title alone, or with a subtitle or series note after it.
                 &format!(
-                    "query ($title: String!, $subtitled: String!, $noted: String!) {{ books(where: {{_or: [{{title: {{_ilike: $title}}}}, \
-                     {{title: {{_ilike: $subtitled}}}}, {{title: {{_ilike: $noted}}}}]}}, limit: 30) {{ {HARDCOVER_BOOK} }} }}"
+                    "query ($title: String!, $whole: String!, $subtitled: String!, $noted: String!, $bracketed: String!) {{ books(where: {{_or: [\
+                     {{title: {{_ilike: $title}}}}, {{title: {{_ilike: $whole}}}}, {{title: {{_ilike: $subtitled}}}}, \
+                     {{title: {{_ilike: $noted}}}}, {{title: {{_ilike: $bracketed}}}}]}}, limit: 30) {{ {HARDCOVER_BOOK} }} }}"
                 ),
-                serde_json::json!({ "title": like_text(title), "subtitled": format!("{}:%", like_text(title)), "noted": format!("{} (%", like_text(title)) }),
+                serde_json::json!({
+                    "title": like_text(title),
+                    // The whole title as watched, too, for a site that keeps it so.
+                    "whole": like_text(whole_title.trim()),
+                    "subtitled": format!("{}:%", like_text(title)),
+                    "noted": format!("{} (%", like_text(title)),
+                    "bracketed": format!("{} [%", like_text(title)),
+                }),
             )
             .map(|d| books_from_hardcover(&d, author)),
         );
