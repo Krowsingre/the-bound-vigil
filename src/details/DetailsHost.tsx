@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlbumDialog } from "../audio/AlbumDialog";
 import { DetailsEditor } from "./DetailsEditor";
 import { FetchDetails } from "./FetchDetails";
+import { OpenOnlineDialog, WatchFromPage } from "./OpenOnline";
 import type { BookPreview } from "../api/types";
 import { onDetailsDialog, type DetailsAsk } from "./openDetails";
 
@@ -31,7 +32,7 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
     setCurrent(null);
     if (changed || changedAny.current) {
       onChanged();
-      ask.onDone?.();
+      if ("onDone" in ask) ask.onDone?.();
     }
     changedAny.current = false;
   };
@@ -69,6 +70,8 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
       />
     );
   }
+  if (ask.kind === "online") return <OpenOnlineDialog target={ask.target} onClose={() => close(false)} />;
+  if (ask.kind === "watchPage") return <WatchFromPage key={ask.book.key + ask.found.id} book={ask.book} found={ask.found} onClose={() => close(false)} />;
   if (ask.kind === "edit") return <DetailsEditor key={ask.books.map((b) => b.id).join()} books={ask.books} omnibus={ask.omnibus} onClose={close} />;
   if (ask.kind === "album") return <AlbumDialog key={ask.books.map((b) => b.id).join()} books={ask.books} ungroup={ask.ungroup} onClose={close} />;
   if (ask.kind === "fetch") return <FetchDetails key={ask.book.id + (ask.found?.id ?? "")} book={ask.book} found={ask.found} onClose={close} />;

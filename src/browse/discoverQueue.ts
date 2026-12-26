@@ -24,8 +24,11 @@ export const OPEN_IN_NEXUS = "tbv:open-in-nexus";
 
 /** The book a tab was opened for (Find info online's Search on…), for Extract metadata. */
 export interface TabBook {
+  /** The library book's id, or for a watched book its watch key. */
   id: string;
   title: string;
+  /** A watched book (embre, 26 December): Extract metadata fills in its release date. */
+  watch?: true;
 }
 
 /** Books for pages waiting to open, by address; taken when the tab opens. */
@@ -36,8 +39,27 @@ export function takeWaitingBook(url: string): TabBook | undefined {
   return book;
 }
 
+/** Pages waiting to open behind the one in front (Open online's second and later sources). */
+const behind = new Set<string>();
+export function takeBehind(url: string): boolean {
+  return behind.delete(url);
+}
+
 /** Opens a page in a new Nexus tab and goes to Nexus; `book`: the book that tab is for. */
 export function openInNexus(url: string, book?: TabBook) {
-  if (book) waitingBooks.set(url, book);
-  window.dispatchEvent(new CustomEvent<string>(OPEN_IN_NEXUS, { detail: url }));
+  openAllInNexus([url], book);
+}
+
+/**
+ * Opens pages in new Nexus tabs, one each, and goes to Nexus with the first
+ * in front (Open online, embre 26 December). Every tab is for `book`.
+ */
+export function openAllInNexus(urls: string[], book?: TabBook) {
+  const list = urls.filter((u, i) => u && urls.indexOf(u) === i);
+  if (!list.length) return;
+  list.forEach((url, i) => {
+    if (book) waitingBooks.set(url, book);
+    if (i > 0) behind.add(url);
+  });
+  window.dispatchEvent(new CustomEvent<string[]>(OPEN_IN_NEXUS, { detail: list }));
 }

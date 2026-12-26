@@ -61,6 +61,19 @@ const SEARCH_PATHS: Partial<Record<ProviderKind, string>> = {
   musicbrainz: "/search?query=%s&type=release",
 };
 
+/**
+ * Amazon (embre, 26 December): a website only, never read by itself, since
+ * Amazon's terms forbid it. Typed as just the store's site ("amazon.co.uk"),
+ * it searches that store's books; a book with an ASIN opens on its own page.
+ */
+const AMAZON_SEARCH = "/s?k=%s&i=stripbooks";
+
+/** Whether an address is one of Amazon's stores (amazon.com, amazon.co.uk, amazon.de…). */
+export function isAmazon(address: string): boolean {
+  const labels = hostOf(address).split(".").filter(Boolean);
+  return labels[0] === "amazon" && labels.length >= 2 && labels.length <= 3 && labels.slice(1).every((l) => l.length <= 3);
+}
+
 function hostOf(address: string): string {
   let rest = address.trim();
   const scheme = rest.indexOf("://");
@@ -97,11 +110,13 @@ export function providerAddress(typed: string): string | null {
   const address = webAddress(typed.trim());
   if (!address || !siteOf(address.split("%s").join("x"))) return null;
   const kind = kindOf(address);
-  const path = kind && SEARCH_PATHS[kind];
+  const path = (kind && SEARCH_PATHS[kind]) || (isAmazon(address) ? AMAZON_SEARCH : undefined);
   if (path && !address.includes("%s")) {
     try {
       const url = new URL(address);
-      if ((url.pathname === "/" || url.pathname === "") && !url.search) return `https://${url.host}${path}`;
+      // Amazon's stores answer on www. only, sending a bare address there first.
+      const host = isAmazon(address) && !url.host.startsWith("www.") ? `www.${url.host}` : url.host;
+      if ((url.pathname === "/" || url.pathname === "") && !url.search) return `https://${host}${path}`;
     } catch {
       return address;
     }
@@ -211,6 +226,23 @@ export function canSearch(address: string): boolean {
 export function searchAddress(words: string, address: string): string {
   const text = encodeURIComponent(words.trim());
   return address.includes("%s") ? address.split("%s").join(text) : address + text;
+}
+
+/**
+ * Where Open online goes on one source for a book (embre, 26 December): an
+ * Amazon store straight to the book's page when it has an ASIN, a bare site
+ * to the site itself, anything else its search for the title and author.
+ */
+export function bookAddress(address: string, book: { words: string; asin?: string | null }): string {
+  const asin = (book.asin ?? "").trim().toUpperCase();
+  if (isAmazon(address) && /^[A-Z0-9]{10}$/.test(asin)) {
+    try {
+      return `https://${new URL(address).host}/dp/${asin}`;
+    } catch {
+      // Searched for instead.
+    }
+  }
+  return canSearch(address) ? searchAddress(book.words, address) : address;
 }
 
 /** A search's site, as "Search on …" names it ("audible.com"). */

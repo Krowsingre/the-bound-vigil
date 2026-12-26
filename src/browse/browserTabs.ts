@@ -14,13 +14,14 @@ export interface BrowserTab {
   pinned?: boolean;
   /** The tab whose page opened this one (a pop-up, a link opening a new tab): closing this one goes back there. */
   opener?: string;
-  /** The book this tab was opened for (Find info online's Search on…); tabs it opens are for it too. */
+  /** The book this tab was opened for (Open online, Find info online's Search on…), kept as the tab moves from page to page; tabs it opens are for it too. */
   book?: TabBook;
 }
 
 const bookOf = (value: unknown): TabBook | undefined => {
   const b = value as Partial<TabBook> | null | undefined;
-  return b && typeof b.id === "string" && b.id && typeof b.title === "string" ? { id: b.id, title: b.title } : undefined;
+  if (!b || typeof b.id !== "string" || !b.id || typeof b.title !== "string") return undefined;
+  return b.watch === true ? { id: b.id, title: b.title, watch: true } : { id: b.id, title: b.title };
 };
 
 export interface TabsState {

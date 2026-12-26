@@ -3,6 +3,8 @@
 
 import { openExternal } from "../api";
 import type { MenuEntry } from "../components/Menu";
+import { askOpenOnline } from "../details/openDetails";
+import { canOpenOnline } from "../details/OpenOnline";
 import { searchItem } from "./missingMenu";
 import { checkWatched, ignoreWatchResult, markOut, unwatch, type WatchedTitle } from "./watchList";
 
@@ -12,6 +14,8 @@ export function watchedBookMenu(book: WatchedTitle, followed?: boolean, onEdit?:
   return [
     ...(onEdit && !followed ? [{ label: "Edit", icon: "edit" as const, onSelect: onEdit }] : []),
     ...(search ? [search] : []),
+    // Open online (embre, 26 December): each source in a tab for this watched book, so Extract metadata fills in its release date.
+    ...(canOpenOnline() ? [{ label: "Open online…", icon: "globe" as const, onSelect: () => askOpenOnline({ title: book.title, authors: book.author ? [book.author] : [], book: { id: book.key, title: book.title, watch: true } }) }] : []),
     ...(book.link ? [{ label: "Open its page", icon: "external" as const, onSelect: () => void openExternal(book.link!) }] : []),
     { label: "Check now", icon: "sync", onSelect: () => void checkWatched() },
     // For a book out already that no source has dated yet.

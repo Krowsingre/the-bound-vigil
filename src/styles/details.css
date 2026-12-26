@@ -1412,3 +1412,76 @@ input.series-numbering-number:focus {
   border-radius: 3px;
   box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.2));
 }
+
+/* Open online (embre, 26 December): tick sources, each opens in a Nexus tab. */
+.open-online-dialog,
+.watch-page-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+
+.open-online-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+  margin: 2px 0 8px;
+  border-top: 1px solid var(--border);
+}
+
+.open-online-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  cursor: pointer;
+}
+
+.open-online-list .open-online-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.open-online-all {
+  font-weight: 600;
+}
+
+.open-online-site {
+  margin-left: auto;
+  font-size: 0.85em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.open-online-change {
+  margin-right: auto;
+}
+
+.watch-page-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0;
+}
+
+.watch-page-field > span:first-child {
+  font-weight: 600;
+}
+
+.watch-page-field .muted {
+  font-size: 0.85em;
+}
+
+.watch-page-other {
+  color: var(--warning, var(--text));
+}
+
+.open-online-dialog .dialog-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 560px) {
+  .open-online-change {
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+}
