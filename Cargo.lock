@@ -6429,7 +6429,11 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-tbv-ios"
+<<<<<<< HEAD
 version = "0.251.63"
+=======
+version = "0.251.62"
+>>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 dependencies = [
  "serde",
  "serde_json",
@@ -6573,7 +6577,11 @@ dependencies = [
 
 [[package]]
 name = "tbv-core"
+<<<<<<< HEAD
 version = "0.251.63"
+=======
+version = "0.251.62"
+>>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 dependencies = [
  "base64 0.22.1",
  "cfb",
@@ -6620,7 +6628,11 @@ dependencies = [
 
 [[package]]
 name = "tbv-speech"
+<<<<<<< HEAD
 version = "0.251.63"
+=======
+version = "0.251.62"
+>>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 dependencies = [
  "serde_json",
  "tbv-core",
@@ -6651,7 +6663,11 @@ dependencies = [
 
 [[package]]
 name = "the-bound-vigil"
+<<<<<<< HEAD
 version = "0.251.63"
+=======
+version = "0.251.62"
+>>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 dependencies = [
  "adblock",
  "base64 0.22.1",

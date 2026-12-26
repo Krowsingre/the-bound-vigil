@@ -1,6 +1,10 @@
 [package]
 name = "tauri-plugin-tbv-ios"
+<<<<<<< HEAD
 version = "0.251.63"
+=======
+version = "0.251.62"
+>>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 edition.workspace = true
 license.workspace = true
 description = "The iPhone app's own pieces: folders chosen in Files, iCloud files brought down, and audio that keeps playing"
