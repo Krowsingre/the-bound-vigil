@@ -71,7 +71,7 @@ export function DetailsHost({ onChanged }: { onChanged: () => void }) {
   }
   if (ask.kind === "edit") return <DetailsEditor key={ask.books.map((b) => b.id).join()} books={ask.books} omnibus={ask.omnibus} onClose={close} />;
   if (ask.kind === "album") return <AlbumDialog key={ask.books.map((b) => b.id).join()} books={ask.books} ungroup={ask.ungroup} onClose={close} />;
-  if (ask.kind === "fetch") return <FetchDetails key={ask.book.id} book={ask.book} onClose={close} />;
+  if (ask.kind === "fetch") return <FetchDetails key={ask.book.id + (ask.found?.id ?? "")} book={ask.book} found={ask.found} onClose={close} />;
   const { books } = ask;
   const next = () => {
     if (at + 1 < books.length) setAt(at + 1);

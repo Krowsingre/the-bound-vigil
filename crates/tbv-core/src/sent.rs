@@ -77,7 +77,7 @@ const MAX_COVER: usize = 6 * 1024 * 1024;
 /// And all of a book's covers together.
 const MAX_COVERS: usize = 24 * 1024 * 1024;
 /// Where fetched details may say they came from (as `Library::save_fetched`).
-const SOURCES: &[&str] = &["google", "openlibrary", "audible", "apple", "hardcover", "musicbrainz", "applemusic"];
+const SOURCES: &[&str] = &["google", "openlibrary", "audible", "apple", "hardcover", "musicbrainz", "applemusic", "page"];
 
 impl Library {
     /// A book's details to send along with its file.

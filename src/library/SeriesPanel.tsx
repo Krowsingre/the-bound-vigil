@@ -4,7 +4,6 @@ import { api } from "../api";
 import type { BookPreview, MissingBook, SeriesMatch, SeriesReview } from "../api/types";
 import { bulkPlaces, placeChanges } from "../details/SeriesEditor";
 import { BookCover } from "../components/BookCover";
-import { CoverZoom } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
@@ -18,7 +17,7 @@ import { showBookDetails } from "../details/openDetails";
 import { previewCover } from "../components/CoverPreview";
 import { approveSeriesMatches, denySeriesMatches, lookForSeriesMatches, settleImportedSeriesNews, settleSeriesNews, useSeriesNews, type SeriesNews } from "./seriesCheck";
 import { canWatch, isWatchingBook, unwatchBook, useWatch, watchBook } from "./watchList";
-import { SearchBox } from "../components/SearchBox";
+import { BookFinder } from "./BookFinder";
 import { ExistingSeriesBook, type ExistingBookAction } from "./ExistingSeriesBook";
 
 const number = (n: number | null) => (n === null ? null : `Book ${n}`);
@@ -288,59 +287,17 @@ function AddFromArchive({
   position: number | null;
   onAdd: (book: BookPreview, position: number | null) => void;
 }) {
-  const [search, setSearch] = useState(title);
   const [number, setNumber] = useState(position === null ? "" : String(position));
-  const [books, setBooks] = useState<BookPreview[] | null>(null);
-  useEffect(() => {
-    let current = true;
-    const t = setTimeout(() => {
-      api
-        .getLibrary({ shelf: "all", sort: "title", search: search.trim() || null, formats: [], location: null, page: 0, pageSize: 30 })
-        .then((p) => current && setBooks(p.books), () => current && setBooks([]));
-    }, 150);
-    return () => {
-      current = false;
-      clearTimeout(t);
-    };
-  }, [search]);
   const n = number.trim() ? Number(number.replace(",", ".")) : null;
   const ok = n === null || (Number.isFinite(n) && n >= 0);
   return (
-    <div className="series-add series-add-archive">
-      <div className="series-add-fields">
-        <SearchBox placeholder="Find the book in your Archive" aria-label="Find the book in your Archive" value={search} onValue={setSearch} autoFocus />
-        <input type="text" inputMode="decimal" placeholder="Book number" aria-label="Book number" value={number} onChange={(e) => setNumber(e.target.value)} />
-      </div>
-      <ul className="add-books-list book-picker-list">
-        {books === null ? (
-          <li className="library-loading" aria-busy="true" />
-        ) : books.length === 0 ? (
-          <li className="muted">No books match.</li>
-        ) : (
-          books.map((b) => (
-            <li key={b.id} className="has-cover-zoom">
-              <CoverZoom book={b} />
-              <button
-                type="button"
-                className="add-book"
-                disabled={busy || !ok}
-                title={`Put ${b.title} in ${series}${n !== null ? ` as book ${n}` : ""}`}
-                onClick={() => onAdd(b, n)}
-              >
-                <BookCover book={b} size="s" />
-                <span className="add-book-text">
-                  <span className="add-book-title">{b.title}</span>
-                  <span className="muted">
-                    {authorLine(b.authors)}
-                    {b.series ? ` · ${b.series}${b.seriesIndex != null ? ` ${b.seriesIndex}` : ""}` : ""}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))
-        )}
-      </ul>
-    </div>
+    <BookFinder
+      start={title}
+      disabled={busy || !ok}
+      titleFor={(b) => `Put ${b.title} in ${series}${n !== null ? ` as book ${n}` : ""}`}
+      onPick={(b) => onAdd(b, n)}
+      beside={<input type="text" inputMode="decimal" placeholder="Book number" aria-label="Book number" value={number} onChange={(e) => setNumber(e.target.value)} />}
+    />
   );
 }
 
