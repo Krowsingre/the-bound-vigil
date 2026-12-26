@@ -45,3 +45,10 @@ it("moves the owner's setup over and leaves everyone else empty", () => {
 it("fills in the search words", () => {
   expect(searchAddress("Dune Herbert", "https://example.com/?q=%s")).toBe("https://example.com/?q=Dune%20Herbert");
 });
+
+it("only offers entries that can search for Search on", async () => {
+  const { canSearch } = await import("./providers");
+  expect(canSearch("https://books.apple.com")).toBe(false);
+  expect(canSearch("https://example.com/?q=")).toBe(true);
+  expect(canSearch("https://example.com/s/%s")).toBe(true);
+});

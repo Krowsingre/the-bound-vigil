@@ -6,7 +6,7 @@ import type { SeriesReview, SourceLink } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 import type { ShowToast } from "../components/Toast";
 import { openInNexus } from "../browse/discoverQueue";
-import { readProviders, searchAddress, searchSite } from "../lib/providers";
+import { canSearch, readProviders, searchAddress, searchSite } from "../lib/providers";
 import { authorLine } from "../lib/format";
 import { ignoreSeriesNews, newsId, type SeriesNews } from "./seriesCheck";
 import { watchMenu } from "./watchList";
@@ -34,7 +34,7 @@ export const titleAndAuthor = (book: Missing) => {
  */
 export function searchItem(book: { title: string; authors: string[] }): MenuEntry | null {
   const { picked } = readProviders();
-  const site = picked ? searchSite(picked) : null;
+  const site = picked && canSearch(picked) ? searchSite(picked) : null;
   return site ? { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(searchAddress(titleAndAuthor(book), picked)) } : null;
 }
 

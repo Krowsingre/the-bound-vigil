@@ -168,6 +168,17 @@ export const usesOthers = (state: ProvidersState = readProviders()) => state.ent
   return kind !== null && kind !== "hardcover" && uses(kind, state);
 });
 
+/** Whether an entry can search: it has %s, or more than a bare site to add the words to. */
+export function canSearch(address: string): boolean {
+  if (address.includes("%s")) return true;
+  try {
+    const url = new URL(address);
+    return !((url.pathname === "/" || url.pathname === "") && !url.search);
+  } catch {
+    return false;
+  }
+}
+
 /** A search address with the words where %s is, or on the end when there's none. */
 export function searchAddress(words: string, address: string): string {
   const text = encodeURIComponent(words.trim());

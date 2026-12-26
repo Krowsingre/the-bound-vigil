@@ -11,7 +11,7 @@ import { openExternal } from "../api";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { NOT_AN_ADDRESS } from "../lib/webAddress";
-import {
+import { canSearch,
   HARDCOVER_SEARCH,
   PROVIDERS_CHANGED,
   PROVIDER_NAME,
@@ -43,9 +43,9 @@ export function useProviders(): ProvidersState {
 /** What TBV does with an entry, in a few words under its address. */
 function whatItDoes(address: string, state: ProvidersState): string {
   const kind = kindOf(address);
-  if (!kind) return "Website search";
+  if (!kind) return canSearch(address) ? "Website search" : "Add %s where the search words go to use it for Search on";
   if (kind === "google" && !uses("google", state)) return "Website search · details with your own Google Books API key";
-  return `${PROVIDER_NAME[kind]} · book details and website search`;
+  return canSearch(address) ? `${PROVIDER_NAME[kind]} · book details and website search` : `${PROVIDER_NAME[kind]} · book details`;
 }
 
 export function ProvidersList() {
@@ -130,7 +130,7 @@ export function ProvidersList() {
               ) : (
                 <>
                   <label className="book-search-pick">
-                    <input type="radio" name="book-search" checked={address === picked} onChange={() => writeProviders({ picked: address })} />
+                    <input type="radio" name="book-search" checked={address === picked} disabled={!canSearch(address)} onChange={() => writeProviders({ picked: address })} />
                     <span className="book-search-text">
                       <span className="book-search-site">{site}</span>
                       <span className="book-search-address">{address}</span>

@@ -55,8 +55,9 @@ async function fromOpenLibrary(title: string, author: string): Promise<string | 
   return doc ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : null;
 }
 
-async function fromHardcover(title: string, author: string): Promise<string | null> {
-  if (!isApp) return null;
+/** Undefined when Hardcover wasn't asked (not connected), so a miss there isn't kept. */
+async function fromHardcover(title: string, author: string): Promise<string | null | undefined> {
+  if (!isApp || !(await api.hardcoverStatus()).username) return undefined;
   const found = await api.searchDetailsMore("hardcover", mainTitle(title), author);
   return found.find((f) => f.coverUrl && sameTitle(f.title, title))?.coverUrl ?? null;
 }
@@ -93,7 +94,9 @@ function look(title: string, authors: string[]): Promise<string | null> {
       ];
       for (const source of sources) {
         try {
-          url = await source(title, author);
+          const answer = await source(title, author);
+          if (answer === undefined) continue;
+          url = answer;
           reached = true;
           if (url) break;
         } catch {
