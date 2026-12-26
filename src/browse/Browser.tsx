@@ -770,7 +770,8 @@ export function Browser({
         }
         case "newTab": {
           const id = ev.tab ?? newTabId();
-          // On iPhone a pop-up's view is made already, still joined to its page.
+          // On iPhone and Windows the new tab's page is made already, still joined to
+          // the page that opened it and carrying what it sent (a form's details).
           if (ev.tab) made.current.add(id);
           // Opened from a private tab, it's private too.
           const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.from)?.private;
@@ -2336,7 +2337,7 @@ export function Browser({
           onConfirm={() => {
             const target = redirects[0];
             setRedirects((pending) => pending.slice(1));
-            void api.browserAct(target.tab, "go", target.url).catch((failure: unknown) => toast(clean(failure)));
+            void api.browserAct(target.tab, "go", target.url, target.from).catch((failure: unknown) => toast(clean(failure)));
           }}
           also={redirectHost(redirects[0].from) ? {
             label: "Always allow from this site",
@@ -2354,7 +2355,7 @@ export function Browser({
                 void api.browserProtect(protectionOf(next)).catch(() => undefined);
                 toast(`Redirects from ${host} are always allowed now.`);
               }
-              for (const r of waiting) void api.browserAct(r.tab, "go", r.url).catch((failure: unknown) => toast(clean(failure)));
+              for (const r of waiting) void api.browserAct(r.tab, "go", r.url, r.from).catch((failure: unknown) => toast(clean(failure)));
             },
           } : undefined}
         />
