@@ -89,8 +89,8 @@ fn only_trusted_https_cover_urls_can_be_fetched() {
 
 /// Every detail that can be edited or fetched, in the order the page shows them.
 pub const FIELDS: &[&str] = &[
-    "title", "authors", "series", "series_index", "synopsis", "genres", "publisher", "published", "language", "isbn",
-    "narrators", "series_list",
+    "title", "subtitle", "authors", "series", "series_index", "synopsis", "genres", "publisher", "published", "language", "isbn",
+    "asin", "narrators", "series_list",
     // Music and other audio (embre, 19 November): a song's album is its
     // series and its track the number; these are the rest.
     "album_artist", "disc", "composer", "episode",
@@ -157,6 +157,7 @@ fn label(field: &str) -> &str {
         "series_index" => "number in series",
         "series_list" => "series",
         "isbn" => "ISBN",
+        "asin" => "ASIN",
         other => other,
     }
 }
@@ -206,6 +207,15 @@ pub(crate) fn clean_value(field: &str, value: &str) -> Result<String> {
                 Ok(digits)
             } else {
                 Err(Error::Unsuitable("an ISBN has 10 or 13 digits".into()))
+            }
+        }
+        // Amazon's own number: ten letters and digits, like B0D1XYZ234.
+        "asin" if !text.is_empty() => {
+            let asin: String = text.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase();
+            if asin.len() == 10 {
+                Ok(asin)
+            } else {
+                Err(Error::Unsuitable("an ASIN has 10 letters and digits".into()))
             }
         }
         _ => Ok(text),
@@ -562,6 +572,9 @@ mod tests {
         assert!(clean_value("authors", "[]").is_err());
         assert_eq!(clean_value("series_index", "2,5").unwrap(), "2.5");
         assert_eq!(clean_value("isbn", "978-0-14-143984-6").unwrap(), "9780141439846");
+        assert_eq!(clean_value("asin", " b0d1-xyz234 ").unwrap(), "B0D1XYZ234");
+        assert!(clean_value("asin", "B0D1").is_err());
+        assert_eq!(clean_value("subtitle", "  A  Novel ").unwrap(), "A Novel");
         assert_eq!(clean_value("genres", r#"["Horror", "horror", " Gothic "]"#).unwrap(), r#"["Horror","Gothic"]"#);
     }
 

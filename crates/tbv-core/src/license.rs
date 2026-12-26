@@ -98,6 +98,8 @@ pub struct LicenseView {
     pub plan: Option<String>,
     /// The Publisher level is owned (or unlocked by the owner's code).
     pub publisher: bool,
+    /// This device was unlocked with the owner's code.
+    pub owner_code: bool,
     /// Publisher is theirs for good (Publisher for life, or TBV for life plus the upgrade), not only while a subscription runs.
     pub publisher_for_life: bool,
     /// The Publisher subscription's period, "monthly" or "yearly", when Publisher comes from one.
@@ -254,6 +256,7 @@ impl Library {
             lifetime_shared: answer.is_some_and(|a| a.lifetime_shared),
             plan: if bought { self.setting(PLAN)? } else { None },
             publisher: coded || (bought && self.setting(PUBLISHER)?.is_some()),
+            owner_code: coded,
             publisher_for_life: coded || (bought && self.setting(PUBLISHER)?.as_deref() == Some(FOR_LIFE)),
             publisher_plan: if bought { self.setting(PUBLISHER)?.filter(|p| p == "monthly" || p == "yearly") } else { None },
             publisher_price: answer.and_then(|a| a.publisher_price.clone()),

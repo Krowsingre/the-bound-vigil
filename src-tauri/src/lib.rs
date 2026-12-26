@@ -2441,13 +2441,23 @@ async fn search_details_more(
     author: String,
 ) -> CommandResult<Vec<tbv_core::lookup::Found>> {
     let library = state.0.clone();
-    tauri::async_runtime::spawn_blocking(move || match source.as_str() {
+    tauri::async_runtime::spawn_blocking(move || {
+        // Only the providers in use (Attunement › Nexus); Hardcover always.
+        let kind = match source.as_str() {
+            "applemusic" => "apple",
+            other => other,
+        };
+        if !hardcover::lock(&library)?.providers()?.uses(kind) {
+            return Ok(Vec::new());
+        }
+        match source.as_str() {
         "audible" => tbv_core::lookup::search_audible(&title, &author),
         "apple" => tbv_core::lookup::search_apple(&title, &author),
         "musicbrainz" => tbv_core::lookup::search_musicbrainz(&title, &author),
         "applemusic" => tbv_core::lookup::search_apple_music(&title, &author),
         "hardcover" => hardcover::lookup(&library, &title, &author).map(Option::unwrap_or_default),
         other => Err(tbv_core::Error::Unsuitable(format!("unknown source {other}"))),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2461,8 +2471,27 @@ async fn watch_author_books(state: State<'_, AppLibrary>, author: String) -> Com
     let library = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let token = hardcover::watch_token(&library);
-        let found = tbv_core::watch::author_books(&author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)))?;
+        let providers = hardcover::lock(&library)?.providers()?;
+        let found = tbv_core::watch::author_books(&author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)), &providers)?;
         // Books the library has already aren't news (by title and author, embre 4 December).
+        let probes: Vec<tbv_core::watch::WatchProbe> =
+            found.iter().map(|b| tbv_core::watch::WatchProbe { title: b.title.clone(), authors: b.authors.clone(), ..Default::default() }).collect();
+        let owned = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?.has_watched_books(&probes)?;
+        Ok(found.into_iter().zip(owned).filter(|(_, owned)| !owned).map(|(b, _)| b).collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e: tbv_core::Error| e.to_string())
+}
+
+/// An author's books on Hardcover that the library doesn't have, for Sanctum's
+/// Suggested reading (empty when Hardcover isn't connected).
+#[tauri::command]
+async fn suggest_hardcover_books(state: State<'_, AppLibrary>, author: String) -> CommandResult<Vec<tbv_core::watch::WatchedBook>> {
+    let library = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(token) = hardcover::watch_token(&library) else { return Ok(Vec::new()) };
+        let found = tbv_core::watch::hardcover_author_books(&tbv_core::hardcover::Http, &token, &author)?;
         let probes: Vec<tbv_core::watch::WatchProbe> =
             found.iter().map(|b| tbv_core::watch::WatchProbe { title: b.title.clone(), authors: b.authors.clone(), ..Default::default() }).collect();
         let owned = library.lock().map_err(|_| tbv_core::Error::Unsuitable("the library is unavailable".into()))?.has_watched_books(&probes)?;
@@ -2485,7 +2514,8 @@ async fn watch_find_book(state: State<'_, AppLibrary>, title: String, author: St
     let library = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let token = hardcover::watch_token(&library);
-        tbv_core::watch::find_book(&title, &author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)))
+        let providers = hardcover::lock(&library)?.providers()?;
+        tbv_core::watch::find_book(&title, &author, token.as_deref().map(|t| (&tbv_core::hardcover::Http as &dyn tbv_core::hardcover::Transport, t)), &providers)
     })
         .await
         .map_err(|e| e.to_string())?
@@ -2512,23 +2542,36 @@ async fn find_series_books(state: State<'_, AppLibrary>, name: String, author: S
     .map_err(|e| e.to_string())
 }
 
-/// A series' books as listed online, from every source at once; earlier sources'
-/// numbers win when they disagree. An error when no source lists any.
+/// A series' books as listed online, from every provider in use at once (Hardcover,
+/// then those added in Attunement › Nexus); earlier providers' numbers win when
+/// they disagree. An error when no provider lists any.
 pub(crate) fn search_series_online(library: &Arc<Mutex<Library>>, name: &str, author: &str) -> tbv_core::Result<Vec<tbv_core::series::SeriesEntry>> {
     use tbv_core::series::{search_audible_series, SeriesEntry};
     use tbv_core::series_sources::{keep_main_author, search_google_series, search_isfdb_series, search_wikidata_series};
     type Found = tbv_core::Result<Vec<SeriesEntry>>;
+    let (providers, connected) = {
+        let guard = hardcover::lock(library)?;
+        (guard.providers()?, guard.hardcover_account()?.is_some())
+    };
+    if !connected && !providers.uses_others() {
+        return Err(tbv_core::Error::Unsuitable(tbv_core::providers::NOWHERE.into()));
+    }
+    let google_key = providers.google_key().filter(|_| providers.uses("google"));
     let results: Vec<Found> = std::thread::scope(|scope| {
         let hardcover = scope.spawn(|| hardcover::series(library, name).map(|found| keep_main_author(found.unwrap_or_default(), author)));
-        let others: Vec<_> = [
-            search_wikidata_series as fn(&str, &str) -> Found,
-            search_isfdb_series,
-            search_audible_series,
-            search_google_series,
-        ]
-        .into_iter()
-        .map(|search| scope.spawn(move || search(name, author)))
-        .collect();
+        let mut others: Vec<std::thread::ScopedJoinHandle<'_, Found>> = Vec::new();
+        for (kind, search) in [
+            ("wikidata", search_wikidata_series as fn(&str, &str) -> Found),
+            ("isfdb", search_isfdb_series),
+            ("audible", search_audible_series),
+        ] {
+            if providers.uses(kind) {
+                others.push(scope.spawn(move || search(name, author)));
+            }
+        }
+        if let Some(key) = google_key {
+            others.push(scope.spawn(move || search_google_series(name, author, key)));
+        }
         std::iter::once(hardcover)
             .chain(others)
             .map(|h| h.join().unwrap_or_else(|_| Err(tbv_core::Error::Offline("a search stopped unexpectedly".into()))))
@@ -3329,6 +3372,7 @@ pub fn run() {
             find_duplicates,
             find_series_books,
             watch_author_books,
+            suggest_hardcover_books,
             watch_find_book,
             watch_in_library,
             prepare_stream,

@@ -4479,7 +4479,8 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-/* Missing book searches (embre, 3 December): a radio list, each editable and deletable. */
+/* Metadata / services providers (embre, 26 December; was Missing book search, 3 December):
+   a radio list, Hardcover first and fixed, the rest editable and deletable. */
 .at-row:has(> .at-row-control > .book-searches) {
   grid-template-columns: 1fr;
   gap: var(--at-label-gap);
@@ -4504,13 +4505,29 @@ kbd {
 }
 .book-search-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
 }
+.book-search-does {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.book-search-actions {
+  display: flex;
+  gap: 6px;
+}
+/* The Google Books key sits under its row, lined up with the text. */
+.book-search-key {
+  display: flex;
+  flex: 1 0 100%;
+  padding-left: 26px;
+}
 .book-search-pick {
   display: flex;
-  flex: 1 1 auto;
+  /* Shrinks so the buttons stay at the row's end and long lines wrap instead. */
+  flex: 1 1 0;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -4546,10 +4563,6 @@ kbd {
 .book-search-edit > input {
   flex: 1 1 200px;
   min-width: 0;
-}
-.book-search-none {
-  margin: 0;
-  font-size: 13px;
 }
 
 /* Watching › Recently out: a small number box with "days" after it (embre, 4 December). */

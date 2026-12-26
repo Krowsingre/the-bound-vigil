@@ -320,14 +320,15 @@ pub fn google_series_title(data: &Value, series_id: &str) -> Option<String> {
     data["series"].as_array()?.iter().find(|s| text(&s["seriesId"]).as_deref() == Some(series_id)).and_then(|s| text(&s["title"]))
 }
 
-pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>> {
+/// `key`: the person's own Google Books API key (providers.rs).
+pub fn search_google_series(name: &str, author: &str, key: &str) -> Result<Vec<SeriesEntry>> {
     let agent = agent();
     let mut q = format!("\"{}\"", name.trim());
     if !author.trim().is_empty() {
         q.push_str(&format!(" inauthor:{}", author.trim()));
     }
     let offline = |e: ureq::Error| Error::Offline(format!("Google Books couldn't be reached: {e}"));
-    let mut response = agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").call().map_err(offline)?;
+    let mut response = agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").query("key", key).call().map_err(offline)?;
     let data: Value = response.body_mut().read_json().map_err(|e| Error::Offline(format!("Google Books' answer couldn't be read: {e}")))?;
     let Some(id) = google_series_id(&data) else { return Ok(Vec::new()) };
     // The series most results belong to may be another one (searching
@@ -336,6 +337,7 @@ pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>
     let title = agent
         .get("https://www.googleapis.com/books/v1/series/get")
         .query("series_id", &id)
+        .query("key", key)
         .call()
         .ok()
         .and_then(|mut r| r.body_mut().read_json::<Value>().ok())
@@ -347,6 +349,7 @@ pub fn search_google_series(name: &str, author: &str) -> Result<Vec<SeriesEntry>
     let members = agent
         .get("https://www.googleapis.com/books/v1/series/membership/get")
         .query("series_id", &id)
+        .query("key", key)
         .query("page_size", "100")
         .call()
         .ok()

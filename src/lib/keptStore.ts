@@ -74,6 +74,13 @@ export const KEPT_LISTS: Record<string, Record<string, Shape>> = {
   // The collections chosen for Sanctum's Compendium row, in order (embre, 4 December).
   // And the covers each compendium shows (embre, 11 December).
   sanctum: { "tbv.sanctum.compendiums": "whole", "tbv.compendium.covers": "map" },
+  // Attunement › Nexus › Metadata / services providers (src/lib/providers.ts),
+  // read by TBV's core too (tbv-core providers.rs).
+  providers: {
+    "tbv.providers": { list: (a) => (typeof a === "string" ? a.toLowerCase() : null) },
+    "tbv.providers.picked": "whole",
+    "tbv.providers.googleKey": "whole",
+  },
   // Read by imports too (tbv-core library.rs blocked_authors).
   blocked_authors: {
     "tbv.blocked.authors": {
@@ -92,6 +99,9 @@ const CHANGE_EVENTS: Record<string, string> = {
   "tbv.blocked.authors": "tbv:blocked-authors",
   "tbv.sanctum.compendiums": "tbv:sanctum-compendiums",
   "tbv.compendium.covers": "tbv:compendium-covers",
+  "tbv.providers": "tbv:providers",
+  "tbv.providers.picked": "tbv:providers",
+  "tbv.providers.googleKey": "tbv:providers",
 };
 
 /** What each synced value held when last matched with the library: item id → its JSON. */

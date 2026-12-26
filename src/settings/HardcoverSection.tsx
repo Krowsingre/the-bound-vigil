@@ -1,7 +1,8 @@
 // Attune › Sync & Accounts › Hardcover: sign in, and send ratings there.
 
-import { useEffect, useState } from "react";
-import { api, isApp, openExternal } from "../api";
+import { useHardcover } from "./useHardcover";
+import { useState } from "react";
+import { api, openExternal } from "../api";
 import type { HardcoverStatus } from "../api/types";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
@@ -9,29 +10,12 @@ import { Row, Section, Toggle } from "./controls";
 
 export function HardcoverSection() {
   const toast = useToast();
-  const [status, setStatus] = useState<HardcoverStatus | null>(null);
-  const [busy, setBusy] = useState<"signIn" | "sendAll" | null>(null);
-
-  useEffect(() => {
-    api.hardcoverStatus().then(setStatus, () => setStatus(null));
-  }, []);
-
-  const signIn = async () => {
-    if (!isApp) return toast("Signing in to Hardcover works in the desktop app.");
-    setBusy("signIn");
-    try {
-      const next = await api.hardcoverSignIn();
-      setStatus(next);
-      toast(`Signed in to Hardcover as ${next.username}.`);
-    } catch (e) {
-      toast(String(e));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { status, setStatus, signingIn, signIn } = useHardcover();
+  const [sending, setSending] = useState(false);
+  const busy = signingIn ? "signIn" : sending ? "sendAll" : null;
 
   const sendAll = async () => {
-    setBusy("sendAll");
+    setSending(true);
     try {
       const { sent, notFound } = await api.hardcoverSendAll();
       const missing = notFound.length ? ` Hardcover doesn't seem to have ${notFound.length === 1 ? notFound[0] : `${notFound.length} of them`}.` : "";
@@ -39,7 +23,7 @@ export function HardcoverSection() {
     } catch (e) {
       toast(`That didn't work: ${String(e)}`);
     } finally {
-      setBusy(null);
+      setSending(false);
     }
   };
 

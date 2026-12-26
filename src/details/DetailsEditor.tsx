@@ -12,8 +12,7 @@ import type { BookPreview, DetailChange, DetailField, DetailFieldName, SeriesPla
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
 import {
-  AUDIO_ONLY, cleanValue, DETAIL_FIELDS, detailsKindOf, effective, isList, labelFor, LISTENING_ONLY, listOf, MUSIC_FIELDS, MUSIC_MASS,
-  SPOKEN_FIELDS, SPOKEN_MASS,
+  cleanValue, DETAIL_FIELDS, detailsKindOf, editorFields, effective, isList, labelFor, listOf, MASS_FIELDS,
 } from "../lib/details";
 import { isAudio } from "../lib/queryBooks";
 import { ChipInput } from "./ChipInput";
@@ -24,8 +23,6 @@ import { AddOrReplace, joined, type ListMode } from "../components/AddOrReplace"
 import { Dialog } from "../components/Dialog";
 import { AuthorScreen, canEditAuthor } from "./AuthorScreen";
 
-/** The details that make sense to set on many books at once. */
-const MASS_FIELDS: DetailFieldName[] = ["authors", "series", "genres", "publisher", "published", "language"];
 
 type EditGroup = { ids: string[]; list: DetailChange[] };
 
@@ -463,18 +460,7 @@ export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { 
 
   // Narrators belong to audiobooks only.
   const audio = books.every((b) => isAudio(b.format));
-  const listening = kind === "music" ? (many ? MUSIC_MASS : MUSIC_FIELDS) : kind === "spoken" ? (many ? SPOKEN_MASS : SPOKEN_FIELDS) : null;
-  const shownFields = (listening
-    ? listening.map((field) => DETAIL_FIELDS.find((f) => f.field === field)!)
-    : DETAIL_FIELDS.filter(
-        (f) =>
-          f.field !== "series_index" &&
-          f.field !== "series_list" &&
-          !LISTENING_ONLY.includes(f.field) &&
-          (!many || MASS_FIELDS.includes(f.field) || (audio && f.field === "narrators")) &&
-          (audio || !AUDIO_ONLY.includes(f.field)),
-      )
-  ).map((f) => ({ ...f, label: labelFor(f.field, kind) }));
+  const shownFields = editorFields(kind, audio, many).map((field) => ({ ...DETAIL_FIELDS.find((f) => f.field === field)!, label: labelFor(field, kind) }));
   // A song's album is one name, not a list of series.
   const plainSeries = kind === "music" && !many;
   const undoEdit = (f: DetailField) => {

@@ -171,7 +171,7 @@ export function BookDetailsPage({
       ? ["series", "series_index", "disc", "album_artist", "published", "composer"]
       : kind === "spoken"
         ? ["episode", "published"]
-        : ["publisher", "published", "language", "isbn", ...(isAudio(book.format) ? (["narrators"] as const) : [])];
+        : ["publisher", "published", "language", "isbn", "asin", ...(isAudio(book.format) ? (["narrators"] as const) : [])];
   const facts: [string, string | null, DetailFieldName | null][] = [
     ...(isAudio(book.format) ? ([["Length", formatLength(book.durationMs), null]] as [string, string | null, DetailFieldName | null][]) : []),
     // Several files are listed under Formats instead.
@@ -287,6 +287,12 @@ export function BookDetailsPage({
                   {book.title}
                 </EditableDetail>
               </h1>
+              {kind === "book" && (
+                <EditableDetail as="p" className="details-subtitle" bookId={book.id} fields={fields} field="subtitle" label={labelFor("subtitle", kind)} onSaved={refresh} empty="Add subtitle">
+                  {value("subtitle")}
+                  {origin(field("subtitle")) && <span className="details-origin">{origin(field("subtitle"))}</span>}
+                </EditableDetail>
+              )}
               <EditableDetail as="p" className="details-authors" bookId={book.id} fields={fields} field="authors" label={labelFor("authors", kind)} onSaved={refresh} empty="Unknown author">
                 {book.authors.map((a) => authorName(a, book.audioType)).join(", ")}
               </EditableDetail>

@@ -2,10 +2,13 @@
 // Coming soon and Suggested reading (embre, 4 December: "the book covers ...
 // if available, should be visible"). Their sources often list a book with no
 // picture (Wikidata and the ISFDB never have one), so one is looked for on
-// Open Library, then Google Books, by title and author only. What's found is
-// kept on this device; a book with none is asked about again after a week.
+// Hardcover, then Open Library, then Google Books (those of them on the
+// providers list in Attunement › Nexus), by title and author only. What's found
+// is kept on this device; a book with none is asked about again after a week.
 
 import { useEffect, useState } from "react";
+import { api, isApp } from "../api";
+import { readProviders, uses } from "./providers";
 
 const KEY = "tbv.covers.online";
 const NONE_AGAIN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -52,9 +55,17 @@ async function fromOpenLibrary(title: string, author: string): Promise<string | 
   return doc ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-M.jpg` : null;
 }
 
+/** Undefined when Hardcover wasn't asked (not connected), so a miss there isn't kept. */
+async function fromHardcover(title: string, author: string): Promise<string | null | undefined> {
+  if (!isApp || !(await api.hardcoverStatus()).username) return undefined;
+  const found = await api.searchDetailsMore("hardcover", mainTitle(title), author);
+  return found.find((f) => f.coverUrl && sameTitle(f.title, title))?.coverUrl ?? null;
+}
+
 async function fromGoogle(title: string, author: string): Promise<string | null> {
+  const key = readProviders().googleKey;
   const q = `intitle:"${mainTitle(title)}"${author ? ` inauthor:"${author}"` : ""}`;
-  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${new URLSearchParams({ q, maxResults: "5" })}`);
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${new URLSearchParams({ q, maxResults: "5", key })}`);
   if (!res.ok) throw new Error(String(res.status));
   const data = (await res.json()) as { items?: { volumeInfo?: { title?: string; imageLinks?: { thumbnail?: string } } }[] };
   const item = (data.items ?? []).find((i) => i.volumeInfo?.imageLinks?.thumbnail && i.volumeInfo.title && sameTitle(i.volumeInfo.title, title));
@@ -75,9 +86,17 @@ function look(title: string, authors: string[]): Promise<string | null> {
     .then(async () => {
       let url: string | null = null;
       let reached = false;
-      for (const source of [fromOpenLibrary, fromGoogle]) {
+      const providers = readProviders();
+      const sources = [
+        fromHardcover,
+        ...(uses("openlibrary", providers) ? [fromOpenLibrary] : []),
+        ...(uses("google", providers) ? [fromGoogle] : []),
+      ];
+      for (const source of sources) {
         try {
-          url = await source(title, author);
+          const answer = await source(title, author);
+          if (answer === undefined) continue;
+          url = answer;
           reached = true;
           if (url) break;
         } catch {

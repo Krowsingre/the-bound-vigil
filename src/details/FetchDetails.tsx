@@ -1,23 +1,30 @@
-// Finding a book's details online: search Google Books and Open Library,
-// choose the match, then tick which details to keep. Several chosen books
-// come one after another (`step`), each kept or skipped in turn. What's kept is saved as
-// fetched details, under your own edits and over the book's own. The series is the
-// exception: it's set with the same rows as Edit details (numbers like 3, 1–3 or
-// 10, 12, 14, and more than one series), and kept as your own edit.
+// Find info online: search the providers on the list in Attunement › Nexus
+// (Hardcover, and those added there), choose the match, then tick which details
+// to keep. Every detail of the book shows, found or not, and any can be typed
+// into (embre, 26 December). Several chosen books come one after another
+// (`step`), each kept or skipped in turn. What's kept as found is saved as
+// fetched details, under your own edits and over the book's own; anything typed
+// is kept as your own edit. The series is set with the same rows as Edit details
+// (numbers like 3, 1–3 or 10, 12, 14, and more than one series), and kept as
+// your own edit.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
 import { api, isApp } from "../api";
-import type { BookDetails, BookListing, BookPreview, DetailFieldName } from "../api/types";
+import type { BookDetails, BookListing, BookPreview, DetailChange, DetailFieldName } from "../api/types";
 import { CoverZoom, ZoomCover } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/Toast";
 import { useShortcuts } from "../lib/shortcuts";
-import { AUDIO_ONLY, DETAIL_FIELDS, cleanValue, detailsKindOf, effective, groupPlaces, isList, labelFor, LISTENING_ONLY, listOf, MUSIC_FIELDS, numbersText } from "../lib/details";
+import { cleanValue, DETAIL_FIELDS, detailsKindOf, editorFields, effective, groupPlaces, isList, labelFor, listOf, numbersText } from "../lib/details";
 import { foundValues, openLibraryDescription, searchMusic, searchOnline, SOURCE_NAME, type Found } from "../lib/onlineDetails";
 import { isAudio } from "../lib/queryBooks";
-import { placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
+import { emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
 import { useSuggestions } from "./Suggest";
+import { PROVIDER_NAME, uses, type ProviderKind } from "../lib/providers";
+import { useProviders } from "../settings/ProvidersList";
+import { NeedsProvider, needsProvider } from "../settings/NeedsProvider";
+import { useHardcover } from "../settings/useHardcover";
 import type { SeriesPlace } from "../api/types";
 import { Dialog } from "../components/Dialog";
 
@@ -91,6 +98,16 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   const kind = detailsKindOf([book]);
   const music = kind === "music";
   const detailLabel = (field: DetailFieldName) => labelFor(field, kind);
+  // Every detail of this kind of book, found or not (embre, 26 December).
+  const fields = editorFields(kind, isAudio(book.format));
+  const providers = useProviders();
+  const hardcover = useHardcover();
+  const signedIn = hardcover.status === null ? undefined : !!hardcover.status.username;
+  const nowhere = needsProvider(providers, signedIn) === true;
+  /** The providers asked, as the dialog names them. */
+  const asked = ((music ? ["musicbrainz", "apple"] : ["hardcover", "google", "openlibrary", "audible", "apple"]) as ProviderKind[])
+    .filter((k) => (k === "hardcover" ? signedIn : uses(k, providers)) && (isApp || k === "google" || k === "openlibrary"))
+    .map((k) => (music && k === "apple" ? "Apple Music" : PROVIDER_NAME[k]));
   const [details, setDetails] = useState<BookDetails | null>(null);
   const [query, setQuery] = useState({ title: book.title, author: book.authors[0] ?? "", isbn: "" });
   const [results, setResults] = useState<Found[] | null>(null);
@@ -203,7 +220,8 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       if (ticked.has("series_index")) ticked.add("series");
       ticked.delete("series_index");
       if (edited) ticked.delete("series");
-      setSeriesRows(v.series ? rowsOf([{ name: v.series, number: v.series_index ? Number(v.series_index) : null }]) : []);
+      // An empty row when nothing was found, to type the series into (embre, 26 December).
+      setSeriesRows(v.series ? rowsOf([{ name: v.series, number: v.series_index ? Number(v.series_index) : null }]) : [emptyRow()]);
     }
     setKeep(ticked);
     // Offered for every book; ticked to start with only where there's none.
@@ -216,21 +234,31 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     setSaving(true);
     setError(null);
     try {
-      const seriesKept = !music && keep.has("series") && values.series !== undefined;
+      const seriesKept = !music && keep.has("series");
       const places = seriesKept ? placesFromRows(seriesRows) : [];
       if (seriesKept && !places.length) throw new Error(`Enter a series or uncheck ${detailLabel("series")}.`);
-      const picked = Object.fromEntries(DETAIL_FIELDS.filter(({ field }) => keep.has(field) && values[field] !== undefined && (music || (field !== "series" && field !== "series_index"))).map(({ field }) => {
+      // Kept as found: details from the source. Typed (or changed) here: your own edit.
+      const picked: Record<string, string> = {};
+      const typed: DetailChange[] = [];
+      for (const field of fields) {
+        if (!keep.has(field) || (!music && field === "series")) continue;
+        const found = values[field];
         const edit = edits[field];
-        const value = edit === undefined ? values[field] : isList(field) ? JSON.stringify(edit.split("\n")) : edit;
+        const asFound = found === undefined ? "" : isList(field) ? listOf(found).join("\n") : found;
+        const value = edit === undefined ? found : isList(field) ? JSON.stringify(edit.split("\n")) : edit;
+        if (value === undefined) continue;
         const cleaned = cleanValue(field, value);
         if (!cleaned || cleaned === "[]") throw new Error(`Enter a value for ${detailLabel(field)} or uncheck it.`);
-        return [field, cleaned];
-      }));
+        if (edit !== undefined && edit !== asFound) typed.push({ field, value: cleaned });
+        else picked[field] = cleaned;
+      }
       if (Object.keys(picked).length) await api.saveFetched(book.id, chosen.source, picked);
       // Kept as your own edit, like a series set in Edit details.
-      if (seriesKept) await api.editDetails([book.id], placeChanges(places));
+      const own = [...typed, ...(seriesKept ? placeChanges(places) : [])];
+      if (own.length) await api.editDetails([book.id], own);
       if (cover && chosen.coverUrl) await api.fetchCover(book.id, chosen.coverUrl);
-      toast(`Kept ${Object.keys(picked).length + (seriesKept ? 1 : 0) + (cover ? 1 : 0)} details from ${SOURCE_NAME[chosen.source]}.`);
+      const count = Object.keys(picked).length + typed.length + (seriesKept ? 1 : 0) + (cover ? 1 : 0);
+      toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || cover ? ` from ${SOURCE_NAME[chosen.source]}` : ""}.`);
       (then ?? onClose)(true);
     } catch (e) {
       setSaving(false);
@@ -242,7 +270,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   const tickRange = useTickRange();
   const toggle = (field: string, shift = false) => {
     const on = !keep.has(field);
-    const order = DETAIL_FIELDS.map((f) => f.field).filter((f) => values[f]);
+    const order: string[] = fields;
     const next = new Set(keep);
     for (const f of tickRange(order, field, shift)) {
       if (on) next.add(f);
@@ -264,7 +292,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
   return (
     <Dialog
       className="dialog fetch-dialog"
-      aria-label="Find details online"
+      aria-label="Find info online"
       onKeyDown={(e) => {
           if (e.key === "Escape") return onClose(false);
           // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
@@ -277,7 +305,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       onClose={() => onClose(false)}
     >
       <div className="details-head">
-        <h2>Find details online</h2>
+        <h2>Find info online</h2>
         {step?.onMove && (
           <span className="details-step" role="group" aria-label="Books being looked up">
             <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
@@ -298,10 +326,8 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
         </p>
       )}
       <p className="muted add-dialog-book">
-        {music
-          ? `${book.title}. Searches MusicBrainz and Apple Music. Your file isn't changed.`
-          : <>{book.title}. Searches Google Books, Open Library{isApp ? ", Audible, Apple Books and Hardcover (when it's connected)" : ""}. Your book file
-        isn't changed.</>}
+        {book.title}. {asked.length ? `Searches ${asked.length > 1 ? `${asked.slice(0, -1).join(", ")} and ${asked[asked.length - 1]}` : asked[0]}. ` : ""}
+        {music ? "Your file isn't changed." : "Your book file isn't changed."}
       </p>
 
       {!chosen ? (
@@ -340,7 +366,8 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             {searching ? (
               <div className="library-loading" aria-label="Searching" />
             ) : results && results.length === 0 && listed.length === 0 ? (
-              !error && <p className="muted">{music ? "Nothing found. Try fewer words." : "Nothing found. Try fewer words, or just the ISBN."}</p>
+              nowhere ? <NeedsProvider onLeave={() => onClose(false)} />
+              : !error && <p className="muted">{music ? "Nothing found. Try fewer words." : "Nothing found. Try fewer words, or just the ISBN."}</p>
             ) : (
               (results ? [...listed, ...results] : []).map((r) => (
                 <button key={r.id} type="button" className="fetch-result" onClick={() => void choose(r)}>
@@ -398,8 +425,13 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
               <span role="columnheader">Now</span>
               <span role="columnheader">Found</span>
             </div>
-            {DETAIL_FIELDS.filter((f) => values[f.field] && (music ? MUSIC_FIELDS.includes(f.field) : !LISTENING_ONLY.includes(f.field) && f.field !== "series_index" && (isAudio(book.format) || !AUDIO_ONLY.includes(f.field)))).map(({ field, long }) => {
+            {fields.map((field) => {
+              const long = DETAIL_FIELDS.find((f) => f.field === field)?.long;
               const current = details?.fields.find((x) => x.field === field);
+              const typeInto = (text: string) => {
+                setEdits({ ...edits, [field]: text });
+                if (!keep.has(field)) setKeep(new Set(keep).add(field));
+              };
               if (field === "series" && !music) {
                 const now = placesText(details ? placesFromFields(details.fields) : []);
                 return (
@@ -413,11 +445,20 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
                       {now || <em className="muted">Empty</em>}
                     </span>
                     <span role="cell" className="fetch-found fetch-series">
-                      <SeriesEditor rows={seriesRows} onChange={setSeriesRows} all={seriesNames} />
+                      <SeriesEditor
+                        rows={seriesRows}
+                        onChange={(rows) => {
+                          setSeriesRows(rows);
+                          if (!keep.has("series")) setKeep(new Set(keep).add("series"));
+                        }}
+                        all={seriesNames}
+                      />
                     </span>
                   </div>
                 );
               }
+              const found = values[field];
+              const value = edits[field] ?? (found === undefined ? "" : isList(field) ? listOf(found).join("\n") : found);
               return (
                 <div key={field} className="fetch-row" role="row">
                   <label role="cell" className="fetch-field">
@@ -429,30 +470,37 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
                   </span>
                   <span role="cell" className="fetch-found">
                     {long || isList(field) ? (
-                      <textarea aria-label={`Found ${detailLabel(field)}`} rows={long ? 4 : 2}
-                        value={edits[field] ?? (isList(field) ? listOf(values[field]).join("\n") : values[field])}
-                        onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
+                      <textarea aria-label={`Found ${detailLabel(field)}`} rows={long ? 4 : 2} value={value}
+                        placeholder={found === undefined ? "Not found. Type it here" : undefined}
+                        onChange={(event) => typeInto(event.target.value)} />
                     ) : (
-                      <input aria-label={`Found ${detailLabel(field)}`} value={edits[field] ?? values[field]}
-                        onChange={(event) => setEdits({ ...edits, [field]: event.target.value })} />
+                      <input aria-label={`Found ${detailLabel(field)}`} value={value}
+                        placeholder={found === undefined ? "Not found. Type it here" : undefined}
+                        onChange={(event) => typeInto(event.target.value)} />
                     )}
                   </span>
                 </div>
               );
             })}
-            {chosen.coverUrl && isApp && (
+            {isApp && (
               <label className="fetch-row" role="row">
                 <span role="cell" className="fetch-field">
-                  <input type="checkbox" checked={cover} onChange={(e) => setCover(e.target.checked)} />
+                  <input type="checkbox" checked={cover} disabled={!chosen.coverUrl} onChange={(e) => setCover(e.target.checked)} />
                   Cover
                 </span>
                 <span role="cell" className="fetch-now">
                   {book.coverPath ? <ZoomCover book={book} size="s" /> : <em className="muted">None</em>}
                 </span>
-                <span role="cell" className="fetch-found has-cover-zoom">
-                  <img className="fetch-cover" src={chosen.coverUrl} alt="" />
-                  <CoverZoom book={{ title: chosen.title ?? book.title }} src={chosen.coverUrl} />
-                </span>
+                {chosen.coverUrl ? (
+                  <span role="cell" className="fetch-found has-cover-zoom">
+                    <img className="fetch-cover" src={chosen.coverUrl} alt="" />
+                    <CoverZoom book={{ title: chosen.title ?? book.title }} src={chosen.coverUrl} />
+                  </span>
+                ) : (
+                  <span role="cell" className="fetch-found">
+                    <em className="muted">None found</em>
+                  </span>
+                )}
               </label>
             )}
           </div>

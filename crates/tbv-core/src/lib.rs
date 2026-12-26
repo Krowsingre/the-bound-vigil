@@ -58,6 +58,7 @@ pub mod goal;
 pub mod activation;
 pub mod apple_attest;
 pub mod provenance;
+pub mod providers;
 pub mod reader;
 pub mod remember;
 pub mod rules;

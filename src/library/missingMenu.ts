@@ -6,7 +6,7 @@ import type { SeriesReview, SourceLink } from "../api/types";
 import type { MenuEntry } from "../components/Menu";
 import type { ShowToast } from "../components/Toast";
 import { openInNexus } from "../browse/discoverQueue";
-import { bookSearchAddress, bookSearchSite } from "../browse/browserPrefs";
+import { canSearch, readProviders, searchAddress, searchSite } from "../lib/providers";
 import { authorLine } from "../lib/format";
 import { ignoreSeriesNews, newsId, type SeriesNews } from "./seriesCheck";
 import { watchMenu } from "./watchList";
@@ -27,13 +27,15 @@ export const titleAndAuthor = (book: Missing) => {
 };
 
 /**
- * "Search on <site>" with the search set in Attunement › Nexus, for any book TBV
+ * "Search on <site>" with the search picked in Attunement › Nexus › Metadata /
+ * services providers, for any book TBV
  * knows only by title and author: missing from a series, watched, suggested (embre,
  * 3 December: the same everywhere). Null until a search is set.
  */
 export function searchItem(book: { title: string; authors: string[] }): MenuEntry | null {
-  const site = bookSearchSite();
-  return site ? { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(bookSearchAddress(titleAndAuthor(book))) } : null;
+  const { picked } = readProviders();
+  const site = picked && canSearch(picked) ? searchSite(picked) : null;
+  return site ? { label: `Search on ${site}`, icon: "search", onSelect: () => openInNexus(searchAddress(titleAndAuthor(book), picked)) } : null;
 }
 
 /** Opens a missing book's first source page in Nexus; false when it has none. */

@@ -517,6 +517,8 @@ export interface Api {
   scanCode?(): Promise<string | null>;
   /** A watched author's books online, out or coming, less those in the library. Only in the app. */
   watchAuthorBooks?(author: string): Promise<WatchedBook[]>;
+  /** An author's books on Hardcover that the library doesn't have (Suggested reading); none when it isn't connected. */
+  suggestHardcoverBooks?(author: string): Promise<WatchedBook[]>;
   /** A watched book online, with its release date. Only in the app. */
   watchFindBook?(title: string, author: string): Promise<WatchedBook | null>;
   /** For each book, whether the library has it: by title and author, or by its series and number. Only in the app. */
@@ -1537,6 +1539,7 @@ function appApi(): Api {
     downloadBook: async (bookId, temporary) => (await core).invoke("download_book", { bookId, temporary: temporary ?? false }),
     stopDownload: async (name) => (await core).invoke("stop_download", { name }),
     watchAuthorBooks: async (author) => (await core).invoke("watch_author_books", { author }),
+    suggestHardcoverBooks: async (author) => (await core).invoke("suggest_hardcover_books", { author }),
     watchFindBook: async (title, author) => (await core).invoke("watch_find_book", { title, author }),
     watchInLibrary: async (books) => (await core).invoke<boolean[]>("watch_in_library", { books }),
     bookLocations: async (bookId) => (await core).invoke<BookLocation[]>("book_locations", { bookId }),

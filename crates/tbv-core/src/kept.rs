@@ -2,7 +2,8 @@
 //! an update could empty them (embre, 1 December): the watch list and its
 //! news, New in your series, each book's reading direction, the Nexus
 //! Reading List, the duplicates review order, Scribe's store choices and the
-//! chosen translate and Bible languages, and the blocked authors.
+//! chosen translate and Bible languages, the blocked authors, and the
+//! Metadata / services providers list.
 //!
 //! Each kind of list is one row, so the whole lot is a handful of synced
 //! records, never one per item. A row holds, for each of its stored values,
@@ -18,7 +19,7 @@ use crate::time::now_utc;
 use crate::{Error, Library, Result};
 
 /// The lists, by name. Anything else is refused.
-pub const NAMES: [&str; 9] = [
+pub const NAMES: [&str; 10] = [
     "watch",
     "series",
     "directions",
@@ -28,6 +29,8 @@ pub const NAMES: [&str; 9] = [
     "languages",
     "blocked_authors",
     "sanctum",
+    // The Metadata / services providers list (providers.rs, embre 26 December).
+    "providers",
 ];
 
 /// How long an item taken away is remembered, so a device that was away a

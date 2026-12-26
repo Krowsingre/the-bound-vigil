@@ -1,8 +1,12 @@
-// Looks a book up online for the Book details page: Google Books and Open
-// Library from here, and in the app Audible's catalogue (audiobooks,
-// narrators, series), Apple Books (ebooks and audiobooks, large covers) and
-// Hardcover (when it's connected), which TBV's core reaches. Nothing here changes a book: the person picks what to keep, and
-// it's saved as fetched details.
+// Looks a book up online for Find info online, in the providers on the list in
+// Attunement › Nexus › Metadata / services providers (src/lib/providers.ts):
+// Google Books (with the person's own key) and Open Library from here, and in
+// the app Audible's catalogue (audiobooks, narrators, series), Apple Books
+// (ebooks and audiobooks, large covers) and Hardcover (always, when it's
+// connected), which TBV's core reaches. Nothing here changes a book: the person
+// picks what to keep, and it's saved as fetched details.
+
+import { readProviders, uses, type ProvidersState } from "./providers";
 
 /** "series": the book's entry in its own saved series list (Find details). */
 export type Source = "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series";
@@ -23,6 +27,7 @@ export interface Found {
   id: string;
   source: Source;
   title: string;
+  subtitle?: string | null;
   authors: string[];
   /** For audiobooks (Audible). */
   narrators?: string[];
@@ -34,6 +39,8 @@ export interface Found {
   published: string | null;
   language: string | null;
   isbn: string | null;
+  /** Amazon's number for the book (Audible). */
+  asin?: string | null;
   coverUrl: string | null;
   /** Open Library keeps descriptions on the work's own page, fetched when chosen. */
   workKey?: string;
@@ -129,13 +136,14 @@ interface GoogleVolume {
   };
 }
 
-export async function searchGoogle(q: Lookup, signal: AbortSignal): Promise<Found[]> {
+/** `key`: the person's own Google Books API key, which Google Books is only asked with. */
+export async function searchGoogle(q: Lookup, signal: AbortSignal, key: string): Promise<Found[]> {
   const isbn = q.isbn.replace(/[^0-9xX]/g, "");
   const terms = isbn
     ? `isbn:${isbn}`
     : [q.title.trim() && `intitle:${q.title.trim()}`, q.author.trim() && `inauthor:${q.author.trim()}`].filter(Boolean).join("+");
   if (!terms) return [];
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(terms).replace(/%2B/g, "+")}&maxResults=${LIMIT}&printType=books`;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(terms).replace(/%2B/g, "+")}&maxResults=${LIMIT}&printType=books&key=${encodeURIComponent(key)}`;
   const data = (await getJson(url, signal)) as { items?: GoogleVolume[] };
   return (data.items ?? []).map((v): Found => {
     const info = v.volumeInfo ?? {};
@@ -144,6 +152,7 @@ export async function searchGoogle(q: Lookup, signal: AbortSignal): Promise<Foun
       id: `google:${v.id}`,
       source: "google",
       title: info.title ?? "",
+      subtitle: info.subtitle ?? null,
       authors: info.authors ?? [],
       series: null,
       seriesIndex: info.seriesInfo?.bookDisplayNumber ?? null,
@@ -190,6 +199,7 @@ export async function searchOpenLibrary(q: Lookup, signal: AbortSignal): Promise
       id: `openlibrary:${d.key}`,
       source: "openlibrary",
       title: d.title ?? "",
+      subtitle: d.subtitle ?? null,
       authors: d.author_name ?? [],
       series: series.series,
       seriesIndex: series.index,
@@ -216,8 +226,11 @@ export async function openLibraryDescription(workKey: string, signal: AbortSigna
 export type MoreSources = (source: "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic", q: Lookup) => Promise<Found[]>;
 
 /** A song: MusicBrainz and Apple Music, which TBV's core reaches (embre, 19 November). */
-export async function searchMusic(q: Lookup, more: MoreSources): Promise<Found[]> {
-  const tried: [string, Promise<Found[]>][] = [["MusicBrainz", more("musicbrainz", q)], ["Apple Music", more("applemusic", q)]];
+export async function searchMusic(q: Lookup, more: MoreSources, providers: ProvidersState = readProviders()): Promise<Found[]> {
+  const tried: [string, Promise<Found[]>][] = [];
+  if (uses("musicbrainz", providers)) tried.push(["MusicBrainz", more("musicbrainz", q)]);
+  if (uses("apple", providers)) tried.push(["Apple Music", more("applemusic", q)]);
+  if (!tried.length) return [];
   const settled = await Promise.allSettled(tried.map(([, p]) => p));
   const found = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   if (!found.length && settled.every((r) => r.status === "rejected")) {
@@ -229,16 +242,18 @@ export async function searchMusic(q: Lookup, more: MoreSources): Promise<Found[]
   return found.sort((a, b) => score(b) - score(a));
 }
 
-/** Every source at once. Fails only when all do, saying why. */
-export async function searchOnline(q: Lookup, signal: AbortSignal, more?: MoreSources): Promise<Found[]> {
-  const tried: [string, Promise<Found[]>][] = [
-    ["Google Books", searchGoogle(q, signal)],
-    ["Open Library", searchOpenLibrary(q, signal)],
-  ];
+/** Every provider in use at once. Fails only when all do, saying why. */
+export async function searchOnline(q: Lookup, signal: AbortSignal, more?: MoreSources, providers: ProvidersState = readProviders()): Promise<Found[]> {
+  const tried: [string, Promise<Found[]>][] = [];
+  if (uses("google", providers)) tried.push(["Google Books", searchGoogle(q, signal, providers.googleKey)]);
+  if (uses("openlibrary", providers)) tried.push(["Open Library", searchOpenLibrary(q, signal)]);
   // The ISBN alone means nothing to Audible's or Apple's search; the title does.
   if (more && (q.title.trim() || q.author.trim())) {
-    tried.push(["Audible", more("audible", q)], ["Apple Books", more("apple", q)], ["Hardcover", more("hardcover", q)]);
+    if (uses("audible", providers)) tried.push(["Audible", more("audible", q)]);
+    if (uses("apple", providers)) tried.push(["Apple Books", more("apple", q)]);
+    tried.push(["Hardcover", more("hardcover", q)]);
   }
+  if (!tried.length) return [];
   const settled = await Promise.allSettled(tried.map(([, p]) => p));
   const found = settled.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
   if (!found.length) {
@@ -260,6 +275,7 @@ export function foundValues(f: Found): Record<string, string> {
     if (value && value.trim()) out[field] = value.trim();
   };
   put("title", f.title);
+  put("subtitle", f.subtitle ?? null);
   if (f.authors.length) out.authors = JSON.stringify(f.authors);
   if (f.narrators?.length) out.narrators = JSON.stringify(f.narrators);
   put("series", f.series);
@@ -270,6 +286,7 @@ export function foundValues(f: Found): Record<string, string> {
   put("published", f.published);
   put("language", f.language);
   put("isbn", f.isbn);
+  put("asin", f.asin ?? null);
   put("album_artist", f.albumArtist ?? null);
   put("disc", f.disc ?? null);
   return out;
