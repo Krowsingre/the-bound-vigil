@@ -2039,6 +2039,12 @@ async fn delete_now(state: State<'_, AppLibrary>, book_id: String) -> CommandRes
     with_library(state, move |library| library.delete_binned_now(&book_id)).await
 }
 
+/// Delete all: every book in the bin, for good now.
+#[tauri::command]
+async fn delete_bin_all(state: State<'_, AppLibrary>) -> CommandResult<usize> {
+    with_library(state, move |library| library.delete_bin_all()).await
+}
+
 #[tauri::command]
 async fn deleted_books(state: State<'_, AppLibrary>) -> CommandResult<Vec<tbv_core::manage::DeletedBook>> {
     with_reader(state, move |library| library.deleted_books()).await
@@ -3292,6 +3298,7 @@ pub fn run() {
             deleted_books,
             restore_deleted,
             delete_now,
+            delete_bin_all,
             forget_deleted,
             allow_blocked_once,
             errlog::log_error,

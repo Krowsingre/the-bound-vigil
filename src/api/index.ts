@@ -596,6 +596,8 @@ export interface Api {
   restoreDeleted(bookId: string): Promise<void>;
   /** Deletes a book in the bin for good now. */
   deleteNow(bookId: string): Promise<void>;
+  /** Deletes every book in the bin for good now (Delete all). How many went. */
+  deleteBinAll(): Promise<number>;
   /** Forgets a deletion on every device: importing the file again is a plain import. */
   forgetDeleted(bookId: string): Promise<void>;
   /** Forgets several deletions at once. How many were forgotten. */
@@ -1605,6 +1607,7 @@ function appApi(): Api {
     deletedBooks: async () => (await core).invoke<DeletedBook[]>("deleted_books"),
     restoreDeleted: async (bookId) => (await core).invoke("restore_deleted", { bookId }),
     deleteNow: async (bookId) => (await core).invoke("delete_now", { bookId }),
+    deleteBinAll: async () => (await core).invoke<number>("delete_bin_all"),
     forgetDeleted: async (bookId) => (await core).invoke("forget_deleted", { bookId }),
     forgetDeletedMany: async (bookIds) => (await core).invoke<number>("forget_deleted_many", { bookIds }),
     setHidden: async (bookIds, hidden) => (await core).invoke<number>("set_hidden", { bookIds, hidden }),
