@@ -3315,3 +3315,52 @@ fn a_file_broken_everywhere_is_put_right_by_a_state_check() {
     let recovered: i64 = pc.lib().conn.query_row("SELECT COUNT(*) FROM sync_gaps WHERE resolution = 'state checked'", [], |r| r.get(0)).unwrap();
     assert_eq!(recovered, 2);
 }
+
+#[test]
+fn a_book_marked_unread_stops_being_last_read_on_every_device() {
+    let cloud = FakeRemote::default();
+    let a = Device::new();
+    let b = Device::new();
+    let earlier = a.import("Carmilla");
+    let book = a.import("Dracula");
+    {
+        let lib = a.lib();
+        lib.open_book(&earlier).unwrap();
+        tick();
+        lib.open_book(&book).unwrap();
+        lib.save_position(&book, &locator(0.4)).unwrap();
+        lib.save_annotation(&AnnotationInput {
+            id: None,
+            book_id: book.clone(),
+            kind: AnnotationKind::Highlight,
+            excerpt: "Listen to them".into(),
+            note: Some("The children of the night".into()),
+            color: Some("amber".into()),
+            locator: locator(0.3),
+        })
+        .unwrap();
+    }
+    a.sync(&cloud);
+    b.sync(&cloud);
+    assert!(b.lib().book(&book).unwrap().unwrap().last_opened_at.is_some());
+
+    tick();
+    a.lib().set_status(&book, ReadStatus::Unread).unwrap();
+    a.sync(&cloud);
+    b.sync(&cloud);
+    for device in [&a, &b] {
+        let lib = device.lib();
+        let unread = lib.book(&book).unwrap().unwrap();
+        assert_eq!(unread.status, ReadStatus::Unread);
+        assert!(unread.last_opened_at.is_none(), "no longer the last one read");
+        assert!(lib.book(&earlier).unwrap().unwrap().last_opened_at.is_some(), "the book read before it leads now");
+        assert_eq!(lib.book_annotations(&book).unwrap().len(), 1, "highlights and notes stay");
+    }
+
+    // Opened again, it's the last one read again.
+    tick();
+    b.lib().open_book(&book).unwrap();
+    b.sync(&cloud);
+    a.sync(&cloud);
+    assert!(a.lib().book(&book).unwrap().unwrap().last_opened_at.is_some());
+}

@@ -917,7 +917,7 @@ export function previewApi(): Api {
       };
     },
     setBookStatus: async (bookId, status) =>
-      update(bookId, status === "unread" ? { status, totalProgression: null } : { status }),
+      update(bookId, status === "unread" ? { status, totalProgression: null, resumeLocator: null, finishedAt: null, lastOpenedAt: null } : { status }),
     getLibrary: async (query) =>
       queryBooks(query.hidden ? books.filter((b) => hiddenIds.has(b.id)) : library(), query, collections.previews().length),
     getCollections: async () => collections.previews(),
@@ -1298,7 +1298,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.59", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.60", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

@@ -770,14 +770,18 @@ fn send(server: &mut Server, item: &str, seconds: f64, book: &Listening, their_d
     Ok(())
 }
 
+/// When TBV last moved a book's listening place: played here, or marked
+/// Unplayed (which forgets when it was played, so it's kept in `unread_marks`).
+const HERE_AT: &str = "NULLIF(MAX(COALESCE(b.last_opened_at, ''), COALESCE(u.at, '')), '')";
+
 impl crate::library::Library {
     /// TBV's audiobooks, with where each is up to, for keeping places in step.
     pub fn listening_places(&self) -> Result<Vec<Listening>> {
-        let mut statement = self.conn.prepare(
-            "SELECT b.id, b.title, b.authors, b.resume_locator, b.last_opened_at, a.duration_ms
-             FROM books b JOIN audiobooks a ON a.book_id = b.id
+        let mut statement = self.conn.prepare(&format!(
+            "SELECT b.id, b.title, b.authors, b.resume_locator, {HERE_AT}, a.duration_ms
+             FROM books b JOIN audiobooks a ON a.book_id = b.id LEFT JOIN unread_marks u ON u.book_id = b.id
              WHERE b.deleted_at IS NULL AND b.same_as IS NULL",
-        )?;
+        ))?;
         let rows = statement.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, i64>(5)?))
         })?;
@@ -794,7 +798,11 @@ impl crate::library::Library {
     /// Takes a listening place from the server, dated when it moved there,
     /// unless the book was listened to here since (while TBV was asking).
     pub fn take_listening_place(&self, moved: &Moved) -> Result<()> {
-        let opened: Option<String> = self.conn.query_row("SELECT last_opened_at FROM books WHERE id = ?1", [&moved.book_id], |r| r.get(0)).optional()?.flatten();
+        let opened: Option<String> = self
+            .conn
+            .query_row(&format!("SELECT {HERE_AT} FROM books b LEFT JOIN unread_marks u ON u.book_id = b.id WHERE b.id = ?1"), [&moved.book_id], |r| r.get(0))
+            .optional()?
+            .flatten();
         let here_ms = opened.and_then(|o| chrono::DateTime::parse_from_rfc3339(&o).ok()).map(|t| t.timestamp_millis()).unwrap_or(0);
         if here_ms >= moved.at_ms {
             return Ok(());
@@ -812,6 +820,32 @@ mod tests {
 
     fn book(id: &str, title: &str, author: &str, position_ms: u64, at_ms: i64) -> Listening {
         Listening { book_id: id.into(), title: title.into(), authors: vec![author.into()], position_ms, duration_ms: 3_600_000, at_ms }
+    }
+
+    #[test]
+    fn an_older_server_place_doesnt_undo_unplayed() {
+        use crate::model::ReadStatus;
+        let (_dir, library) = crate::library::tests::open_temp_library();
+        library
+            .conn
+            .execute_batch(
+                "INSERT INTO books (id, title, format, file_size, added_at, status) VALUES ('sha256:aa', 'Dracula', 'm4b', 1, '2020-01-01T00:00:00.000Z', 'unread');
+                 INSERT INTO audiobooks (book_id, duration_ms, updated_at) VALUES ('sha256:aa', 3600000, '2020-01-01T00:00:00.000Z');",
+            )
+            .unwrap();
+        library.save_listening("sha256:aa", 600_000, None).unwrap();
+        let listened = library.listening_places().unwrap()[0].at_ms;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        library.set_status("sha256:aa", ReadStatus::Unread).unwrap();
+        let book = library.book("sha256:aa").unwrap().unwrap();
+        assert!(book.last_opened_at.is_none());
+        let place = &library.listening_places().unwrap()[0];
+        assert_eq!(place.position_ms, 0);
+        assert!(place.at_ms > listened, "Unplayed counts as the newest place, so it goes to the server");
+        library.take_listening_place(&Moved { book_id: "sha256:aa".into(), position_ms: 600_000, at_ms: listened + 1 }).unwrap();
+        let book = library.book("sha256:aa").unwrap().unwrap();
+        assert_eq!(book.status, ReadStatus::Unread);
+        assert!(book.last_opened_at.is_none(), "the older place from before Unplayed is ignored");
     }
 
     #[test]
