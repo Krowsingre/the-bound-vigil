@@ -86,6 +86,13 @@
   font: 400 18px var(--font-serif);
 }
 
+/* The subtitle under the title (embre, 26 December). */
+.details-subtitle {
+  margin: -4px 0 6px;
+  color: var(--text-muted);
+  font: italic 400 17px var(--font-serif);
+}
+
 .details-rating {
   display: flex;
   align-items: center;
@@ -353,7 +360,7 @@
 
 .fetch-now,
 .fetch-found input,
-.fetch-found textarea { width: 100%; }
+.fetch-found textarea { width: 100%; font: inherit; }
 
 /* The series row: what the book has now, then the series rows to keep, across both columns. */
 .fetch-row-series .fetch-now,
@@ -1320,4 +1327,23 @@ input.series-numbering-number:focus {
   .author-screen-row {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* Nowhere to look books up yet (embre, 26 December): a free Hardcover account, or a source of their own. */
+.needs-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-sunk);
+}
+.needs-provider p {
+  margin: 0;
+}
+.needs-provider-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
 }

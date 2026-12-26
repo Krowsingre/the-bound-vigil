@@ -10,7 +10,8 @@ const { saveFetched, editDetails, searchOnline } = vi.hoisted(() => ({
 }));
 vi.mock("../api", () => ({
   isApp: false,
-  api: { bookDetails: async () => ({ fields: [] }), saveFetched, editDetails, detailSuggestions: async () => [] },
+  api: { bookDetails: async () => ({ fields: [] }), saveFetched, editDetails, detailSuggestions: async () => [],
+    hardcoverStatus: async () => ({ available: true, username: "reader", sendRatings: false }) },
 }));
 vi.mock("../lib/onlineDetails", async (original) => ({
   ...await original<typeof import("../lib/onlineDetails")>(),
@@ -32,10 +33,11 @@ it("approves edited found values and leaves unchecked fields out", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "Series" }));
   fireEvent.click(screen.getByRole("button", { name: "Save and close" }));
   await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
-  expect(saveFetched).toHaveBeenCalledWith("book", "google", {
-    authors: '["First Author","Second Author"]',
-  });
-  expect(editDetails).not.toHaveBeenCalled();
+  // Changed before keeping, so it's your own edit, not what the source said.
+  expect(editDetails).toHaveBeenCalledWith(["book"], [
+    { field: "authors", value: '["First Author","Second Author"]' },
+  ]);
+  expect(saveFetched).not.toHaveBeenCalledWith("book", "google", expect.objectContaining({ authors: expect.anything() }));
 });
 
 it("sets the series found with the same rows as Edit details, kept as your own edit", async () => {

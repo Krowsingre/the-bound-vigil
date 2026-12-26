@@ -372,6 +372,12 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   {
     tab: "browser",
+    section: "search",
+    label: "Metadata / services providers",
+    words: "metadata services providers sources find info online details covers series missing book search on hardcover google books audible open library apple isfdb wikidata musicbrainz api key",
+  },
+  {
+    tab: "browser",
     section: "home",
     label: "Discover home page",
     words: "nexus discover browser home page start page startpage quick links sigils recent sites gutenberg website address coming back tabs close reset last page",

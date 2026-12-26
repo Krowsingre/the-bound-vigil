@@ -20,6 +20,8 @@ pub struct Found {
     pub id: String,
     pub source: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
     pub authors: Vec<String>,
     pub narrators: Vec<String>,
     pub series: Option<String>,
@@ -30,6 +32,9 @@ pub struct Found {
     pub published: Option<String>,
     pub language: Option<String>,
     pub isbn: Option<String>,
+    /// Amazon's number for the book (Audible).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asin: Option<String>,
     pub cover_url: Option<String>,
     /// A song's album artist and disc (MusicBrainz, Apple Music).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +140,7 @@ pub fn audible_from(data: &Value) -> Vec<Found> {
                 id: format!("audible:{}", text(&p["asin"]).unwrap_or_default()),
                 source: "audible".into(),
                 title,
+                subtitle: text(&p["subtitle"]),
                 authors: names(&p["authors"]),
                 narrators: names(&p["narrators"]),
                 series: text(&series["title"]),
@@ -145,6 +151,7 @@ pub fn audible_from(data: &Value) -> Vec<Found> {
                 published: text(&p["release_date"]).or_else(|| text(&p["issue_date"])),
                 language: text(&p["language"]).map(|l| language_code(&l)),
                 isbn: None,
+                asin: text(&p["asin"]),
                 cover_url: cover.map(|c| c.replace("http://", "https://")),
                 album_artist: None,
                 disc: None,
@@ -312,6 +319,7 @@ pub fn musicbrainz_from(data: &Value) -> Vec<Found> {
                 isbn: None,
                 cover_url: text(&release["id"]).map(|id| format!("https://coverartarchive.org/release/{id}/front-500")),
                 disc: medium["position"].as_u64().filter(|d| *d > 0).map(|d| d.to_string()),
+                ..Found::default()
             })
         })
         .collect()
@@ -367,6 +375,7 @@ pub fn apple_music_from(data: &Value) -> Vec<Found> {
                 cover_url: text(&r["artworkUrl100"]).map(|u| u.replace("100x100bb", "600x600bb")),
                 album_artist,
                 disc: r["discNumber"].as_u64().filter(|d| *d > 0).map(|d| d.to_string()),
+                ..Found::default()
             })
         })
         .collect()
@@ -411,6 +420,7 @@ pub fn hardcover_from(data: &Value) -> Vec<Found> {
                 id: format!("hardcover:{id}"),
                 source: "hardcover".into(),
                 title,
+                subtitle: text(&d["subtitle"]),
                 authors: d["author_names"].as_array().map(|a| a.iter().filter_map(text).collect()).unwrap_or_default(),
                 narrators: Vec::new(),
                 series_index: series.as_ref().and_then(|_| number(&featured["position"])),
@@ -424,6 +434,7 @@ pub fn hardcover_from(data: &Value) -> Vec<Found> {
                 cover_url: text(&d["image"]["url"]),
                 album_artist: None,
                 disc: None,
+                ..Found::default()
             })
         })
         .collect()
@@ -453,6 +464,7 @@ mod tests {
         let data = json!({ "products": [{
             "asin": "B002V0QK4C",
             "title": "Guards! Guards!",
+            "subtitle": "A Discworld Novel",
             "authors": [{ "name": "Terry Pratchett" }],
             "narrators": [{ "name": "Nigel Planer" }],
             "series": [{ "title": "Discworld", "sequence": "8" }, { "title": "City Watch", "sequence": "1" }],
@@ -468,6 +480,7 @@ mod tests {
         let f = &found[0];
         assert_eq!((f.series.as_deref(), f.series_index.as_deref()), (Some("Discworld"), Some("8")));
         assert_eq!(f.narrators, ["Nigel Planer"]);
+        assert_eq!((f.subtitle.as_deref(), f.asin.as_deref()), (Some("A Discworld Novel"), Some("B002V0QK4C")));
         assert_eq!(f.synopsis.as_deref(), Some("Here be dragons.\n\nAnd more."));
         assert_eq!(f.language.as_deref(), Some("en"));
         assert_eq!(f.genres, ["Fantasy", "Humorous"]);

@@ -24,7 +24,7 @@ import {
   type ProtectionLevel,
   type SearchEngine,
 } from "../browse/browserPrefs";
-import { BookSearches } from "./BookSearches";
+import { ProvidersList } from "./ProvidersList";
 import { Columns, Row, Section, SectionGroup, Select, Toggle, useDeskPrefs } from "./controls";
 import { temporaryDownloads } from "../browse/browserDownloads";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -216,8 +216,12 @@ export function BrowserTab() {
               onChange={(search) => writeBrowserPrefs({ search })}
             />
           </Row>
-          <Row label="Missing book search" hint="The one picked is used. %s marks the title and author." stack>
-            <BookSearches prefs={prefs} />
+          <Row
+            label="Metadata / services providers"
+            hint="Where TBV finds book details, covers, series and new books. Hardcover is always here; add any other site by its address. The one picked is used for Search on. %s marks the title and author."
+            stack
+          >
+            <ProvidersList />
           </Row>
         </Section>
         <Section id="home" title="Home page" lede="Where new tabs start, and where Discover's home button goes.">

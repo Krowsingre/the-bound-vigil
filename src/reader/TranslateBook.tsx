@@ -4,6 +4,7 @@
 // Set up, on a computer with neither). A side not translated yet starts
 // translating when picked, a section at a time, with a bar and Pause.
 
+import { openAttunement } from "../lib/openAttunement";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { api } from "../api";
 import type { AiShown, TranslateEngine } from "../api/types";
@@ -14,10 +15,6 @@ import { INTO_LANGUAGES, firstInto, languageName, translateBook } from "./transl
 import { INTO_KEY, SECTION_TRANSLATED, handOverToReader, showKey, type SectionTranslated } from "./translateInBackground";
 
 export type TranslateSide = "book" | TranslateEngine;
-
-/** Opens Attunement at Reading (the reader's own AI), leaving the book. */
-export const OPEN_ATTUNEMENT = "tbv:open-attunement";
-
 
 const readLocal = (key: string): string | null => {
   try {
@@ -208,7 +205,7 @@ export function useBookTranslation({
 
   const choose = (side: TranslateSide | "setup") => {
     if (side === "setup") {
-      window.dispatchEvent(new CustomEvent(OPEN_ATTUNEMENT, { detail: "reading" }));
+      openAttunement("reading");
       return;
     }
     setShow(side);

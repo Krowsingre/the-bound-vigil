@@ -46,6 +46,7 @@ import { LicenseProvider } from "./license/License";
 import { PublisherProvider } from "./license/Publisher";
 import { restorePrivacy } from "./settings/appSettings";
 import { keepKept, restoreKept } from "./lib/keptStore";
+import { keepLegacySearches, moveLegacySetup } from "./lib/providers";
 import { logError, logScreenError, recordErrors } from "./lib/errorLog";
 import { watchScreen } from "./lib/timingLog";
 
@@ -118,7 +119,13 @@ if (workspaceFrame && workspaceHost.tbvWorkspace) workspaceHost.tbvWorkspace.dis
 };
 // Lists kept in the library are put back before anything reads them (embre, 1 December).
 void (workspaceFrame ? Promise.resolve() : restoreKept()).finally(() => {
-  if (!workspaceFrame) keepKept();
+  if (!workspaceFrame) {
+    keepKept();
+    // This device's searches from before the providers list are put aside
+    // before anything else can save the Nexus choices, then moved in.
+    keepLegacySearches();
+    void moveLegacySetup();
+  }
   render();
 });
 

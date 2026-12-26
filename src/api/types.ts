@@ -278,6 +278,8 @@ export interface LicenseView {
   plan?: "monthly" | "yearly" | "lifetime" | null;
   /** The Publisher level is owned (or unlocked by the owner's code). */
   publisher?: boolean;
+  /** This device was unlocked with the owner's code. */
+  ownerCode?: boolean;
   /** Publisher for life, like "$119.99". */
   publisherPrice?: string | null;
   /** Publisher yearly, like "$39.99". */
@@ -737,6 +739,7 @@ export interface LibraryPage {
 
 export type DetailFieldName =
   | "title"
+  | "subtitle"
   | "authors"
   | "series"
   | "series_index"
@@ -746,6 +749,7 @@ export type DetailFieldName =
   | "published"
   | "language"
   | "isbn"
+  | "asin"
   | "narrators"
   | "series_list"
   // Music and other audio: a song's album is its series, its track the number.

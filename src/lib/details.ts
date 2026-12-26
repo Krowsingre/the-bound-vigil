@@ -8,6 +8,7 @@ import { isAudio } from "./queryBooks";
 
 export const DETAIL_FIELDS: { field: DetailFieldName; label: string; list?: boolean; long?: boolean }[] = [
   { field: "title", label: "Title" },
+  { field: "subtitle", label: "Subtitle" },
   { field: "authors", label: "Authors", list: true },
   { field: "series", label: "Series" },
   { field: "series_index", label: "Number in series" },
@@ -17,6 +18,7 @@ export const DETAIL_FIELDS: { field: DetailFieldName; label: string; list?: bool
   { field: "published", label: "Published" },
   { field: "language", label: "Language" },
   { field: "isbn", label: "ISBN" },
+  { field: "asin", label: "ASIN" },
   { field: "narrators", label: "Narrators", list: true },
   // Every series a book is in; edited with the series, never on its own.
   { field: "series_list", label: "Series" },
@@ -25,6 +27,9 @@ export const DETAIL_FIELDS: { field: DetailFieldName; label: string; list?: bool
   { field: "composer", label: "Composer" },
   { field: "episode", label: "Episode" },
 ];
+
+/** The details that make sense to set on many books at once. */
+export const MASS_FIELDS: DetailFieldName[] = ["authors", "series", "genres", "publisher", "published", "language"];
 
 /** Details that only audiobooks have. */
 export const AUDIO_ONLY: DetailFieldName[] = ["narrators"];
@@ -62,6 +67,25 @@ const SPOKEN_LABELS: Partial<Record<DetailFieldName, string>> = {
   authors: "Show or creator",
   published: "Date",
 };
+
+/**
+ * The details a book's editors show, in order (Edit info, Find info online):
+ * every one for its kind, the series as one row (its number and list go with
+ * it), narrators only for audiobooks. `many`: several books at once, which
+ * share only some.
+ */
+export function editorFields(kind: DetailsKind, audio: boolean, many = false): DetailFieldName[] {
+  if (kind === "music") return many ? MUSIC_MASS : MUSIC_FIELDS;
+  if (kind === "spoken") return many ? SPOKEN_MASS : SPOKEN_FIELDS;
+  return DETAIL_FIELDS.map((f) => f.field).filter(
+    (f) =>
+      f !== "series_index" &&
+      f !== "series_list" &&
+      !LISTENING_ONLY.includes(f) &&
+      (!many || MASS_FIELDS.includes(f) || (audio && f === "narrators")) &&
+      (audio || !AUDIO_ONLY.includes(f)),
+  );
+}
 
 /** A detail's name as this kind of book calls it. */
 export function labelFor(field: DetailFieldName, kind: DetailsKind): string {
@@ -110,6 +134,11 @@ export function cleanValue(field: DetailFieldName, value: string): string {
     const digits = text.replace(/[^0-9a-z]/gi, "").toUpperCase();
     if (digits.length !== 10 && digits.length !== 13) throw new Error("An ISBN has 10 or 13 digits.");
     return digits;
+  }
+  if (field === "asin" && text) {
+    const asin = text.replace(/[^0-9a-z]/gi, "").toUpperCase();
+    if (asin.length !== 10) throw new Error("An ASIN has 10 letters and digits.");
+    return asin;
   }
   return text;
 }

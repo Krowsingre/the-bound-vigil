@@ -1,5 +1,5 @@
 import { advanceLibraryRevision } from "./lib/libraryRevision";
-import { OPEN_ATTUNEMENT } from "./reader/TranslateBook";
+import { OPEN_ATTUNEMENT } from "./lib/openAttunement";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DETAILS_EDITED } from "./lib/detailsEditedEvent";

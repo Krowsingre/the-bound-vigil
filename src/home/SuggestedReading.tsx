@@ -2,8 +2,10 @@
 // leaving out books already in the library and any marked Not interested:
 // 1. Krowsingre Publishing's own list, read from krowsingre.github.io, so a
 //    new book shows without an update;
-// 2. other books by the authors you read most, found on Open Library (only
-//    author names are sent; off in Attune › Appearance › Sanctum);
+// 2. other books by the authors you read most, found on Hardcover (when
+//    connected) and Open Library (when it's on the providers list in
+//    Attunement › Nexus; only author names are sent; off in Attune ›
+//    Appearance › Sanctum);
 // 3. books you own and haven't started, Up next first (View all only:
 //    Sanctum shows just books you don't have, from series you have none of).
 // The online ones are looked up once a day and kept here till the next.
@@ -22,6 +24,7 @@ import { StarRating, Stars } from "../components/StarRating";
 import { useToast } from "../components/Toast";
 import { authorLine } from "../lib/format";
 import { useOnlineCover } from "../lib/onlineCover";
+import { uses } from "../lib/providers";
 import { useAppSettings } from "../settings/appSettings";
 import type { Route } from "../shell/routes";
 import { clickBook, type BookActions } from "./bookActions";
@@ -102,25 +105,47 @@ async function fromPublisher(signal: AbortSignal): Promise<Suggestion[]> {
   });
 }
 
+/** Books by your authors from the providers in use: Open Library (best rated first) and Hardcover, when connected. */
 async function fromAuthors(authors: string[], signal: AbortSignal): Promise<Suggestion[]> {
+  const openLibrary = uses("openlibrary");
   const found = await Promise.all(
     authors.slice(0, 3).map(async (author) => {
-      const params = new URLSearchParams({ author, sort: "rating", limit: "8", fields: "key,title,author_name,cover_i" });
-      const res = await fetch(`https://openlibrary.org/search.json?${params}`, { signal });
-      if (!res.ok) return [];
-      const data = (await res.json()) as { docs?: { key?: string; title?: string; author_name?: string[]; cover_i?: number }[] };
-      return (data.docs ?? [])
-        .filter((d) => d.title && d.cover_i)
-        .map(
-          (d): Suggestion => ({
-            key: keyOf(d.title!, d.author_name ?? [author]),
+      const fromOpenLibrary = async (): Promise<Suggestion[]> => {
+        if (!openLibrary) return [];
+        const params = new URLSearchParams({ author, sort: "rating", limit: "8", fields: "key,title,author_name,cover_i" });
+        const res = await fetch(`https://openlibrary.org/search.json?${params}`, { signal });
+        if (!res.ok) return [];
+        const data = (await res.json()) as { docs?: { key?: string; title?: string; author_name?: string[]; cover_i?: number }[] };
+        return (data.docs ?? [])
+          .filter((d) => d.title && d.cover_i)
+          .map(
+            (d): Suggestion => ({
+              key: keyOf(d.title!, d.author_name ?? [author]),
+              source: "authors",
+              title: d.title!,
+              authors: d.author_name?.slice(0, 2) ?? [author],
+              coverUrl: `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`,
+              page: d.key ? `https://openlibrary.org${d.key}` : null,
+            }),
+          );
+      };
+      const fromHardcover = async (): Promise<Suggestion[]> => {
+        const books = (await api.suggestHardcoverBooks?.(author).catch(() => [])) ?? [];
+        return books
+          .filter((b) => b.coverUrl)
+          .slice(0, 8)
+          .map((b): Suggestion => ({
+            key: keyOf(b.title, b.authors.length ? b.authors : [author]),
             source: "authors",
-            title: d.title!,
-            authors: d.author_name?.slice(0, 2) ?? [author],
-            coverUrl: `https://covers.openlibrary.org/b/id/${d.cover_i}-M.jpg`,
-            page: d.key ? `https://openlibrary.org${d.key}` : null,
-          }),
-        );
+            title: b.title,
+            authors: b.authors.length ? b.authors.slice(0, 2) : [author],
+            coverUrl: b.coverUrl,
+            page: b.link,
+          }));
+      };
+      const [hardcover, open] = await Promise.all([fromHardcover(), fromOpenLibrary().catch(() => [])]);
+      // Each title once, Hardcover's first.
+      return [...hardcover, ...open].filter((s, i, all) => all.findIndex((t) => t.key === s.key) === i);
     }),
   );
   // A few from each author in turn, so one prolific author doesn't fill the row.

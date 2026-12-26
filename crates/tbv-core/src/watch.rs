@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 use crate::hardcover::{graphql, Transport};
+use crate::providers::Providers;
 use crate::library::Library;
 use crate::manage::{author_key, title_key};
 
@@ -174,7 +175,8 @@ fn not_one_book(title: &str) -> bool {
 
 /// The answers of every source asked, as one list: an error only when none of them answered.
 fn combine(answers: Vec<Result<Vec<WatchedBook>>>, author: &str) -> Result<Vec<WatchedBook>> {
-    if answers.iter().all(Result::is_err) {
+    // No provider in use: nothing found, rather than an error.
+    if !answers.is_empty() && answers.iter().all(Result::is_err) {
         return Err(answers.into_iter().find_map(Result::err).unwrap_or_else(|| Error::Offline("No source could be reached.".into())));
     }
     Ok(one_per_title(answers.into_iter().filter_map(Result::ok).collect(), author))
@@ -270,9 +272,10 @@ fn open_library(params: &[(&str, &str)]) -> Result<Value> {
 
 const HARDCOVER_BOOK: &str = "title release_date slug image { url } contributions(limit: 3) { author { name } }";
 
-fn ask(q: &str, newest: bool) -> Result<Value> {
+fn ask(q: &str, newest: bool, key: &str) -> Result<Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let mut request = agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").query("printType", "books");
+    let mut request =
+        agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").query("printType", "books").query("key", key);
     if newest {
         request = request.query("orderBy", "newest");
     }
@@ -280,97 +283,118 @@ fn ask(q: &str, newest: bool) -> Result<Value> {
     response.body_mut().read_json().map_err(|e| Error::Offline(format!("Google Books' answer couldn't be read: {e}")))
 }
 
-/// An author's books, out or coming, from every source at once. `hardcover`
-/// is the person's Hardcover connection, when there is one.
-pub fn author_books(author: &str, hardcover: Option<(&dyn Transport, &str)>) -> Result<Vec<WatchedBook>> {
+/// An author's books on Hardcover, newest first (Watching, and Sanctum's
+/// suggestions when Hardcover is connected).
+pub fn hardcover_author_books(net: &dyn Transport, token: &str, author: &str) -> Result<Vec<WatchedBook>> {
     let author = author.trim();
     if author.is_empty() {
         return Ok(Vec::new());
     }
-    let answers: Vec<Result<Vec<WatchedBook>>> = std::thread::scope(|scope| {
-        let google = scope.spawn(|| {
+    graphql(
+        net,
+        token,
+        &format!(
+            "query ($name: String!) {{ books(where: {{contributions: {{author: {{name: {{_eq: $name}}}}}}}}, \
+             order_by: {{release_date: desc_nulls_last}}, limit: 60) {{ {HARDCOVER_BOOK} }} }}"
+        ),
+        serde_json::json!({ "name": author }),
+    )
+    .map(|d| books_from_hardcover(&d, author))
+}
+
+/// Runs the searches of the providers in use at once; the answers in the order given.
+fn each_provider<'a>(searches: Vec<Box<dyn FnOnce() -> Result<Vec<WatchedBook>> + Send + 'a>>) -> Vec<Result<Vec<WatchedBook>>> {
+    std::thread::scope(|scope| {
+        let running: Vec<_> = searches.into_iter().map(|search| scope.spawn(search)).collect();
+        running
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))))
+            .collect()
+    })
+}
+
+/// An author's books, out or coming, from every provider in use at once.
+/// `hardcover` is the person's Hardcover connection, when there is one.
+pub fn author_books(author: &str, hardcover: Option<(&dyn Transport, &str)>, providers: &Providers) -> Result<Vec<WatchedBook>> {
+    let author = author.trim();
+    if author.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut searches: Vec<Box<dyn FnOnce() -> Result<Vec<WatchedBook>> + Send + '_>> = Vec::new();
+    if let (true, Some(key)) = (providers.uses("google"), providers.google_key()) {
+        searches.push(Box::new(move || {
             let q = format!("inauthor:\"{author}\"");
             // The newest for what's coming, and the usual order too, so an old book
             // in a new edition is seen with its first date and isn't taken for new.
-            let newest = ask(&q, true)?;
-            let usual = ask(&q, false).unwrap_or_default();
+            let newest = ask(&q, true, key)?;
+            let usual = ask(&q, false, key).unwrap_or_default();
             let items: Vec<Value> = [&newest, &usual].iter().flat_map(|d| d["items"].as_array().cloned().unwrap_or_default()).collect();
             Ok(books_from_google(&serde_json::json!({ "items": items }), author))
-        });
-        let audible_books = scope.spawn(|| audible(&[("author", author), ("products_sort_by", "-ReleaseDate")]).map(|d| books_from_audible(&d, author)));
-        let open_books = scope.spawn(|| open_library(&[("author", author), ("sort", "new")]).map(|d| books_from_open_library(&d, author)));
-        let mut answers = vec![
-            google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-            audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-            open_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-        ];
-        if let Some((net, token)) = hardcover {
-            answers.push(
-                graphql(
-                    net,
-                    token,
-                    &format!(
-                        "query ($name: String!) {{ books(where: {{contributions: {{author: {{name: {{_eq: $name}}}}}}}}, \
-                         order_by: {{release_date: desc_nulls_last}}, limit: 60) {{ {HARDCOVER_BOOK} }} }}"
-                    ),
-                    serde_json::json!({ "name": author }),
-                )
-                .map(|d| books_from_hardcover(&d, author)),
-            );
-        }
-        answers
-    });
+        }));
+    }
+    if providers.uses("audible") {
+        searches.push(Box::new(move || audible(&[("author", author), ("products_sort_by", "-ReleaseDate")]).map(|d| books_from_audible(&d, author))));
+    }
+    if providers.uses("openlibrary") {
+        searches.push(Box::new(move || open_library(&[("author", author), ("sort", "new")]).map(|d| books_from_open_library(&d, author))));
+    }
+    let mut answers = each_provider(searches);
+    if let Some((net, token)) = hardcover {
+        answers.push(hardcover_author_books(net, token, author));
+    }
     combine(answers, author)
 }
 
 /// One book, by its title and author, from every source at once: None when
 /// none of them knows it, an error when none of them could be asked.
-pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &str)>) -> Result<Option<WatchedBook>> {
+pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &str)>, providers: &Providers) -> Result<Option<WatchedBook>> {
     let key = title_key(title);
     if key.is_empty() {
         return Ok(None);
     }
     let (title, author) = (title.trim(), author.trim());
-    let answers: Vec<Result<Vec<WatchedBook>>> = std::thread::scope(|scope| {
-        let google = scope.spawn(|| {
+    let with_author = |mut params: Vec<(&'static str, String)>| {
+        if !author.is_empty() {
+            params.push(("author", author.to_string()));
+        }
+        params
+    };
+    let mut searches: Vec<Box<dyn FnOnce() -> Result<Vec<WatchedBook>> + Send + '_>> = Vec::new();
+    if let (true, Some(google_key)) = (providers.uses("google"), providers.google_key()) {
+        searches.push(Box::new(move || {
             let mut q = format!("intitle:\"{title}\"");
             if !author.is_empty() {
                 q.push_str(&format!(" inauthor:\"{author}\""));
             }
-            ask(&q, false).map(|d| books_from_google(&d, author))
-        });
-        let audible_books = scope.spawn(|| {
-            let mut params = vec![("title", title)];
-            if !author.is_empty() {
-                params.push(("author", author));
-            }
+            ask(&q, false, google_key).map(|d| books_from_google(&d, author))
+        }));
+    }
+    if providers.uses("audible") {
+        let params = with_author(vec![("title", title.to_string())]);
+        searches.push(Box::new(move || {
+            let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
             audible(&params).map(|d| books_from_audible(&d, author))
-        });
-        let open_books = scope.spawn(|| {
-            let mut params = vec![("title", title)];
-            if !author.is_empty() {
-                params.push(("author", author));
-            }
+        }));
+    }
+    if providers.uses("openlibrary") {
+        let params = with_author(vec![("title", title.to_string())]);
+        searches.push(Box::new(move || {
+            let params: Vec<(&str, &str)> = params.iter().map(|(k, v)| (*k, v.as_str())).collect();
             open_library(&params).map(|d| books_from_open_library(&d, author))
-        });
-        let mut answers = vec![
-            google.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-            audible_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-            open_books.join().unwrap_or_else(|_| Err(Error::Offline("a search stopped unexpectedly".into()))),
-        ];
-        if let Some((net, token)) = hardcover {
-            answers.push(
-                graphql(
-                    net,
-                    token,
-                    &format!("query ($title: String!) {{ books(where: {{title: {{_ilike: $title}}}}, limit: 20) {{ {HARDCOVER_BOOK} }} }}"),
-                    serde_json::json!({ "title": title }),
-                )
-                .map(|d| books_from_hardcover(&d, author)),
-            );
-        }
-        answers
-    });
+        }));
+    }
+    let mut answers = each_provider(searches);
+    if let Some((net, token)) = hardcover {
+        answers.push(
+            graphql(
+                net,
+                token,
+                &format!("query ($title: String!) {{ books(where: {{title: {{_ilike: $title}}}}, limit: 20) {{ {HARDCOVER_BOOK} }} }}"),
+                serde_json::json!({ "title": title }),
+            )
+            .map(|d| books_from_hardcover(&d, author)),
+        );
+    }
     Ok(combine(answers, author)?.into_iter().find(|b| b.key == key))
 }
 
