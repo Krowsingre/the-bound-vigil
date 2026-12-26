@@ -853,7 +853,7 @@ export interface Api {
   /** Hides every tab; they keep their pages. */
   browserHide(): Promise<void>;
   /** `referrer`: with "go", the page the address came from (a redirect allowed by hand). */
-  browserAct(tab: string, action: "go" | "back" | "forward" | "reload" | "reloadFresh" | "stop" | "close", url?: string, referrer?: string): Promise<void>;
+  browserAct(tab: string, action: "go" | "back" | "forward" | "reload" | "reloadFresh" | "stop" | "close" | "mute" | "unmute", url?: string, referrer?: string): Promise<void>;
   /** Clears every site's cookies, saved logins and data. */
   browserClear(): Promise<void>;
   /** The reader's Define: Apple's dictionary shown over TBV on iPhone, iPad and Mac; the offline dictionary's meanings elsewhere. */

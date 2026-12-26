@@ -13,7 +13,7 @@ import { placeWorkspaceBrowser, workspaceOffset } from "./workspaceBrowser";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, isIOS, isWindows, openExternal } from "../api";
+import { api, isIOS, isIPhone, isMac, isWindows, openExternal } from "../api";
 import type { Bookmark, BrowserEvent, BrowserFrame, BrowserPane, DeviceTabs, OpenTab, ReaderArticle } from "../api/types";
 import { Eidolon } from "./Eidolon";
 import { endEidolon, eidolonNow, onEidolon, setMode, startEidolon, type EidolonMode } from "./eidolonPlayer";
@@ -301,6 +301,10 @@ let openedThisRun = false;
  * is left (unless Attune says to start afresh), so this outlives the
  * page: coming back shows them as they were instead of loading them again. */
 const madeViews = new Set<string>();
+/** Tab sound, kept as long as the tabs' views are (leaving Nexus keeps them). */
+const tabSound: { playing: Record<string, boolean>; muted: Record<string, boolean> } = { playing: {}, muted: {} };
+/** Tab sound (a speaker on tabs playing sound, and Mute tab): computers and iPad, as their own browsers have; never iPhone. */
+const TAB_SOUND = isWindows || isMac || (isIOS && !isIPhone);
 const releasingViews = new Set<string>();
 const transferredViews = new Set<string>();
 whenStillOpen((id) => madeViews.has(id) && !releasingViews.has(id));
@@ -489,6 +493,14 @@ export function Browser({
   const [redirects, setRedirects] = useState<Extract<BrowserEvent, { kind: "redirect" }>[]>([]);
   const [appLink, setAppLink] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  /** Tab sound: which tabs are playing sound (or trying to, muted), and which are muted. */
+  const [sounding, setSoundingState] = useState(() => tabSound.playing);
+  const [muted, setMutedState] = useState(() => tabSound.muted);
+  // Kept beyond this page, like the tabs' views: back in Nexus, muted tabs still say so.
+  const setMuted = (next: (was: Record<string, boolean>) => Record<string, boolean>) =>
+    setMutedState((was) => (tabSound.muted = next(was)));
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const [article, setArticle] = useState<ReaderArticle | null>(null);
   /** Video reader view: the page's video, playing in TBV's own player. */
   /** Eidolon open over the page. What it plays lives in eidolonPlayer, so it
@@ -749,6 +761,9 @@ export function Browser({
       switch (ev.kind) {
         case "page": {
           setLoading((l) => ({ ...l, [ev.tab]: ev.loading }));
+          // A muted tab stays muted on its next page, and one unmuted stays unmuted
+          // (on the Mac and iPad each page is told; a site may remember it was muted).
+          if (!ev.loading && ev.tab in mutedRef.current) void api.browserAct(ev.tab, mutedRef.current[ev.tab] ? "mute" : "unmute").catch(() => undefined);
           // Loading again (Try again, or another page): the error page goes.
           if (ev.loading) setFailed((f) => (f[ev.tab] ? Object.fromEntries(Object.entries(f).filter(([t]) => t !== ev.tab)) : f));
           fitZoom(ev.tab, ev.url);
@@ -868,6 +883,9 @@ export function Browser({
           void rebuildRef.current(ev.whole ? [...made.current] : [ev.tab], `Nexus: ${ev.why}; making ${ev.whole ? "every tab's page" : "the page"} again`);
           break;
         }
+        case "sound":
+          setSoundingState((p) => (tabSound.playing = !!p[ev.tab] === ev.playing ? p : { ...p, [ev.tab]: ev.playing }));
+          break;
         case "closed":
           releaseView(ev.tab);
           setTabs((s) => closeTab(s, ev.tab, homeOf()));
@@ -1285,6 +1303,19 @@ export function Browser({
       toast(String(e).replace(/^Error: /, ""));
     }
   };
+  /** Mutes a tab, or brings its sound back. */
+  const toggleMute = (id: string) => {
+    const on = !mutedRef.current[id];
+    setMuted((m) => ({ ...m, [id]: on }));
+    if (made.current.has(id)) void api.browserAct(id, on ? "mute" : "unmute").catch(() => undefined);
+  };
+  /** The speaker on a tab playing sound, or muted: it mutes the tab, or brings its sound back. */
+  const soundButton = (id: string, name: string, size: number) =>
+    TAB_SOUND && (sounding[id] || muted[id]) ? (
+      <button type="button" className={`browser-tab-sound${muted[id] ? " is-muted" : ""}`} aria-label={muted[id] ? `Unmute ${name}` : `Mute ${name}`} title={muted[id] ? "Unmute tab" : "Mute tab"} onClick={() => toggleMute(id)}>
+        <Icon name={muted[id] ? "volumeOff" : "volume"} size={size} />
+      </button>
+    ) : null;
   const tabMenu = (id: string): MenuEntry[] => {
     const tab = tabsRef.current.tabs.find((t) => t.id === id);
     const web = /^https?:/i.test(tab?.url ?? "");
@@ -1294,6 +1325,9 @@ export function Browser({
         ? { label: "Unpin tab", icon: "pin", onSelect: () => setTabs((s) => pinTab(s, id, false)) }
         : { label: "Pin tab", icon: "pin", disabled: !!tab?.private, onSelect: () => setTabs((s) => pinTab(s, id, true)) },
       { label: "Close tab", icon: "close", onSelect: () => close(id) },
+      ...(TAB_SOUND ? [muted[id]
+        ? { label: "Unmute tab", icon: "volume" as const, onSelect: () => toggleMute(id) }
+        : { label: "Mute tab", icon: "volumeOff" as const, disabled: !web, onSelect: () => toggleMute(id) }] : []),
       { label: "Duplicate tab", icon: "copy", disabled: !web, onSelect: () => duplicate(id) },
       // Right-click a tab › Add to sigils puts the site on Sanctum (embre, 4 December).
       { label: "Add to sigils", icon: "home", disabled: !web || !!tab?.private, onSelect: () => tab && void addToSigils(tab.title, tab.url) },
@@ -1747,6 +1781,9 @@ export function Browser({
       { label: "Open in your normal browser", icon: "link", onSelect: () => void openExternal(url) },
     ] },
     { label: "Find on page", icon: "search", onSelect: () => openFind() },
+    ...(TAB_SOUND ? [muted[active.id]
+      ? { label: "Unmute tab", icon: "volume" as const, onSelect: () => toggleMute(active.id) }
+      : { label: "Mute tab", icon: "volumeOff" as const, disabled: !web, onSelect: () => toggleMute(active.id) }] : []),
     // iPhone and iPad: the page's words in your language with Apple Translate, the page itself left loaded (embre, 22 December).
     ...(isIOS && appleReady ? [{ label: "Translate page", icon: "translate" as const, disabled: !web || !!article, onSelect: () => void translatePage(active.id) }] : []),
     // Pages that stopped loading: every tab's page is made again, without restarting TBV (embre, 5 December).
@@ -1867,6 +1904,7 @@ export function Browser({
         {loading[t.id] ? <span className="browser-tab-busy" aria-hidden /> : <Icon name={t.private ? "eyeOff" : isStartPage(t.url) ? "compass" : "globe"} size={14} />}
         {!t.pinned && <span>{titleOf(t.title, t.url, t.private)}</span>}
       </button>
+      {soundButton(t.id, titleOf(t.title, t.url, t.private), 13)}
       {!t.pinned && (
         <button type="button" className="browser-tab-close" aria-label={`Close ${titleOf(t.title, t.url, t.private)}`} onClick={() => close(t.id)}>
           <Icon name="close" size={12} />
@@ -2075,6 +2113,7 @@ export function Browser({
                     <strong>{titleOf(t.title, t.url, t.private)}</strong>
                     <span className="muted">{t.private ? `Private${siteOf(t.url) ? ` · ${siteOf(t.url)}` : ""}` : siteOf(t.url)}</span>
                   </button>
+                  {soundButton(t.id, titleOf(t.title, t.url, t.private), 16)}
                   <span className="browser-grid-more">
                     <Menu label={`More for ${titleOf(t.title, t.url, t.private)}`} trigger={<Icon name="moreVertical" size={16} />} items={tabMenu(t.id)} />
                   </span>

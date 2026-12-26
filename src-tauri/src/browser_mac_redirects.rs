@@ -8,9 +8,11 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_foundation::NSObjectProtocol;
+use objc2_foundation::NSString;
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
-    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKWebView,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKScriptMessage,
+    WKScriptMessageHandler, WKUserContentController, WKWebView,
 };
 use tauri::{AppHandle, Url, Webview};
 
@@ -165,6 +167,55 @@ pub(super) fn attach(view: &Webview, app: AppHandle, tab: String) -> tauri::Resu
                 1, // OBJC_ASSOCIATION_RETAIN_NONATOMIC
             );
             webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        }
+    })
+}
+
+struct Hearing {
+    app: AppHandle,
+    tab: String,
+}
+
+define_class!(
+    // Tab sound: the page's own script (browser_sound.js) says when it plays
+    // sound, as Apple's web view doesn't; its tab then shows a speaker.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = Hearing]
+    struct SoundHandler;
+
+    unsafe impl NSObjectProtocol for SoundHandler {}
+
+    unsafe impl WKScriptMessageHandler for SoundHandler {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn heard(&self, _controller: &WKUserContentController, message: &WKScriptMessage) {
+            // Only the page itself speaks for the tab (its frames tell it first).
+            if !unsafe { message.frameInfo().isMainFrame() } {
+                return;
+            }
+            // Any page can post here: only a number (what TBV's script sends) is read.
+            let body = unsafe { message.body() };
+            let number: objc2::runtime::Bool = unsafe { msg_send![&*body, isKindOfClass: objc2::class!(NSNumber)] };
+            if !number.as_bool() {
+                return;
+            }
+            let playing: bool = unsafe { msg_send![&*body, boolValue] };
+            let state = self.ivars();
+            tell(&state.app, Event::Sound { tab: state.tab.clone(), playing });
+        }
+    }
+);
+
+/// Hears the page say whether it's playing sound (see SoundHandler).
+pub(super) fn hear_sound(view: &Webview, app: AppHandle, tab: String) -> tauri::Result<()> {
+    view.with_webview(move |platform| {
+        let Some(main) = MainThreadMarker::new() else { return };
+        let Some(webview) = (unsafe { platform.inner().cast::<WKWebView>().as_ref() }) else { return };
+        let handler = main.alloc::<SoundHandler>().set_ivars(Hearing { app, tab });
+        let handler: Retained<SoundHandler> = unsafe { msg_send![super(handler), init] };
+        unsafe {
+            let controller = webview.configuration().userContentController();
+            controller.addScriptMessageHandler_name(ProtocolObject::from_ref(&*handler), &NSString::from_str("tbvSound"));
         }
     })
 }

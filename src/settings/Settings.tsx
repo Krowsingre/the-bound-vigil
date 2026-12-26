@@ -139,7 +139,7 @@ export function deskPageOf(tab: SettingsTab, section?: string): DeskPage {
 const ATTUNE_PAGES = new Set<SettingsTab>(["duplicates", "watching", "ignored", "account", "appearance", "reading", "collections", "library", "ereaders", "browser", "security", "sync", "storage", "activity", "accessibility", "about"]);
 
 /** Settings: its own menu of pages on the left, the chosen page on the right.
- * A phone opens on a landing page of cards instead; a computer opens on Appearance. */
+ * A phone opens on a landing page of cards instead; a computer opens on About (embre, 26 December). */
 export function Settings({
   tab,
   onTab,
@@ -183,7 +183,7 @@ export function Settings({
   const grouped = keys ? GROUPED : GROUPED.map((g) => g.filter((t) => t.tab !== "shortcuts")).filter((g) => g.length > 0);
   if (!keys && tab === "shortcuts") tab = null;
   // A computer has no landing page.
-  tab = tab ?? (narrow ? null : "appearance");
+  tab = tab ?? (narrow ? null : "about");
   const setQuery = onQuery;
   const [jumpTo, setJumpTo] = useState<string | null>(null);
   useEffect(() => {

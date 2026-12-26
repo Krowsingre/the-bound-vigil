@@ -50,6 +50,17 @@ class BrowserArgs: Decodable {
   let on: Bool?
 }
 
+/// Tab sound on iPad: the page's own script says whether it's playing sound
+/// (Apple's web view doesn't), and its tab shows a speaker that mutes it.
+private class SoundTold: NSObject, WKScriptMessageHandler {
+  weak var browser: TbvBrowser?
+  init(_ browser: TbvBrowser) { self.browser = browser }
+  func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    guard let view = message.webView, message.frameInfo.isMainFrame else { return }
+    browser?.soundPlaying(of: view, (message.body as? NSNumber)?.boolValue ?? false)
+  }
+}
+
 /// Hears a frame inside a page say a video started playing in it, so the
 /// Picture in picture button can reach that frame too. Holds the browser
 /// weakly: the web view's configuration keeps its handlers.
@@ -176,6 +187,11 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
     next(0)
   }
 
+  fileprivate func soundPlaying(of view: WKWebView, _ playing: Bool) {
+    guard let tab = nameOf(view) else { return }
+    tell(["kind": "sound", "tab": tab, "playing": playing])
+  }
+
   fileprivate func videoPlaying(in frame: WKFrameInfo, of view: WKWebView) {
     guard let tab = nameOf(view) else { return }
     var frames = (videoFrames[tab] ?? []).filter { $0 != frame }
@@ -294,6 +310,10 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
     if configuration == nil, let script = pipScript {
       config.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
       config.userContentController.add(PipFrames(self), name: "tbvPipFrame")
+      // Tab sound is on iPad only (iPhone browsers have no tab mute).
+      if UIDevice.current.userInterfaceIdiom == .pad {
+        config.userContentController.add(SoundTold(self), name: "tbvSound")
+      }
     }
     let made = TbvWebView(frame: frame, configuration: config)
     made.textItems = { [weak self] in
@@ -625,6 +645,8 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
           view.reload()
         case "stop":
           view.stopLoading()
+        case "mute", "unmute":
+          view.evaluateJavaScript("window.__tbvSound && window.__tbvSound.mute(\(args.action == "mute"))") { _, _ in }
         case "zoom":
           if #available(iOS 14.0, *) { view.pageZoom = CGFloat(args.zoom ?? 1) }
         case "history":

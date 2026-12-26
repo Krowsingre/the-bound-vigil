@@ -2194,7 +2194,9 @@ export type BrowserEvent =
   | { kind: "focus"; tab: string }
   | { kind: "key"; tab: string; key: "focusAddress" | "bookmarkPage" | "newTab" | "newPrivateTab" | "closeTab" | "nextTab" | "previousTab" | "reopenTab" | "appBack" | "appForward" | "pageBack" | "pageForward" | "zoomIn" | "zoomOut" | "zoomReset" | "find" }
   /** The page was zoomed with Ctrl + mouse wheel (Windows): kept as its site's zoom. */
-  | { kind: "zoom"; tab: string; zoom: number };
+  | { kind: "zoom"; tab: string; zoom: number }
+  /** The tab's page is playing sound, or trying to while muted (Windows, Mac and iPad). */
+  | { kind: "sound"; tab: string; playing: boolean };
 
 /** An article found on a page by reader mode (Mozilla's Readability). */
 /** Eidolon: a video on a Nexus page, and where TBV's player plays it from. */
