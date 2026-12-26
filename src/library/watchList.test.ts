@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, repairMarkedDates, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, fillWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, repairMarkedDates, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -189,5 +189,18 @@ describe("realDate", () => {
     expect(realDate("2031-01-01")).toBe("2031");
     expect(realDate("2026-11-04")).toBe("2026-11-04");
     expect(realDate(null)).toBeNull();
+  });
+});
+
+describe("Extract metadata for a watched book", () => {
+  const mine: WatchedTitle = { kind: "book", key: "bond to ascend", title: "Bond to Ascend", author: "Kaz Velveto", date: null, coverUrl: null, link: null, addedAt: "2026-12-01T00:00:00Z", released: false };
+  it("keeps the date given, makes a past one out, and later checks don't change it", async () => {
+    localStorage.setItem("tbv.watch.list", JSON.stringify([mine]));
+    expect(await fillWatched(mine.key, { date: "2026-08-03", link: "https://www.amazon.com/dp/B0ABC12345" }, Date.UTC(2026, 11, 26))).toBe(true);
+    const kept = watchList()[0] as WatchedTitle;
+    expect(kept).toMatchObject({ date: "2026-08-03", released: true, datedByHand: true, link: "https://www.amazon.com/dp/B0ABC12345" });
+    expect(bookUpdate(kept, { key: kept.key, title: kept.title, authors: [kept.author], date: "2027-01-01", coverUrl: null, link: null }).book.date).toBe("2026-08-03");
+    expect(await fillWatched("not watched", { date: "2026", link: null })).toBe(false);
+    localStorage.clear();
   });
 });

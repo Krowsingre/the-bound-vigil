@@ -19,7 +19,8 @@ import { bookMenu, bookMenuParts, makeBookActions } from "../home/bookActions";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
-import { askFetchDetails, type AroundList } from "./openDetails";
+import { askFetchDetails, askOpenOnline, type AroundList } from "./openDetails";
+import { canOpenOnline } from "./OpenOnline";
 import { EditableDetail, EditableSeries, EditableTags } from "./InlineEdit";
 import { FormatsRow } from "./FormatsRow";
 import { LocationsRow } from "./LocationsRow";
@@ -212,7 +213,7 @@ export function BookDetailsPage({
     );
   };
   const fileMenu: MenuEntry[] = [...(menu.sharing ? [menu.sharing] : []), ...findItems];
-  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", download.label]);
+  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", "Open online…", download.label]);
   // More options opens the same menu as right-click (embre, 11 December), without what the page
   // already has a button for; Find on device / in the cloud ride along in its Book tab.
   const offPage = (entry: MenuEntry) => typeof entry !== "object" || !("label" in entry) || !onPage.has(entry.label);
@@ -257,6 +258,12 @@ export function BookDetailsPage({
             <button type="button" className="btn btn-quiet" onClick={() => askFetchDetails(book, undefined, around)}>
               <Icon name="search" size={16} /> Find info online
             </button>
+            {/* Open online (embre, 26 December): tick sources, each opens in a Nexus tab for this book. */}
+            {canOpenOnline() && kind !== "music" && (
+              <button type="button" className="btn btn-quiet" onClick={() => askOpenOnline({ title: book.title, authors: book.authors, asin: value("asin"), book: { id: book.id, title: book.title } })}>
+                <Icon name="globe" size={16} /> Open online
+              </button>
+            )}
             {changed && (
               <button type="button" className="btn btn-quiet" onClick={() => setResetting(true)}>
                 <Icon name="restore" size={16} /> Reset to the file's details

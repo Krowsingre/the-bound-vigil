@@ -78,3 +78,52 @@ describe("Extract metadata", () => {
     expect(pageReadOf(null)).toBeNull();
   });
 });
+
+describe("Extract metadata on Amazon", () => {
+  const url = "https://www.amazon.com/Bond-Ascend-Kaz-Velveto-ebook/dp/B0ABC12345";
+  const amazon = {
+    title: "Bond to Ascend: A Progression Fantasy",
+    subtitle: "Kindle Edition",
+    people: [
+      { name: "Kaz Velveto", role: "(Author)" },
+      { name: "Jane Reader", role: "(Narrator)" },
+    ],
+    series: "Book 2 of 4: The Ascension Cycle",
+    description: "A <b>bond</b> forged in fire.",
+    pictures: ["https://m.media-amazon.com/images/I/81abc.jpg", "http://plain.example/x.jpg"],
+    facts: {
+      ASIN: "B0ABC12345",
+      Publisher: "Velveto Press; 1st edition (August 3, 2026)",
+      "Publication date": "August 3, 2026",
+      Language: "English",
+    },
+  };
+
+  it("reads the page's title, byline, details and series", () => {
+    const read = pageReadOf(JSON.stringify({ ld: [], meta: {}, title: "Amazon.com", url, amazon }));
+    const found = read && foundFromPage(read);
+    expect(found).toMatchObject({
+      title: "Bond to Ascend: A Progression Fantasy",
+      authors: ["Kaz Velveto"],
+      narrators: ["Jane Reader"],
+      series: "The Ascension Cycle",
+      seriesIndex: "2",
+      publisher: "Velveto Press",
+      published: "2026-08-03",
+      language: "English",
+      asin: "B0ABC12345",
+      synopsis: "A bond forged in fire.",
+      site: "amazon.com",
+      coverUrl: "https://m.media-amazon.com/images/I/81abc.jpg",
+    });
+    expect(found?.covers).toEqual(["https://m.media-amazon.com/images/I/81abc.jpg"]);
+  });
+
+  it("takes the date from the cards, or the publisher line on older pages", () => {
+    const cards = { ...amazon, facts: { "rpi:book_details-publication_date": "December 3, 2025", "rpi-label:book_details-series": "Book 1 of 3", "rpi:book_details-series": "Meridian" }, series: "" };
+    const fromCards = foundFromPage({ ld: [], meta: {}, title: "", url, amazon: cards });
+    expect(fromCards).toMatchObject({ published: "2025-12-03", series: "Meridian", seriesIndex: "1" });
+    const older = { ...amazon, facts: { Publisher: "Tor Books (3 Dec. 2025)" } };
+    expect(foundFromPage({ ld: [], meta: {}, title: "", url, amazon: older })).toMatchObject({ published: "2025-12-03", publisher: "Tor Books" });
+  });
+});

@@ -73,6 +73,8 @@ export interface WatchedTitle {
   inLibrary?: boolean;
   /** Said to be out by hand ("It's out"): out, with whatever date a source gives, never the day it was said. */
   markedOut?: boolean;
+  /** Its date was taken from a page by hand (Extract metadata, embre 26 December): checks don't change it. */
+  datedByHand?: boolean;
 }
 
 /** A result taken off for good (embre, 4 December): it never shows again, until shown again from Watching. */
@@ -229,7 +231,7 @@ export function bookUpdate(book: WatchedTitle, found: WatchedBook | null, now = 
   const at = new Date(now).toISOString();
   const was = book.date;
   const next: WatchedTitle = found
-    ? { ...book, date: found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link, failed: false, checkedAt: at }
+    ? { ...book, date: book.datedByHand ? book.date : found.date ?? book.date, coverUrl: found.coverUrl ?? book.coverUrl, link: found.link ?? book.link, failed: false, checkedAt: at }
     : { ...book, failed, checkedAt: failed ? book.checkedAt : at };
   const items: WatchNews[] = [];
   const asFound: WatchedBook = { key: next.key, title: next.title, authors: [next.author], date: next.date, coverUrl: next.coverUrl, link: next.link };
@@ -445,7 +447,7 @@ export function editWatched(item: Watched, to: { name?: string; title?: string; 
     const next: WatchedTitle = { ...item, key, title, author, inSeries: series, number };
     if (!series) delete next.inSeries;
     if (number === undefined) delete next.number;
-    if (lookup) Object.assign(next, { date: null, coverUrl: null, link: null, released: false, failed: false, checkedAt: undefined });
+    if (lookup) Object.assign(next, { date: null, coverUrl: null, link: null, released: false, failed: false, checkedAt: undefined, datedByHand: undefined });
     write(LIST_KEY, list.map((w) => (w.kind === "book" && w.key === item.key ? next : w)));
     if (lookup) void checkWatched();
     return null;
@@ -488,6 +490,30 @@ export function markOut(book: WatchedTitle, now = Date.now()) {
     if (w.kind !== "book" || w.key !== book.key) return w;
     return { ...w, released: true, markedOut: true, date: w.date && isOut(w.date, now) ? w.date : null, failed: false };
   }));
+}
+
+/**
+ * Extract metadata on a watched book's tab (embre, 26 December): the release
+ * date (as checked and changed by the person) and the page it came from. A
+ * date given this way stays, whatever a later check finds; a past one makes
+ * the book out, with news as a check would give. A book that isn't watched
+ * any more: false.
+ */
+export async function fillWatched(key: string, from: { date: string | null; link: string | null }, now = Date.now()): Promise<boolean> {
+  const current = watchList().find((w): w is WatchedTitle => w.kind === "book" && w.key === key);
+  if (!current) return false;
+  const date = realDate(from.date?.trim() || null);
+  // As a check would take it, with what the page gave as the source's answer.
+  const update = bookUpdate({ ...current, datedByHand: false }, { key, title: current.title, authors: [current.author], date, coverUrl: null, link: from.link ?? current.link }, now);
+  const next: WatchedTitle = { ...update.book };
+  if (date !== null) next.datedByHand = true;
+  else delete next.datedByHand;
+  write(LIST_KEY, watchList().flatMap((w) => {
+    if (w.kind !== "book" || w.key !== key) return [w];
+    return next.auto && next.released ? [] : [next];
+  }));
+  if (!next.inLibrary) await addNews(update.news);
+  return true;
 }
 
 /** Set once books marked out before 26 December have had their made-up date taken off. */

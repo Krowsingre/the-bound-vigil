@@ -5,6 +5,16 @@ import { useEffect } from "react";
 import type { BookPreview, ItemKind } from "../api/types";
 import type { LibraryView } from "../library/libraryView";
 import type { Found } from "../lib/onlineDetails";
+import { watchList, type WatchedTitle } from "../library/watchList";
+
+/** What Open online looks up (embre, 26 December): a library book, or a watched one. */
+export interface OnlineTarget {
+  title: string;
+  authors: string[];
+  asin?: string | null;
+  /** The tab's book: a library book's id, or a watched book's key with `watch`. */
+  book: { id: string; title: string; watch?: true };
+}
 
 /**
  * The books one book is stepped through among, read again at every step
@@ -21,7 +31,9 @@ type Ask =
   | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: Around; omnibus?: OmnibusStart }
   | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: Around; found?: Found }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
-  | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
+  | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void }
+  | { kind: "online"; target: OnlineTarget }
+  | { kind: "watchPage"; book: WatchedTitle; found: Found };
 
 let pageListener: ((bookId: string, around?: AroundList) => void) | null = null;
 let besideListener: ((bookId: string) => void) | null = null;
@@ -107,6 +119,22 @@ export function askFetchDetails(book: BookPreview, onDone?: () => void, around?:
 /** Shows details read from a web page (Nexus › Extract metadata) in Find info online's Tick what to keep. */
 export function askFetchFromPage(book: BookPreview, found: Found) {
   dialogListener?.({ kind: "fetch", book, found });
+}
+
+/**
+ * Open online (embre, 26 December): tick one, several or all of the sources on
+ * the providers list, and each opens in its own Nexus tab for this book.
+ */
+export function askOpenOnline(target: OnlineTarget) {
+  dialogListener?.({ kind: "online", target });
+}
+
+/** Extract metadata for a watched book: its release date (and page) from the page, checked and changed first. False when it isn't watched any more. */
+export function askWatchFromPage(key: string, found: Found): boolean {
+  const book = watchList().find((w): w is WatchedTitle => w.kind === "book" && w.key === key);
+  if (!book) return false;
+  dialogListener?.({ kind: "watchPage", book, found });
+  return true;
 }
 
 /** Looks chosen books up online one after another, each kept or skipped in turn. */

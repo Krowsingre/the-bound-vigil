@@ -1,11 +1,11 @@
 import { finishSplitTabReadiness, pendingSplitTabs, registerMainTabRecipient, registerSplitTabSource } from "./splitTabHandoff";
-import { TAB_WAITING, tabWaiting, takeWaitingBook, WAITING, waiting, type TabBook } from "./discoverQueue";
+import { TAB_WAITING, tabWaiting, takeBehind, takeWaitingBook, WAITING, waiting, type TabBook } from "./discoverQueue";
 import { foundFromPage, PAGE_DETAILS_LABEL, pageReadOf, READ_PAGE_DETAILS } from "./pageDetails";
 import { WhichBook } from "./WhichBook";
 import { SetCoverConfirm } from "./SetCover";
 import { fromSite, loadPagePicture, type PagePicture } from "./pagePicture";
 import type { BookPreview } from "../api/types";
-import { askFetchFromPage } from "../details/openDetails";
+import { askFetchFromPage, askWatchFromPage } from "../details/openDetails";
 import { checkForPip, notePopped, whenStillOpen } from "./pipReturn";
 export { openInDiscover } from "./discoverQueue";
 import { wasStopped } from "../library/cloudDownloads";
@@ -1170,7 +1170,7 @@ export function Browser({
   }, []);
   useEffect(() => {
     const drain = () => {
-      for (let url = waiting.shift(); url; url = waiting.shift()) openNewRef.current(url, false, true, takeWaitingBook(url));
+      for (let url = waiting.shift(); url; url = waiting.shift()) openNewRef.current(url, takeBehind(url), true, takeWaitingBook(url));
     };
     drain();
     window.addEventListener(WAITING, drain);
@@ -1784,15 +1784,22 @@ export function Browser({
    * publishes and shows them in Find info online's Tick what to keep, for the
    * book this tab was opened for, or the one picked.
    */
-  const extractMetadata = async () => {
+  // A tab opened from a book goes straight to that book; "for another book" picks one (embre, 26 December).
+  const extractMetadata = async (another = false) => {
     const tab = active;
     try {
       const read = pageReadOf(await api.browserRead(tab.id, READ_PAGE_DETAILS));
       const found = read ? foundFromPage(read) : null;
       if (!found) return toast("This page doesn't publish book details TBV can read. Try the book's own page.");
-      const book = tab.book ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
+      const pick = () => setPicking({ tab: tab.id, start: found.title, then: (picked) => askFetchFromPage(picked, found) });
+      if (another || !tab.book) return pick();
+      if (tab.book.watch) {
+        if (!askWatchFromPage(tab.book.id, found)) pick();
+        return;
+      }
+      const book = await api.bookDetails(tab.book.id).then((d) => d.book, () => null);
       if (book) askFetchFromPage(book, found);
-      else setPicking({ tab: tab.id, start: found.title, then: (picked) => askFetchFromPage(picked, found) });
+      else pick();
     } catch (e) {
       toast(`Couldn't read this page: ${String(e).replace(/^Error: /, "")}`);
     }
@@ -1837,7 +1844,7 @@ export function Browser({
       if (book.coverPath) setReplacing({ book, picture });
       else void useAsCover(book, picture);
     };
-    const book = tab.book ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
+    const book = tab.book && !tab.book.watch ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
     if (book) go(book);
     else setPicking({ tab: tab.id, start: titleOf(tab.title, tab.url).split(/\s[|–—-]\s/)[0], then: go });
   };
@@ -1846,7 +1853,9 @@ export function Browser({
   // ••• in the order embre set (19 November): Add to library first, then the groups.
   // Extract metadata is in ••• on every device for now (embre, 26 December).
   const moreItems: MenuEntry[] = [
-    { label: PAGE_DETAILS_LABEL, icon: "library", disabled: !web || !!article, onSelect: () => void extractMetadata() },
+    { label: PAGE_DETAILS_LABEL, icon: "library", disabled: !web || !!article, description: active.book ? `For ${active.book.title}` : undefined, onSelect: () => void extractMetadata() },
+    // The tab is for a book: another can still be chosen (embre, 26 December).
+    ...(active.book ? [{ label: `${PAGE_DETAILS_LABEL} for another book…`, icon: "library" as const, disabled: !web || !!article, onSelect: () => void extractMetadata(true) }] : []),
     "divider",
     ...(isFile ? [{ label: "Add to library", icon: "plus" as const, onSelect: () => void addThisFile() }, "divider" as const] : []),
     // A phone's Picture in picture, for now; a computer has the button on each video.

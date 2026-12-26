@@ -701,11 +701,12 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // A page asked for from a page with no way to Nexus of its own (a series' missing book).
   useEffect(() => {
     const open = (event: Event) => {
-      const url = (event as CustomEvent<string>).detail;
-      if (!url) return;
+      const detail = (event as CustomEvent<string | string[]>).detail;
+      const urls = (Array.isArray(detail) ? detail : [detail]).filter(Boolean);
+      if (!urls.length) return;
       leaveReaderFor(() => {
         navigate("catalogs");
-        openInDiscover(url);
+        for (const url of urls) openInDiscover(url);
       });
     };
     window.addEventListener(OPEN_IN_NEXUS, open);
