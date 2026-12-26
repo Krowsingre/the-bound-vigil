@@ -11,6 +11,8 @@
   // Whether each frame inside this page is playing (the main frame adds them up).
   const frames = new Map();
   let muted = false;
+  // Kept for the next page of the same site in this tab, so it starts muted;
+  // TBV tells each page that loads whether the tab is muted, which settles it.
   try { muted = sessionStorage.getItem('tbvMuted') === '1'; } catch (_) {}
   let told = null;
 
@@ -20,10 +22,7 @@
     return false;
   };
   const report = () => {
-    if (!top) {
-      try { window.parent.postMessage({ tbvSound: 'playing', on: playingHere() }, '*'); } catch (_) {}
-      return;
-    }
+    // This frame's players, and the frames inside it (each adds up its own first).
     let on = playingHere();
     for (const [frame, playing] of frames) {
       if (!frame || frame.closed) frames.delete(frame);
@@ -33,6 +32,10 @@
     const playing = on || (muted && [...players].some((media) => !media.paused && !media.ended));
     if (playing === told) return;
     told = playing;
+    if (!top) {
+      try { window.parent.postMessage({ tbvSound: 'playing', on: playing }, '*'); } catch (_) {}
+      return;
+    }
     try {
       const to = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tbvSound;
       if (to) to.postMessage(playing ? 1 : 0);

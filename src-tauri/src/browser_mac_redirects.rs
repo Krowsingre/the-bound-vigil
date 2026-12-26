@@ -193,7 +193,12 @@ define_class!(
             if !unsafe { message.frameInfo().isMainFrame() } {
                 return;
             }
+            // Any page can post here: only a number (what TBV's script sends) is read.
             let body = unsafe { message.body() };
+            let number: objc2::runtime::Bool = unsafe { msg_send![&*body, isKindOfClass: objc2::class!(NSNumber)] };
+            if !number.as_bool() {
+                return;
+            }
             let playing: bool = unsafe { msg_send![&*body, boolValue] };
             let state = self.ivars();
             tell(&state.app, Event::Sound { tab: state.tab.clone(), playing });

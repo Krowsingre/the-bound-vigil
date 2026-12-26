@@ -301,6 +301,8 @@ let openedThisRun = false;
  * is left (unless Attune says to start afresh), so this outlives the
  * page: coming back shows them as they were instead of loading them again. */
 const madeViews = new Set<string>();
+/** Tab sound, kept as long as the tabs' views are (leaving Nexus keeps them). */
+const tabSound: { playing: Record<string, boolean>; muted: Record<string, boolean> } = { playing: {}, muted: {} };
 /** Tab sound (a speaker on tabs playing sound, and Mute tab): computers and iPad, as their own browsers have; never iPhone. */
 const TAB_SOUND = isWindows || isMac || (isIOS && !isIPhone);
 const releasingViews = new Set<string>();
@@ -492,8 +494,11 @@ export function Browser({
   const [appLink, setAppLink] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   /** Tab sound: which tabs are playing sound (or trying to, muted), and which are muted. */
-  const [sounding, setSounding] = useState<Record<string, boolean>>({});
-  const [muted, setMuted] = useState<Record<string, boolean>>({});
+  const [sounding, setSoundingState] = useState(() => tabSound.playing);
+  const [muted, setMutedState] = useState(() => tabSound.muted);
+  // Kept beyond this page, like the tabs' views: back in Nexus, muted tabs still say so.
+  const setMuted = (next: (was: Record<string, boolean>) => Record<string, boolean>) =>
+    setMutedState((was) => (tabSound.muted = next(was)));
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const [article, setArticle] = useState<ReaderArticle | null>(null);
@@ -756,8 +761,9 @@ export function Browser({
       switch (ev.kind) {
         case "page": {
           setLoading((l) => ({ ...l, [ev.tab]: ev.loading }));
-          // A muted tab stays muted on its next page (on the Mac and iPad the page is told again).
-          if (!ev.loading && mutedRef.current[ev.tab]) void api.browserAct(ev.tab, "mute").catch(() => undefined);
+          // A muted tab stays muted on its next page, and one unmuted stays unmuted
+          // (on the Mac and iPad each page is told; a site may remember it was muted).
+          if (!ev.loading && ev.tab in mutedRef.current) void api.browserAct(ev.tab, mutedRef.current[ev.tab] ? "mute" : "unmute").catch(() => undefined);
           // Loading again (Try again, or another page): the error page goes.
           if (ev.loading) setFailed((f) => (f[ev.tab] ? Object.fromEntries(Object.entries(f).filter(([t]) => t !== ev.tab)) : f));
           fitZoom(ev.tab, ev.url);
@@ -878,7 +884,7 @@ export function Browser({
           break;
         }
         case "sound":
-          setSounding((p) => (!!p[ev.tab] === ev.playing ? p : { ...p, [ev.tab]: ev.playing }));
+          setSoundingState((p) => (tabSound.playing = !!p[ev.tab] === ev.playing ? p : { ...p, [ev.tab]: ev.playing }));
           break;
         case "closed":
           releaseView(ev.tab);
