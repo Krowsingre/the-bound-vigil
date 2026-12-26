@@ -171,7 +171,7 @@ export function foundFromPage(read: PageRead): Found | null {
   const title = firstText(book?.name, book?.headline, m("og:title"), read.title);
   if (!title) return null;
   const authors = names(book?.author ?? book?.creator);
-  const narrators = names(book?.readBy ?? editions.map((e) => e.readBy));
+  const narrators = names(book?.readBy ?? editions.flatMap((e) => asArray(e.readBy)));
   const position = firstText(book?.position, series?.position, book?.volumeNumber);
   const isbn = isbnOf(firstText(book?.isbn, book?.gtin13, ...editions.map((e) => e.isbn), m("book:isbn", "books:isbn")));
   const genres = names(book?.genre).slice(0, 10);

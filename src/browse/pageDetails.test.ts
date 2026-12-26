@@ -39,6 +39,11 @@ describe("Extract metadata", () => {
     expect(found.coverUrl).toBe("https://www.inkwell-ember.example/covers/lantern.jpg");
   });
 
+  it("reads narrators listed on an audiobook edition", () => {
+    const ld = JSON.stringify({ "@type": "Book", name: "Salt Roads", workExample: [{ "@type": "Audiobook", readBy: [{ name: "Reader One" }, { name: "Reader Two" }] }] });
+    expect(foundFromPage({ ld: [ld], meta: {}, title: "", url: page })!.narrators).toEqual(["Reader One", "Reader Two"]);
+  });
+
   it("falls back on OpenGraph book tags", () => {
     const found = foundFromPage({ ld: [], meta: { "og:type": "book", "og:title": "Salt Roads", "book:author": "Ines Calder", "book:isbn": "9780000000002", "og:image": "https://img.inkwell-ember.example/s.jpg" }, title: "", url: page })!;
     expect(found.title).toBe("Salt Roads");

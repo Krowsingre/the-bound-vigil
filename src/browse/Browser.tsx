@@ -855,7 +855,9 @@ export function Browser({
             const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
             const id = newTabId();
             if (!privately) rememberDownloadSource(id, downloadSource(ev.tab));
-            setTabs((s) => openTab(s, { id, url: ev.url, title: null, private: privately || undefined }, true, ev.tab));
+            // Opened from a tab for a book (a search result), it's for that book too.
+            const forBook = tabsRef.current.tabs.find((t) => t.id === ev.tab)?.book;
+            setTabs((s) => openTab(s, { id, url: ev.url, title: null, private: privately || undefined, ...(forBook ? { book: forBook } : {}) }, true, ev.tab));
             void prepareTab(id, ev.url, privately)?.catch(() => undefined);
           } else {
             void api.downloadWebBook(ev.url, fileTitle(ev.url), downloadSource(ev.tab, ev.url), undefined, ev.tab).then(
