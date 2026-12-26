@@ -267,9 +267,14 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
     }
   };
 
+  /** A ticked cover from the page whose pictures haven't loaded yet. */
+  const coverLoading = Boolean(cover && chosen?.source === "page" && chosen.page && isApp && pictures === null);
+
   /** Keeps the ticked details; `then` goes on somewhere else instead of closing. */
   const save = async (then?: (changed: boolean) => void) => {
     if (!chosen) return;
+    // The page's pictures are still loading: saving now would skip the ticked cover.
+    if (coverLoading) return;
     setSaving(true);
     setError(null);
     try {
@@ -295,13 +300,20 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
       // Kept as your own edit, like a series set in Edit details.
       const own = [...typed, ...(seriesKept ? placeChanges(places) : [])];
       if (own.length) await api.editDetails([book.id], own);
+      let coverKept = false;
       if (cover && chosen.source === "page") {
         // The picked picture from the page, already fetched and checked.
         const kept = pictures?.find((p) => p.url === picture);
-        if (kept && chosen.page) await api.addBookCoverPicture(book.id, "", fromSite(chosen.page), kept.bytes);
-      } else if (cover && chosen.coverUrl) await api.fetchCover(book.id, chosen.coverUrl);
-      const count = Object.keys(picked).length + typed.length + (seriesKept ? 1 : 0) + (cover ? 1 : 0);
-      toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || cover ? ` from ${chosen.site ?? SOURCE_NAME[chosen.source]}` : ""}.`);
+        if (kept && chosen.page) {
+          await api.addBookCoverPicture(book.id, "", fromSite(chosen.page), kept.bytes);
+          coverKept = true;
+        }
+      } else if (cover && chosen.coverUrl) {
+        await api.fetchCover(book.id, chosen.coverUrl);
+        coverKept = true;
+      }
+      const count = Object.keys(picked).length + typed.length + (seriesKept ? 1 : 0) + (coverKept ? 1 : 0);
+      toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || coverKept ? ` from ${chosen.site ?? SOURCE_NAME[chosen.source]}` : ""}.`);
       (then ?? onClose)(true);
     } catch (e) {
       setSaving(false);
@@ -333,7 +345,7 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
   };
 
   const keys = useShortcuts();
-  const canMove = (dir: 1 | -1) => !!step?.onMove && !saving && step.at + dir >= 0 && step.at + dir < step.of;
+  const canMove = (dir: 1 | -1) => !!step?.onMove && !saving && !coverLoading && step.at + dir >= 0 && step.at + dir < step.of;
   /** The book before or after, as in Edit details (embre, 2 December). With a match open, its ticked details are kept first. */
   const move = (dir: 1 | -1) => {
     if (!step?.onMove || !canMove(dir)) return;
@@ -632,7 +644,7 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
             <button
               type="button"
               className="btn btn-primary"
-              disabled={saving || (!keep.size && !(cover && (chosen.source !== "page" || picture)))}
+              disabled={saving || coverLoading || (!keep.size && !(cover && (chosen.source !== "page" || picture)))}
               onClick={() => void save()}
             >
               Save and close

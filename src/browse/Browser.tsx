@@ -1800,13 +1800,17 @@ export function Browser({
   /** Keeps a page's picture as the book's cover, with Undo; the old one stays in its Covers section. */
   const useAsCover = async (book: BookPreview, picture: PagePicture, page = picture.page) => {
     try {
-      const before = (await api.bookCovers(book.id).catch(() => null))?.groups.find((g) => g.part === "")?.covers.find((c) => c.chosen)?.id ?? null;
+      const had = (await api.bookCovers(book.id).catch(() => null))?.groups.find((g) => g.part === "")?.covers ?? [];
+      const before = had.find((c) => c.chosen)?.id ?? null;
+      // The same picture already in Covers comes back with its own id: Undo
+      // then only switches back, and never deletes a cover saved earlier.
       const id = await api.addBookCoverPicture(book.id, "", fromSite(page), picture.bytes);
+      const added = !had.some((c) => c.id === id);
       toast(`Set as the cover of ${book.title}.`, {
         label: "Undo",
         run: () => void (async () => {
-          if (before) await api.chooseBookCover(book.id, before);
-          await api.removeBookCover(book.id, id);
+          if (before && before !== id) await api.chooseBookCover(book.id, before);
+          if (added) await api.removeBookCover(book.id, id);
         })().catch((e: unknown) => toast(String(e).replace(/^Error: /, ""))),
       });
     } catch (e) {
