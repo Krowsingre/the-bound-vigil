@@ -1019,7 +1019,11 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => window.removeEventListener(BROWSER_PAGE, heard);
   }, []);
   // The Archive holds books and documents, one switch apart, each with its count.
-  const kindTotals = useKindTotals(refreshKey);
+  // Each number is what that side shows under its own filters and the search (embre, 26 December).
+  // A change made on the Archive itself (a book marked unread, a download removed) counts again too.
+  const [archiveChanges, setArchiveChanges] = useState(0);
+  const archiveChanged = useCallback(() => setArchiveChanges((n) => n + 1), []);
+  const kindTotals = useKindTotals(libraryView, documentsView, searches.archive, narrow, refreshKey + archiveChanges);
   const archiveSwitch = (
     <PageSwitch<"library" | "documents">
       label="Books or documents"
@@ -1221,6 +1225,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
             <Library
               key={rootRevision}
               switcher={archiveSwitch}
+              onLibraryChanged={archiveChanged}
               view={seriesView(libraryView)}
               search={showingSeries ? seriesSearch : searchText}
               refreshKey={refreshKey}
@@ -1241,6 +1246,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
               key={rootRevision}
               kind="documents"
               switcher={archiveSwitch}
+              onLibraryChanged={archiveChanged}
               view={seriesView(documentsView)}
               search={showingSeries ? seriesSearch : searchText}
               refreshKey={refreshKey}
