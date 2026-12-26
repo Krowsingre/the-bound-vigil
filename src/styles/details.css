@@ -1347,3 +1347,14 @@ input.series-numbering-number:focus {
   justify-content: flex-start;
   margin: 0;
 }
+
+/* Find info online: the website searches from the providers list (Extract metadata starts here). */
+.fetch-sites {
+  margin-top: 18px;
+}
+
+.fetch-sites-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
-import { api, isApp } from "../api";
+import { api, isAndroid, isApp } from "../api";
 import type { BookDetails, BookListing, BookPreview, DetailChange, DetailFieldName } from "../api/types";
 import { CoverZoom, ZoomCover } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
@@ -21,7 +21,9 @@ import { foundValues, openLibraryDescription, searchMusic, searchOnline, SOURCE_
 import { isAudio } from "../lib/queryBooks";
 import { emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, SeriesEditor, type PlaceRow } from "./SeriesEditor";
 import { useSuggestions } from "./Suggest";
-import { PROVIDER_NAME, uses, type ProviderKind } from "../lib/providers";
+import { canSearch, PROVIDER_NAME, searchAddress, searchSite, uses, type ProviderKind } from "../lib/providers";
+import { openInNexus } from "../browse/discoverQueue";
+import { authorLine } from "../lib/format";
 import { useProviders } from "../settings/ProvidersList";
 import { NeedsProvider, needsProvider } from "../settings/NeedsProvider";
 import { useHardcover } from "../settings/useHardcover";
@@ -92,7 +94,11 @@ export function shorterLookups(book: Pick<BookPreview, "title" | "series" | "ser
   return out;
 }
 
-export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep }) {
+/**
+ * `found`: details already read (Nexus › Extract metadata, embre 26 December):
+ * no search, straight to "Tick what to keep".
+ */
+export function FetchDetails({ book, onClose, step, found: given }: { book: BookPreview; onClose: (changed: boolean) => void; step?: FetchStep; found?: Found }) {
   const toast = useToast();
   // A song is looked up in MusicBrainz and Apple Music instead (embre, 19 November).
   const kind = detailsKindOf([book]);
@@ -171,8 +177,18 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     );
   }, [music, book]);
 
-  // Search straight away with what the book already says.
+  // Search straight away with what the book already says (or show what a page gave).
   useEffect(() => {
+    if (given) {
+      api.bookDetails(book.id).then(
+        (d) => {
+          setDetails(d);
+          void choose(given, d.fields);
+        },
+        () => void choose(given, []),
+      );
+      return () => running.current?.abort();
+    }
     api.bookDetails(book.id).then(
       (d) => {
         setDetails(d);
@@ -184,9 +200,11 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       () => search({ title: book.title, author: book.authors[0] ?? "", isbn: "" }, true),
     );
     return () => running.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `given` is fixed for this dialog
   }, [book, search]);
 
-  const choose = async (f: Found) => {
+  /** `known`: the book's details when they've only just been read (state isn't set yet). */
+  const choose = async (f: Found, known?: BookDetails["fields"]) => {
     setChosen(f);
     setEdits({});
     setError(null);
@@ -205,7 +223,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
     const v = foundValues(found);
     setValues(v);
     // Ticked to start with: what the book is missing, or differs from what it shows.
-    const fields = details?.fields ?? [];
+    const fields = known ?? details?.fields ?? [];
     const ticked = new Set(
       Object.keys(v).filter((field) => {
         const current = fields.find((x) => x.field === field);
@@ -256,9 +274,13 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       // Kept as your own edit, like a series set in Edit details.
       const own = [...typed, ...(seriesKept ? placeChanges(places) : [])];
       if (own.length) await api.editDetails([book.id], own);
-      if (cover && chosen.coverUrl) await api.fetchCover(book.id, chosen.coverUrl);
+      if (cover && chosen.coverUrl) {
+        // A page's cover comes only from that page's own site.
+        if (chosen.source === "page" && chosen.page && api.fetchPageCover) await api.fetchPageCover(book.id, chosen.coverUrl, chosen.page);
+        else await api.fetchCover(book.id, chosen.coverUrl);
+      }
       const count = Object.keys(picked).length + typed.length + (seriesKept ? 1 : 0) + (cover ? 1 : 0);
-      toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || cover ? ` from ${SOURCE_NAME[chosen.source]}` : ""}.`);
+      toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || cover ? ` from ${chosen.site ?? SOURCE_NAME[chosen.source]}` : ""}.`);
       (then ?? onClose)(true);
     } catch (e) {
       setSaving(false);
@@ -277,6 +299,16 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       else next.delete(f);
     }
     setKeep(next);
+  };
+
+  // The website searches on the providers list, for sites TBV can't read by itself:
+  // the tab opened remembers this book, for Extract metadata (embre, 26 December).
+  const sites = isApp && !isAndroid && !music ? providers.entries.filter(canSearch) : [];
+  const searchOnSite = (address: string) => {
+    const by = authorLine(book.authors);
+    const words = query.title.trim() ? [query.title.trim(), query.author.trim()].filter(Boolean).join(" ") : by ? `${book.title} ${by}` : book.title;
+    openInNexus(searchAddress(words, address), { id: book.id, title: book.title });
+    onClose(false);
   };
 
   const keys = useShortcuts();
@@ -391,6 +423,18 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
                 </button>
               ))
             )}
+            {!searching && results !== null && sites.length > 0 && (
+              <div className="fetch-sites">
+                <p className="fetch-chosen">Look for it on a website. The page opens in Nexus, and the tab remembers this book.</p>
+                <div className="fetch-sites-buttons">
+                  {sites.map((address) => (
+                    <button key={address} type="button" className="btn btn-quiet" onClick={() => searchOnSite(address)}>
+                      <Icon name="globe" size={16} /> Search on {searchSite(address)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
           <div className="dialog-actions">
             <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
@@ -415,7 +459,7 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
       ) : (
         <>
           <p className="fetch-chosen">
-            From {SOURCE_NAME[chosen.source]}. Tick what to keep.
+            {chosen.source === "page" ? `From the page you're on (${chosen.site ?? "this page"}).` : `From ${SOURCE_NAME[chosen.source]}.`} Tick what to keep.
             {details?.fields.some((f) => f.edited !== null && values[f.field]) &&
               " A checked value replaces your manual edit for that field."}
           </p>
@@ -510,9 +554,15 @@ export function FetchDetails({ book, onClose, step }: { book: BookPreview; onClo
             </p>
           )}
           <div className="dialog-actions">
-            <button type="button" className="btn btn-quiet" onClick={() => setChosen(null)}>
-              Back to results
-            </button>
+            {given ? (
+              <button type="button" className="btn btn-quiet" onClick={() => onClose(false)}>
+                Cancel
+              </button>
+            ) : (
+              <button type="button" className="btn btn-quiet" onClick={() => setChosen(null)}>
+                Back to results
+              </button>
+            )}
             {step?.onMove ? (
               <>
                 <button type="button" className="btn btn-quiet" disabled={!canMove(-1)} onClick={() => move(-1)}>

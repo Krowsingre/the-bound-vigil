@@ -1,5 +1,9 @@
 import { finishSplitTabReadiness, pendingSplitTabs, registerMainTabRecipient, registerSplitTabSource } from "./splitTabHandoff";
-import { TAB_WAITING, tabWaiting, WAITING, waiting } from "./discoverQueue";
+import { TAB_WAITING, tabWaiting, takeWaitingBook, WAITING, waiting, type TabBook } from "./discoverQueue";
+import { foundFromPage, PAGE_DETAILS_LABEL, pageReadOf, READ_PAGE_DETAILS } from "./pageDetails";
+import { WhichBook } from "./WhichBook";
+import { askFetchFromPage } from "../details/openDetails";
+import type { Found } from "../lib/onlineDetails";
 import { checkForPip, notePopped, whenStillOpen } from "./pipReturn";
 export { openInDiscover } from "./discoverQueue";
 import { wasStopped } from "../library/cloudDownloads";
@@ -472,6 +476,8 @@ export function Browser({
   const [marks, setMarks] = useState<Bookmark[]>([]);
   const fetched = useDownloads();
   const [panel, setPanel] = useState<null | "tabs" | "site" | "bookmark-page" | "sessions" | StartPanel>(null);
+  /** Extract metadata on a tab with no book: the details read, waiting for "Which book is this for?". */
+  const [picking, setPicking] = useState<{ tab: string; found: Found } | null>(null);
   /** Downloads: everything, or only the ones that didn't finish and are left to try again (embre, 3 December). */
   const [downloadsView, setDownloadsView] = useState<"all" | "failed" | "nexus" | "cloud" | "catalog" | "commune">("all");
   // The tab view opens with the tab it was opened from on screen (embre, 28 November):
@@ -792,7 +798,9 @@ export function Browser({
           // Opened from a private tab, it's private too.
           const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.from)?.private;
           if (!privately) rememberDownloadSource(id, downloadSource(ev.from));
-          setTabs((s) => openTab(s, { id, url: /^https?:/i.test(ev.url) ? ev.url : homeOf(), title: null, private: privately || undefined, opener: ev.from }, !ev.foreground, ev.from));
+          // Opened from a tab for a book (a search result), it's for that book too.
+          const forBook = tabsRef.current.tabs.find((t) => t.id === ev.from)?.book;
+          setTabs((s) => openTab(s, { id, url: /^https?:/i.test(ev.url) ? ev.url : homeOf(), title: null, private: privately || undefined, opener: ev.from, ...(forBook ? { book: forBook } : {}) }, !ev.foreground, ev.from));
           if (!ev.tab && !ev.foreground) void prepareTab(id, ev.url, privately)?.catch(() => undefined);
           break;
         }
@@ -1116,7 +1124,7 @@ export function Browser({
    * A page in a tab of its own, from the start page's ⋮ menus. Opened from a
    * private tab, it's private too (`fromOutside`: asked by another TBV page, never private).
    */
-  const openInNewTab = (to: string, background = true, fromOutside = false) => {
+  const openInNewTab = (to: string, background = true, fromOutside = false, book?: TabBook) => {
     if (!background) {
       setArticle(null);
       setPanel(null);
@@ -1124,7 +1132,7 @@ export function Browser({
     const now = tabsRef.current;
     const privately = !fromOutside && !!now.tabs.find((t) => t.id === now.active)?.private;
     const id = newTabId();
-    setTabs((s) => openTab(s, { id, url: to, title: null, private: privately || undefined }, background));
+    setTabs((s) => openTab(s, { id, url: to, title: null, private: privately || undefined, ...(book ? { book } : {}) }, background));
     if (background) void prepareTab(id, to, privately)?.catch(() => undefined);
   };
   const openInNewTabRef = useRef(openInNewTab);
@@ -1151,7 +1159,7 @@ export function Browser({
   }, []);
   useEffect(() => {
     const drain = () => {
-      for (let url = waiting.shift(); url; url = waiting.shift()) openNewRef.current(url, false, true);
+      for (let url = waiting.shift(); url; url = waiting.shift()) openNewRef.current(url, false, true, takeWaitingBook(url));
     };
     drain();
     window.addEventListener(WAITING, drain);
@@ -1760,8 +1768,29 @@ export function Browser({
     { heading: <strong>{marks.length ? "Saved sites" : "Book sites to start with"}</strong> },
     ...savedSites.map((site) => ({ label: site.title, icon: "globe" as const, onSelect: () => go(site.url) })),
   ];
+  /**
+   * Extract metadata (embre, 26 December): reads the book details the open page
+   * publishes and shows them in Find info online's Tick what to keep, for the
+   * book this tab was opened for, or the one picked.
+   */
+  const extractMetadata = async () => {
+    const tab = active;
+    try {
+      const read = pageReadOf(await api.browserRead(tab.id, READ_PAGE_DETAILS));
+      const found = read ? foundFromPage(read) : null;
+      if (!found) return toast("This page doesn't publish book details TBV can read. Try the book's own page.");
+      const book = tab.book ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
+      if (book) askFetchFromPage(book, found);
+      else setPicking({ tab: tab.id, found });
+    } catch (e) {
+      toast(`Couldn't read this page: ${String(e).replace(/^Error: /, "")}`);
+    }
+  };
   // ••• in the order embre set (19 November): Add to library first, then the groups.
+  // Extract metadata is in ••• on every device for now (embre, 26 December).
   const moreItems: MenuEntry[] = [
+    { label: PAGE_DETAILS_LABEL, icon: "library", disabled: !web || !!article, onSelect: () => void extractMetadata() },
+    "divider",
     ...(isFile ? [{ label: "Add to library", icon: "plus" as const, onSelect: () => void addThisFile() }, "divider" as const] : []),
     // A phone's Picture in picture, for now; a computer has the button on each video.
     ...(phoneBar ? [{ label: "Picture in picture", icon: "pictureInPicture" as const, disabled: !web, onSelect: () => void popOut() }] : []),
@@ -2227,6 +2256,19 @@ export function Browser({
           onClose={() => setPanel(null)}
           onChanged={reloadMarks}
           onOpenAll={(urls) => urls.forEach((to) => openInNewTab(to, true))}
+        />
+      )}
+      {picking && (
+        <WhichBook
+          start={picking.found.title}
+          onClose={() => setPicking(null)}
+          onPick={(book) => {
+            const { tab, found } = picking;
+            setPicking(null);
+            // From now on this tab is for that book.
+            setTabs((s) => updateTab(s, tab, { book: { id: book.id, title: book.title } }));
+            askFetchFromPage(book, found);
+          }}
         />
       )}
       {panel === "reading" && <ReadingListPanel onOpenBook={onOpenBook} onClose={() => setPanel(null)} />}

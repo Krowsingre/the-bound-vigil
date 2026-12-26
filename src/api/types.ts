@@ -765,7 +765,7 @@ export interface DetailField {
   own: string | null;
   /** Fetched online, or read from the file beyond the basics. */
   fetched: string | null;
-  fetchedFrom: "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "file" | null;
+  fetchedFrom: "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "page" | "file" | null;
   /** Your own edit. */
   edited: string | null;
 }

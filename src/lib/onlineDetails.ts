@@ -9,7 +9,7 @@
 import { readProviders, uses, type ProvidersState } from "./providers";
 
 /** "series": the book's entry in its own saved series list (Find details). */
-export type Source = "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series";
+export type Source = "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "page";
 
 export const SOURCE_NAME: Record<Source, string> = {
   google: "Google Books",
@@ -20,12 +20,17 @@ export const SOURCE_NAME: Record<Source, string> = {
   musicbrainz: "MusicBrainz",
   applemusic: "Apple Music",
   series: "Your series list",
+  page: "This page",
 };
 
 export interface Found {
   /** Unique within one search. */
   id: string;
   source: Source;
+  /** A page read with Extract metadata: its site ("inkwell-ember.example"). */
+  site?: string;
+  /** And the page's own address, which its cover must come from. */
+  page?: string;
   title: string;
   subtitle?: string | null;
   authors: string[];

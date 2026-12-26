@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import type { BookPreview, ItemKind } from "../api/types";
 import type { LibraryView } from "../library/libraryView";
+import type { Found } from "../lib/onlineDetails";
 
 /**
  * The books one book is stepped through among, read again at every step
@@ -18,7 +19,7 @@ const live = (around?: AroundList): Around | undefined => (around === undefined 
 /** `onDone` runs once the action has changed something (a selection closes then), never on Cancel. */
 type Ask =
   | { kind: "edit"; books: BookPreview[]; onDone?: () => void; around?: Around; omnibus?: OmnibusStart }
-  | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: Around }
+  | { kind: "fetch"; book: BookPreview; onDone?: () => void; around?: Around; found?: Found }
   | { kind: "fetchMany"; books: BookPreview[]; onDone?: () => void }
   | { kind: "album"; books: BookPreview[]; ungroup: boolean; onDone?: () => void };
 
@@ -101,6 +102,11 @@ export function askMarkOmnibus(book: BookPreview, omnibus: OmnibusStart, onDone?
 export function askFetchDetails(book: BookPreview, onDone?: () => void, around?: AroundList) {
   const list = live(around);
   dialogListener?.({ kind: "fetch", book, onDone, around: list && list().length > 1 ? list : undefined });
+}
+
+/** Shows details read from a web page (Nexus › Extract metadata) in Find info online's Tick what to keep. */
+export function askFetchFromPage(book: BookPreview, found: Found) {
+  dialogListener?.({ kind: "fetch", book, found });
 }
 
 /** Looks chosen books up online one after another, each kept or skipped in turn. */

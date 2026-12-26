@@ -22,7 +22,22 @@ export function showTabInDiscover(id: string) {
 /** Sent to show Nexus with a page opened from somewhere with no way there of its own (a series' missing book). */
 export const OPEN_IN_NEXUS = "tbv:open-in-nexus";
 
-/** Opens a page in a new Nexus tab and goes to Nexus. */
-export function openInNexus(url: string) {
+/** The book a tab was opened for (Find info online's Search on…), for Extract metadata. */
+export interface TabBook {
+  id: string;
+  title: string;
+}
+
+/** Books for pages waiting to open, by address; taken when the tab opens. */
+const waitingBooks = new Map<string, TabBook>();
+export function takeWaitingBook(url: string): TabBook | undefined {
+  const book = waitingBooks.get(url);
+  waitingBooks.delete(url);
+  return book;
+}
+
+/** Opens a page in a new Nexus tab and goes to Nexus; `book`: the book that tab is for. */
+export function openInNexus(url: string, book?: TabBook) {
+  if (book) waitingBooks.set(url, book);
   window.dispatchEvent(new CustomEvent<string>(OPEN_IN_NEXUS, { detail: url }));
 }

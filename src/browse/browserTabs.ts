@@ -1,4 +1,5 @@
 import { workspaceFrame } from "../shell/workspaceFrame";
+import type { TabBook } from "./discoverQueue";
 
 // Discover's tabs: what each shows, which is in front, kept on this device
 // so they come back next time.
@@ -13,7 +14,14 @@ export interface BrowserTab {
   pinned?: boolean;
   /** The tab whose page opened this one (a pop-up, a link opening a new tab): closing this one goes back there. */
   opener?: string;
+  /** The book this tab was opened for (Find info online's Search on…); tabs it opens are for it too. */
+  book?: TabBook;
 }
+
+const bookOf = (value: unknown): TabBook | undefined => {
+  const b = value as Partial<TabBook> | null | undefined;
+  return b && typeof b.id === "string" && b.id && typeof b.title === "string" ? { id: b.id, title: b.title } : undefined;
+};
 
 export interface TabsState {
   tabs: BrowserTab[];
@@ -41,6 +49,11 @@ export function readTabs(home: string, secondary = workspaceFrame): TabsState {
   try {
     const saved = JSON.parse(localStorage.getItem(keyFor(secondary)) ?? "null") as Partial<TabsState> | null;
     const tabs = (saved?.tabs ?? []).filter((t): t is BrowserTab => !!t && /^[a-z0-9-]{1,40}$/i.test(t.id) && (/^https?:\/\//i.test(t.url) || t.url === "tbv:start"));
+    for (const t of tabs) {
+      const book = bookOf(t.book);
+      if (book) t.book = book;
+      else delete t.book;
+    }
     if (tabs.length) return { tabs: pinnedFirst(tabs), active: tabs.some((t) => t.id === saved?.active) ? saved!.active! : tabs[0].id };
   } catch {
     // Start afresh.
@@ -60,7 +73,7 @@ export function writeTabs(state: TabsState, secondary = workspaceFrame): boolean
   const kept = state.tabs.filter((t) => !t.private);
   const active = kept.some((t) => t.id === state.active) ? state.active : kept[0]?.id;
   try {
-    localStorage.setItem(keyFor(secondary), JSON.stringify({ tabs: kept.map(({ id, url, title, pinned }) => (pinned ? { id, url, title, pinned } : { id, url, title })), active }));
+    localStorage.setItem(keyFor(secondary), JSON.stringify({ tabs: kept.map(({ id, url, title, pinned, book }) => ({ id, url, title, ...(pinned ? { pinned } : {}), ...(book ? { book } : {}) })), active }));
     return true;
   } catch {
     return false;

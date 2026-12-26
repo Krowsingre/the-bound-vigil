@@ -44,10 +44,62 @@ fn checked_cover_url(url: url::Url) -> Result<url::Url> {
 /// Downloads a cover picture found online, without holding the library.
 /// Check the real URL and every redirect against the same cover allowlist.
 pub fn download_cover(url: &str) -> Result<Vec<u8>> {
+    download_checked(url, &checked_cover_url)
+}
+
+/// A host that is a plain address (an IP or this machine), never a website's name.
+fn is_address(host: &str) -> bool {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    bare.parse::<std::net::IpAddr>().is_ok() || bare == "localhost" || bare.ends_with(".localhost") || bare.ends_with(".local") || !bare.contains('.')
+}
+
+/// The site part of a host: "covers.inkwell.example" and "www.inkwell.example" are both "inkwell.example".
+fn site_of(host: &str) -> &str {
+    host.strip_prefix("www.").unwrap_or(host)
+}
+
+/// A cover from the page the person pressed Extract metadata on (embre, 26
+/// December): only on that site (or its own subdomains), standard https, never a
+/// plain address or this home network.
+fn checked_page_cover_url(url: url::Url, page_host: &str) -> Result<url::Url> {
+    let Some(host) = url.host_str() else {
+        return Err(Error::Unsuitable("the cover URL has no host".into()));
+    };
+    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return Err(Error::Unsuitable("covers require a standard HTTPS URL with no credentials".into()));
+    }
+    let site = site_of(page_host);
+    let same = host == page_host || site_of(host) == site || host.ends_with(&format!(".{site}"));
+    if is_address(host) || is_address(page_host) || !same {
+        return Err(Error::Unsuitable(format!("covers from this page come only from {site}")));
+    }
+    Ok(url)
+}
+
+/// Downloads the cover a page shows, for Extract metadata: from that page's own site only.
+pub fn download_page_cover(url: &str, page: &str) -> Result<Vec<u8>> {
+    let page = url::Url::parse(page).map_err(|_| Error::Unsuitable("the page's address isn't valid".into()))?;
+    let page_host = page.host_str().ok_or_else(|| Error::Unsuitable("the page's address has no host".into()))?.to_string();
+    let picture = download_checked(url, &|at| checked_page_cover_url(at, &page_host))?;
+    if !is_picture(&picture) {
+        return Err(Error::Unsuitable("the page's cover isn't a picture".into()));
+    }
+    Ok(picture)
+}
+
+/// JPEG, PNG, GIF or WebP, by their first bytes.
+fn is_picture(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+        || bytes.starts_with(b"\x89PNG")
+        || bytes.starts_with(b"GIF8")
+        || (bytes.len() > 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+}
+
+fn download_checked(url: &str, check: &dyn Fn(url::Url) -> Result<url::Url>) -> Result<Vec<u8>> {
     use std::time::{Duration, Instant};
     let unsafe_url = || Error::Unsuitable("the cover URL isn't valid".into());
     let failed = |e| Error::Offline(format!("the cover couldn't be downloaded: {e}"));
-    let mut at = checked_cover_url(url::Url::parse(url).map_err(|_| unsafe_url())?)?;
+    let mut at = check(url::Url::parse(url).map_err(|_| unsafe_url())?)?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .user_agent(concat!("The Bound Vigil/", env!("CARGO_PKG_VERSION"), " (desktop eBook reader)"))
@@ -64,13 +116,34 @@ pub fn download_cover(url: &str) -> Result<Vec<u8>> {
         if response.status().is_redirection() {
             let next = response.headers().get("location").and_then(|value| value.to_str().ok())
                 .and_then(|target| at.join(target).ok()).ok_or_else(unsafe_url)?;
-            at = checked_cover_url(next)?;
+            at = check(next)?;
             continue;
         }
         return response.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec()
             .map_err(|e| failed(e.to_string()));
     }
     Err(Error::Offline("the cover link redirected too many times".into()))
+}
+
+#[cfg(test)]
+#[test]
+fn page_covers_come_only_from_the_page_site() {
+    let page = "www.inkwell-ember.example";
+    for (value, allowed) in [
+        ("https://www.inkwell-ember.example/covers/a.jpg", true),
+        ("https://inkwell-ember.example/a.jpg", true),
+        ("https://images.inkwell-ember.example/a.jpg", true),
+        ("http://www.inkwell-ember.example/a.jpg", false),
+        ("https://elsewhere.example/a.jpg", false),
+        ("https://inkwell-ember.example.evil.test/a.jpg", false),
+        ("https://192.168.1.4/a.jpg", false),
+        ("https://www.inkwell-ember.example:8443/a.jpg", false),
+    ] {
+        assert_eq!(checked_page_cover_url(url::Url::parse(value).unwrap(), page).is_ok(), allowed, "{value}");
+    }
+    assert!(checked_page_cover_url(url::Url::parse("https://192.168.1.4/a.jpg").unwrap(), "192.168.1.4").is_err());
+    assert!(is_picture(&[0xFF, 0xD8, 0xFF, 0xE0]));
+    assert!(!is_picture(b"<html>"));
 }
 
 #[cfg(test)]
@@ -368,7 +441,7 @@ impl Library {
     /// "apple" or "hardcover"; "series": the book's saved series list). Only the
     /// fields given change; empty values are skipped.
     pub fn save_fetched(&self, book_id: &str, source: &str, values: &BTreeMap<String, String>) -> Result<()> {
-        if !matches!(source, "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "file") {
+        if !matches!(source, "google" | "openlibrary" | "audible" | "apple" | "hardcover" | "musicbrainz" | "applemusic" | "series" | "page" | "file") {
             return Err(Error::Unsuitable(format!("unknown source {source}")));
         }
         let mut cleaned = Vec::new();

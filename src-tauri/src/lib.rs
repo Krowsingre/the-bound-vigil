@@ -740,6 +740,16 @@ async fn fetch_cover(state: State<'_, AppLibrary>, book_id: String, url: String)
     with_library(state, move |library| library.replace_cover(&book_id, &picture)).await
 }
 
+/// The cover a page shows, for Nexus's Extract metadata: from that page's own site only (embre, 26 December).
+#[tauri::command]
+async fn fetch_page_cover(state: State<'_, AppLibrary>, book_id: String, url: String, page: String) -> CommandResult<bool> {
+    let picture = tauri::async_runtime::spawn_blocking(move || tbv_core::details::download_page_cover(&url, &page))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    with_library(state, move |library| library.replace_cover(&book_id, &picture)).await
+}
+
 /// A book's covers in their groups, and the books inside it if it's an omnibus.
 #[tauri::command]
 async fn book_covers(state: State<'_, AppLibrary>, book_id: String) -> CommandResult<tbv_core::covers::BookCovers> {
@@ -3429,6 +3439,7 @@ pub fn run() {
             edit_details,
             reset_details,
             save_fetched,
+            fetch_page_cover,
             queue_imports,
             import_queue,
             import_again,
