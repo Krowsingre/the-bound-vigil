@@ -917,7 +917,7 @@ export function previewApi(): Api {
       };
     },
     setBookStatus: async (bookId, status) =>
-      update(bookId, status === "unread" ? { status, totalProgression: null } : { status }),
+      update(bookId, status === "unread" ? { status, totalProgression: null, resumeLocator: null, finishedAt: null, lastOpenedAt: null } : { status }),
     getLibrary: async (query) =>
       queryBooks(query.hidden ? books.filter((b) => hiddenIds.has(b.id)) : library(), query, collections.previews().length),
     getCollections: async () => collections.previews(),

@@ -723,7 +723,7 @@ export async function webApi(): Promise<Api> {
     setBookStatus: async (bookId, status) => {
       const b = find(bookId);
       const at = now();
-      if (status === "unread") await writeProgress(bookId, { status, total_progression: null, resume_locator: null, finished_at: null });
+      if (status === "unread") await writeProgress(bookId, { status, total_progression: null, resume_locator: null, finished_at: null, last_opened_at: null });
       else if (status === "in_progress") await writeProgress(bookId, { status, last_opened_at: b.last_opened_at ?? at });
       else await writeProgress(bookId, { status, finished_at: b.finished_at ?? at });
     },

@@ -2587,7 +2587,11 @@ impl Library {
 
     /// Writes a record's row. False if what it belongs to isn't here yet.
     fn write(&self, kind: &Kind, record: &Record) -> Result<bool> {
-        self.marking(crate::marks::source::SYNC, "", || self.write_here(kind, record))
+        self.marking(crate::marks::source::SYNC, "", || {
+            // A book marked Unread elsewhere was marked when that device made the change.
+            self.conn.execute("UPDATE status_mark_source SET at = ?1", params![record.changed_at])?;
+            self.write_here(kind, record)
+        })
     }
 
     fn write_here(&self, kind: &Kind, record: &Record) -> Result<bool> {

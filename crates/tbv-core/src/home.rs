@@ -288,8 +288,12 @@ impl Library {
     fn set_status_here(&self, book_id: &str, status: ReadStatus) -> Result<()> {
         let now = now_utc();
         match status {
+            // An unread book was never read, so it stops being the last one
+            // read too (embre, 26 December): the book read before it takes
+            // its place everywhere, until it's opened again.
             ReadStatus::Unread => self.conn.execute(
-                "UPDATE books SET status = 'unread', total_progression = NULL, resume_locator = NULL, finished_at = NULL WHERE id = ?1",
+                "UPDATE books SET status = 'unread', total_progression = NULL, resume_locator = NULL, finished_at = NULL,
+                     last_opened_at = NULL WHERE id = ?1",
                 params![book_id],
             )?,
             ReadStatus::InProgress => self.conn.execute(
