@@ -781,6 +781,12 @@ mod view {
                 NewWindowResponse::Deny
             })
             .on_download(move |_, event| track_download(&downloads, &download_tab, &saves, event));
+        // A page's own new window has to be made in the same web engine as the page.
+        #[cfg(windows)]
+        let builder = match blank.then(|| super::windows::opener_engine(tab)).flatten() {
+            Some(environment) => builder.with_environment(environment),
+            None => builder,
+        };
         let view = window.add_child(builder, at, size).map_err(|e| e.to_string())?;
         #[cfg(windows)]
         {
@@ -1221,6 +1227,8 @@ mod windows {
         deferral: ICoreWebView2Deferral,
         private: bool,
         url: String,
+        /// The page's web engine: Windows joins a new window only to a view made in it.
+        environment: Option<ICoreWebView2Environment>,
     }
 
     impl Drop for Waiting {
@@ -1239,6 +1247,11 @@ mod windows {
     }
 
     /// The tab's request for this address (the oldest, if none matches it).
+    /// The web engine of the page whose new window becomes this tab, while it's made.
+    pub(super) fn opener_engine(tab: &str) -> Option<ICoreWebView2Environment> {
+        ADOPTING.with(|a| a.borrow().get(tab).and_then(|waiting| waiting.environment.clone()))
+    }
+
     fn take_waiting(tab: &str, url: &str) -> Option<Waiting> {
         let same = |a: &str| a == url || tauri::Url::parse(a).is_ok_and(|a| a.as_str() == url);
         WAITING.with(|w| {
@@ -1286,7 +1299,15 @@ mod windows {
             });
             match joined {
                 Ok(()) => crate::browser::note(&from, format!("  the new tab {tab} carries the page's own request for {url}")),
-                Err(e) => crate::browser::note(&from, format!("  Windows wouldn't join the new tab {tab} to the page: {e}")),
+                Err(e) => {
+                    // Not left blank: the tab opens the address itself, as before.
+                    crate::browser::note(&from, format!("  Windows wouldn't join the new tab {tab} to the page ({e}), so it opens the address afresh"));
+                    drop(waiting);
+                    if let Ok(core) = platform.controller().CoreWebView2() {
+                        let _ = core.Navigate(&HSTRING::from(url.as_str()));
+                    }
+                    return;
+                }
             }
             drop(waiting);
         });
@@ -1418,14 +1439,15 @@ mod windows {
                 CLICKED.with(|c| c.borrow_mut().insert(clicked_tab.clone(), user.as_bool()));
                 // Held until TBV decides (see Waiting): a new tab then takes it over.
                 let mut private = BOOL::default();
-                if let Some(profile) = sender.and_then(|core| core.cast::<ICoreWebView2_13>().ok()).and_then(|core| core.Profile().ok()) {
+                if let Some(profile) = sender.as_ref().and_then(|core| core.cast::<ICoreWebView2_13>().ok()).and_then(|core| core.Profile().ok()) {
                     let _ = profile.IsInPrivateModeEnabled(&mut private);
                 }
                 let mut uri = PWSTR::null();
                 args.Uri(&mut uri)?;
                 let url = take_pwstr(uri);
+                let environment = sender.as_ref().and_then(|core| core.cast::<ICoreWebView2_2>().ok()).and_then(|core| core.Environment().ok());
                 let deferral = args.GetDeferral()?;
-                let waiting = Waiting { args: args.clone(), deferral, private: private.as_bool(), url };
+                let waiting = Waiting { args: args.clone(), deferral, private: private.as_bool(), url, environment };
                 WAITING.with(|w| w.borrow_mut().entry(clicked_tab.clone()).or_default().push_back(waiting));
                 Ok(())
             })),
