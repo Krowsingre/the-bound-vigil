@@ -398,6 +398,11 @@ mod view {
     static SITES: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     /// The tab in front.
     static ACTIVE: Mutex<Option<String>> = Mutex::new(None);
+    /// A page showing something full screen (a video's full-screen button), and
+    /// whether TBV's window was full screen already, to leave it that way after.
+    static FULL_SCREEN: Mutex<Option<(String, bool)>> = Mutex::new(None);
+    /// Where Discover last put the tabs it shows, to go back to after full screen.
+    static PLACED: Mutex<Vec<(String, Frame)>> = Mutex::new(Vec::new());
     /// Downloads under way, by address: their id, where they're saved, and the tab.
     static SAVING: Mutex<Option<HashMap<(String, String), Saving>>> = Mutex::new(None);
     /// Downloads cancelled before they finished; what arrives is thrown away.
@@ -643,12 +648,16 @@ mod view {
             if let Ok(mut active) = ACTIVE.lock() {
                 *active = Some(tab.to_string());
             }
+            placed(vec![(tab.to_string(), frame)]);
+            if full_screen_tab().is_some_and(|full| full != tab) {
+                leave_full_screen(app);
+            }
             for other in tabs(app).into_iter().filter(|v| v.label() != label(tab)) {
                 let _ = other.hide();
             }
         }
         if let Some(view) = app.get_webview(&label(tab)) {
-            if !background {
+            if !background && full_screen_tab().as_deref() != Some(tab) {
                 view.set_position(at).map_err(|e| e.to_string())?;
                 view.set_size(size).map_err(|e| e.to_string())?;
                 view.show().map_err(|e| e.to_string())?;
@@ -814,6 +823,16 @@ mod view {
 
     pub fn place(app: &tauri::AppHandle, frame: Frame) -> CommandResult<()> {
         let Some(tab) = ACTIVE.lock().ok().and_then(|a| a.clone()) else { return Ok(()) };
+        if let Ok(mut placed) = PLACED.lock() {
+            match placed.iter_mut().find(|(t, _)| *t == tab) {
+                Some(entry) => entry.1 = frame,
+                None => *placed = vec![(tab.clone(), frame)],
+            }
+        }
+        // A page full screen keeps the whole window until it's done.
+        if full_screen_tab().as_deref() == Some(tab.as_str()) {
+            return Ok(());
+        }
         if let Some(view) = app.get_webview(&label(&tab)) {
             view.set_position(LogicalPosition::new(frame.x, frame.y)).map_err(|e| e.to_string())?;
             view.set_size(LogicalSize::new(frame.width.max(1.0), frame.height.max(1.0))).map_err(|e| e.to_string())?;
@@ -825,6 +844,14 @@ mod view {
         set_scrollbar_pane(app, panes.iter().find(|pane| pane.left_scrollbar).map(|pane| label(&pane.tab)));
         if let Ok(mut front) = ACTIVE.lock() {
             *front = Some(active.to_string());
+        }
+        placed(panes.iter().map(|pane| (pane.tab.clone(), pane.frame)).collect());
+        // A page full screen keeps the whole window while it's still shown;
+        // anything else (another tab chosen) brings TBV back first.
+        match full_screen_tab() {
+            Some(full) if panes.iter().any(|pane| pane.tab == full) => return Ok(()),
+            Some(_) => leave_full_screen(app),
+            None => {}
         }
         for view in tabs(app) {
             if let Some(pane) = panes.iter().find(|pane| view.label() == label(&pane.tab)) {
@@ -842,10 +869,91 @@ mod view {
 
     pub fn hide(app: &tauri::AppHandle) -> CommandResult<()> {
         set_scrollbar_pane(app, None);
+        placed(Vec::new());
+        leave_full_screen(app);
         for view in tabs(app) {
             view.hide().map_err(|e| e.to_string())?;
         }
         Ok(())
+    }
+
+    fn placed(next: Vec<(String, Frame)>) {
+        if let Ok(mut placed) = PLACED.lock() {
+            *placed = next;
+        }
+    }
+
+    pub(super) fn full_screen_tab() -> Option<String> {
+        FULL_SCREEN.lock().ok()?.as_ref().map(|(tab, _)| tab.clone())
+    }
+
+    /// A page asked for full screen (a video's full-screen button), or is done
+    /// with it: TBV's window goes full screen with that page filling it, then
+    /// comes back as it was (embre, 26 December). Windows tells TBV; the Mac's
+    /// web view makes its own full-screen window.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(super) fn full_screen(app: &tauri::AppHandle, tab: &str, on: bool) {
+        let (Some(window), Some(view)) = (app.get_window("main"), app.get_webview(&label(tab))) else { return };
+        let Ok(mut full) = FULL_SCREEN.lock() else { return };
+        if on {
+            if full.as_ref().is_some_and(|(t, _)| t == tab) {
+                return;
+            }
+            let was = match full.as_ref() {
+                Some((_, was)) => *was,
+                None => window.is_fullscreen().unwrap_or(false),
+            };
+            *full = Some((tab.to_string(), was));
+            drop(full);
+            super::note(tab, "the page went full screen");
+            let _ = window.set_fullscreen(true);
+            for other in tabs(app).into_iter().filter(|v| v.label() != view.label()) {
+                let _ = other.hide();
+            }
+            // The whole screen: the window's size once it's full screen.
+            let size = window.current_monitor().ok().flatten().map(|monitor| *monitor.size()).or_else(|| window.inner_size().ok());
+            let _ = view.set_position(tauri::PhysicalPosition::new(0, 0));
+            if let Some(size) = size {
+                let _ = view.set_size(size);
+            }
+            let _ = view.show();
+            let _ = view.set_focus();
+        } else {
+            if full.as_ref().is_none_or(|(t, _)| t != tab) {
+                return;
+            }
+            let was = full.take().is_some_and(|(_, was)| was);
+            drop(full);
+            super::note(tab, "the page left full screen");
+            if !was {
+                let _ = window.set_fullscreen(false);
+            }
+            // Back where Discover had the tabs.
+            let placed = PLACED.lock().map(|p| p.clone()).unwrap_or_default();
+            for view in tabs(app) {
+                match placed.iter().find(|(t, _)| view.label() == label(t)) {
+                    Some((_, frame)) => {
+                        let _ = view.set_position(LogicalPosition::new(frame.x, frame.y));
+                        let _ = view.set_size(LogicalSize::new(frame.width.max(1.0), frame.height.max(1.0)));
+                        let _ = view.show();
+                    }
+                    None => {
+                        let _ = view.hide();
+                    }
+                }
+            }
+            follow_front(app);
+        }
+    }
+
+    /// Brings TBV back from a page's full screen without the page asking
+    /// (another tab chosen, Discover left): the page is told to leave it too.
+    pub(super) fn leave_full_screen(app: &tauri::AppHandle) {
+        let Some(tab) = full_screen_tab() else { return };
+        if let Some(view) = app.get_webview(&label(&tab)) {
+            let _ = view.eval("document.fullscreenElement && document.exitFullscreen().catch(() => {})");
+        }
+        full_screen(app, &tab, false);
     }
 
     /// The browser's own cookies and storage, kept apart from TBV's.
@@ -1101,7 +1209,7 @@ mod windows {
 
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::{
-        take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, BytesReceivedChangedEventHandler, CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, FocusChangedEventHandler,
         NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, WebResourceRequestedEventHandler, WindowCloseRequestedEventHandler, ZoomFactorChangedEventHandler,
     };
     use windows_core::{Interface, BOOL, HSTRING, PWSTR};
@@ -1429,6 +1537,19 @@ mod windows {
         );
         let _ = redirects(&core, app.clone(), tab.clone());
         let _ = watch_frames(&core, tab.clone());
+        // A site's full-screen button (a video's): TBV's window goes full screen with the page filling it.
+        let (full_app, full_tab) = (app.clone(), tab.clone());
+        let _ = core.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+                let Some(sender) = sender else { return Ok(()) };
+                let mut on = BOOL::default();
+                sender.ContainsFullScreenElement(&mut on)?;
+                let (app, tab, on) = (full_app.clone(), full_tab.clone(), on.as_bool());
+                let _ = full_app.run_on_main_thread(move || view::full_screen(&app, &tab, on));
+                Ok(())
+            })),
+            &mut token,
+        );
         // Whether a new window came from a click (see unless_clicked).
         let clicked_tab = tab.clone();
         core.add_NewWindowRequested(
@@ -1739,6 +1860,13 @@ mod windows {
                     args.SetHandled(true)?;
                     return Ok(());
                 }
+                // Esc brings a full-screen page back, as in other browsers.
+                if key == VK_ESCAPE.0 as u32 && !ctrl && !alt && !meta && view::full_screen_tab().as_deref() == Some(tab.as_str()) {
+                    args.SetHandled(true)?;
+                    let app = app.clone();
+                    let _ = app.clone().run_on_main_thread(move || view::leave_full_screen(&app));
+                    return Ok(());
+                }
                 if meta {
                     return Ok(());
                 }
@@ -1765,6 +1893,8 @@ mod windows {
                     match (key, shift) {
                         // Ctrl+L, as in other browsers (Ctrl+K retired, embre 22 December).
                         (0x4C, false) => "focusAddress",
+                        // Ctrl+F: TBV's Find on page, with its count, not Edge's own bar.
+                        (0x46, false) => "find",
                         // Ctrl + plus / minus / 0 (and the number pad's): zoom, by TBV's steps.
                         (0xBB | 0x6B, _) => "zoomIn",
                         (0xBD | 0x6D, false) => "zoomOut",
@@ -1786,7 +1916,7 @@ mod windows {
                     }
                     return Ok(());
                 }
-                if matches!(what, "focusAddress" | "newTab" | "newPrivateTab" | "bookmarkPage") {
+                if matches!(what, "focusAddress" | "find" | "newTab" | "newPrivateTab" | "bookmarkPage") {
                     let (app, tab) = (app.clone(), tab.clone());
                     let dispatcher = app.clone();
                     let _ = dispatcher.run_on_main_thread(move || {

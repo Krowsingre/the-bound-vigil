@@ -283,6 +283,8 @@ class TbvBrowser: NSObject, WKNavigationDelegate, WKUIDelegate, UIGestureRecogni
     }
     config.allowsInlineMediaPlayback = true
     config.allowsPictureInPictureMediaPlayback = true
+    // A site's full-screen button fills the screen (iPad; iPhone videos use Apple's player).
+    if #available(iOS 16.4, *) { config.preferences.isElementFullscreenEnabled = true }
     if let rules = rules { config.userContentController.add(rules) }
     // Buttons that wait on a blocked tracker still work.
     if configuration == nil, let script = standIns {
