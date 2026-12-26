@@ -29,6 +29,7 @@ import { BookGrid, BookList, BookTable, PhoneList, type LeadCard, type PinnedCar
 import { CollectionsTab } from "./CollectionsTab";
 import { LibraryToolbar } from "./LibraryToolbar";
 import { excludeCount, NO_FILTERS, PAGE_SIZE, type LibraryView } from "./libraryView";
+import { filterQuery } from "./kindTotals";
 import { pageCount, Pagination } from "./Pagination";
 import { usePageFit } from "./pageFit";
 import { askHide } from "./hidden";
@@ -461,9 +462,7 @@ export function Library({
   // On a computer the side filter and the Downloaded / Finished buttons are the
   // only filters, so a shelf, shelf exclusion or Downloadable kept from before
   // 0.243 (which nothing there shows) doesn't apply.
-  const shelf = view.tab === "collections" || !narrow ? "all" : view.tab;
-  const exclude = narrow ? view.exclude : { ...view.exclude, shelves: [] };
-  const onlyDownloadable = narrow && view.downloadable;
+  const { downloadable: onlyDownloadable, exclude } = filterQuery(view, search, narrow);
   // iPhone, portrait iPad and an upright Duo: covers, or the list of names (embre, 20 November).
   const phoneList = useNarrow(PHONE_LIST);
   const Layout = phoneList && view.layout !== "grid" ? PhoneList : { grid: BookGrid, list: BookList, compact: BookTable }[view.layout];
@@ -515,23 +514,10 @@ export function Library({
   const pinnedFirst = !inSeries;
   const pinned = separatePins ? false : undefined;
   const query = {
-    shelf,
+    // The same filters the counts beside the page's switch use.
+    ...filterQuery(view, search, narrow),
     sort: view.sort,
     reverse: view.reverse,
-    search: search.trim() || null,
-    formats: view.formats,
-    location: view.location,
-    tags: view.tags,
-    genres: view.genres,
-    languages: view.languages,
-    downloadable: onlyDownloadable,
-    authors: view.authors,
-    series: view.series,
-    narrators: view.narrators,
-    hideRead: view.hideRead,
-    onlyRead: view.onlyRead,
-    ratings: view.ratings,
-    exclude,
     // A compendium holds books, documents and audio alike.
     kind: scope ? undefined : kind,
     paired,

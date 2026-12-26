@@ -1019,7 +1019,8 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     return () => window.removeEventListener(BROWSER_PAGE, heard);
   }, []);
   // The Archive holds books and documents, one switch apart, each with its count.
-  const kindTotals = useKindTotals(refreshKey);
+  // Each number is what that side shows under its own filters and the search (embre, 26 December).
+  const kindTotals = useKindTotals(libraryView, documentsView, searches.archive, narrow, refreshKey);
   const archiveSwitch = (
     <PageSwitch<"library" | "documents">
       label="Books or documents"

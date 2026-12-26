@@ -13,7 +13,8 @@ import { ProgressBar } from "../components/ProgressBar";
 import { showBookDetails } from "../details/openDetails";
 import { useToast } from "../components/Toast";
 import { Library, SwitchCount } from "../library/Library";
-import type { LibraryView } from "../library/libraryView";
+import { NO_FILTERS, type LibraryView } from "../library/libraryView";
+import { filterQuery, useFilteredCounts, type CountQuery } from "../library/kindTotals";
 import { formatLength } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
 import { LinkEbook } from "./LinkEbook";
@@ -83,29 +84,24 @@ export function Audiobooks({
   useEffect(() => {
     if (!view.audioType && !seriesBack) onChange({ audioType: "audiobook", page: view.page });
   }, [view.audioType, seriesBack]); // eslint-disable-line react-hooks/exhaustive-deps
-  // How many items each kind has: a kind with none is greyed out.
-  const [typeCounts, setTypeCounts] = useState<Record<AudioType, number> | null>(null);
-  useEffect(() => {
-    let current = true;
-    void Promise.all(
-      AUDIO_VIEWS.map(({ type }) =>
-        api.getLibrary({ kind: "audiobooks", shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: type, page: 0, pageSize: 1, omitFacets: true })
-          .then((page) => [type, page.total] as const),
-      ),
-    ).then(
-      (pairs) => current && setTypeCounts(Object.fromEntries(pairs) as Record<AudioType, number>),
-      () => current && setTypeCounts(null),
-    );
-    return () => {
-      current = false;
-    };
-  }, [refreshKey, reload, libraryChanges]);
+  // How many items each kind has: a kind with none is greyed out. The number on
+  // each tab is what that tab would show under the filters and search on now
+  // (embre, 26 December), so the whole counts are kept apart for greying out.
+  const typeQueries: Record<string, CountQuery> = {};
+  for (const { type } of AUDIO_VIEWS) {
+    typeQueries[type] = { kind: "audiobooks", audioType: type, ...filterQuery(view, search, phone) };
+    typeQueries[`whole:${type}`] = { kind: "audiobooks", audioType: type, ...filterQuery({ ...view, ...NO_FILTERS }, "", phone) };
+  }
+  const counted = useFilteredCounts(typeQueries, refreshKey + reload + libraryChanges);
+  const countsOf = (prefix: string) => counted && (Object.fromEntries(AUDIO_VIEWS.map(({ type }) => [type, counted[prefix + type] ?? 0])) as Record<AudioType, number>);
+  const typeCounts = countsOf("");
+  const wholeCounts = countsOf("whole:");
   // Opening on a kind with nothing in it moves to the first kind that has something.
   useEffect(() => {
-    if (!typeCounts || seriesBack || typeCounts[audioType] > 0) return;
-    const first = AUDIO_VIEWS.find(({ type }) => typeCounts[type] > 0);
+    if (!wholeCounts || seriesBack || wholeCounts[audioType] > 0) return;
+    const first = AUDIO_VIEWS.find(({ type }) => wholeCounts[type] > 0);
     if (first) onChange({ audioType: first.type, page: 0 });
-  }, [typeCounts]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [counted]); // eslint-disable-line react-hooks/exhaustive-deps
   // The item last listened to on this tab, finished or not: it leads the list and fills the side bar.
   // It keeps to what the Downloaded, Downloadable and Finished choices leave showing.
   const onlyDownloadable = useNarrow() && view.downloadable;
@@ -205,8 +201,8 @@ export function Audiobooks({
                   type="button"
                   aria-pressed={audioType === type}
                   // A kind with nothing in it can't be opened.
-                  disabled={audioType !== type && typeCounts !== null && typeCounts[type] === 0}
-                  title={audioType !== type && typeCounts?.[type] === 0 ? `No ${label.toLowerCase()} yet` : undefined}
+                  disabled={audioType !== type && wholeCounts !== null && wholeCounts[type] === 0}
+                  title={audioType !== type && wholeCounts?.[type] === 0 ? `No ${label.toLowerCase()} yet` : undefined}
                   onClick={() => audioType !== type && onChange({ audioType: type, page: 0 })}
                 >
                   {label}
