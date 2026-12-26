@@ -2074,6 +2074,32 @@ mod windows {
                     }
                     items.InsertValueAtIndex(at, &item)?;
                 }
+                // A picture's menu gets Set as book cover, at the top (embre, 26 December:
+                // the computer only; the phone's press-and-hold menu can't offer it).
+                if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
+                    let mut has_source = BOOL::default();
+                    target.HasSourceUri(&mut has_source)?;
+                    if has_source.as_bool() {
+                        let mut source = PWSTR::null();
+                        target.SourceUri(&mut source)?;
+                        let source = take_pwstr(source);
+                        if source.starts_with("https://") {
+                            let item = environment.CreateContextMenuItem(windows_core::w!("Set as book cover"), None::<&windows::Win32::System::Com::IStream>, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+                            let (app, tab) = (app.clone(), tab.clone());
+                            let mut chosen = 0i64;
+                            item.add_CustomItemSelected(
+                                &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                                    tell(&app, Event::Menu { tab: tab.clone(), action: "cover".into(), url: source.clone() });
+                                    Ok(())
+                                })),
+                                &mut chosen,
+                            )?;
+                            items.InsertValueAtIndex(0, &item)?;
+                            let separator = environment.CreateContextMenuItem(windows_core::w!(""), None::<&windows::Win32::System::Com::IStream>, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR)?;
+                            items.InsertValueAtIndex(1, &separator)?;
+                        }
+                    }
+                }
                 let mut has = BOOL::default();
                 target.HasLinkUri(&mut has)?;
                 if !has.as_bool() {

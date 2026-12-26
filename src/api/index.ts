@@ -305,8 +305,8 @@ export interface Api {
   fillCover(bookId: string, picture: Uint8Array): Promise<boolean>;
   /** Downloads a cover found online, for a book that has none. */
   fetchCover(bookId: string, url: string): Promise<boolean>;
-  /** The cover a page shows (Nexus › Extract metadata), from that page's own site only. Only in the app. */
-  fetchPageCover?(bookId: string, url: string, page: string): Promise<boolean>;
+  /** A picture a web page shows (Extract metadata, Set as book cover), fetched and checked by TBV's core. Only in the app. */
+  pagePicture?(url: string, page: string): Promise<Uint8Array>;
   /** An audiobook's chapters, parts and your place in it. */
   audiobook(bookId: string): Promise<Audiobook>;
   /** Remembers where you are in an audiobook. */
@@ -1343,7 +1343,7 @@ function appApi(): Api {
     bookText: async (bookId) => (await core).invoke<string>("book_text", { bookId }),
     fillCover: async (bookId, picture) => (await core).invoke<boolean>("fill_cover", picture, { headers: { "book-id": bookId } }),
     fetchCover: async (bookId, url) => (await core).invoke<boolean>("fetch_cover", { bookId, url }),
-    fetchPageCover: async (bookId, url, page) => (await core).invoke<boolean>("fetch_page_cover", { bookId, url, page }),
+    pagePicture: async (url, page) => new Uint8Array(await (await core).invoke<ArrayBuffer>("page_picture", { url, page })),
     // A book played straight from an Audiobookshelf server isn't in the library: the server keeps its place.
     audiobook: async (bookId) => (await core).invoke<Audiobook>(isServerBook(bookId) ? "server_audiobook" : "audiobook", { bookId }),
     saveListening: async (bookId, positionMs, chapter) =>

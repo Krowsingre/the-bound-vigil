@@ -29,8 +29,10 @@ export interface Found {
   source: Source;
   /** A page read with Extract metadata: its site ("inkwell-ember.example"). */
   site?: string;
-  /** And the page's own address, which its cover must come from. */
+  /** And the page's own address (sent along when its pictures are fetched). */
   page?: string;
+  /** Every picture the page names, to choose the cover from (the first is `coverUrl`). */
+  covers?: string[];
   title: string;
   subtitle?: string | null;
   authors: string[];

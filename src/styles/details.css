@@ -1358,3 +1358,57 @@ input.series-numbering-number:focus {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* Extract metadata: the page's pictures, click the cover (embre, 26 December). */
+.fetch-cover-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fetch-cover-choice {
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+}
+
+.fetch-cover-choice.is-on {
+  border-color: var(--accent);
+}
+
+.fetch-cover-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Nexus › Set as book cover: the cover now and the picture picked, side by side. */
+.set-cover-pair {
+  display: flex;
+  gap: 24px;
+  justify-content: center;
+  align-items: flex-end;
+  margin: 12px 0 4px;
+}
+
+.set-cover-pair figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.set-cover-pair .cover-m {
+  width: 160px;
+  max-width: 160px;
+}
+
+.set-cover-new {
+  max-width: 160px;
+  max-height: 240px;
+  border-radius: 3px;
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.2));
+}
