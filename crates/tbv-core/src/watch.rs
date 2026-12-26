@@ -276,10 +276,13 @@ fn open_library(params: &[(&str, &str)]) -> Result<Value> {
 
 const HARDCOVER_BOOK: &str = "title release_date slug image { url } contributions(limit: 3) { author { name } }";
 
-fn ask(q: &str, newest: bool, key: &str) -> Result<Value> {
+/// `key`: the person's own key; None only on the owner's devices (providers.rs).
+fn ask(q: &str, newest: bool, key: Option<&str>) -> Result<Value> {
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).build().into();
-    let mut request =
-        agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").query("printType", "books").query("key", key);
+    let mut request = agent.get("https://www.googleapis.com/books/v1/volumes").query("q", q).query("maxResults", "40").query("printType", "books");
+    if let Some(key) = key {
+        request = request.query("key", key);
+    }
     if newest {
         request = request.query("orderBy", "newest");
     }
@@ -340,7 +343,8 @@ pub fn author_books(author: &str, hardcover: Option<(&dyn Transport, &str)>, pro
         return Ok(Vec::new());
     }
     let mut searches: Vec<Box<dyn FnOnce() -> Result<Vec<WatchedBook>> + Send + '_>> = Vec::new();
-    if let (true, Some(key)) = (providers.uses("google"), providers.google_key()) {
+    if providers.uses("google") {
+        let key = providers.google_key();
         searches.push(Box::new(move || {
             let q = format!("inauthor:\"{author}\"");
             // The newest for what's coming, and the usual order too, so an old book
@@ -379,7 +383,8 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
         params
     };
     let mut searches: Vec<Box<dyn FnOnce() -> Result<Vec<WatchedBook>> + Send + '_>> = Vec::new();
-    if let (true, Some(google_key)) = (providers.uses("google"), providers.google_key()) {
+    if providers.uses("google") {
+        let google_key = providers.google_key();
         searches.push(Box::new(move || {
             let mut q = format!("intitle:\"{title}\"");
             if !author.is_empty() {

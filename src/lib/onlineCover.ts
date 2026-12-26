@@ -65,7 +65,7 @@ async function fromHardcover(title: string, author: string): Promise<string | nu
 async function fromGoogle(title: string, author: string): Promise<string | null> {
   const key = readProviders().googleKey;
   const q = `intitle:"${mainTitle(title)}"${author ? ` inauthor:"${author}"` : ""}`;
-  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${new URLSearchParams({ q, maxResults: "5", key })}`);
+  const res = await fetch(`https://www.googleapis.com/books/v1/volumes?${new URLSearchParams({ q, maxResults: "5", ...(key ? { key } : {}) })}`);
   if (!res.ok) throw new Error(String(res.status));
   const data = (await res.json()) as { items?: { volumeInfo?: { title?: string; imageLinks?: { thumbnail?: string } } }[] };
   const item = (data.items ?? []).find((i) => i.volumeInfo?.imageLinks?.thumbnail && i.volumeInfo.title && sameTitle(i.volumeInfo.title, title));

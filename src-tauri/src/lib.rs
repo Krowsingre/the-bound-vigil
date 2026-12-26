@@ -2569,7 +2569,8 @@ pub(crate) fn search_series_online(library: &Arc<Mutex<Library>>, name: &str, au
     if !connected && !providers.uses_others() {
         return Err(tbv_core::Error::Unsuitable(tbv_core::providers::NOWHERE.into()));
     }
-    let google_key = providers.google_key().filter(|_| providers.uses("google"));
+    // Some(key) when Google Books is asked; the key itself is None on the owner's devices.
+    let google_key = providers.uses("google").then(|| providers.google_key());
     let results: Vec<Found> = std::thread::scope(|scope| {
         let hardcover = scope.spawn(|| hardcover::series(library, name).map(|found| keep_main_author(found.unwrap_or_default(), author)));
         let mut others: Vec<std::thread::ScopedJoinHandle<'_, Found>> = Vec::new();

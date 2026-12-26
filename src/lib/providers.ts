@@ -30,6 +30,13 @@ const MOVED_KEY = "tbv.providers.from";
 /** The searches this device had before the list, kept until they're moved. */
 const LEGACY_KEY = "tbv.providers.legacy";
 const BROWSER_PREFS = "tbv.browser.prefs";
+/**
+ * This device is unlocked with the owner's code (kept here only, read from
+ * the license at each start): Google Books is asked without a key, as before
+ * the list (embre, 26 December: "my version should work entirely"). Sold
+ * copies need the person's own key; no key is built into TBV.
+ */
+const OWNER_KEY = "tbv.providers.owner";
 export const PROVIDERS_CHANGED = "tbv:providers";
 
 export const PROVIDER_NAME: Record<ProviderKind, string> = {
@@ -109,6 +116,8 @@ export interface ProvidersState {
   picked: string;
   /** The person's own Google Books API key ("" for none). */
   googleKey: string;
+  /** The owner's device: Google Books needs no key. */
+  owner?: boolean;
 }
 
 function read(key: string): string | null {
@@ -136,7 +145,7 @@ export function readProviders(): ProvidersState {
   const saved = read(PICKED_KEY);
   // Nothing picked yet: Hardcover's search, as before the list.
   const picked = saved === null ? HARDCOVER_SEARCH : entries.find((e) => same(e, saved)) ?? "";
-  return { entries, picked, googleKey: (read(GOOGLE_KEY_KEY) ?? "").trim() };
+  return { entries, picked, googleKey: (read(GOOGLE_KEY_KEY) ?? "").trim(), owner: read(OWNER_KEY) === "1" };
 }
 
 /** Saves a change and sends it to the library straight away, since TBV's core reads the list too. */
@@ -155,11 +164,30 @@ export function writeProviders(change: Partial<ProvidersState>) {
   void keptNow().catch(() => undefined);
 }
 
-/** Whether TBV reads book details from this service: Hardcover always (when connected), Google Books only with a key. */
+/** Whether TBV reads book details from this service: Hardcover always (when connected), Google Books only with a key (or on the owner's devices). */
 export function uses(kind: ProviderKind, state: ProvidersState = readProviders()): boolean {
   if (kind === "hardcover") return true;
   const listed = state.entries.some((e) => kindOf(e) === kind);
-  return kind === "google" ? listed && !!state.googleKey : listed;
+  return kind === "google" ? listed && (!!state.googleKey || !!state.owner) : listed;
+}
+
+/** Reads from the license whether this is the owner's device (each start, so a code added or taken off counts). */
+export async function noteOwnerDevice(): Promise<void> {
+  if (!isApp) return;
+  let owner: boolean;
+  try {
+    owner = (await api.licenseStatus()).ownerCode === true;
+  } catch {
+    return; // Unchanged until the next start.
+  }
+  if ((read(OWNER_KEY) === "1") === owner) return;
+  try {
+    if (owner) localStorage.setItem(OWNER_KEY, "1");
+    else localStorage.removeItem(OWNER_KEY);
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new CustomEvent(PROVIDERS_CHANGED));
 }
 
 /** Whether anything besides Hardcover gives book details. */

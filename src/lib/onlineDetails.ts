@@ -143,14 +143,14 @@ interface GoogleVolume {
   };
 }
 
-/** `key`: the person's own Google Books API key, which Google Books is only asked with. */
+/** `key`: the person's own Google Books API key; "" only on the owner's devices, asked without one. */
 export async function searchGoogle(q: Lookup, signal: AbortSignal, key: string): Promise<Found[]> {
   const isbn = q.isbn.replace(/[^0-9xX]/g, "");
   const terms = isbn
     ? `isbn:${isbn}`
     : [q.title.trim() && `intitle:${q.title.trim()}`, q.author.trim() && `inauthor:${q.author.trim()}`].filter(Boolean).join("+");
   if (!terms) return [];
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(terms).replace(/%2B/g, "+")}&maxResults=${LIMIT}&printType=books&key=${encodeURIComponent(key)}`;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(terms).replace(/%2B/g, "+")}&maxResults=${LIMIT}&printType=books${key ? `&key=${encodeURIComponent(key)}` : ""}`;
   const data = (await getJson(url, signal)) as { items?: GoogleVolume[] };
   return (data.items ?? []).map((v): Found => {
     const info = v.volumeInfo ?? {};

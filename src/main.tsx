@@ -47,7 +47,7 @@ import { LicenseProvider } from "./license/License";
 import { PublisherProvider } from "./license/Publisher";
 import { restorePrivacy } from "./settings/appSettings";
 import { keepKept, restoreKept } from "./lib/keptStore";
-import { keepLegacySearches, moveLegacySetup } from "./lib/providers";
+import { keepLegacySearches, moveLegacySetup, noteOwnerDevice } from "./lib/providers";
 import { logError, logScreenError, recordErrors } from "./lib/errorLog";
 import { watchScreen } from "./lib/timingLog";
 
@@ -126,6 +126,7 @@ void (workspaceFrame ? Promise.resolve() : restoreKept()).finally(() => {
     // before anything else can save the Nexus choices, then moved in.
     keepLegacySearches();
     void moveLegacySetup();
+    void noteOwnerDevice();
     // Once: books marked "It's out" lose the day they were marked as a release date.
     repairMarkedDates();
   }
