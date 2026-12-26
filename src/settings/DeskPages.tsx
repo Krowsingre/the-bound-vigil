@@ -518,10 +518,16 @@ export function DeskManagement({ onPart }: { /** A phone: opens one of Managemen
   const phone = usePhone();
   const deleted = (
     <AtSection id="deleted" title="Deleted books">
-      <AtRows>
-        <AtSwitch label="Never re-import" checked={settings.skipDeletedImports} onChange={(skipDeletedImports) => change({ skipDeletedImports })} />
-      </AtRows>
-      <DeletedBooksList />
+      {/* Delete all sits under Never re-import, on the computer only (embre, 26 December). */}
+      <DeletedBooksList
+        deleteAll={!phone}
+        head={(deleteAll) => (
+          <AtRows>
+            <AtSwitch label="Never re-import" checked={settings.skipDeletedImports} onChange={(skipDeletedImports) => change({ skipDeletedImports })} />
+            {deleteAll}
+          </AtRows>
+        )}
+      />
     </AtSection>
   );
   // A phone has no folder to show: how many books it holds, and how much room (embre, 28 November).

@@ -1427,6 +1427,11 @@ export function previewApi(): Api {
     deleteNow: async (bookId) => {
       deletedSample = deletedSample.filter((b) => b.id !== bookId);
     },
+    deleteBinAll: async () => {
+      const count = deletedSample.length;
+      deletedSample = [];
+      return count;
+    },
     forgetDeleted: async (bookId) => {
       deletedSample = deletedSample.filter((b) => b.id !== bookId);
     },
