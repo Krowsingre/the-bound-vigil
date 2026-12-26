@@ -55,12 +55,32 @@ export function findScript(text: string, step: 0 | 1 | -1): string {
       });
       const nodes = [];
       const starts = [];
+      // Lower case can change a text's length (İ becomes two letters): where that
+      // happens, each place in the lower-case text maps back to the page's own.
+      const maps = [];
       let whole = '';
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const own = node.nodeValue;
+        let lower = own.toLowerCase();
+        let map = null;
+        if (lower.length !== own.length) {
+          map = [];
+          lower = '';
+          let at = 0;
+          for (const letter of own) {
+            const low = letter.toLowerCase();
+            for (let i = 0; i < low.length; i++) map.push(at);
+            lower += low;
+            at += letter.length;
+          }
+          map.push(own.length);
+        }
         starts.push(whole.length);
         nodes.push(node);
-        whole += node.nodeValue.toLowerCase();
+        maps.push(map);
+        whole += lower;
       }
+      const ownPlace = (piece, place) => (maps[piece] ? maps[piece][place] : place);
       // Which text piece holds a place in the whole text (the last start at or before it).
       const pieceAt = place => {
         let low = 0, high = starts.length - 1;
@@ -74,8 +94,8 @@ export function findScript(text: string, step: 0 | 1 | -1): string {
         const first = pieceAt(from), last = pieceAt(from + query.length - 1);
         const range = document.createRange();
         try {
-          range.setStart(nodes[first], from - starts[first]);
-          range.setEnd(nodes[last], from + query.length - starts[last]);
+          range.setStart(nodes[first], ownPlace(first, from - starts[first]));
+          range.setEnd(nodes[last], ownPlace(last, from + query.length - starts[last]));
           ranges.push(range);
         } catch (e) {}
       }
@@ -101,10 +121,23 @@ export function findScript(text: string, step: 0 | 1 | -1): string {
     selection.addRange(now);
   }
   if (now) {
-    const box = now.getBoundingClientRect();
+    // The match itself comes into view, also inside a long paragraph or a box
+    // that scrolls on its own: each scrolling box around it, then the page.
     const held = now.startContainer.parentElement;
-    if (box.top < 60 || box.bottom > window.innerHeight - 60 || box.left < 0 || box.right > window.innerWidth) {
-      held && held.scrollIntoView({ block: 'center', inline: 'nearest' });
+    for (let box = held; box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+      const style = getComputedStyle(box);
+      if (box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth) continue;
+      if (!/(auto|scroll|overlay)/.test(style.overflowY + style.overflowX)) continue;
+      const match = now.getBoundingClientRect(), frame = box.getBoundingClientRect();
+      if (match.top < frame.top || match.bottom > frame.bottom) box.scrollTop += match.top - frame.top - (frame.height - match.height) / 2;
+      if (match.left < frame.left || match.right > frame.right) box.scrollLeft += match.left - frame.left - (frame.width - match.width) / 2;
+    }
+    const match = now.getBoundingClientRect();
+    if (match.top < 60 || match.bottom > window.innerHeight - 60 || match.left < 0 || match.right > window.innerWidth) {
+      window.scrollBy({
+        top: match.top < 60 || match.bottom > window.innerHeight - 60 ? match.top - (window.innerHeight - match.height) / 2 : 0,
+        left: match.left < 0 || match.right > window.innerWidth ? match.left - (window.innerWidth - match.width) / 2 : 0,
+      });
     }
   }
   return JSON.stringify({ count, at: state.at + 1 });

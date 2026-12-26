@@ -1945,7 +1945,7 @@ export function Browser({
         </div>
       )}
       {finding && (
-        <FindBar tab={active.id} searchable={/^https?:/i.test(active.url) && !failed[active.id] && !article} onClose={() => setFinding(false)} />
+        <FindBar tab={active.id} searchable={/^https?:/i.test(active.url) && !failed[active.id] && !article} loaded={!loading[active.id]} onClose={() => setFinding(false)} />
       )}
       {asking.map((d) => (
         <div key={d.id} className="browser-offer" role="status">

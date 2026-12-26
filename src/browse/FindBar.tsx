@@ -8,11 +8,13 @@ interface Props {
   tab: string;
   /** False on TBV's start page and pages that aren't websites: nothing to search. */
   searchable: boolean;
+  /** False while the tab's page is loading: once it has, a new page (a link, Reload) is searched afresh. */
+  loaded: boolean;
   onClose: () => void;
 }
 
 /** Find on page: matches marked as you type, "3 of 17" or "No matches", Enter for the next. */
-export function FindBar({ tab, searchable, onClose }: Props) {
+export function FindBar({ tab, searchable, loaded, onClose }: Props) {
   const [text, setText] = useState("");
   const [result, setResult] = useState<FindResult | null>(null);
   const asked = useRef(0);
@@ -31,12 +33,13 @@ export function FindBar({ tab, searchable, onClose }: Props) {
     );
   };
 
-  // As you type (a moment after the last key), and again on another tab or page.
+  // As you type (a moment after the last key), and again on another tab or once a new page has loaded.
   useEffect(() => {
+    if (!loaded) return;
     const wait = window.setTimeout(() => find(0), text ? 150 : 0);
     return () => window.clearTimeout(wait);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, tab, searchable]);
+  }, [text, tab, searchable, loaded]);
 
   // The marks go when Find closes or moves to another tab.
   useEffect(() => () => {
