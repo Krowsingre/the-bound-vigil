@@ -1421,6 +1421,11 @@ export async function webApi(): Promise<Api> {
       const b = library.rows("books").find((r) => r.id === bookId && r.deleted_at && !r.forgotten_at);
       if (b) await library.writeAll([["book", { ...b, forgotten_at: now() }]]);
     },
+    deleteBinAll: async () => {
+      const gone = library.rows("books").filter((r) => r.deleted_at && !r.forgotten_at);
+      for (const b of gone) await library.writeAll([["book", { ...b, forgotten_at: now() }]]);
+      return gone.length;
+    },
     forgetDeleted: async (bookId) => {
       const b = library.rows("books").find((r) => r.id === bookId && r.deleted_at && !r.forgotten_at);
       if (b) await library.writeAll([["book", { ...b, forgotten_at: now() }]]);

@@ -600,6 +600,23 @@ impl Library {
         Ok(())
     }
 
+    /// Deletes every book in the bin for good now (Delete all, embre 26
+    /// December). Each goes the same way as Delete now, so TBV still knows
+    /// it was deleted and Never re-import keeps leaving it out. How many went.
+    pub fn delete_bin_all(&self) -> Result<usize> {
+        let all: Vec<String> = {
+            let mut statement = self.conn.prepare(
+                "SELECT id FROM books WHERE deleted_at IS NOT NULL AND binned_at IS NOT NULL AND same_as IS NULL",
+            )?;
+            let rows = statement.query_map([], |r| r.get(0))?;
+            rows.collect::<std::result::Result<_, _>>()?
+        };
+        for id in &all {
+            self.delete_binned_now(id)?;
+        }
+        Ok(all.len())
+    }
+
     /// Deletes for good every book that has waited its 15 days in the bin.
     /// Run each time TBV opens; how many went.
     pub fn empty_bin(&self) -> Result<usize> {
@@ -1620,6 +1637,28 @@ mod tests {
         assert!(!Path::new(&copy).exists(), "its file is gone");
         assert!(library.deleted_books().unwrap().is_empty());
         let _ = mark;
+    }
+
+    #[test]
+    fn delete_all_empties_the_bin_but_remembers_the_deletions() {
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "a", "Carmilla", "Le Fanu", "");
+        let b = add(&mut library, dir.path(), "b", "Dracula", "Stoker", "");
+        let kept = add(&mut library, dir.path(), "c", "Frankenstein", "Shelley", "");
+        library.bin_book(&a).unwrap();
+        library.bin_book(&b).unwrap();
+        assert_eq!(library.delete_bin_all().unwrap(), 2);
+        assert!(library.deleted_books().unwrap().is_empty());
+        assert_eq!(library.library_page(&LibraryQuery::default()).unwrap().total, 1, "books outside the bin stay");
+        for id in [&a, &b] {
+            let (deleted, forgotten): (Option<String>, Option<String>) = library
+                .conn
+                .query_row("SELECT deleted_at, forgotten_at FROM books WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap();
+            assert!(deleted.is_some() && forgotten.is_none(), "still known as deleted, so Never re-import leaves it out");
+        }
+        assert_eq!(library.delete_bin_all().unwrap(), 0);
+        let _ = kept;
     }
 
     #[test]

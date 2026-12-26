@@ -699,11 +699,18 @@ function DeletedBooksSection() {
   );
 }
 
-/** The bin: deleted books wait 15 days, each with Restore and Delete now (embre, 28 November). */
-export function DeletedBooksList() {
+/**
+ * The bin: deleted books wait 15 days, each with Restore and Delete now (embre, 28 November).
+ * `head` goes above the list (the Never re-import switch); with `deleteAll` a Delete all row
+ * is handed to it to sit under the switch (embre, 26 December: the computer only).
+ */
+export function DeletedBooksList({ head, deleteAll }: { head?: (deleteAllRow: React.ReactNode) => React.ReactNode; deleteAll?: boolean } = {}) {
   const [books, setBooks] = useState<DeletedBook[] | null>(null);
   const [query, setQuery] = useState("");
   const [asking, setAsking] = useState<DeletedBook | null>(null);
+  const [askingAll, setAskingAll] = useState(false);
+  const [emptying, setEmptying] = useState(false);
+  const { settings } = useAppSettings();
   const toast = useToast();
   // On the computer's Attunement page the list scrolls in its own frame.
   const framed = useAttuneFrame();
@@ -714,8 +721,52 @@ export function DeletedBooksList() {
       live = false;
     };
   }, []);
-  if (books === null) return null;
-  if (books.length === 0) return <p className="settings-row-hint">The bin is empty.</p>;
+  const count = books?.length ?? 0;
+  const emptyAll = async () => {
+    setAskingAll(false);
+    setEmptying(true);
+    try {
+      const gone = await api.deleteBinAll();
+      setBooks([]);
+      setQuery("");
+      toast(gone === 1 ? "1 book deleted for good." : `${gone.toLocaleString()} books deleted for good.`);
+    } catch (e) {
+      toast(`That didn't work: ${String(e)}`);
+      api.deletedBooks().then(setBooks, () => undefined);
+    } finally {
+      setEmptying(false);
+    }
+  };
+  const allRow = deleteAll ? (
+    <AtRow label="Delete all" hint={count ? `${count.toLocaleString()} ${count === 1 ? "book" : "books"} in the bin` : undefined}>
+      <button type="button" className="btn btn-danger" disabled={!count || emptying} onClick={() => setAskingAll(true)}>
+        {emptying ? "Deleting…" : "Delete all"}
+      </button>
+    </AtRow>
+  ) : null;
+  const top = head ? head(allRow) : allRow;
+  const allDialog = askingAll && (
+    <ConfirmDialog
+      title={count === 1 ? "Delete the 1 book in the bin?" : `Delete all ${count.toLocaleString()} books in the bin?`}
+      body={`${count === 1 ? "It's" : "They're"} deleted for good on every device, with ${count === 1 ? "its" : "their"} notes and highlights. This can't be undone. ${
+        settings.skipDeletedImports
+          ? "Never re-import still leaves them out of imports."
+          : "Never re-import is off, so importing them again would bring them back."
+      }`}
+      confirm="Delete all"
+      danger
+      onConfirm={() => void emptyAll()}
+      onCancel={() => setAskingAll(false)}
+    />
+  );
+  if (books === null) return <>{top}</>;
+  if (books.length === 0)
+    return (
+      <>
+        {top}
+        <p className="settings-row-hint">The bin is empty.</p>
+      </>
+    );
   const words = query.trim().toLowerCase();
   const shown = words ? books.filter((b) => `${b.title} ${b.authors.join(" ")}`.toLowerCase().includes(words)) : books;
   const act = async (book: DeletedBook, how: "restore" | "delete") => {
@@ -738,7 +789,10 @@ export function DeletedBooksList() {
     />
   );
   return (
-    <div className={`deleted-books${framed ? " is-framed" : ""}`}>
+    <>
+      {top}
+      {allDialog}
+      <div className={`deleted-books${framed ? " is-framed" : ""}`}>
       {framed ? <div className="deleted-books-top">{search}</div> : (books.length > 8 || query) && search}
       <ul className="deleted-books-list">
         {shown.map((b) => (
@@ -770,7 +824,8 @@ export function DeletedBooksList() {
           onCancel={() => setAsking(null)}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -1622,7 +1677,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.52");
+  const [version, setVersion] = useState("0.251.55");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
