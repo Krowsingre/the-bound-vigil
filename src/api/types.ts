@@ -2191,7 +2191,7 @@ export type BrowserEvent =
   | { kind: "popupBlocked"; tab: string; url: string; listed: boolean }
   | { kind: "external"; tab: string; url: string }
   /** Chosen from a link's own menu: open it in a new tab, or bring its book into the library. */
-  | { kind: "menu"; tab: string; action: "newTab" | "addBook" | "videoReader" | "search" | "translate"; url: string }
+  | { kind: "menu"; tab: string; action: "newTab" | "addBook" | "videoReader" | "search" | "translate" | "cover"; url: string }
   /** A tab shortcut pressed while a page had the keyboard (Windows). */
   /** The web engine behind a tab (or, with `whole`, every tab) stopped or stopped answering: its page is made again. */
   | { kind: "stuck"; tab: string; whole: boolean; why: string }

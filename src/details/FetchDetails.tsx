@@ -23,6 +23,7 @@ import { emptyRow, placeChanges, placesFromFields, placesFromRows, rowsOf, Serie
 import { useSuggestions } from "./Suggest";
 import { canSearch, PROVIDER_NAME, searchAddress, searchSite, uses, type ProviderKind } from "../lib/providers";
 import { openInNexus } from "../browse/discoverQueue";
+import { fromSite, isWide, loadPagePicture, type PagePicture } from "../browse/pagePicture";
 import { authorLine } from "../lib/format";
 import { useProviders } from "../settings/ProvidersList";
 import { NeedsProvider, needsProvider } from "../settings/NeedsProvider";
@@ -124,6 +125,11 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
   const [edits, setEdits] = useState<Partial<Record<DetailFieldName, string>>>({});
   const [keep, setKeep] = useState<Set<string>>(new Set());
   const [cover, setCover] = useState(false);
+  // A web page's pictures (Extract metadata): fetched and measured, wide ones
+  // left out; null while loading. Which one is picked.
+  const [pictures, setPictures] = useState<PagePicture[] | null>(null);
+  const [picture, setPicture] = useState<string | null>(null);
+  useEffect(() => () => pictures?.forEach((p) => URL.revokeObjectURL(p.src)), [pictures]);
   const [saving, setSaving] = useState(false);
   // The series found, as rows to change before keeping (not for songs: an album stays plain).
   const [seriesRows, setSeriesRows] = useState<PlaceRow[]>([]);
@@ -244,6 +250,21 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
     setKeep(ticked);
     // Offered for every book; ticked to start with only where there's none.
     setCover(Boolean(found.coverUrl && !book.coverPath && isApp));
+    setPictures(null);
+    setPicture(null);
+    if (found.source === "page" && found.page && isApp) {
+      const page = found.page;
+      const urls = found.covers?.length ? found.covers : found.coverUrl ? [found.coverUrl] : [];
+      void Promise.allSettled(urls.map((u) => loadPagePicture(u, page))).then((all) => {
+        const loaded = all.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        // Upright or square only: a wide picture is a banner or logo, not a cover.
+        const kept = loaded.filter((p) => !isWide(p));
+        loaded.filter((p) => isWide(p)).forEach((p) => URL.revokeObjectURL(p.src));
+        setPictures(kept);
+        setPicture(kept[0]?.url ?? null);
+        if (!kept.length) setCover(false);
+      });
+    }
   };
 
   /** Keeps the ticked details; `then` goes on somewhere else instead of closing. */
@@ -274,11 +295,11 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
       // Kept as your own edit, like a series set in Edit details.
       const own = [...typed, ...(seriesKept ? placeChanges(places) : [])];
       if (own.length) await api.editDetails([book.id], own);
-      if (cover && chosen.coverUrl) {
-        // A page's cover comes only from that page's own site.
-        if (chosen.source === "page" && chosen.page && api.fetchPageCover) await api.fetchPageCover(book.id, chosen.coverUrl, chosen.page);
-        else await api.fetchCover(book.id, chosen.coverUrl);
-      }
+      if (cover && chosen.source === "page") {
+        // The picked picture from the page, already fetched and checked.
+        const kept = pictures?.find((p) => p.url === picture);
+        if (kept && chosen.page) await api.addBookCoverPicture(book.id, "", fromSite(chosen.page), kept.bytes);
+      } else if (cover && chosen.coverUrl) await api.fetchCover(book.id, chosen.coverUrl);
       const count = Object.keys(picked).length + typed.length + (seriesKept ? 1 : 0) + (cover ? 1 : 0);
       toast(`Kept ${count} ${count === 1 ? "detail" : "details"}${Object.keys(picked).length || cover ? ` from ${chosen.site ?? SOURCE_NAME[chosen.source]}` : ""}.`);
       (then ?? onClose)(true);
@@ -526,7 +547,37 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
                 </div>
               );
             })}
-            {isApp && (
+            {isApp && chosen.source === "page" && (
+              <div className="fetch-row" role="row">
+                <label role="cell" className="fetch-field">
+                  <input type="checkbox" checked={cover && !!picture} disabled={!picture} onChange={(e) => setCover(e.target.checked)} />
+                  Cover
+                </label>
+                <span role="cell" className="fetch-now">
+                  {book.coverPath ? <ZoomCover book={book} size="s" /> : <em className="muted">None</em>}
+                </span>
+                <span role="cell" className="fetch-found">
+                  {pictures === null ? (
+                    <span className="library-loading" aria-label="Loading the page's pictures" />
+                  ) : !pictures.length ? (
+                    <em className="muted">None found</em>
+                  ) : (
+                    // More than one: click the right one (embre, 26 December).
+                    <span className="fetch-cover-choices" role="radiogroup" aria-label="Pictures on the page">
+                      {pictures.map((p) => (
+                        <button key={p.url} type="button" role="radio" aria-checked={p.url === picture}
+                          className={`fetch-cover-choice${p.url === picture ? " is-on" : ""}`}
+                          title={`${p.width} × ${p.height}`}
+                          onClick={() => { setPicture(p.url); setCover(true); }}>
+                          <img className="fetch-cover" src={p.src} alt="" />
+                        </button>
+                      ))}
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
+            {isApp && chosen.source !== "page" && (
               <label className="fetch-row" role="row">
                 <span role="cell" className="fetch-field">
                   <input type="checkbox" checked={cover} disabled={!chosen.coverUrl} onChange={(e) => setCover(e.target.checked)} />
@@ -581,7 +632,7 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
             <button
               type="button"
               className="btn btn-primary"
-              disabled={saving || (!keep.size && !cover)}
+              disabled={saving || (!keep.size && !(cover && (chosen.source !== "page" || picture)))}
               onClick={() => void save()}
             >
               Save and close

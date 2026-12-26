@@ -53,36 +53,63 @@ fn is_address(host: &str) -> bool {
     bare.parse::<std::net::IpAddr>().is_ok() || bare == "localhost" || bare.ends_with(".localhost") || bare.ends_with(".local") || !bare.contains('.')
 }
 
-/// The site part of a host: "covers.inkwell.example" and "www.inkwell.example" are both "inkwell.example".
-fn site_of(host: &str) -> &str {
-    host.strip_prefix("www.").unwrap_or(host)
+/// Whether an address the host names is one of this machine's or this home
+/// network's (or otherwise not out on the internet).
+fn private_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast()
+            // Carrier-grade NAT (100.64.0.0/10).
+            || (v4.octets()[0] == 100 && (v4.octets()[1] & 0xC0) == 64),
+        std::net::IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            v6.is_loopback() || v6.is_unspecified() || (first & 0xFE00) == 0xFC00 || (first & 0xFFC0) == 0xFE80
+                || v6.to_ipv4_mapped().is_some_and(|v4| private_ip(std::net::IpAddr::V4(v4)))
+        }
+    }
 }
 
-/// A cover from the page the person pressed Extract metadata on (embre, 26
-/// December): only on that site (or its own subdomains), standard https, never a
-/// plain address or this home network.
-fn checked_page_cover_url(url: url::Url, page_host: &str) -> Result<url::Url> {
+/// A cover from a web page (Nexus's Extract metadata, or Set as book cover):
+/// any website the page or the person names, since shops often keep pictures
+/// on an address of their own (embre, 26 December), but standard https only and
+/// never a plain address, this machine or the home network.
+fn checked_page_cover_url(url: url::Url) -> Result<url::Url> {
     let Some(host) = url.host_str() else {
         return Err(Error::Unsuitable("the cover URL has no host".into()));
     };
     if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
         return Err(Error::Unsuitable("covers require a standard HTTPS URL with no credentials".into()));
     }
-    let site = site_of(page_host);
-    let same = host == page_host || site_of(host) == site || host.ends_with(&format!(".{site}"));
-    if is_address(host) || is_address(page_host) || !same {
-        return Err(Error::Unsuitable(format!("covers from this page come only from {site}")));
+    if is_address(host) {
+        return Err(Error::Unsuitable("covers aren't fetched from plain addresses or this network".into()));
     }
     Ok(url)
 }
 
-/// Downloads the cover a page shows, for Extract metadata: from that page's own site only.
+/// And the name must lead out to the internet, not back into the home network.
+fn resolves_outside(url: &url::Url) -> Result<()> {
+    use std::net::ToSocketAddrs;
+    let host = url.host_str().unwrap_or_default();
+    let found: Vec<_> = (host, 443).to_socket_addrs().map_err(|e| Error::Offline(format!("{host} couldn't be found: {e}")))?.collect();
+    if found.is_empty() || found.iter().any(|a| private_ip(a.ip())) {
+        return Err(Error::Unsuitable(format!("{host} leads into this network, so its pictures aren't fetched")));
+    }
+    Ok(())
+}
+
+/// Downloads a picture a web page shows, for Extract metadata and Set as book
+/// cover, telling the site which page it's for (as the page itself would).
 pub fn download_page_cover(url: &str, page: &str) -> Result<Vec<u8>> {
     let page = url::Url::parse(page).map_err(|_| Error::Unsuitable("the page's address isn't valid".into()))?;
-    let page_host = page.host_str().ok_or_else(|| Error::Unsuitable("the page's address has no host".into()))?.to_string();
-    let picture = download_checked(url, &|at| checked_page_cover_url(at, &page_host))?;
+    if !matches!(page.scheme(), "https" | "http") {
+        return Err(Error::Unsuitable("the page's address isn't a website".into()));
+    }
+    let picture = download_with(url, Some(page.as_str()), &|at| {
+        let at = checked_page_cover_url(at)?;
+        resolves_outside(&at)?;
+        Ok(at)
+    })?;
     if !is_picture(&picture) {
-        return Err(Error::Unsuitable("the page's cover isn't a picture".into()));
+        return Err(Error::Unsuitable("that isn't a picture TBV can use as a cover".into()));
     }
     Ok(picture)
 }
@@ -96,6 +123,10 @@ fn is_picture(bytes: &[u8]) -> bool {
 }
 
 fn download_checked(url: &str, check: &dyn Fn(url::Url) -> Result<url::Url>) -> Result<Vec<u8>> {
+    download_with(url, None, check)
+}
+
+fn download_with(url: &str, referer: Option<&str>, check: &dyn Fn(url::Url) -> Result<url::Url>) -> Result<Vec<u8>> {
     use std::time::{Duration, Instant};
     let unsafe_url = || Error::Unsuitable("the cover URL isn't valid".into());
     let failed = |e| Error::Offline(format!("the cover couldn't be downloaded: {e}"));
@@ -111,7 +142,11 @@ fn download_checked(url: &str, check: &dyn Fn(url::Url) -> Result<url::Url>) -> 
         if remaining.is_zero() {
             return Err(Error::Offline("the cover download timed out".into()));
         }
-        let mut response = agent.get(at.as_str()).config().timeout_global(Some(remaining)).build().call()
+        let mut request = agent.get(at.as_str());
+        if let Some(page) = referer {
+            request = request.header("Referer", page);
+        }
+        let mut response = request.config().timeout_global(Some(remaining)).build().call()
             .map_err(|e| failed(e.to_string()))?;
         if response.status().is_redirection() {
             let next = response.headers().get("location").and_then(|value| value.to_str().ok())
@@ -127,21 +162,24 @@ fn download_checked(url: &str, check: &dyn Fn(url::Url) -> Result<url::Url>) -> 
 
 #[cfg(test)]
 #[test]
-fn page_covers_come_only_from_the_page_site() {
-    let page = "www.inkwell-ember.example";
+fn page_covers_come_from_websites_never_this_network() {
     for (value, allowed) in [
         ("https://www.inkwell-ember.example/covers/a.jpg", true),
-        ("https://inkwell-ember.example/a.jpg", true),
-        ("https://images.inkwell-ember.example/a.jpg", true),
+        ("https://cdn.elsewhere.example/a.jpg", true),
         ("http://www.inkwell-ember.example/a.jpg", false),
-        ("https://elsewhere.example/a.jpg", false),
-        ("https://inkwell-ember.example.evil.test/a.jpg", false),
         ("https://192.168.1.4/a.jpg", false),
+        ("https://[::1]/a.jpg", false),
+        ("https://localhost/a.jpg", false),
+        ("https://nas.local/a.jpg", false),
+        ("https://printer/a.jpg", false),
         ("https://www.inkwell-ember.example:8443/a.jpg", false),
+        ("https://user:pw@www.inkwell-ember.example/a.jpg", false),
     ] {
-        assert_eq!(checked_page_cover_url(url::Url::parse(value).unwrap(), page).is_ok(), allowed, "{value}");
+        assert_eq!(checked_page_cover_url(url::Url::parse(value).unwrap()).is_ok(), allowed, "{value}");
     }
-    assert!(checked_page_cover_url(url::Url::parse("https://192.168.1.4/a.jpg").unwrap(), "192.168.1.4").is_err());
+    for (ip, private) in [("10.0.0.2", true), ("172.16.4.1", true), ("100.64.1.1", true), ("169.254.1.1", true), ("8.8.8.8", false), ("fd00::1", true), ("fe80::1", true), ("::ffff:192.168.0.1", true), ("2606:4700::1111", false)] {
+        assert_eq!(private_ip(ip.parse().unwrap()), private, "{ip}");
+    }
     assert!(is_picture(&[0xFF, 0xD8, 0xFF, 0xE0]));
     assert!(!is_picture(b"<html>"));
 }

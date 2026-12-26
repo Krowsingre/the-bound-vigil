@@ -2,8 +2,10 @@ import { finishSplitTabReadiness, pendingSplitTabs, registerMainTabRecipient, re
 import { TAB_WAITING, tabWaiting, takeWaitingBook, WAITING, waiting, type TabBook } from "./discoverQueue";
 import { foundFromPage, PAGE_DETAILS_LABEL, pageReadOf, READ_PAGE_DETAILS } from "./pageDetails";
 import { WhichBook } from "./WhichBook";
+import { SetCoverConfirm } from "./SetCover";
+import { fromSite, loadPagePicture, type PagePicture } from "./pagePicture";
+import type { BookPreview } from "../api/types";
 import { askFetchFromPage } from "../details/openDetails";
-import type { Found } from "../lib/onlineDetails";
 import { checkForPip, notePopped, whenStillOpen } from "./pipReturn";
 export { openInDiscover } from "./discoverQueue";
 import { wasStopped } from "../library/cloudDownloads";
@@ -477,7 +479,9 @@ export function Browser({
   const fetched = useDownloads();
   const [panel, setPanel] = useState<null | "tabs" | "site" | "bookmark-page" | "sessions" | StartPanel>(null);
   /** Extract metadata on a tab with no book: the details read, waiting for "Which book is this for?". */
-  const [picking, setPicking] = useState<{ tab: string; found: Found } | null>(null);
+  const [picking, setPicking] = useState<{ tab: string; start: string; then: (book: BookPreview) => void } | null>(null);
+  /** Set as book cover on a book that has a cover already: the two side by side first. */
+  const [replacing, setReplacing] = useState<{ book: BookPreview; picture: PagePicture } | null>(null);
   /** Downloads: everything, or only the ones that didn't finish and are left to try again (embre, 3 December). */
   const [downloadsView, setDownloadsView] = useState<"all" | "failed" | "nexus" | "cloud" | "catalog" | "commune">("all");
   // The tab view opens with the tab it was opened from on screen (embre, 28 November):
@@ -851,6 +855,11 @@ export function Browser({
             break;
           }
           if (!/^https?:/i.test(ev.url)) break;
+          // Right-click a picture › Set as book cover (the computer only).
+          if (ev.action === "cover") {
+            void setCoverFromRef.current(ev.tab, ev.url);
+            break;
+          }
           if (ev.action === "newTab") {
             const privately = !!tabsRef.current.tabs.find((t) => t.id === ev.tab)?.private;
             const id = newTabId();
@@ -1783,11 +1792,53 @@ export function Browser({
       if (!found) return toast("This page doesn't publish book details TBV can read. Try the book's own page.");
       const book = tab.book ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
       if (book) askFetchFromPage(book, found);
-      else setPicking({ tab: tab.id, found });
+      else setPicking({ tab: tab.id, start: found.title, then: (picked) => askFetchFromPage(picked, found) });
     } catch (e) {
       toast(`Couldn't read this page: ${String(e).replace(/^Error: /, "")}`);
     }
   };
+  /** Keeps a page's picture as the book's cover, with Undo; the old one stays in its Covers section. */
+  const useAsCover = async (book: BookPreview, picture: PagePicture, page = picture.page) => {
+    try {
+      const before = (await api.bookCovers(book.id).catch(() => null))?.groups.find((g) => g.part === "")?.covers.find((c) => c.chosen)?.id ?? null;
+      const id = await api.addBookCoverPicture(book.id, "", fromSite(page), picture.bytes);
+      toast(`Set as the cover of ${book.title}.`, {
+        label: "Undo",
+        run: () => void (async () => {
+          if (before) await api.chooseBookCover(book.id, before);
+          await api.removeBookCover(book.id, id);
+        })().catch((e: unknown) => toast(String(e).replace(/^Error: /, ""))),
+      });
+    } catch (e) {
+      toast(`Couldn't set the cover: ${String(e).replace(/^Error: /, "")}`);
+    } finally {
+      URL.revokeObjectURL(picture.src);
+    }
+  };
+  /**
+   * Set as book cover (embre, 26 December): the picture right-clicked, for the
+   * book this tab is for or the one picked. No cover yet: set at once, with
+   * Undo. A cover already: the two side by side first.
+   */
+  const setCoverFrom = async (tabId: string, src: string) => {
+    const tab = tabsRef.current.tabs.find((t) => t.id === tabId);
+    if (!tab || !/^https?:/i.test(tab.url)) return;
+    let picture: PagePicture;
+    try {
+      picture = await loadPagePicture(src, tab.url);
+    } catch (e) {
+      return toast(`TBV couldn't save that picture: ${String(e).replace(/^Error: /, "")}`);
+    }
+    const go = (book: BookPreview) => {
+      if (book.coverPath) setReplacing({ book, picture });
+      else void useAsCover(book, picture);
+    };
+    const book = tab.book ? await api.bookDetails(tab.book.id).then((d) => d.book, () => null) : null;
+    if (book) go(book);
+    else setPicking({ tab: tab.id, start: titleOf(tab.title, tab.url).split(/\s[|–—-]\s/)[0], then: go });
+  };
+  const setCoverFromRef = useRef(setCoverFrom);
+  setCoverFromRef.current = setCoverFrom;
   // ••• in the order embre set (19 November): Add to library first, then the groups.
   // Extract metadata is in ••• on every device for now (embre, 26 December).
   const moreItems: MenuEntry[] = [
@@ -2262,15 +2313,23 @@ export function Browser({
       )}
       {picking && (
         <WhichBook
-          start={picking.found.title}
+          start={picking.start}
           onClose={() => setPicking(null)}
           onPick={(book) => {
-            const { tab, found } = picking;
+            const { tab, then } = picking;
             setPicking(null);
             // From now on this tab is for that book.
             setTabs((s) => updateTab(s, tab, { book: { id: book.id, title: book.title } }));
-            askFetchFromPage(book, found);
+            then(book);
           }}
+        />
+      )}
+      {replacing && (
+        <SetCoverConfirm
+          book={replacing.book}
+          picture={replacing.picture}
+          onClose={() => { URL.revokeObjectURL(replacing.picture.src); setReplacing(null); }}
+          onUse={() => { const { book, picture } = replacing; setReplacing(null); void useAsCover(book, picture); }}
         />
       )}
       {panel === "reading" && <ReadingListPanel onOpenBook={onOpenBook} onClose={() => setPanel(null)} />}

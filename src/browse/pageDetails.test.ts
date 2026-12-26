@@ -56,11 +56,20 @@ describe("Extract metadata", () => {
     expect(foundFromPage({ ld: ['{"@type":"WebSite","name":"Shop"}', "{broken"], meta: { "og:type": "website", "og:title": "Shop" }, title: "Shop", url: page })).toBeNull();
   });
 
-  it("takes covers only from the page's own site, over https", () => {
-    expect(coverUrl("https://elsewhere.example/a.jpg", page)).toBeNull();
+  it("takes pictures from any website over https, never a plain address", () => {
+    expect(coverUrl("https://cdn.elsewhere.example/a.jpg", page)).toBe("https://cdn.elsewhere.example/a.jpg");
     expect(coverUrl("http://www.inkwell-ember.example/a.jpg", page)).toBeNull();
-    expect(coverUrl("https://inkwell-ember.example.evil.test/a.jpg", page)).toBeNull();
+    expect(coverUrl("https://192.168.1.4/a.jpg", page)).toBeNull();
+    expect(coverUrl("https://[::1]/a.jpg", page)).toBeNull();
+    expect(coverUrl("https://nas.local/a.jpg", page)).toBeNull();
     expect(coverUrl("//cdn.inkwell-ember.example/a.jpg", page)).toBe("https://cdn.inkwell-ember.example/a.jpg");
+  });
+
+  it("lists every picture the page names, the book's own first", () => {
+    const ld = JSON.stringify({ "@type": "Book", name: "Salt Roads", image: ["/a.jpg", { url: "https://cdn.elsewhere.example/b.jpg" }] });
+    const found = foundFromPage({ ld: [ld], meta: { "og:image": "https://www.inkwell-ember.example/banner.png", "twitter:image": "/a.jpg" }, title: "", url: page })!;
+    expect(found.covers).toEqual(["https://www.inkwell-ember.example/a.jpg", "https://cdn.elsewhere.example/b.jpg", "https://www.inkwell-ember.example/banner.png"]);
+    expect(found.coverUrl).toBe("https://www.inkwell-ember.example/a.jpg");
   });
 
   it("checks what the page sent back", () => {

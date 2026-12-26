@@ -92,26 +92,27 @@ function firstText(...values: unknown[]): string | null {
   return null;
 }
 
-function imageOf(value: unknown): string | null {
+function imagesOf(value: unknown): string[] {
+  const out: string[] = [];
   for (const item of asArray(value)) {
     const url = typeof item === "string" ? item : isNode(item) ? (item.url ?? item.contentUrl ?? item["@id"]) : null;
-    if (typeof url === "string" && url.trim()) return url.trim();
+    if (typeof url === "string" && url.trim()) out.push(url.trim());
   }
-  return null;
+  return out;
 }
 
 /**
- * A cover's address made whole against the page: https, on the page's own site
- * (or its subdomains), as TBV's core also insists when it downloads it.
+ * A picture's address made whole against the page: a website over https, any
+ * site (shops often keep pictures on an address of their own, embre 26
+ * December), never a plain address or this network. TBV's core checks again.
  */
 export function coverUrl(raw: string | null, page: string): string | null {
   if (!raw) return null;
   try {
     const url = new URL(raw, page);
-    const site = new URL(page).hostname.replace(/^www\./, "");
-    const host = url.hostname;
-    const same = host.replace(/^www\./, "") === site || host.endsWith(`.${site}`);
-    return url.protocol === "https:" && !url.port && !url.username && same ? url.href : null;
+    const host = url.hostname.replace(/^\[|\]$/g, "");
+    const plain = /^[\d.]+$/.test(host) || host.includes(":") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || !host.includes(".");
+    return url.protocol === "https:" && !url.port && !url.username && !plain ? url.href : null;
   } catch {
     return null;
   }
@@ -175,6 +176,12 @@ export function foundFromPage(read: PageRead): Found | null {
   const position = firstText(book?.position, series?.position, book?.volumeNumber);
   const isbn = isbnOf(firstText(book?.isbn, book?.gtin13, ...editions.map((e) => e.isbn), m("book:isbn", "books:isbn")));
   const genres = names(book?.genre).slice(0, 10);
+  // Every picture the page names, the book's own first, then its sharing picture:
+  // the person picks among them, and wide ones (banners, logos) are left out.
+  const covers = [...imagesOf(book?.image), ...["og:image", "og:image:secure_url", "twitter:image"].map((k) => meta[k] ?? null)]
+    .map((raw) => coverUrl(raw, read.url))
+    .filter((u, i, all): u is string => !!u && all.indexOf(u) === i)
+    .slice(0, 8);
   return {
     id: `page:${read.url}`,
     source: "page",
@@ -193,7 +200,8 @@ export function foundFromPage(read: PageRead): Found | null {
     language: firstText(book?.inLanguage, ...editions.map((e) => e.inLanguage)),
     isbn,
     asin: null,
-    coverUrl: coverUrl(imageOf(book?.image) ?? m("og:image", "og:image:secure_url", "twitter:image"), read.url),
+    coverUrl: covers[0] ?? null,
+    covers,
   };
 }
 
