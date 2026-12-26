@@ -1272,6 +1272,7 @@ const EVERYWHERE: [string, string][] = [
   ["Ctrl + O", "Import books"],
   ["Ctrl + \\", "Show or hide the sidebar"],
   ["Alt + arrow keys", "Move a collection when sorted by Your order"],
+  ["Alt + ← / → in Edit details", "Previous / Next book, also in Find info online (Ctrl + ← / → too, when not typing)"],
 ];
 
 const READER: [string, string][] = [
@@ -1677,7 +1678,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.59");
+  const [version, setVersion] = useState("0.251.61");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
