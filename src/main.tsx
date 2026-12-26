@@ -1,3 +1,4 @@
+import { repairMarkedDates } from "./library/watchList";
 import { workspaceFrame, workspaceHost } from "./shell/workspaceFrame";
 // First, so the splash is up before anything else is drawn.
 import "./splash/startup";
@@ -125,6 +126,8 @@ void (workspaceFrame ? Promise.resolve() : restoreKept()).finally(() => {
     // before anything else can save the Nexus choices, then moved in.
     keepLegacySearches();
     void moveLegacySetup();
+    // Once: books marked "It's out" lose the day they were marked as a release date.
+    repairMarkedDates();
   }
   render();
 });

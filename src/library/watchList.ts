@@ -71,6 +71,8 @@ export interface WatchedTitle {
   number?: number;
   /** The library has it (embre, 4 December): it says so, and gives no news. */
   inLibrary?: boolean;
+  /** Said to be out by hand ("It's out"): out, with whatever date a source gives, never the day it was said. */
+  markedOut?: boolean;
 }
 
 /** A result taken off for good (embre, 4 December): it never shows again, until shown again from Watching. */
@@ -476,13 +478,47 @@ export function editWatched(item: Watched, to: { name?: string; title?: string; 
 
 /**
  * "It's out", said by hand (embre, 3 December: a Kindle book out for two days
- * that no source dated yet): it counts as released from today, unless a date
- * already found says it came out earlier.
+ * that no source dated yet). It counts as released, but saying so gives no
+ * date (embre, 26 December: Bond to Ascend, out for months, read "Out
+ * December 26"): a date found already stays if it's past, and a later check
+ * fills one in when a source has it.
  */
 export function markOut(book: WatchedTitle, now = Date.now()) {
-  const today = new Date(now).toISOString().slice(0, 10);
-  const date = book.date && isOut(book.date, now) ? book.date : today;
-  write(LIST_KEY, watchList().map((w) => (w.kind === "book" && w.key === book.key ? { ...w, released: true, date, failed: false } : w)));
+  write(LIST_KEY, watchList().map((w) => {
+    if (w.kind !== "book" || w.key !== book.key) return w;
+    return { ...w, released: true, markedOut: true, date: w.date && isOut(w.date, now) ? w.date : null, failed: false };
+  }));
+}
+
+/** Set once books marked out before 26 December have had their made-up date taken off. */
+const MARKED_REPAIR_KEY = "tbv.watch.markedRepair";
+
+/**
+ * "It's out" used to save the day it was said as the release date. Such a
+ * date can't be told from a real one by looking, so each book watched by
+ * hand that's out with a full date on or after the day it was watched loses
+ * that date, once, and a check runs: a source that has the real date gives it
+ * back at once (a book out before it was watched keeps its date untouched).
+ */
+export function repairMarkedDates(): boolean {
+  try {
+    if (localStorage.getItem(MARKED_REPAIR_KEY)) return false;
+    localStorage.setItem(MARKED_REPAIR_KEY, "0.251.62");
+  } catch {
+    return false;
+  }
+  const list = watchList();
+  let changed = false;
+  const next = list.map((w) => {
+    if (w.kind !== "book" || w.auto || !w.released || !w.date || !/^\d{4}-\d{2}-\d{2}$/.test(w.date)) return w;
+    if (w.date < w.addedAt.slice(0, 10)) return w;
+    changed = true;
+    return { ...w, date: null, markedOut: true };
+  });
+  if (!changed) return false;
+  write(LIST_KEY, next);
+  if (canWatch()) void checkWatched();
+  return true;
 }
 
 /** Stops watching a book watched by hand: with this number, or by its title alone. */
@@ -726,7 +762,7 @@ export function dateWords(date: string): string {
  */
 export function watchStatus(b: WatchedTitle, now = Date.now()): string {
   if (b.inLibrary) return "In your library";
-  if (b.released || isOut(b.date, now)) return b.date ? `Out ${dateWords(b.date)}` : "Out now";
+  if (b.released || isOut(b.date, now)) return b.date ? `Out ${dateWords(b.date)}` : b.markedOut ? "Out, no date found" : "Out now";
   if (b.date) return `Coming ${dateWords(b.date)}`;
   return b.failed ? "Couldn't check" : "No date found";
 }

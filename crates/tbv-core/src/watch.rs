@@ -175,8 +175,12 @@ fn not_one_book(title: &str) -> bool {
 
 /// The answers of every source asked, as one list: an error only when none of them answered.
 fn combine(answers: Vec<Result<Vec<WatchedBook>>>, author: &str) -> Result<Vec<WatchedBook>> {
-    // No provider in use: nothing found, rather than an error.
-    if !answers.is_empty() && answers.iter().all(Result::is_err) {
+    // Nowhere to look (no provider in use, Hardcover not signed in): "Couldn't
+    // check", never "No date found", which would say the sources were asked.
+    if answers.is_empty() {
+        return Err(Error::Unsuitable(crate::providers::NOWHERE.into()));
+    }
+    if answers.iter().all(Result::is_err) {
         return Err(answers.into_iter().find_map(Result::err).unwrap_or_else(|| Error::Offline("No source could be reached.".into())));
     }
     Ok(one_per_title(answers.into_iter().filter_map(Result::ok).collect(), author))
@@ -283,6 +287,20 @@ fn ask(q: &str, newest: bool, key: &str) -> Result<Value> {
     response.body_mut().read_json().map_err(|e| Error::Offline(format!("Google Books' answer couldn't be read: {e}")))
 }
 
+/// A title without its subtitle or series note, as sites file it: "Zeroed
+/// (Meridian Book 1)" is "Zeroed", "Sea Shifter: An Urban Fantasy" is "Sea
+/// Shifter". Searching with the whole title found nothing where a site
+/// keeps only the main title (the same cut as `title_key`).
+fn main_title(title: &str) -> &str {
+    let main = title.split([':', '(', '[']).next().unwrap_or(title).trim();
+    if main.is_empty() { title.trim() } else { main }
+}
+
+/// Text for a Hardcover `_ilike` pattern that matches only itself.
+fn like_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
+}
+
 /// An author's books on Hardcover, newest first (Watching, and Sanctum's
 /// suggestions when Hardcover is connected).
 pub fn hardcover_author_books(net: &dyn Transport, token: &str, author: &str) -> Result<Vec<WatchedBook>> {
@@ -294,10 +312,11 @@ pub fn hardcover_author_books(net: &dyn Transport, token: &str, author: &str) ->
         net,
         token,
         &format!(
-            "query ($name: String!) {{ books(where: {{contributions: {{author: {{name: {{_eq: $name}}}}}}}}, \
+            "query ($name: String!) {{ books(where: {{contributions: {{author: {{name: {{_ilike: $name}}}}}}}}, \
              order_by: {{release_date: desc_nulls_last}}, limit: 60) {{ {HARDCOVER_BOOK} }} }}"
         ),
-        serde_json::json!({ "name": author }),
+        // Any capitals: "Kaz velveto" on the site is still the author watched.
+        serde_json::json!({ "name": like_text(author) }),
     )
     .map(|d| books_from_hardcover(&d, author))
 }
@@ -352,7 +371,7 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
     if key.is_empty() {
         return Ok(None);
     }
-    let (title, author) = (title.trim(), author.trim());
+    let (title, author) = (main_title(title), author.trim());
     let with_author = |mut params: Vec<(&'static str, String)>| {
         if !author.is_empty() {
             params.push(("author", author.to_string()));
@@ -389,8 +408,12 @@ pub fn find_book(title: &str, author: &str, hardcover: Option<(&dyn Transport, &
             graphql(
                 net,
                 token,
-                &format!("query ($title: String!) {{ books(where: {{title: {{_ilike: $title}}}}, limit: 20) {{ {HARDCOVER_BOOK} }} }}"),
-                serde_json::json!({ "title": title }),
+                // The main title alone, or with a subtitle or series note after it.
+                &format!(
+                    "query ($title: String!, $subtitled: String!, $noted: String!) {{ books(where: {{_or: [{{title: {{_ilike: $title}}}}, \
+                     {{title: {{_ilike: $subtitled}}}}, {{title: {{_ilike: $noted}}}}]}}, limit: 30) {{ {HARDCOVER_BOOK} }} }}"
+                ),
+                serde_json::json!({ "title": like_text(title), "subtitled": format!("{}:%", like_text(title)), "noted": format!("{} (%", like_text(title)) }),
             )
             .map(|d| books_from_hardcover(&d, author)),
         );
@@ -569,6 +592,15 @@ mod tests {
     }
 
     #[test]
+    fn books_are_searched_by_their_main_title() {
+        assert_eq!(main_title("Zeroed (Meridian Book 1)"), "Zeroed");
+        assert_eq!(main_title("Sea Shifter: An Urban Fantasy Adventure (Coastal Curves Book 3)"), "Sea Shifter");
+        assert_eq!(main_title("Bond to Ascend"), "Bond to Ascend");
+        assert_eq!(main_title("(Untitled)"), "(Untitled)");
+        assert_eq!(like_text("100%_done"), "100\\%\\_done");
+    }
+
+    #[test]
     fn sources_combine_and_only_all_failing_is_an_error() {
         let book = |title: &str, date: Option<&str>| WatchedBook {
             key: title_key(title),
@@ -588,6 +620,8 @@ mod tests {
         assert_eq!(found[0].date.as_deref(), Some("2026-11-25"));
         assert!(combine(vec![Err(Error::Offline("a".into())), Err(Error::Offline("b".into()))], "A. Writer").is_err());
         assert!(combine(vec![Err(Error::Offline("a".into())), Ok(vec![])], "A. Writer").unwrap().is_empty());
+        // Nowhere asked is "couldn't check", not "nothing found".
+        assert!(combine(vec![], "A. Writer").is_err());
     }
 
     #[test]
