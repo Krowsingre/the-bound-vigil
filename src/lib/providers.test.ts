@@ -52,3 +52,10 @@ it("only offers entries that can search for Search on", async () => {
   expect(canSearch("https://example.com/?q=")).toBe(true);
   expect(canSearch("https://example.com/s/%s")).toBe(true);
 });
+
+it("the owner's device asks Google Books without a key while it's on the list; sold copies need one", () => {
+  const listed = { entries: [HARDCOVER_SEARCH, "https://books.google.com/books?q=%s"], picked: "", googleKey: "" };
+  expect(uses("google", listed)).toBe(false);
+  expect(uses("google", { ...listed, owner: true })).toBe(true);
+  expect(uses("google", { ...listed, entries: [HARDCOVER_SEARCH], owner: true })).toBe(false);
+});

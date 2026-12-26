@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
+import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, repairMarkedDates, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
@@ -51,14 +51,44 @@ describe("watching", () => {
     expect(moved.news).toEqual([]);
   });
 
-  it("a book said to be out by hand is out from today, and a lookup keeps it out", () => {
+  it("a book said to be out by hand is out with no made-up date, and a lookup fills in the real one", () => {
     const mine: WatchedTitle = { kind: "book", key: "bond to ascend", title: "Bond to Ascend", author: "Kaz Velveto", date: null, coverUrl: null, link: null, addedAt: "", released: false };
     localStorage.setItem("tbv.watch.list", JSON.stringify([mine]));
     markOut(mine, now);
     const marked = watchList()[0] as WatchedTitle;
-    expect(marked).toMatchObject({ released: true, date: "2026-11-19" });
-    expect(watchStatus(marked, now)).toMatch(/^Out /);
+    expect(marked).toMatchObject({ released: true, date: null, markedOut: true });
+    expect(watchStatus(marked, now)).toBe("Out, no date found");
     expect(bookUpdate(marked, null, now).news).toEqual([]);
+    const dated = bookUpdate(marked, { key: "bond to ascend", title: "Bond to Ascend", authors: ["Kaz Velveto"], date: "2026-08-14", coverUrl: null, link: null }, now);
+    expect(dated.book.date).toBe("2026-08-14");
+    expect(dated.news).toEqual([]);
+    localStorage.clear();
+  });
+
+  it("a date already found that's past stays when the book is said to be out", () => {
+    const mine: WatchedTitle = { kind: "book", key: "x", title: "X", author: "A", date: "2026-10-02", coverUrl: null, link: null, addedAt: "", released: false };
+    localStorage.setItem("tbv.watch.list", JSON.stringify([mine]));
+    markOut(mine, now);
+    expect(watchList()[0]).toMatchObject({ released: true, date: "2026-10-02" });
+    localStorage.clear();
+  });
+
+  it("books marked out before the fix lose the day they were marked, once; books out before they were watched keep theirs", () => {
+    const book = (key: string, date: string, extra: Partial<WatchedTitle> = {}): WatchedTitle =>
+      ({ kind: "book", key, title: key, author: "A", date, coverUrl: null, link: null, addedAt: "2026-11-01T10:00:00.000Z", released: true, ...extra });
+    localStorage.setItem("tbv.watch.list", JSON.stringify([
+      book("marked", "2026-12-26"),
+      book("older", "2026-08-14"),
+      book("month", "2026-12"),
+      book("followed", "2026-12-20", { auto: true }),
+      book("coming", "2027-03-01", { released: false }),
+    ]));
+    expect(repairMarkedDates()).toBe(true);
+    const after = watchList() as WatchedTitle[];
+    expect(after.map((b) => b.date)).toEqual([null, "2026-08-14", "2026-12", "2026-12-20", "2027-03-01"]);
+    expect(after[0].markedOut).toBe(true);
+    localStorage.setItem("tbv.watch.list", JSON.stringify([book("marked", "2026-12-26")]));
+    expect(repairMarkedDates()).toBe(false);
     localStorage.clear();
   });
 

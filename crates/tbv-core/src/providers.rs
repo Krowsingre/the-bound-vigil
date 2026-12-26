@@ -71,6 +71,10 @@ pub fn kind_of(address: &str) -> Option<&'static str> {
 pub struct Providers {
     kinds: BTreeSet<&'static str>,
     google_key: Option<String>,
+    /// Unlocked with the owner's code (embre, 26 December: "my version should
+    /// work entirely"): Google Books is asked without a key, as before the
+    /// list. Sold copies need the person's own key. No key is ever built in.
+    owner: bool,
 }
 
 impl Providers {
@@ -79,20 +83,28 @@ impl Providers {
         Providers {
             kinds: addresses.into_iter().filter_map(kind_of).collect(),
             google_key: google_key.map(str::trim).filter(|k| !k.is_empty()).map(String::from),
+            owner: false,
         }
+    }
+
+    /// The same list on a device unlocked with the owner's code.
+    pub fn for_owner(mut self, owner: bool) -> Self {
+        self.owner = owner;
+        self
     }
 
     /// Every service, for tests and tools that look everywhere.
     pub fn every(google_key: &str) -> Self {
-        Providers { kinds: KINDS.into_iter().collect(), google_key: Some(google_key.to_string()) }
+        Providers { kinds: KINDS.into_iter().collect(), google_key: Some(google_key.to_string()), owner: false }
     }
 
     /// Whether TBV reads book details from this service: Hardcover always
-    /// (when connected), Google Books only with a key, the rest once listed.
+    /// (when connected), Google Books only with a key (or on the owner's
+    /// devices), the rest once listed.
     pub fn uses(&self, kind: &str) -> bool {
         match kind {
             "hardcover" => true,
-            "google" => self.kinds.contains("google") && self.google_key.is_some(),
+            "google" => self.kinds.contains("google") && (self.google_key.is_some() || self.owner),
             other => self.kinds.contains(other),
         }
     }
@@ -102,7 +114,8 @@ impl Providers {
         KINDS.iter().any(|k| *k != "hardcover" && self.uses(k))
     }
 
-    /// The person's own Google Books API key, sent with every Google request.
+    /// The person's own Google Books API key, sent with every Google request
+    /// (None on the owner's devices without one: Google is asked keyless).
     pub fn google_key(&self) -> Option<&str> {
         self.google_key.as_deref()
     }
@@ -124,7 +137,8 @@ impl Library {
         };
         let addresses = live(LIST_STORE);
         let key = live(GOOGLE_KEY_STORE).into_iter().next();
-        Ok(Providers::from_list(addresses.iter().map(String::as_str), key.as_deref()))
+        let owner = self.setting(crate::license::CODE)?.is_some();
+        Ok(Providers::from_list(addresses.iter().map(String::as_str), key.as_deref()).for_owner(owner))
     }
 }
 
@@ -174,6 +188,9 @@ mod tests {
         assert!(keyed.uses("google"));
         assert_eq!(keyed.google_key(), Some("AIza123"));
         assert!(!Providers::from_list([], Some("AIza123")).uses("google"), "a key alone doesn't add Google Books");
+        let owner = Providers::from_list(["books.google.com"], None).for_owner(true);
+        assert!(owner.uses("google") && owner.google_key().is_none(), "the owner's devices ask Google Books without a key");
+        assert!(!Providers::from_list([], None).for_owner(true).uses("google"), "only while it's on the list");
     }
 
     #[test]
