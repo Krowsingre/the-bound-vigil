@@ -73,11 +73,8 @@ export interface WatchedTitle {
   inLibrary?: boolean;
   /** Said to be out by hand ("It's out"): out, with whatever date a source gives, never the day it was said. */
   markedOut?: boolean;
-<<<<<<< HEAD
   /** Its date was taken from a page by hand (Extract metadata, embre 26 December): checks don't change it. */
   datedByHand?: boolean;
-=======
->>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 }
 
 /** A result taken off for good (embre, 4 December): it never shows again, until shown again from Watching. */
@@ -495,7 +492,6 @@ export function markOut(book: WatchedTitle, now = Date.now()) {
   }));
 }
 
-<<<<<<< HEAD
 /**
  * Extract metadata on a watched book's tab (embre, 26 December): the release
  * date (as checked and changed by the person) and the page it came from. A
@@ -520,8 +516,6 @@ export async function fillWatched(key: string, from: { date: string | null; link
   return true;
 }
 
-=======
->>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 /** Set once books marked out before 26 December have had their made-up date taken off. */
 const MARKED_REPAIR_KEY = "tbv.watch.markedRepair";
 

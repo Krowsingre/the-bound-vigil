@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WatchedBook } from "../api/types";
-<<<<<<< HEAD
 import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, fillWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, repairMarkedDates, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
-=======
-import { authorUpdate, bookKey, bookUpdate, byNumber, editWatched, isOut, isWatchingBook, sameNumber, seriesNumber, unwatchBook, watchBook, markOut, realDate, repairMarkedDates, watchStatus, seriesBooks, seriesUpdate, titleKey, unwatch, watchList, whenLine, type WatchedAuthor, type WatchedSeries, type WatchedTitle } from "./watchList";
->>>>>>> cb6c3135db7394cea3fac25ba09066d99f59b0bd
 
 const now = Date.UTC(2026, 10, 19);
 const book = (key: string, date: string | null): WatchedBook => ({ key, title: key, authors: ["A. Writer"], date, coverUrl: null, link: null });
