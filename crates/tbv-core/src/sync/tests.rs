@@ -3348,6 +3348,8 @@ fn a_book_marked_unread_stops_being_last_read_on_every_device() {
     a.lib().set_status(&book, ReadStatus::Unread).unwrap();
     a.sync(&cloud);
     b.sync(&cloud);
+    let mark = |device: &Device| -> String { device.lib().conn.query_row("SELECT at FROM unread_marks WHERE book_id = ?1", [&book], |r| r.get(0)).unwrap() };
+    assert_eq!(mark(&b), mark(&a), "marked when it was marked, not when it arrived");
     for device in [&a, &b] {
         let lib = device.lib();
         let unread = lib.book(&book).unwrap().unwrap();

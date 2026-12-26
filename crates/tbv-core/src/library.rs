@@ -1114,12 +1114,13 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v71: marking a book Unread forgets when it was last opened (embre, 26
     // December: an unread book isn't the last one read). `unread_marks` keeps
-    // when it was marked, here or by another device's change arriving, so
+    // when it was marked, here or on another device (that change's own time,
+    // set in `status_mark_source.at` while sync writes it), so
     // Audiobookshelf's older place doesn't win over "Unplayed" now that the
     // book has no opened time. Kept on this device only.
     //
     // Books marked Unread before this still have their opened time; with no
-    // place left they're cleared the same way. The sync trigger is dropped
+    // place left they're cleared the same way, that time kept as the mark. The sync trigger is dropped
     // first (it comes back as the library opens), so this tidy-up stays on
     // each device and can't send an old Unread over newer reading elsewhere.
     r#"
@@ -1127,11 +1128,17 @@ const MIGRATIONS: &[&str] = &[
         book_id TEXT PRIMARY KEY,
         at TEXT NOT NULL
     );
+    ALTER TABLE status_mark_source ADD COLUMN at TEXT;
     CREATE TRIGGER unread_marked AFTER UPDATE OF status ON books
     WHEN NEW.status = 'unread' AND OLD.status IS NOT 'unread'
     BEGIN
-        INSERT OR REPLACE INTO unread_marks (book_id, at) VALUES (NEW.id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+        INSERT OR REPLACE INTO unread_marks (book_id, at) VALUES (
+            NEW.id,
+            COALESCE((SELECT at FROM status_mark_source LIMIT 1), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')));
     END;
+    INSERT OR REPLACE INTO unread_marks (book_id, at)
+    SELECT id, last_opened_at FROM books
+    WHERE status = 'unread' AND last_opened_at IS NOT NULL AND resume_locator IS NULL AND total_progression IS NULL;
     DROP TRIGGER IF EXISTS sync_book_progress_upd;
     UPDATE books SET last_opened_at = NULL
     WHERE status = 'unread' AND last_opened_at IS NOT NULL AND resume_locator IS NULL AND total_progression IS NULL;
@@ -2836,7 +2843,7 @@ FILE "Sample Book.m4b" WAVE
                             ('sha256:bb', 'Pressed play', 'm4b', 1, '2020-01-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z', 'unread', '{}'),
                             ('sha256:cc', 'Reading', 'epub', 1, '2020-01-01T00:00:00.000Z', '2026-12-03T00:00:00.000Z', 'in_progress', NULL);
                      DELETE FROM sync_clock;
-                     DROP TRIGGER unread_marked; DROP TABLE unread_marks;
+                     DROP TRIGGER unread_marked; DROP TABLE unread_marks; ALTER TABLE status_mark_source DROP COLUMN at;
                      PRAGMA user_version = 70;",
                 )
                 .unwrap();
@@ -2844,6 +2851,8 @@ FILE "Sample Book.m4b" WAVE
         let library = Library::open(paths).unwrap();
         let opened = |id: &str| -> Option<String> { library.conn.query_row("SELECT last_opened_at FROM books WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
         assert_eq!(opened("sha256:aa"), None);
+        let mark: Option<String> = library.conn.query_row("SELECT at FROM unread_marks WHERE book_id = 'sha256:aa'", [], |r| r.get(0)).optional().unwrap();
+        assert_eq!(mark.as_deref(), Some("2026-12-01T00:00:00.000Z"), "its opened time stays as the Unplayed mark");
         assert!(opened("sha256:bb").is_some(), "an audiobook with a place was listened to");
         assert!(opened("sha256:cc").is_some());
         let stamped: u32 = library.conn.query_row("SELECT COUNT(*) FROM sync_clock", [], |r| r.get(0)).unwrap();
