@@ -8,6 +8,7 @@ import { counted } from "../lib/counted";
 import { useShortcuts } from "../lib/shortcuts";
 import { Icon } from "../components/Icon";
 import { api } from "../api";
+import { bookStep, bookStepHint } from "./bookStepKeys";
 import type { BookPreview, DetailChange, DetailField, DetailFieldName, SeriesPlace } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useToast } from "../components/Toast";
@@ -556,13 +557,13 @@ export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { 
     afterSave.current = (changed) => step.onMove(dir, changed);
     void save();
   };
-  // Ctrl+← and Ctrl+→ (⌘ on a Mac) move too, with a keyboard.
+  // Alt+← / Alt+→ move too, typing or not; Ctrl+← / Ctrl+→ only outside a text box,
+  // where it would otherwise steal the word jump (embre, 26 December; bookStepKeys.ts).
   const keyMove = (e: React.KeyboardEvent) => {
-    if (!step || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      e.preventDefault();
-      move(e.key === "ArrowLeft" ? -1 : 1);
-    }
+    const dir = step ? bookStep(e.nativeEvent) : null;
+    if (!dir) return;
+    e.preventDefault();
+    move(dir);
   };
 
   return (
@@ -596,13 +597,13 @@ export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { 
         <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
         {step && (
           <span className="details-step" role="group" aria-label="Books being edited">
-            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>
+            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? bookStepHint(-1) : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>
               <Icon name="chevronLeft" size={16} />
             </button>
             <span className="details-step-count">
               {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
             </span>
-            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={step.at + 1 >= step.of || saving} onClick={() => move(1)}>
+            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? bookStepHint(1) : "Next book"} disabled={step.at + 1 >= step.of || saving} onClick={() => move(1)}>
               <Icon name="chevronRight" size={16} />
             </button>
           </span>

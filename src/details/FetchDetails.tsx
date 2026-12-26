@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
 import { api, isAndroid, isApp } from "../api";
+import { bookStep, bookStepHint } from "./bookStepKeys";
 import type { BookDetails, BookListing, BookPreview, DetailChange, DetailFieldName } from "../api/types";
 import { CoverZoom, ZoomCover } from "../components/CoverZoom";
 import { Icon } from "../components/Icon";
@@ -360,10 +361,11 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
       aria-label="Find info online"
       onKeyDown={(e) => {
           if (e.key === "Escape") return onClose(false);
-          // Ctrl+← and Ctrl+→ (⌘ on a Mac), as in Edit details.
-          if (step?.onMove && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          // Alt+← / Alt+→ anywhere, Ctrl+← / Ctrl+→ outside a text box, as in Edit details (bookStepKeys.ts).
+          const dir = step?.onMove ? bookStep(e) : null;
+          if (dir) {
             e.preventDefault();
-            move(e.key === "ArrowLeft" ? -1 : 1);
+            move(dir);
           }
         }}
       closeOnEscape={false}
@@ -373,13 +375,13 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
         <h2>Find info online</h2>
         {step?.onMove && (
           <span className="details-step" role="group" aria-label="Books being looked up">
-            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? "Previous book (Ctrl+←)" : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
+            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? bookStepHint(-1) : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
               <Icon name="chevronLeft" size={16} />
             </button>
             <span className="details-step-count">
               {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
             </span>
-            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? "Next book (Ctrl+→)" : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
+            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? bookStepHint(1) : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
               <Icon name="chevronRight" size={16} />
             </button>
           </span>
