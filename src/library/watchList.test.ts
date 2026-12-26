@@ -200,6 +200,9 @@ describe("Extract metadata for a watched book", () => {
     const kept = watchList()[0] as WatchedTitle;
     expect(kept).toMatchObject({ date: "2026-08-03", released: true, datedByHand: true, link: "https://www.amazon.com/dp/B0ABC12345" });
     expect(bookUpdate(kept, { key: kept.key, title: kept.title, authors: [kept.author], date: "2027-01-01", coverUrl: null, link: null }).book.date).toBe("2026-08-03");
+    // A wrong past date put right with one still to come: not out any more.
+    expect(await fillWatched(mine.key, { date: "2027-06-01", link: null }, Date.UTC(2026, 11, 26))).toBe(true);
+    expect(watchList()[0]).toMatchObject({ date: "2027-06-01", released: false });
     expect(await fillWatched("not watched", { date: "2026", link: null })).toBe(false);
     localStorage.clear();
   });

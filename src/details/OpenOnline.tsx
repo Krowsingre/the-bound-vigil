@@ -117,7 +117,17 @@ export function OpenOnlineDialog({ target, onClose }: { target: OnlineTarget; on
   );
 }
 
-const DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
+const DATE = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/;
+
+/** A real date as the details keep it: "2027-03-04", "2027-03" or "2027" (never 2026-02-31). */
+export function realCalendarDate(typed: string): boolean {
+  const m = typed.match(DATE);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), m[2] ? Number(m[2]) : 1, m[3] ? Number(m[3]) : 1];
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const at = new Date(Date.UTC(y, mo - 1, d));
+  return at.getUTCMonth() === mo - 1 && at.getUTCDate() === d;
+}
 
 /** Extract metadata for a watched book: the page's release date, checked or changed, and the page kept as its link. */
 export function WatchFromPage({ book, found, onClose }: { book: WatchedTitle; found: Found; onClose: () => void }) {
@@ -129,7 +139,7 @@ export function WatchFromPage({ book, found, onClose }: { book: WatchedTitle; fo
   const other = titleKey(found.title) !== titleKey(book.title) && !titleKey(found.title).includes(titleKey(book.title));
   const save = async () => {
     const typed = date.trim();
-    if (typed && !DATE.test(typed)) return setError("Type the date as 2027-03-04, 2027-03 or 2027.");
+    if (typed && !realCalendarDate(typed)) return setError("Type the date as 2027-03-04, 2027-03 or 2027.");
     setSaving(true);
     const kept = await fillWatched(book.key, { date: typed || null, link: keepLink ? found.page ?? null : null });
     setSaving(false);

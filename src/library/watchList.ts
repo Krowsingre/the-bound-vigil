@@ -504,7 +504,13 @@ export async function fillWatched(key: string, from: { date: string | null; link
   if (!current) return false;
   const date = realDate(from.date?.trim() || null);
   // As a check would take it, with what the page gave as the source's answer.
-  const update = bookUpdate({ ...current, datedByHand: false }, { key, title: current.title, authors: [current.author], date, coverUrl: null, link: from.link ?? current.link }, now);
+  // A date still to come, given by hand, makes it not out yet: a source's wrong date or "It's out" said earlier gives way.
+  const base: WatchedTitle = { ...current, datedByHand: false };
+  if (date !== null && !isOut(date, now)) {
+    base.released = false;
+    delete base.markedOut;
+  }
+  const update = bookUpdate(base, { key, title: current.title, authors: [current.author], date, coverUrl: null, link: from.link ?? current.link }, now);
   const next: WatchedTitle = { ...update.book };
   if (date !== null) next.datedByHand = true;
   else delete next.datedByHand;

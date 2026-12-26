@@ -27,3 +27,11 @@ describe("Open online", () => {
     expect(urls).toEqual(["https://hardcover.app/search?q=Zeroed%20A.%20Writer", "https://www.amazon.com/s?k=Zeroed%20A.%20Writer&i=stripbooks"]);
   });
 });
+
+describe("a watched book's date typed by hand", () => {
+  it("takes only real dates", async () => {
+    const { realCalendarDate } = await import("./OpenOnline");
+    expect(["2027", "2027-03", "2028-02-29", "2027-12-31"].every(realCalendarDate)).toBe(true);
+    expect(["2026-02-31", "2027-99-99", "2027-00", "2027-3-4", "soon"].some(realCalendarDate)).toBe(false);
+  });
+});
