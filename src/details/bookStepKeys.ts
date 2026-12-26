@@ -6,6 +6,9 @@
 // Ctrl, and Option+arrow is the Mac's own word jump, so there it too waits
 // until the cursor isn't in a text box.
 
+/** An Apple keyboard (⌘ and Option), in the app or in a browser on a Mac, iPhone or iPad. */
+export const appleKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent);
+
 type StepKey = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "target">;
 
 const NOT_TEXT = new Set(["button", "checkbox", "radio", "range", "color", "file", "submit", "reset", "image", "hidden"]);
@@ -22,7 +25,7 @@ export function inTextBox(target: EventTarget | null): boolean {
 }
 
 /** -1 for the book before, 1 for the book after, null when the key isn't one of ours. */
-export function bookStep(e: StepKey, mac = false): -1 | 1 | null {
+export function bookStep(e: StepKey, mac = appleKeys): -1 | 1 | null {
   if (e.shiftKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return null;
   const dir = e.key === "ArrowLeft" ? -1 : 1;
   const ctrl = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
@@ -33,5 +36,5 @@ export function bookStep(e: StepKey, mac = false): -1 | 1 | null {
 }
 
 /** The hover hint for the Previous / Next book buttons. */
-export const bookStepHint = (dir: -1 | 1, mac = false) =>
+export const bookStepHint = (dir: -1 | 1, mac = appleKeys) =>
   dir === -1 ? `Previous book (${mac ? "⌥←" : "Alt+←"})` : `Next book (${mac ? "⌥→" : "Alt+→"})`;

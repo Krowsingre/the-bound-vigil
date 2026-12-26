@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTickRange, withShift } from "../lib/rangePick";
-import { api, isAndroid, isApp, isIOS, isMac } from "../api";
+import { api, isAndroid, isApp } from "../api";
 import { bookStep, bookStepHint } from "./bookStepKeys";
 import type { BookDetails, BookListing, BookPreview, DetailChange, DetailFieldName } from "../api/types";
 import { CoverZoom, ZoomCover } from "../components/CoverZoom";
@@ -362,7 +362,7 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
       onKeyDown={(e) => {
           if (e.key === "Escape") return onClose(false);
           // Alt+← / Alt+→ anywhere, Ctrl+← / Ctrl+→ outside a text box, as in Edit details (bookStepKeys.ts).
-          const dir = step?.onMove ? bookStep(e, isMac || isIOS) : null;
+          const dir = step?.onMove ? bookStep(e) : null;
           if (dir) {
             e.preventDefault();
             move(dir);
@@ -375,13 +375,13 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
         <h2>Find info online</h2>
         {step?.onMove && (
           <span className="details-step" role="group" aria-label="Books being looked up">
-            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? bookStepHint(-1, isMac || isIOS) : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
+            <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? bookStepHint(-1) : "Previous book"} disabled={!canMove(-1)} onClick={() => move(-1)}>
               <Icon name="chevronLeft" size={16} />
             </button>
             <span className="details-step-count">
               {(step.at + 1).toLocaleString()} of {step.of.toLocaleString()}
             </span>
-            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? bookStepHint(1, isMac || isIOS) : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
+            <button type="button" className="icon-btn" aria-label="Next book" title={keys ? bookStepHint(1) : "Next book"} disabled={!canMove(1)} onClick={() => move(1)}>
               <Icon name="chevronRight" size={16} />
             </button>
           </span>

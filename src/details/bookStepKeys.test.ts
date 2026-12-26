@@ -7,21 +7,21 @@ const key = (k: string, mods: Partial<Record<"ctrlKey" | "metaKey" | "altKey" | 
 
 describe("bookStep", () => {
   it("leaves Ctrl+arrows to the word jump in a text box", () => {
-    expect(bookStep(key("ArrowLeft", { ctrlKey: true }, input()))).toBeNull();
-    expect(bookStep(key("ArrowRight", { ctrlKey: true }, document.createElement("textarea")))).toBeNull();
+    expect(bookStep(key("ArrowLeft", { ctrlKey: true }, input()), false)).toBeNull();
+    expect(bookStep(key("ArrowRight", { ctrlKey: true }, document.createElement("textarea")), false)).toBeNull();
   });
   it("changes books with Ctrl+arrows outside a text box", () => {
-    expect(bookStep(key("ArrowLeft", { ctrlKey: true }, document.createElement("button")))).toBe(-1);
-    expect(bookStep(key("ArrowRight", { ctrlKey: true }, input("checkbox")))).toBe(1);
+    expect(bookStep(key("ArrowLeft", { ctrlKey: true }, document.createElement("button")), false)).toBe(-1);
+    expect(bookStep(key("ArrowRight", { ctrlKey: true }, input("checkbox")), false)).toBe(1);
   });
   it("changes books with Alt+arrows even while typing", () => {
-    expect(bookStep(key("ArrowLeft", { altKey: true }, input()))).toBe(-1);
-    expect(bookStep(key("ArrowRight", { altKey: true }, input()))).toBe(1);
+    expect(bookStep(key("ArrowLeft", { altKey: true }, input()), false)).toBe(-1);
+    expect(bookStep(key("ArrowRight", { altKey: true }, input()), false)).toBe(1);
   });
   it("ignores Shift, Ctrl+Alt and other keys", () => {
-    expect(bookStep(key("ArrowLeft", { ctrlKey: true, shiftKey: true }, null))).toBeNull();
-    expect(bookStep(key("ArrowLeft", { ctrlKey: true, altKey: true }, null))).toBeNull();
-    expect(bookStep(key("ArrowUp", { altKey: true }, null))).toBeNull();
+    expect(bookStep(key("ArrowLeft", { ctrlKey: true, shiftKey: true }, null), false)).toBeNull();
+    expect(bookStep(key("ArrowLeft", { ctrlKey: true, altKey: true }, null), false)).toBeNull();
+    expect(bookStep(key("ArrowUp", { altKey: true }, null), false)).toBeNull();
   });
   it("on a Mac uses ⌘, and keeps Option+arrows for the word jump in a text box", () => {
     expect(bookStep(key("ArrowLeft", { metaKey: true }, null), true)).toBe(-1);
