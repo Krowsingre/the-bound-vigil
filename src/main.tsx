@@ -72,6 +72,15 @@ if (isApp && !workspaceFrame) {
       await invoke("quit_app");
     }),
   );
+  // Updating asks for the same saving first, then the installer takes over.
+  void import("@tauri-apps/api/event").then(({ listen }) =>
+    listen("tbv://update-saving", async () => {
+      logError("update", `the page is saving before updating (showing ${location.pathname}${location.search}${location.hash})`);
+      await Promise.allSettled([runBeforeQuit(), workspaceHost.tbvWorkspace?.flush?.()]);
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("update_saved");
+    }),
+  );
 }
 
 // On the Mac, the window's own red, yellow and green buttons sit at the top of the sidebar.

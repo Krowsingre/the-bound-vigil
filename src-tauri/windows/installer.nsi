@@ -7,6 +7,15 @@
 ; installer refused to go on although TBV itself wasn't running. This copy
 ; only stops for a running TBV, found by its process name, and offers to close
 ; it. Re-copy the template if a newer tauri-cli changes it.
+;
+; Updating (27 December): the installer used to close TBV, wait half a second
+; and copy over it, and a TBV that hadn't let go of its .exe yet was left in
+; place while the installer still counted it a success and opened the old
+; version again, which then updated again (embre's PC, 26 December). Now it
+; waits for TBV to really close, waits for the .exe to be free, refuses to
+; skip a file, checks the new .exe is the one it brought, writes every step to
+; TBV's Logs\Install.txt, and on a failed update opens TBV again only for a
+; TBV that knows not to try the same update again (/TBVGUARD).
 
 Unicode true
 ManifestDPIAware true
@@ -69,6 +78,134 @@ ManifestDPIAwareness PerMonitorV2
   tbv_done_${TbvID}:
   !undef TbvID
 !macroend
+; One line in Logs\Install.txt in TBV's data folder (the user's, even when
+; installing for everyone), with the time in UTC.
+Function TbvLogLine
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  ReadEnvStr $9 APPDATA
+  CreateDirectory "$9\${BUNDLEID}\Logs"
+  ClearErrors
+  FileOpen $1 "$9\${BUNDLEID}\Logs\Install.txt" a
+  ${IfNot} ${Errors}
+    FileSeek $1 0 END
+    ${GetTime} "" "LS" $2 $3 $4 $5 $6 $7 $8
+    FileWrite $1 "$4-$3-$2T$6:$7:$8Z [install ${VERSION}] $0$\r$\n"
+    FileClose $1
+  ${EndIf}
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+!macro TbvLog text
+  Push "${text}"
+  Call TbvLogLine
+!macroend
+
+; Installing: a running TBV is given up to 30 seconds to close by itself
+; (an update asks it to save and close just before this starts), then closed,
+; then given 10 more seconds to be gone. Still there: the install stops.
+!macro TbvWaitForAppToClose executableName productName
+  !define TbvWID ${__LINE__}
+  nsis_tauri_utils::FindProcess "${executableName}"
+  Pop $R0
+  ${If} $R0 = 0
+    StrCpy $R4 "{"
+    StrCpy $R4 "$R4{product_name}}"
+    nsis_tauri_utils::StrReplace "$(appRunningOkKill)" "$R4" "${productName}"
+    Pop $R2
+    nsis_tauri_utils::StrReplace "$(failedToKillApp)" "$R4" "${productName}"
+    Pop $R3
+    IfSilent tbv_wait_${TbvWID} 0
+    ${If} $PassiveMode = 1
+      Goto tbv_wait_${TbvWID}
+    ${EndIf}
+    MessageBox MB_OKCANCEL $R2 IDOK tbv_kill_${TbvWID} IDCANCEL tbv_cancel_${TbvWID}
+    tbv_wait_${TbvWID}:
+      !insertmacro TbvLog "TBV is still running: waiting up to 30 s for it to close"
+      StrCpy $R5 0
+      tbv_wait_loop_${TbvWID}:
+        Sleep 250
+        IntOp $R5 $R5 + 1
+        nsis_tauri_utils::FindProcess "${executableName}"
+        Pop $R0
+        ${If} $R0 != 0
+          IntOp $R6 $R5 * 250
+          !insertmacro TbvLog "TBV closed by itself after $R6 ms"
+          Goto tbv_done_${TbvWID}
+        ${EndIf}
+        IntCmp $R5 120 0 tbv_wait_loop_${TbvWID} 0
+      !insertmacro TbvLog "TBV still running after 30 s: closing it"
+    tbv_kill_${TbvWID}:
+      nsis_tauri_utils::KillProcess "${executableName}"
+      Pop $R0
+      StrCpy $R5 0
+      tbv_gone_loop_${TbvWID}:
+        Sleep 250
+        IntOp $R5 $R5 + 1
+        nsis_tauri_utils::FindProcess "${executableName}"
+        Pop $R0
+        ${If} $R0 != 0
+          IntOp $R6 $R5 * 250
+          !insertmacro TbvLog "TBV closed $R6 ms after being told to"
+          Goto tbv_done_${TbvWID}
+        ${EndIf}
+        IntCmp $R5 40 0 tbv_gone_loop_${TbvWID} 0
+      !insertmacro TbvLog "FAILED: TBV couldn't be closed"
+      StrCpy $TbvFailed 1
+      Abort $R3
+    tbv_cancel_${TbvWID}:
+      !insertmacro TbvLog "stopped: TBV was running and closing it was cancelled"
+      Abort
+  ${EndIf}
+  tbv_done_${TbvWID}:
+  !undef TbvWID
+!macroend
+
+; The .exe can still be held for a moment after TBV has gone (or by a virus
+; scanner): up to 15 seconds for it to come free, else the install stops
+; before anything is copied.
+!macro TbvWaitForFile path
+  !define TbvFID ${__LINE__}
+  ${If} ${FileExists} "${path}"
+    StrCpy $R5 0
+    tbv_file_loop_${TbvFID}:
+      ClearErrors
+      FileOpen $R6 "${path}" a
+      ${IfNot} ${Errors}
+        FileClose $R6
+        ${If} $R5 > 0
+          IntOp $R7 $R5 * 250
+          !insertmacro TbvLog "the old .exe came free after $R7 ms"
+        ${EndIf}
+        Goto tbv_file_ok_${TbvFID}
+      ${EndIf}
+      Sleep 250
+      IntOp $R5 $R5 + 1
+      IntCmp $R5 60 0 tbv_file_loop_${TbvFID} 0
+    !insertmacro TbvLog "FAILED: the old .exe is still in use after 15 s, so nothing was copied"
+    StrCpy $TbvFailed 1
+    Abort "${path} is in use."
+  ${EndIf}
+  tbv_file_ok_${TbvFID}:
+  !undef TbvFID
+!macroend
 ${StrCase}
 ${StrLoc}
 
@@ -116,8 +253,11 @@ Var UpdateMode
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
+Var TbvFailed
 
 Name "${PRODUCTNAME}"
+; A file that can't be written stops the install; it is never quietly skipped.
+AllowSkipFiles off
 BrandingText "${COPYRIGHT}"
 OutFile "${OUTFILE}"
 
@@ -698,10 +838,31 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  !insertmacro TbvCheckIfAppIsRunning "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${If} $UpdateMode = 1
+    !insertmacro TbvLog "updating into $INSTDIR"
+  ${Else}
+    !insertmacro TbvLog "installing into $INSTDIR"
+  ${EndIf}
+  !insertmacro TbvWaitForAppToClose "${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  !insertmacro TbvWaitForFile "$INSTDIR\${MAINBINARYNAME}.exe"
 
   ; Copy main executable
+  ClearErrors
   File "${MAINBINARYSRCPATH}"
+  ${If} ${Errors}
+    !insertmacro TbvLog "FAILED: the new .exe couldn't be copied"
+    StrCpy $TbvFailed 1
+    Abort "The new ${MAINBINARYNAME}.exe couldn't be copied."
+  ${EndIf}
+  ; The .exe now in place must be the one this installer brought.
+  !getdllversion "${MAINBINARYSRCPATH}" TbvNewExe_
+  ${GetFileVersion} "$INSTDIR\${MAINBINARYNAME}.exe" $R7
+  ${If} $R7 != "${TbvNewExe_1}.${TbvNewExe_2}.${TbvNewExe_3}.${TbvNewExe_4}"
+    !insertmacro TbvLog "FAILED: the .exe in place is $R7, not ${TbvNewExe_1}.${TbvNewExe_2}.${TbvNewExe_3}.${TbvNewExe_4}"
+    StrCpy $TbvFailed 1
+    Abort "The new ${MAINBINARYNAME}.exe didn't go in."
+  ${EndIf}
+  !insertmacro TbvLog "new .exe in place ($R7)"
 
   ; Copy resources
   {{#each resources_dirs}}
@@ -796,7 +957,24 @@ Section Install
   ${EndIf}
 SectionEnd
 
+; A failed update: TBV was closed and nothing new went in. A TBV that knows
+; not to try the same update again (it passes /TBVGUARD) is opened again so
+; it can say so; an older one isn't, or it would update again straight away.
+Function .onInstFailed
+  !insertmacro TbvLog "install failed"
+  ${If} $UpdateMode = 1
+    ClearErrors
+    ${GetOptions} $CMDLINE "/TBVGUARD" $R0
+    ${IfNot} ${Errors}
+    ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      !insertmacro TbvLog "opening the TBV already there again"
+      nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
 Function .onInstSuccess
+  !insertmacro TbvLog "installed"
   ; Check for `/R` flag only in silent and passive installers because
   ; GUI installer has a toggle for the user to (re)start the app
   ${If} $PassiveMode = 1

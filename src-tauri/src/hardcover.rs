@@ -109,9 +109,10 @@ struct Waiting {
 impl Sends {
     /// Waits, up to `limit`, for sends still on their way, so closing TBV
     /// straight after rating a book doesn't cut the rating off.
-    pub fn finish(&self, limit: Duration) {
-        let Ok(state) = self.state.lock() else { return };
-        let _ = self.finished.wait_timeout_while(state, limit, |w| w.pending > 0);
+    /// Waits up to `limit` for sends still going; true when none are left.
+    pub fn finish(&self, limit: Duration) -> bool {
+        let Ok(state) = self.state.lock() else { return false };
+        self.finished.wait_timeout_while(state, limit, |w| w.pending > 0).map(|(_, wait)| !wait.timed_out()).unwrap_or(false)
     }
 }
 

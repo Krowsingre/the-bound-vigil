@@ -13,7 +13,7 @@ export function InstallUpdateButton({ info, install, label }: { info: UpdateInfo
   return (
     <>
       <button type="button" className="btn btn-primary" onClick={() => (running ? setAsking(true) : install(info))}>
-        {label}
+        {info.failedBefore ? "Try again" : label}
       </button>
       {asking && (
         <ConfirmDialog

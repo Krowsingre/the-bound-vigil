@@ -4,7 +4,21 @@ name: Windows update test
 on:
   push:
     branches: ["claude/**"]
-    paths: [".github/update-test/**", ".github/workflows/update-test.yml"]
+    paths:
+      - ".github/update-test/**"
+      - ".github/workflows/update-test.yml"
+      - "src-tauri/windows/**"
+      - "src-tauri/src/updates.rs"
+      - "src-tauri/src/windows_quit.rs"
+      - "src/settings/updates.ts"
+  pull_request:
+    paths:
+      - ".github/update-test/**"
+      - ".github/workflows/update-test.yml"
+      - "src-tauri/windows/**"
+      - "src-tauri/src/updates.rs"
+      - "src-tauri/src/windows_quit.rs"
+      - "src/settings/updates.ts"
   workflow_dispatch:
 
 jobs:
@@ -18,3 +32,59 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./.github/update-test/repro-released.ps1
+
+  in-app:
+    name: In-app update (older TBV updates itself)
+    runs-on: windows-latest
+    env:
+      VERSION_A: 0.251.900
+      VERSION_B: 0.251.905
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Note the runner image
+        shell: pwsh
+        run: '"RUNNER_IMAGE=$env:ImageOS-$env:ImageVersion" | Out-File -FilePath $env:GITHUB_ENV -Append'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ env.RUNNER_IMAGE }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Two test builds of this branch, A (older) and B (newer). They look for
+      # updates on a local test server and trust a throwaway signing key made
+      # here, never TBV's own; TBV_UPDATE_TEST makes them update by themselves.
+      - name: Build test versions A and B
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "update-test"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          npx tauri signer generate --ci -p "" -w "$out\test.key" -f
+          $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$out\test.key" -Raw
+          $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+          $env:TBV_UPDATE_TEST = "1"
+          $pub = (Get-Content "$out\test.key.pub" -Raw).Trim()
+          foreach ($pair in @(@("a", $env:VERSION_A), @("b", $env:VERSION_B))) {
+            $conf = @{ version = $pair[1]; bundle = @{ createUpdaterArtifacts = $true };
+                       plugins = @{ updater = @{ pubkey = $pub; endpoints = @("http://127.0.0.1:8765/latest.json"); dangerousInsecureTransportProtocol = $true } } }
+            $conf | ConvertTo-Json -Depth 6 | Set-Content "$out\conf-$($pair[0]).json" -Encoding utf8NoBOM
+            Remove-Item target/release/bundle/nsis/* -ErrorAction SilentlyContinue
+            npx tauri build --bundles nsis --config "$out\conf-$($pair[0]).json"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+            Copy-Item $exe.FullName "$out\$($pair[0]).exe"
+            Copy-Item "$($exe.FullName).sig" "$out\$($pair[0]).exe.sig"
+          }
+          Get-ChildItem $out
+      - name: Run the update tests
+        shell: pwsh
+        run: ./.github/update-test/in-app.ps1 -Dir (Join-Path $env:RUNNER_TEMP "update-test") -VersionA $env:VERSION_A -VersionB $env:VERSION_B
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: update-test-logs
+          path: ${{ env.APPDATA }}/com.krowsingre.theboundvigil/Logs
+          if-no-files-found: ignore
