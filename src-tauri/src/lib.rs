@@ -2834,7 +2834,9 @@ fn grimoire_details(library: &Mutex<Library>, ids: &[String]) -> Option<serde_js
 }
 
 /// Sends books to a device nearby with LocalSend. Cloud-only books are
-/// fetched first; the library's own copies are only read.
+/// fetched first; the library's own copies are only read. `collection`:
+/// the name of the collection they're sent as, which another TBV makes
+/// for them (embre, 27 December); other apps just get the files.
 #[tauri::command]
 async fn localsend_send(
     app: tauri::AppHandle,
@@ -2842,20 +2844,33 @@ async fn localsend_send(
     localsend: State<'_, Arc<localsend::LocalSend>>,
     device: tbv_core::localsend::Nearby,
     book_ids: Vec<String>,
+    collection: Option<String>,
 ) -> CommandResult<SentWithLocalSend> {
+    let stop = localsend.begin();
     let mut books = Vec::new();
     let mut sending_ids = Vec::new();
     let mut skipped = Vec::new();
-    for id in book_ids {
+    let total = book_ids.len();
+    for (at, id) in book_ids.into_iter().enumerate() {
+        if stop.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err("Sending was stopped.".into());
+        }
+        let library = state.0.clone();
+        let look = id.clone();
+        let title = tauri::async_runtime::spawn_blocking(move || library.lock().ok().and_then(|l| l.book_facts(&look).ok().flatten()).map(|f| f.title))
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| "A book".into());
+        // A whole collection can take a while to get ready when its books
+        // aren't downloaded here, so each one is shown as it's fetched.
+        let _ = app.emit("localsend-sending", localsend::Sending { book: at + 1, books: total, title: title.clone(), bytes: 0, size: 0, getting: true });
         match outgoing(state.clone(), id.clone()).await {
             Ok(book) => {
                 sending_ids.push(id.clone());
                 books.push((book.title, tbv_core::localsend::ToSend { path: book.path, name: book.file_name, size: book.size }))
             }
-            Err(e) => {
-                let title = with_library(state.clone(), move |l| Ok(l.book_facts(&id)?.map(|f| f.title))).await.ok().flatten().unwrap_or_else(|| "A book".into());
-                skipped.push((title, e));
-            }
+            Err(e) => skipped.push((title, e)),
         }
     }
     if books.is_empty() {
@@ -2865,17 +2880,23 @@ async fn localsend_send(
     let to = device.alias.clone();
     let count = books.len();
     // To another TBV, each book's series, edits and covers go along, as they
-    // do to Oathkin (embre, 3 December). A book whose details can't be read
-    // still goes, with its file alone.
-    let details = if device.is_tbv() {
+    // do to Oathkin (embre, 3 December), and the collection they're sent as.
+    // A book whose details can't be read still goes, with its file alone.
+    let tbv = device.is_tbv();
+    let details = if tbv {
         let ids: Vec<String> = sending_ids;
         let library = library.clone();
         tauri::async_runtime::spawn_blocking(move || grimoire_details(&library, &ids)).await.ok().flatten()
     } else {
         None
     };
-    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books, details)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string());
-    let what = if count == 1 { format!("Sharing 1 book with {to} in Grimoire") } else { format!("Sharing {count} books with {to} in Grimoire") };
+    let collection = collection.map(|c| c.trim().to_string()).filter(|c| tbv && !c.is_empty());
+    let what = match (&collection, count) {
+        (Some(name), _) => format!("Sharing {name} ({count} {}) with {to} in Grimoire", if count == 1 { "book" } else { "books" }),
+        (None, 1) => format!("Sharing 1 book with {to} in Grimoire"),
+        (None, _) => format!("Sharing {count} books with {to} in Grimoire"),
+    };
+    let sent = tauri::async_runtime::spawn_blocking(move || localsend.send(&app, &library, &device, &books, details, collection, stop)).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string());
     crate::activity::note(what, sent.as_ref().err().cloned());
     Ok(SentWithLocalSend { sent: sent?, skipped })
 }

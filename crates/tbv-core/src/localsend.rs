@@ -122,6 +122,8 @@ pub struct Offer {
     /// The sending device's name, as LocalSend shows it.
     pub from: String,
     pub files: Vec<OfferedFile>,
+    /// The collection another TBV sent them as, which they arrive in.
+    pub collection: Option<String>,
 }
 
 /// Where one sent file has got to, for the person to follow in TBV.
@@ -394,9 +396,11 @@ fn prepare(state: &State, body: Option<Value>) -> (u16, Value) {
     if !files.iter().any(|f| f.importable) {
         return (403, json!({ "message": "TBV only takes books, documents and audiobooks." }));
     }
+    // Another TBV may send them as a collection (embre, 27 December).
+    let collection = body.get("tbvCollection").and_then(Value::as_str).map(str::trim).filter(|n| !n.is_empty()).map(|n| n.chars().take(200).collect::<String>());
     let (tx, rx) = std::sync::mpsc::channel();
     state.host.ask(
-        Offer { session: session.clone(), from: from.clone(), files: files.clone() },
+        Offer { session: session.clone(), from: from.clone(), files: files.clone(), collection: collection.clone() },
         Box::new(move |yes| {
             let _ = tx.send(yes);
         }),
@@ -410,6 +414,9 @@ fn prepare(state: &State, body: Option<Value>) -> (u16, Value) {
     if accepted {
         if let Some(details) = body.get("tbvDetails").filter(|d| d.is_object()) {
             let _ = fs::write(folder.join(DETAILS_FILE), details.to_string());
+        }
+        if let Some(name) = &collection {
+            let _ = fs::write(folder.join(COLLECTION_FILE), name);
         }
     }
     let mut taken = HashMap::new();
@@ -707,6 +714,14 @@ const TBV_MODEL: &str = "The Bound Vigil";
 /// come in the offer itself, as `tbvDetails`, which LocalSend apps ignore.
 /// Hidden, so it's never taken for a book.
 pub const DETAILS_FILE: &str = ".details.json";
+
+/// Where a delivery from another TBV keeps the name of the collection its
+/// books were sent as (`tbvCollection` in the offer); they arrive in a new
+/// collection by that name. Hidden, like `DETAILS_FILE`.
+pub const COLLECTION_FILE: &str = ".collection";
+/// The id of the collection made for that delivery, so books that come in
+/// after TBV reopens join the same one.
+pub const COLLECTION_ID_FILE: &str = ".collection-id";
 static HEARD: Mutex<Vec<(Nearby, Instant)>> = Mutex::new(Vec::new());
 
 /// What the last look for devices nearby did, so the Sync activity page can
@@ -970,11 +985,12 @@ impl<R: Read> Read for Counting<'_, R> {
 /// `told(file, bytes)` follows each file's progress. Returns how many the
 /// other device took (it may already have some). `stop` gives up.
 pub fn send(me: &Identity, to: &Nearby, files: &[ToSend], stop: &Arc<AtomicBool>, told: impl FnMut(usize, u64)) -> Result<usize> {
-    send_with(me, to, files, None, stop, told)
+    send_with(me, to, files, None, None, stop, told)
 }
 
-/// As `send`, with the books' details (crate::sent) in the offer for another TBV.
-pub fn send_with(me: &Identity, to: &Nearby, files: &[ToSend], details: Option<Value>, stop: &Arc<AtomicBool>, mut told: impl FnMut(usize, u64)) -> Result<usize> {
+/// As `send`, with the books' details (crate::sent) in the offer for another
+/// TBV, and the name of the collection they're sent as, if any.
+pub fn send_with(me: &Identity, to: &Nearby, files: &[ToSend], details: Option<Value>, collection: Option<String>, stop: &Arc<AtomicBool>, mut told: impl FnMut(usize, u64)) -> Result<usize> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         // The other device waits for its person to accept before answering.
@@ -1012,6 +1028,9 @@ pub fn send_with(me: &Identity, to: &Nearby, files: &[ToSend], details: Option<V
         let mut offer = json!({ "info": me.info(), "files": listed });
         if let Some(details) = details {
             offer["tbvDetails"] = details;
+        }
+        if let Some(name) = collection {
+            offer["tbvCollection"] = json!(name);
         }
         thread::spawn(move || {
             let response = agent.post(&format!("{base}/prepare-upload")).send_json(offer);
@@ -1269,11 +1288,20 @@ mod tests {
         // To another TBV, the books' details go in the offer and are kept
         // beside them (embre, 3 December: a series sent with Grimoire was lost).
         let details = json!({ "version": 1, "books": { "abc": { "edited": { "series": "Dracula Tales" } } } });
-        assert_eq!(send_with(&me, &to, &files, Some(details.clone()), &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
+        assert_eq!(send_with(&me, &to, &files, Some(details.clone()), None, &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
         let arrived = host.arrived.lock().unwrap().last().cloned().unwrap();
         let kept: Value = serde_json::from_str(&fs::read_to_string(arrived.parent().unwrap().join(DETAILS_FILE)).unwrap()).unwrap();
         assert_eq!(kept, details);
         assert!(!host.rows.lock().unwrap().contains_key(DETAILS_FILE), "never shown as a file");
+        assert!(!arrived.parent().unwrap().join(COLLECTION_FILE).exists(), "no collection unless one was sent");
+
+        // A whole collection sent with Grimoire (embre, 27 December): its
+        // name is in the offer, shown to the person, and kept beside the books.
+        assert_eq!(send_with(&me, &to, &files, None, Some("Gothic Nights".into()), &Arc::new(AtomicBool::new(false)), |_, _| {}).unwrap(), 1);
+        let arrived = host.arrived.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(fs::read_to_string(arrived.parent().unwrap().join(COLLECTION_FILE)).unwrap(), "Gothic Nights");
+        assert_eq!(host.offers.lock().unwrap().last().unwrap().collection.as_deref(), Some("Gothic Nights"));
+        assert!(!host.rows.lock().unwrap().contains_key(COLLECTION_FILE), "never shown as a file");
 
         // Turned down: said plainly.
         let (_dir2, _host2, refusing) = receiver(false);

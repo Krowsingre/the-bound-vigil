@@ -1708,6 +1708,8 @@ export interface LocalSendOffer {
   /** The sending device's name. */
   from: string;
   files: { id: string; name: string; size: number; importable: boolean }[];
+  /** The collection another TBV sent them as; they arrive in a new one by this name. */
+  collection?: string | null;
 }
 
 /** A device nearby with LocalSend open, to send books to. */
@@ -1719,6 +1721,8 @@ export interface NearbyDevice {
   address: string;
   port: number;
   https: boolean;
+  /** The app, as the device says ("The Bound Vigil" for another TBV). */
+  deviceModel?: string;
 }
 
 /** How sending with LocalSend is going. */
@@ -1729,6 +1733,8 @@ export interface LocalSendSending {
   title: string;
   bytes: number;
   size: number;
+  /** Still getting the books ready (ones not downloaded here are fetched first). */
+  getting?: boolean;
 }
 
 /** What sending with LocalSend did. */

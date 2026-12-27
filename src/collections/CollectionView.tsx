@@ -1,4 +1,5 @@
 import { COLLECTION_DOWNLOADS_DONE, collectionDownloadEntries } from "./CollectionDownloads";
+import { collectionGrimoireEntries } from "../localsend/SendWithLocalSend";
 import { replaceBackupSlot, type BackupSwap } from "../reader/backupBook";
 import { useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
@@ -206,7 +207,7 @@ export function CollectionView({
   const menu: MenuEntry[] = [
     ...menuFor(detail),
     // Your own collections have these in their menu already.
-    ...(collection.kind === "collection" ? [] : [...sanctumEntry(collection), ...collectionDownloadEntries(collection, name)]),
+    ...(collection.kind === "collection" ? [] : [...sanctumEntry(collection), ...collectionGrimoireEntries(collection, name, toast), ...collectionDownloadEntries(collection, name)]),
   ];
   const move = (book: BookPreview, to: number) =>
     own && api.moveInCollection(own.id, book.id, to).then(() => setReload((n) => n + 1), (e: unknown) => toast(String(e)));
