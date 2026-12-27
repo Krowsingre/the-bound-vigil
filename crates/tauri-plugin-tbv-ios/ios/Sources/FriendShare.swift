@@ -372,6 +372,9 @@ final class TbvFriendShare: NSObject {
       switch mine {
       case .failure(let error): finish(.failure(error))
       case .success(let me):
+        #if os(iOS)
+        self.subscribe(me)
+        #endif
         let query = CKQuery(recordType: self.deliveryType, predicate: NSPredicate(format: "%K == %@", "to", me))
         self.records(query: query, cursor: nil, found: []) { result in
           switch result {
@@ -388,12 +391,61 @@ final class TbvFriendShare: NSObject {
               if let at = Self.sentAt(zoneName), at < oldest { return nil }
               return Waiting(name: record.recordID.recordName, from: from, creator: creator, link: link)
             }
-            self.bringIn(waiting, found: (0, []), done: finish)
+            var start: Inbox = (0, [])
+            if let trouble = self.takeSubscribeTrouble() { start.problems.append(trouble) }
+            self.bringIn(waiting, found: start, done: finish)
           }
         }
       }
     }
   }
+
+  #if os(iOS)
+  /// The prefix of the subscription that wakes TBV when a send arrives (Push.swift).
+  static let deliveriesSubscription = "Deliveries-"
+  private var subscribed = false
+  private var subscribeTrouble: String?
+
+  /// Asks iCloud for a silent notice the moment a Delivery addressed to
+  /// this account is made, so a send comes in at once, even while TBV is
+  /// in the background (embre, 27 December). Saved once each time TBV
+  /// opens; saving it again only replaces it.
+  private func subscribe(_ me: String) {
+    gate.lock()
+    let already = subscribed
+    subscribed = true
+    gate.unlock()
+    guard !already else { return }
+    let subscription = CKQuerySubscription(
+      recordType: deliveryType, predicate: NSPredicate(format: "%K == %@", "to", me),
+      subscriptionID: Self.deliveriesSubscription + me, options: [.firesOnRecordCreation])
+    let info = CKSubscription.NotificationInfo()
+    // Silent: nothing is shown, iOS only wakes TBV.
+    info.shouldSendContentAvailable = true
+    subscription.notificationInfo = info
+    let save = CKModifySubscriptionsOperation(subscriptionsToSave: [subscription], subscriptionIDsToDelete: nil)
+    save.qualityOfService = .utility
+    save.modifySubscriptionsResultBlock = { result in
+      guard case .failure(let error) = result else { return }
+      self.gate.lock()
+      self.subscribed = false
+      self.subscribeTrouble = "iCloud didn't set up the notice for new sends, so they come in when TBV syncs: " + Self.exactly(error)
+      self.gate.unlock()
+    }
+    container.publicCloudDatabase.add(save)
+  }
+
+  /// Why the notice for new sends couldn't be set up, once, for the Sync activity page.
+  private func takeSubscribeTrouble() -> String? {
+    gate.lock()
+    defer { gate.unlock() }
+    let trouble = subscribeTrouble
+    subscribeTrouble = nil
+    return trouble
+  }
+  #else
+  private func takeSubscribeTrouble() -> String? { nil }
+  #endif
 
   /// A send waiting for this account.
   private struct Waiting {

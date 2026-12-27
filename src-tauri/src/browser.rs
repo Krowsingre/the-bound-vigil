@@ -3162,34 +3162,88 @@ fn signets(state: &tauri::State<'_, crate::AppLibrary>) -> CommandResult<(String
 /// library's Signet where Oathkin can find it. Answers how many books came
 /// and what went wrong, each also on the Sync activity page.
 #[tauri::command]
-pub(crate) async fn check_deliveries(app: tauri::AppHandle, state: tauri::State<'_, crate::AppLibrary>) -> CommandResult<Deliveries> {
+pub(crate) async fn check_deliveries(app: tauri::AppHandle) -> CommandResult<Deliveries> {
     #[cfg(any(target_os = "ios", target_os = "macos"))]
     {
-        let (from, oathkin) = signets(&state)?;
-        let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin, "inbox": crate::shared::mac_inbox(&app) });
-        let answer = match tauri::async_runtime::spawn_blocking(move || friend_share(args)).await.map_err(|e| e.to_string())? {
-            Ok(answer) => answer,
-            Err(e) => {
-                crate::activity::note("Looking for books from Oathkin", Some(e.clone()));
-                return Err(e);
-            }
-        };
-        let count = answer.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
-        let problems: Vec<String> = answer.get("problems").and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default();
-        for problem in &problems {
-            crate::activity::note("Bringing in books from Oathkin", Some(problem.clone()));
-        }
-        if count > 0 {
-            crate::activity::note(if count == 1 { "1 book came from Oathkin".to_string() } else { format!("{count} books came from Oathkin") }, None);
-            crate::shared::check(&app);
-        }
-        Ok(Deliveries { count, problems })
+        tauri::async_runtime::spawn_blocking(move || deliveries_now(&app)).await.map_err(|e| e.to_string())?
     }
     #[cfg(not(any(target_os = "ios", target_os = "macos")))]
     {
-        let _ = (app, state);
+        let _ = app;
         Ok(Deliveries { count: 0, problems: Vec::new() })
     }
+}
+
+/// One look for books from Oathkin, waited for (not on the main thread).
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub(crate) fn deliveries_now(app: &tauri::AppHandle) -> CommandResult<Deliveries> {
+    if let Ok(mut last) = LAST_LOOK.lock() {
+        *last = Some(std::time::Instant::now());
+    }
+    let (from, oathkin) = {
+        let state = app.state::<crate::AppLibrary>();
+        signets(&state)?
+    };
+    let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin, "inbox": crate::shared::mac_inbox(app) });
+    let answer = match friend_share(args) {
+        Ok(answer) => answer,
+        Err(e) => {
+            crate::activity::note("Looking for books from Oathkin", Some(e.clone()));
+            return Err(e);
+        }
+    };
+    let count = answer.get("count").and_then(|c| c.as_u64()).unwrap_or(0) as usize;
+    let problems: Vec<String> = answer.get("problems").and_then(|p| serde_json::from_value(p.clone()).ok()).unwrap_or_default();
+    for problem in &problems {
+        crate::activity::note("Bringing in books from Oathkin", Some(problem.clone()));
+    }
+    if count > 0 {
+        crate::activity::note(if count == 1 { "1 book came from Oathkin".to_string() } else { format!("{count} books came from Oathkin") }, None);
+        crate::shared::check(app);
+    }
+    Ok(Deliveries { count, problems })
+}
+
+/// When books from Oathkin were last looked for.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+static LAST_LOOK: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// A sync that runs anyway also looks for books from Oathkin (embre, 27
+/// December: no checks of their own, to spare the battery), at most once in
+/// `LOOK_EVERY`, since iCloud's silent notice brings a send in at once.
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub(crate) fn deliveries_after_sync(app: &tauri::AppHandle) {
+    const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+    let due = LAST_LOOK.lock().map(|last| last.is_none_or(|at| at.elapsed() >= LOOK_EVERY)).unwrap_or(false);
+    if !due {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = deliveries_now(&app);
+    });
+}
+
+/// Called by the iOS plugin when iCloud's silent notice says a send is
+/// waiting (Push.swift): looks at once, and tells `done` whether books came.
+#[cfg(target_os = "ios")]
+#[no_mangle]
+pub extern "C" fn tbv_check_deliveries(done: extern "C" fn(bool)) {
+    std::thread::spawn(move || {
+        // Woken from closed, TBV may still be opening.
+        let began = std::time::Instant::now();
+        let app = loop {
+            if let Some(app) = crate::activity::app() {
+                break Some(app);
+            }
+            if began.elapsed() > std::time::Duration::from_secs(8) {
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let came = app.is_some_and(|app| deliveries_now(&app).is_ok_and(|d| d.count > 0));
+        done(came);
+    });
 }
 
 /// What a look for books from Oathkin found.

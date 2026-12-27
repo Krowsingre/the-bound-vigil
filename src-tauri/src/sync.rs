@@ -446,6 +446,15 @@ fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth:
     run_counted(app, library, busy, depth).0
 }
 
+/// After a sync that reached a place, on an iPhone, iPad or Mac: books from
+/// Oathkin are looked for too, now and then (browser::deliveries_after_sync).
+fn after_run(app: &AppHandle) {
+    #[cfg(any(target_os = "ios", target_os = "macos"))]
+    crate::browser::deliveries_after_sync(app);
+    #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+    let _ = app;
+}
+
 /// One sync, and the records it sent and took in.
 fn run_counted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> (After, (u32, u32)) {
     keep_listening_places(app, library);
@@ -529,6 +538,7 @@ fn run_counted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool
     busy.store(false, Ordering::Relaxed);
     RUNNING.store(false, Ordering::Relaxed);
     emit_status(app, library, false);
+    after_run(app);
     if let Ok(report) = &outcome {
         if report.received > 0 || report.files_received > 0 {
             let _ = app.emit("library-changed", ());
