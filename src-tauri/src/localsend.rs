@@ -94,8 +94,24 @@ impl Drop for Inbox {
             let _ = std::fs::remove_file(&self.0);
         }
         if let Some(parent) = self.0.parent() {
-            let _ = std::fs::remove_dir(parent);
+            tidy(parent);
         }
+    }
+}
+
+/// Written in a delivery's folder once all its files have arrived.
+const DONE_FILE: &str = ".done";
+
+/// Removes a delivery's folder once nothing in it is waiting to be added:
+/// all its files have arrived and the last book is in. Its hidden notes (the
+/// details and the collection its books go in) stay until then, so books
+/// still waiting when TBV closes are added with them when it reopens.
+fn tidy(folder: &std::path::Path) {
+    let waiting = std::fs::read_dir(folder).into_iter().flatten().flatten().any(|e| !e.file_name().to_string_lossy().starts_with('.'));
+    if !waiting && folder.join(DONE_FILE).exists() {
+        let _ = std::fs::remove_dir_all(folder);
+    } else {
+        let _ = std::fs::remove_dir(folder);
     }
 }
 
@@ -174,14 +190,10 @@ impl Host for AppHost {
         if let Ok(mut known) = self.collections.lock() {
             known.remove(&folder);
         }
+        // The folder goes once its last book is in (or now, if they all are).
+        let _ = std::fs::write(folder.join(DONE_FILE), "");
         if audio.is_empty() {
-            // The details were read as each book came; the books now hold them,
-            // and the books being added hold their collection.
-            let _ = std::fs::remove_file(folder.join(tbv_core::localsend::DETAILS_FILE));
-            let _ = std::fs::remove_file(folder.join(localsend::COLLECTION_FILE));
-            let _ = std::fs::remove_file(folder.join(localsend::COLLECTION_ID_FILE));
-            // Empty once its books are in; until then they remove it.
-            let _ = std::fs::remove_dir(&folder);
+            tidy(&folder);
             return;
         }
         // The parts move to a folder of their own, so they're found as
