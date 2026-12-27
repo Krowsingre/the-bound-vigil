@@ -70,10 +70,10 @@ export function OnlineCovers({ book, covers, onChanged }: { book: BookPreview; c
     try {
       await api.addOnlineBookCover(book.id, target, `${item.label} · ${item.title}`, item.url);
       setSaved((previous) => new Set([...previous, key]));
-      toast("Added as an alternate cover.");
+      toast("Cover variant saved.");
       onChanged();
     } catch (e) {
-      toast(`Couldn't save the alternate cover: ${String(e).replace(/^Error: /, "")}`);
+      toast(`Couldn't save the cover variant: ${String(e).replace(/^Error: /, "")}`);
     } finally {
       setSaving(null);
     }
@@ -101,7 +101,7 @@ export function OnlineCovers({ book, covers, onChanged }: { book: BookPreview; c
             <strong>{item.title}</strong>
             <span className="muted">{[item.authors.join(", "), item.label].filter(Boolean).join(" · ")}</span>
             <button type="button" className="btn btn-quiet" disabled={!!saving || saved.has(key)} onClick={() => void keep(item)}>
-              {saved.has(key) ? "Saved" : saving === key ? "Saving…" : "Save as alternate"}
+              {saved.has(key) ? "Saved" : saving === key ? "Saving…" : "Save as variant"}
             </button>
           </div>
         </li>;

@@ -1,4 +1,5 @@
 import { advanceLibraryRevision } from "./lib/libraryRevision";
+import { noteSyncState } from "./lib/syncNow";
 import { OPEN_ATTUNEMENT } from "./lib/openAttunement";
 import { bindSignet } from "./settings/AccountPage";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -934,10 +935,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
   // Sync runs in the background; show its state, and what it brings in.
   useEffect(() => {
     api.syncOverview().then(
-      (o) => setSync(o.status),
+      (o) => { noteSyncState(o.status?.state); setSync(o.status); },
       () => undefined,
     );
-    return api.onSync({ status: setSync, libraryChanged: refresh });
+    return api.onSync({ status: (s) => { noteSyncState(s?.state); setSync(s); }, libraryChanged: refresh });
   }, [refresh]);
 
   const finishReader = useCallback(() => {

@@ -68,7 +68,7 @@ export function stackMenu(books: SeriesNews[], onOpenSeries?: () => void, onExis
   const items: MenuEntry[] = [];
   if (onOpenSeries) items.push({ label: "Open the series", icon: "layers", onSelect: onOpenSeries }, "divider");
   if (onExisting) {
-    items.push({ label: "Already in my Archive…", icon: "bookClosed", submenu: books.map((book) => ({
+    items.push({ label: "Already in Archive…", icon: "bookClosed", submenu: books.map((book) => ({
       label: book.title, onSelect: () => onExisting(book, "match"),
     })) });
     const withCovers = api.addOnlineBookCover ? books.filter(listingCover) : [];

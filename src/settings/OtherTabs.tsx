@@ -941,7 +941,7 @@ function GoodreadsReport({ report, onClose }: { report: GoodreadsImport; onClose
     report.ratings > 0 && `Ratings added to ${books(report.ratings)}.`,
     report.statuses > 0 && `Reading status brought in for ${books(report.statuses)}.`,
     !!report.upNextSkipped && `${books(report.upNextSkipped)} left out because Up Next is full.`,
-    report.upNext > 0 && `${books(report.upNext)} put in Up next.`,
+    report.upNext > 0 && `${books(report.upNext)} put in Up Next.`,
     report.favourites > 0 && `${books(report.favourites)} marked as favourites.`,
     report.collectionsCreated.length > 0 &&
       `New ${report.collectionsCreated.length === 1 ? "collection" : "collections"} from your shelves: ${report.collectionsCreated.join(", ")}.`,
@@ -1280,10 +1280,10 @@ const READER: [string, string][] = [
   ["←  or  Page Up  or  Shift + Space", "Previous page"],
   ["Ctrl + F  or  Ctrl + L", "Search in the book"],
   ["Ctrl + B", "Add or remove a bookmark"],
-  ["F", "Focus mode"],
+  ["F", "Focus Mode"],
   ["R", "Read aloud, or pause reading"],
   ["F11", "Full screen"],
-  ["Esc", "Close a panel, leave focus mode or full screen"],
+  ["Esc", "Close a panel, exit Focus Mode or full screen"],
 ];
 
 function KeyTable({ rows }: { rows: [string, string][] }) {
@@ -1677,7 +1677,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.69");
+  const [version, setVersion] = useState("0.251.71");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

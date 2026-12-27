@@ -97,7 +97,7 @@ function BookRow({ book, onOpenBook, archive }: { book: ServerBook; onOpenBook: 
       )}
       {stage.kind === "inArchive" && (
         <div className="import-book-actions">
-          <button type="button" className="btn btn-quiet" title="Brings it down and adds it, though it looks like a book you have"
+          <button type="button" className="btn btn-quiet" title="Download and import separately"
             onClick={() => void Promise.all(book.parts.map((f) => api.retryServerFile(f.id)))}>
             Download anyway
           </button>

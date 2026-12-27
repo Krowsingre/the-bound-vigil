@@ -74,7 +74,7 @@ export const FIELDS: FieldInfo[] = [
     ],
   },
   { field: "favorite", label: "Favourite", ops: [{ op: "is", label: "is" }], choices: YES_NO },
-  { field: "upNext", label: "Up next", ops: [{ op: "is", label: "is" }], choices: YES_NO },
+  { field: "upNext", label: "Up Next", ops: [{ op: "is", label: "is" }], choices: YES_NO },
   {
     field: "added",
     label: "Added",

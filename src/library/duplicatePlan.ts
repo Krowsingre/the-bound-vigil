@@ -11,7 +11,7 @@ export const DEFAULT_FORMAT_ORDER = ["epub", "kepub", "azw3", "azw", "mobi", "fb
 
 /**
  * Something of yours lives with this copy: notes, highlights, progress, a
- * rating, a favourite, tags, or a place on a collection or shelf (Up next
+ * rating, a favourite, tags, or a place on a collection or shelf (Up Next
  * too). When a copy goes, all of it moves to the copy that stays.
  */
 export function hasYourReading(book: DuplicateBook): boolean {

@@ -469,7 +469,7 @@ function AudiobookPanel({
           <>
             <p className="muted">
               {b.availability === "cloud"
-                ? "In the cloud only. It downloads when you play it."
+                ? "Cloud only. It downloads when you play it."
                 : b.inCloud
                   ? "On this device and in the cloud."
                   : "On this device."}
@@ -503,7 +503,7 @@ function AudiobookPanel({
 
       {next && (
         <div className="audio-up-next">
-          <h3>Up next</h3>
+          <h3>Up Next</h3>
           <button
             type="button"
             className="chapter-row"

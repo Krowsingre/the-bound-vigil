@@ -594,7 +594,7 @@ export function downloadState(d: Fetched): string {
     case "importing":
       return "Adding to your library…";
     case "importFailed":
-      return d.inArchive ? `Already in your Archive as ${d.inArchive}` : "Couldn't add to your library";
+      return d.inArchive ? `Already in Archive as ${d.inArchive}` : "Couldn't add to your library";
     case "added":
       return "Added to your library";
     case "kept":

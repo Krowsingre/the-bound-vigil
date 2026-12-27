@@ -153,7 +153,7 @@ export function SyncActivity({
       ) : activity.places.length === 0 && activity.recent.length === 0 ? (
         <div className="imports-empty">
           <Icon name="cloud" size={28} />
-          <p>Nothing has synced since TBV opened. When it does, each place and every file it sends or fetches shows up here.</p>
+          <p>No recent sync activity</p>
         </div>
       ) : (
         <>
@@ -293,7 +293,7 @@ export function TranslateActivity() {
       {list.length === 0 ? (
         <div className="imports-empty">
           <Icon name="translate" size={28} />
-          <p>Nothing yet since TBV opened. When you translate a book, what happens shows up here.</p>
+          <p>No recent translation activity</p>
         </div>
       ) : (
         <section className="imports-group">

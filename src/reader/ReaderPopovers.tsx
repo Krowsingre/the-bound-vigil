@@ -119,7 +119,7 @@ function DirectionChoice({ direction }: { direction: DirectionControl }) {
         onChange={direction.onChange}
       />
       {direction.value !== direction.own && (
-        <p className="settings-hint">The book itself says {DIRECTION_NAMES[direction.own].toLowerCase()}.</p>
+        <p className="settings-hint">Book default: {DIRECTION_NAMES[direction.own].toLowerCase()}.</p>
       )}
     </>
   );
@@ -239,7 +239,7 @@ export function TextSettings({ settings, onChange, direction }: { settings: Read
       {onTouchDevice && (
         <label className="check-row">
           <input type="checkbox" checked={settings.scrollFocus} onChange={(e) => onChange({ scrollFocus: e.target.checked })} />
-          Scrolling turns on focus mode
+          Scrolling turns on Focus Mode
         </label>
       )}
       <fieldset className="choice">
@@ -333,7 +333,7 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
   }, [onClose]);
   return (
     <div className="look-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={sheet} className="look-sheet" role="dialog" aria-label="Reading appearance" tabIndex={-1}>
+      <div ref={sheet} className="look-sheet" role="dialog" aria-label="Reading Appearance" tabIndex={-1}>
         <span className="look-handle" aria-hidden />
         <header className="look-head">
           <span className="look-head-aa" aria-hidden>Aa</span>
@@ -387,7 +387,7 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
           ]}
           onChange={direction.onChange}
         />
-        {direction.value !== direction.own && <p className="settings-hint">The book itself says {DIRECTION_NAMES[direction.own].toLowerCase()}.</p>}
+        {direction.value !== direction.own && <p className="settings-hint">Book default: {DIRECTION_NAMES[direction.own].toLowerCase()}.</p>}
         <fieldset className="look-section">
           <legend>Page colour</legend>
           <div className="look-colours" role="radiogroup" aria-label="Page colour">
@@ -408,7 +408,7 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
         </div>
         {onTouchDevice && (
           <div className="look-section look-justify">
-            <span id="look-scroll-focus">Scrolling turns on focus mode</span>
+            <span id="look-scroll-focus">Scrolling turns on Focus Mode</span>
             <button type="button" role="switch" className="switch" aria-labelledby="look-scroll-focus" aria-checked={settings.scrollFocus} onClick={() => onChange({ scrollFocus: !settings.scrollFocus })}>
               <span className="switch-knob" aria-hidden />
             </button>

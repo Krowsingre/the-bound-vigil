@@ -6,7 +6,7 @@
 //    connected) and Open Library (when it's on the providers list in
 //    Attunement › Nexus; only author names are sent; off in Attune ›
 //    Appearance › Sanctum);
-// 3. books you own and haven't started, Up next first (View all only:
+// 3. books you own and haven't started, Up Next first (View all only:
 //    Sanctum shows just books you don't have, from series you have none of).
 // The online ones are looked up once a day and kept here till the next.
 // One you've read or dropped elsewhere can be marked so, and rated: it goes
@@ -328,7 +328,7 @@ export function SuggestedReading({
         : { label: "Mark as finished", icon: "check" as const, hint: "Read it somewhere else", onSelect: () => mark(s, { status: "read" }) },
       status === "dropped"
         ? { label: "Dropped", disabled: true, onSelect: () => undefined }
-        : { label: "Mark as dropped", hint: "Started, not going back", onSelect: () => mark(s, { status: "dropped" }) },
+        : { label: "Mark as dropped", hint: "DNF Book", onSelect: () => mark(s, { status: "dropped" }) },
       ...(isMarked
         ? [{ label: "Unmark", hint: "Takes it off your reading history", onSelect: () => unmark(s) }]
         : [{ label: "Not interested", icon: "eyeOff" as const, onSelect: () => hide(s) }]),

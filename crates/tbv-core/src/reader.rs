@@ -309,7 +309,7 @@ mod tests {
         library.set_want_to_read(&id, true).unwrap();
         let opened = library.open_book(&id).unwrap();
         assert_eq!(opened.book.status, ReadStatus::InProgress);
-        assert!(!opened.book.want_to_read, "a book that starts leaves Up next");
+        assert!(!opened.book.want_to_read, "a book that starts leaves Up Next");
         assert!(opened.book.last_opened_at.is_some());
         assert!(opened.file_size > 0);
         assert_eq!(opened.previously_opened_at, None);
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(again.previously_opened_at, opened.book.last_opened_at);
         assert!(library.book_file(&id).unwrap().exists());
 
-        // Already in progress: putting it back in Up next and opening it again keeps it there.
+        // Already in progress: putting it back in Up Next and opening it again keeps it there.
         library.set_want_to_read(&id, true).unwrap();
         assert!(library.open_book(&id).unwrap().book.want_to_read);
 
@@ -326,7 +326,7 @@ mod tests {
             library.open_book(&id).unwrap().book.status,
             ReadStatus::Read
         );
-        // Marked In progress by hand (or by another device): it leaves Up next.
+        // Marked In progress by hand (or by another device): it leaves Up Next.
         library.conn.execute("UPDATE sync_clock SET pushed = 1", []).unwrap();
         library.set_status(&id, ReadStatus::InProgress).unwrap();
         assert!(!library.book(&id).unwrap().unwrap().want_to_read);

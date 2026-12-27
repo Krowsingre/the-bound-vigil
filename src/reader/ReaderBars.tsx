@@ -123,8 +123,8 @@ export function ReaderTopBar({
     <button
       type="button"
       className={`icon-btn reader-notes-btn${notesOpen ? " is-on" : ""}`}
-      aria-label="Highlights and notes"
-      title="Highlights and notes"
+      aria-label="Highlights & Notes"
+      title="Highlights & Notes"
       aria-pressed={notesOpen}
       onClick={onToggleNotes}
     >
@@ -137,7 +137,7 @@ export function ReaderTopBar({
       type="button"
       className="icon-btn reader-focus-toggle"
       aria-label="Focus Mode"
-      title={focus ? "Leave Focus Mode" : "Enter Focus Mode"}
+      title={focus ? "Exit Focus Mode" : "Enter Focus Mode"}
       aria-pressed={focus}
       onClick={onToggleFocus}
     >

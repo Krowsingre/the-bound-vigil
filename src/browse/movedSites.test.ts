@@ -24,7 +24,7 @@ describe("a download already in the Archive", () => {
   const row: Fetched = { id: "d1", name: "Fear.epub", state: "importFailed", asking: true, at: 0, media: "ebook", path: "/d/d1/Fear.epub" };
   it("says so and offers Add anyway", () => {
     const kept = { ...row, inArchive: "The Wise Man's Fear", error: "Already in your Archive as The Wise Man's Fear." };
-    expect(downloadState(kept)).toBe("Already in your Archive as The Wise Man's Fear");
+    expect(downloadState(kept)).toBe("Already in Archive as The Wise Man's Fear");
     expect(addLabel(kept)).toBe("Add anyway");
   });
   it("keeps Retry import for one that failed for another reason", () => {

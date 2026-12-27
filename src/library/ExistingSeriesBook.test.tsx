@@ -57,7 +57,7 @@ describe("confirming existing editions from a missing listing", () => {
     const close = vi.fn();
     render(<ExistingSeriesBook listing={listing} action="cover" onClose={close} />);
     fireEvent.click(await screen.findByRole("button", { name: "Choose The Second Summit (M4B)" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save as alternate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save as variant" }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(bridge.addOnlineBookCover).toHaveBeenCalledWith("audio", "", "Series listing · The Second Summit", listing.coverUrl);
     expect(bridge.editDetails).not.toHaveBeenCalled();
@@ -78,7 +78,7 @@ describe("confirming existing editions from a missing listing", () => {
     render(<ExistingSeriesBook listing={provider} action="cover" onClose={close} />);
     expect(screen.getByRole("searchbox", { name: "Search your Archive" })).toHaveValue("Barbarian Chef Boxset Omnibus");
     fireEvent.click(await screen.findByRole("button", { name: /Choose Barbarian Chef Boxset Omnibus .* M4B|Choose Barbarian Chef Boxset Omnibus .*\(M4B\)/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Save as alternate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save as variant" }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(bridge.addOnlineBookCover).toHaveBeenCalledWith("audio", "", "Series listing · Barbarian Chef Boxset Omnibus: Books 1-3", provider.coverUrl);
     expect(bridge.editDetails).not.toHaveBeenCalled();

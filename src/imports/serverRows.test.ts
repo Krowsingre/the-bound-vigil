@@ -36,7 +36,7 @@ describe("server rows", () => {
     // Down isn't added: the row waits for the import.
     expect(text(file({ state: "importing" }))).not.toMatch(/Added/);
     expect(text(file({ state: "done", outcome: { kind: "added", title: "Dracula", bookId: "b" } }))).toBe("Added to Archive");
-    expect(text(file({ state: "done", outcome: { kind: "already", title: "Dracula", bookId: "b" } }))).toBe("Already in your Archive");
+    expect(text(file({ state: "done", outcome: { kind: "already", title: "Dracula", bookId: "b" } }))).toBe("Already in Archive");
     expect(text(file({ state: "importing", outcome: { kind: "skipped", title: "Dracula", bookId: "b", path: "p", import: 4, blocked: false, reason: "Deleted before, skipped" } }))).toBe("Deleted before, skipped");
   });
 

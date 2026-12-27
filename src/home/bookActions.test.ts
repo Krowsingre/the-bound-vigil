@@ -54,7 +54,7 @@ test("download action keeps local-only items protected and has no removable-copy
   expect(item.hint).toBeUndefined();
   const menu = bookMenu(stored, handler);
   expect(menu.footer[0].hint).toBeUndefined();
-  expect(menu.desktopFooter[0].description).toBe("Keeps the cloud copy");
+  expect(menu.desktopFooter[0].description).toBeUndefined();
   item.onSelect?.();
   expect(removeDownload).toHaveBeenCalledWith(stored);
   expect(downloadItem(book, handler).disabled).toBe(true);

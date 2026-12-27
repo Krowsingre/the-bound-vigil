@@ -84,7 +84,7 @@ export function missingMenu(
   // Everywhere a missing book shows: on the series page too (embre, 18 December).
   if (extra.onExisting) {
     const open = extra.onExisting;
-    items.push("divider", { label: "Already in my Archive…", icon: "bookClosed", onSelect: () => open("match") });
+    items.push("divider", { label: "Already in Archive…", icon: "bookClosed", onSelect: () => open("match") });
     if (news && api.addOnlineBookCover && listingCover(news)) items.push({ label: "Save cover to existing book…", icon: "copy", onSelect: () => open("cover") });
   }
   if (onAddFromArchive) items.push("divider", { label: "Add book from Archive", icon: "plus", onSelect: onAddFromArchive });

@@ -127,7 +127,7 @@ export function FindAlike({ kind, from = [], onClose, onChanged }: { kind: ItemK
   const shown = (groups ?? []).filter(
     (g) => shownBooks(g).length >= 2 && (!fromIds.size || shownBooks(g).some((b) => fromIds.has(b.book.id))),
   );
-  const fromText = startFrom.length === 1 ? `“${startFrom[0].title}”` : `the ${books(startFrom.length)} chosen`;
+  const fromText = startFrom.length === 1 ? `“${startFrom[0].title}”` : `the ${books(startFrom.length)} selected`;
   const group = open ? shown.find((g) => sameGroup(g, open)) ?? null : null;
 
   return (

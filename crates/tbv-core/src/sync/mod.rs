@@ -654,7 +654,7 @@ pub(crate) fn install_triggers(conn: &Connection) -> Result<()> {
             stamp("NEW")
         );
     }
-    // A book that becomes In progress leaves Up next (embre, 18 November),
+    // A book that becomes In progress leaves Up Next (embre, 18 November),
     // however it got there: the reader, another device, an audiobook, by hand
     // or an import. Books already in both are left alone; only the change
     // into In progress moves one. The shelf trigger above stamps the change
@@ -2370,7 +2370,7 @@ impl Library {
             "top_favourite" => named("Top five", text("label").or_else(|| Some(key(0)).filter(|k| !k.is_empty()))),
             "annotation_mark" | "personal_note_mark" => "A note's pin or tags".into(),
             "personal_note_project" => "Which of your books a note belongs to".into(),
-            "book_shelves" => format!("Up next, favourite or rating: {}", book(0)),
+            "book_shelves" => format!("Up Next, favourite or rating: {}", book(0)),
             "override" => format!("Details edited: {}", book(0)),
             "fetched" => format!("Details found online: {}", book(0)),
             "read_along" => format!("Immersion: {}", book(0)),

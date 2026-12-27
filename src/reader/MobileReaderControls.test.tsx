@@ -61,7 +61,7 @@ describe("mobile reader controls", () => {
     expect(row).not.toBeNull();
     expect(row.children[0]).toBe(screen.getByRole("button", { name: "Back to Sanctum" }));
     const tools = within(row.children[1] as HTMLElement);
-    for (const name of ["Contents", "Appearance", "Translate", "Listening", "Bookmark this page", "Highlights and notes"]) {
+    for (const name of ["Contents", "Appearance", "Translate", "Listening", "Bookmark this page", "Highlights & Notes"]) {
       expect(tools.getByRole("button", { name })).toBeVisible();
     }
     expect(row.children[2]).toContainElement(screen.getByRole("button", { name: "More" }));

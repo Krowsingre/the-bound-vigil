@@ -192,7 +192,7 @@ export function Imports({
 
           {waiting.length > 0 && (
             <section className="imports-group">
-              <h3 className="section-label">Up next · {view.waitingCount}</h3>
+              <h3 className="section-label">Up Next · {view.waitingCount}</h3>
               <ul className="imports-list">
                 {waiting.map((i) => (
                   <li key={i.id} className="import-row">
@@ -234,7 +234,7 @@ export function Imports({
                       </div>
                       {match ? (
                         <div className="import-book-actions">
-                          <button type="button" className="btn btn-quiet" disabled={overridden.has(i.id)} title="Adds this copy too, as its own book"
+                          <button type="button" className="btn btn-quiet" disabled={overridden.has(i.id)} title="Import as separate book"
                             onClick={() => void addAnyway(i.id, match.bookId, match.path, true)}>
                             {overridden.has(i.id) ? "Adding…" : "Add anyway"}
                           </button>

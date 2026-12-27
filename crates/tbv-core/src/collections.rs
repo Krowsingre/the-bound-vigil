@@ -1,4 +1,4 @@
-//! The Collections page: the built-in Up next and Sent to device shelves, smart collections that
+//! The Collections page: the built-in Up Next and Sent to device shelves, smart collections that
 //! fill themselves, series read from the books, and the user's own
 //! collections and reading lists.
 
@@ -1037,7 +1037,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(changed.name, "Up next");
+        assert_eq!(changed.name, "Up Next");
         assert_eq!(changed.badge.as_deref(), Some("moon"));
         // Unpinned, it's still there among the smart ones.
         let overview = library.collections_overview().unwrap();
@@ -1224,7 +1224,7 @@ mod tests {
         assert_eq!(
             overview.smart.iter().map(|s| s.kind).collect::<Vec<_>>(),
             SmartKind::ALL,
-            "In progress, Up next, Favourites, Read"
+            "In progress, Up Next, Favourites, Read"
         );
         let recent = CollectionRef::Smart { smart: SmartKind::RecentlyAdded };
         assert_eq!(library.collection_detail(&recent).unwrap().books.len(), 3);

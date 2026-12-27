@@ -119,7 +119,7 @@ export function QuickLinks({ refreshKey, mobile = false, compact = false, ...go 
         })}
         {!mobile && Array.from({ length: 5 - Math.min(5, links.length) }, (_, index) => (
           <li key={`empty-${index}`} className="link-slot-empty" aria-hidden={compact ? undefined : true}>
-            {compact && <button type="button" aria-label={`Add Sigil in slot ${links.length + index + 1}`} onClick={() => setEditing({ mode: "add" })}>+</button>}
+            {compact && <button type="button" aria-label={`Assign Sigil to slot ${links.length + index + 1}`} onClick={() => setEditing({ mode: "add" })}>+</button>}
           </li>
         ))}
       </ul>
@@ -281,10 +281,10 @@ function LinksEditor({ links, start, onChanged, onClose }: { links: SanctumLink[
               </li>
             ))}
           </ul>
-          {links.length === 0 && <p className="muted">No links yet.</p>}
+          {links.length === 0 && <p className="muted">No Sigils assigned</p>}
           <div className="dialog-actions">
             <button type="button" className="btn btn-primary" onClick={() => setDraft(blank())}>
-              <Icon name="plus" size={15} /> Add a link
+              <Icon name="plus" size={15} /> Add Sigil
             </button>
           </div>
         </>

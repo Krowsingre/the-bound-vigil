@@ -77,7 +77,7 @@ function SuggestionsDialog({ onClose }: { onClose: () => void }) {
         <div className="suggestions-bar">
           <label className="suggestions-all">
             <input type="checkbox" checked={all} onChange={() => setChosen(all ? new Set() : new Set(order))} />
-            <span>{chosen.size ? `${chosen.size.toLocaleString()} chosen` : "All"}</span>
+            <span>{chosen.size ? `${chosen.size.toLocaleString()} selected` : "All"}</span>
           </label>
           <button type="button" className="btn btn-quiet" disabled={busy || !chosen.size} onClick={() => void answer([...chosen], "denied")}>
             Deny

@@ -140,7 +140,7 @@ export function ContentsSection({ overview }: { overview: SyncOverview }) {
                   <input
                     type="checkbox"
                     checked={all}
-                    aria-label={`Choose all ${g.label.toLowerCase()}`}
+                    aria-label={`Select all ${g.label.toLowerCase()}`}
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => toggle(g.files.map((f) => f.path), e.target.checked)}
                   />
@@ -173,7 +173,7 @@ export function ContentsSection({ overview }: { overview: SyncOverview }) {
           })}
           <div className="dialog-actions">
             <span className="muted">
-              {picked.length ? `${fileCount(picked.length)} chosen (${size(total(picked))})` : "Nothing chosen"}
+              {picked.length ? `${fileCount(picked.length)} selected (${size(total(picked))})` : "Nothing selected"}
             </span>
             <button type="button" className="btn btn-quiet" disabled={loading} onClick={() => void load()}>
               {loading ? "Looking…" : "Look again"}

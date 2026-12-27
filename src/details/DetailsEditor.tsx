@@ -570,7 +570,7 @@ export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { 
     <>
     <Dialog
       className={`dialog details-dialog${authorScreen !== null ? " is-author-screen" : ""}`}
-      aria-label={many ? "Edit details of many books" : "Edit details"}
+      aria-label={many ? "Edit info of many books" : "Edit info"}
       onKeyDown={(e) => {
           // A menu open (an author's book's •••): Escape shuts only the menu.
           if (!e.currentTarget.contains(e.target as Node) || document.querySelector('[role="menu"]')) return;
@@ -594,7 +594,7 @@ export function DetailsEditor({ books, onClose: closeEditor, step, omnibus }: { 
       ) : (
       <>
       <div className="details-head">
-        <h2>{many ? `Edit ${counted(books)}` : "Edit details"}</h2>
+        <h2>{many ? `Edit ${counted(books)}` : "Edit info"}</h2>
         {step && (
           <span className="details-step" role="group" aria-label="Books being edited">
             <button type="button" className="icon-btn" aria-label="Previous book" title={keys ? bookStepHint(-1) : "Previous book"} disabled={step.at === 0 || saving} onClick={() => move(-1)}>

@@ -21,7 +21,7 @@ export function FindAlikeRow({ bookId, refreshKey }: { bookId: string; refreshKe
     <div>
       <dt>Find alike</dt>
       <dd>
-        Kept out of a group{" "}
+        Ignore F/A sorting{" "}
         <button
           type="button"
           className="view-all"

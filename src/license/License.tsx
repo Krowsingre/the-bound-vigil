@@ -82,16 +82,16 @@ function currentSubscription(license: LicenseView) {
   if (license.plan === "lifetime") return { name: "TBV Publisher subscription", charge: "each time it renews" };
   const monthly = license.plan === "monthly";
   const price = license.publisher ? (monthly ? license.publisherMonthlyPrice : license.publisherYearlyPrice) : monthly ? license.monthlyPrice : license.yearlyPrice;
-  return { name: `${license.publisher ? "TBV Publisher " : ""}${monthly ? "monthly" : "yearly"} plan`, charge: price ? `${price} every ${monthly ? "month" : "year"}` : `every ${monthly ? "month" : "year"}` };
+  return { name: `${license.publisher ? "TBV Publisher " : ""}${monthly ? "Monthly" : "Annual"} plan`, charge: price ? `${price} every ${monthly ? "month" : "year"}` : `every ${monthly ? "month" : "year"}` };
 }
 
 const PLAN_NAMES: Record<LicensePlan, string> = {
   monthly: "the monthly plan",
-  yearly: "the yearly plan",
-  lifetime: "The Bound Vigil for life",
+  yearly: "the Annual plan",
+  lifetime: "TBV Standard Lifetime",
   publisherMonthly: "TBV Publisher monthly",
-  publisherYearly: "TBV Publisher yearly",
-  publisherLifetime: "TBV Publisher for life",
+  publisherYearly: "TBV Publisher Annual",
+  publisherLifetime: "TBV Publisher Lifetime",
   publisherUpgrade: "the Publisher upgrade",
 };
 
@@ -431,7 +431,7 @@ export function OwnerCode() {
 export function PlanButtons() {
   const { license, busy, buy } = useLicense();
   if (!license) return null;
-  const yearly = license.yearlyPrice ? `${license.yearlyPrice} a year` : "Yearly";
+  const yearly = license.yearlyPrice ? `${license.yearlyPrice} a year` : "Annual";
   return (
     <div className="license-plans">
       <button type="button" className="btn btn-primary license-plan" disabled={busy} onClick={() => void buy("yearly")}>
@@ -443,7 +443,7 @@ export function PlanButtons() {
         <span>Renews each month. Cancel any time.</span>
       </button>
       <button type="button" className="btn btn-quiet license-plan" disabled={busy} onClick={() => void buy("lifetime")}>
-        <b>{license.price ? `${license.price} for life` : "For life"}</b>
+        <b>{license.price ? `Lifetime · ${license.price}` : "Lifetime"}</b>
         <span>Pay once, keep it for good.</span>
       </button>
       <PurchaseLinks />

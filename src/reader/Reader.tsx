@@ -1193,7 +1193,7 @@ export function Reader({
   const menu: MenuEntry[] = [
     { label: "Search this book", icon: "search", hint: narrow || !keys ? undefined : "Ctrl+F", onSelect: () => (setFocus(false), setPhoneSearch(true)) },
     {
-      label: "Book info",
+      label: "Book Info",
       icon: "info",
       onSelect: () => {
         setFocus(false);
@@ -1224,7 +1224,7 @@ export function Reader({
     }] : []),
     ...(narrow ? [] : [
       "divider" as const,
-      { label: focus ? "Leave focus mode" : "Focus mode", icon: "focus" as const, hint: "F", onSelect: () => setFocus((f) => !f) },
+      { label: focus ? "Exit Focus Mode" : "Enter Focus Mode", icon: "focus" as const, hint: "F", onSelect: () => setFocus((f) => !f) },
       { label: fullscreen ? "Leave full screen" : "Full screen", icon: (fullscreen ? "exitFullscreen" : "fullscreen") as "fullscreen", hint: keyHint(keys, "F11"), onSelect: toggleFullscreen },
     ]),
   ];
@@ -1338,7 +1338,7 @@ export function Reader({
               <PageSettings settings={settings} scale={engine.scale} onChange={changeSettings} direction={directionControl} />
             </Popover>
           ) : overlay ? (
-            <button type="button" className={`icon-btn${lookOpen ? " is-on" : ""}`} aria-label="Reading appearance" title="Reading appearance" aria-haspopup="dialog" aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
+            <button type="button" className={`icon-btn${lookOpen ? " is-on" : ""}`} aria-label="Reading Appearance" title="Reading Appearance" aria-haspopup="dialog" aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
               <span className="aa">Aa</span>
             </button>
           ) : (

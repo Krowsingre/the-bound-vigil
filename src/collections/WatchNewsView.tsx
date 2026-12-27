@@ -103,7 +103,7 @@ export function WatchNewsView({ onBack, onOpenLink, search = "" }: { onBack: () 
             <Badge name={WATCH_NEWS_INFO.badge} size={28} />
             {WATCH_NEWS_INFO.name}
           </h1>
-          <p className="collection-hero-meta">{bookCount(list.length)} · Smart collection</p>
+          <p className="collection-hero-meta">{bookCount(list.length)} · Smart List</p>
           <p className="collection-hero-description">{WATCH_NEWS_INFO.description}</p>
         </div>
       </header>
@@ -127,7 +127,7 @@ export function WatchNewsView({ onBack, onOpenLink, search = "" }: { onBack: () 
 
       {chosen && (
         <div className="select-bar" role="toolbar" aria-label="Change many books">
-          <span className="select-count">{chosen.size ? `${chosen.size} chosen` : "Click books to choose them"}</span>
+          <span className="select-count">{chosen.size ? `${chosen.size.toLocaleString()} selected` : "Click books to select them"}</span>
           <span className="select-actions">
             <button type="button" className="btn btn-primary" disabled={!chosen.size} onClick={() => takeOff(list.filter((b) => chosen.has(b.key)))}>
               <Icon name="close" size={16} /> Take off

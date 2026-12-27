@@ -119,8 +119,8 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
     ...(actions.sendToFriend ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => actions.sendToFriend?.([book]) }] : []),
     ...(!isWeb && actions.setPhoneWanted && phoneChoiceShown()
       ? [book.phoneWanted
-          ? { label: "Stop sharing to device", icon: "cloudOff" as const, onSelect: () => actions.setPhoneWanted?.([book], false) }
-          : { label: "Share to device", icon: "upload" as const, onSelect: () => actions.setPhoneWanted?.([book], true) }]
+          ? { label: "Stop sharing", icon: "cloudOff" as const, onSelect: () => actions.setPhoneWanted?.([book], false) }
+          : { label: "Send to device", icon: "upload" as const, onSelect: () => actions.setPhoneWanted?.([book], true) }]
       : []),
   ];
   const ignore = isWeb ? null : blockMenu(book, (name) => askDeleteIgnored(book, name));
@@ -155,7 +155,7 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
     markAs(book, actions),
     { label: "Add to", icon: "collections", submenu: [
       toggle("Favourites", book.favorite, (on) => actions.setFavorite(book, on)),
-      toggle("Up next", book.wantToRead, (on) => actions.setWantToRead(book, on)),
+      toggle("Up Next", book.wantToRead, (on) => actions.setWantToRead(book, on)),
       ...(book.favorite && actions.setTopFive
         ? [toggle("Top five", isTopFive(bookTopKey(book.id)), (on) => actions.setTopFive!(book, on))]
         : []),
@@ -204,8 +204,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     desktopFooter: [
       p.download.hint
         ? { ...p.download, description: p.download.hint, hint: undefined }
-        : p.download.label === "Remove download" && book.inCloud
-          ? { ...p.download, description: "Keeps the cloud copy" } : p.download,
+        : p.download,
       p.remove,
     ],
     mobileBook: compact,
@@ -271,13 +270,13 @@ export function bookContextMenu(book: BookPreview, actions: BookActions, around?
 export function downloadItem(book: BookPreview, actions: BookActions): MenuItem {
   if (actions.stopDownload && isDownloading(book.id))
     return { label: "Stop download", icon: "close", hint: "Downloading now", onSelect: () => actions.stopDownload?.(book) };
-  if (book.fileUnavailable) return { label: "Download", icon: "download", hint: "File not in the cloud", disabled: true };
+  if (book.fileUnavailable) return { label: "Download", icon: "download", hint: "Upload pending", disabled: true };
   if (book.availability === "cloud")
     return { label: "Download", icon: "download", disabled: !actions.download, onSelect: () => actions.download?.(book) };
   // Gone from this device, but the cloud may still have it.
   if (book.availability === "missing")
     return { label: "Download again", icon: "download", hint: "File missing here", disabled: !actions.download, onSelect: () => actions.download?.(book) };
-  if (!book.inCloud) return { label: "Remove download", icon: "cloudOff", hint: "Not confirmed in the cloud yet", disabled: true };
+  if (!book.inCloud) return { label: "Remove download", icon: "cloudOff", hint: "Upload pending", disabled: true };
   return { label: "Remove download", icon: "cloudOff", disabled: !actions.removeDownload, onSelect: () => actions.removeDownload?.(book) };
 }
 

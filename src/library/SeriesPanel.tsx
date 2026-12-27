@@ -417,8 +417,8 @@ function MissingCard({
               type="button"
               className="icon-btn"
               disabled={busy}
-              title="Already in my Archive: pick your copy"
-              aria-label={`${book.title} is already in my Archive`}
+              title="Already in Archive: pick your copy"
+              aria-label={`${book.title} is already in Archive`}
               onClick={onExisting}
             >
               <Icon name="bookClosed" size={14} />

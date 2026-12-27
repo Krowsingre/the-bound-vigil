@@ -215,7 +215,7 @@ test("Pinned's Select all takes a pinned series as the shelf shows it", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Open Pinned, 1 pinned" }));
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
-  expect(await screen.findByText("1 chosen")).toBeInTheDocument();
+  expect(await screen.findByText("1 selected")).toBeInTheDocument();
   // The series' books come from the shelf showing: on a computer always the whole
   // library, since a shelf kept from before the side filter no longer applies there.
   expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ series: ["Saga"], shelf: "all", groupSeries: false }));
@@ -234,13 +234,13 @@ test("chosen pinned books keep up with changes, so the right actions stay open",
   fireEvent.click(await screen.findByRole("button", { name: "Open Pinned, 1 pinned" }));
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
-  await screen.findByText("1 chosen");
+  await screen.findByText("1 selected");
   // The book becomes a favourite elsewhere, and the lists are read again.
   favourite = true;
   rerender(<ToastProvider><Library refreshKey={1} {...props} /></ToastProvider>);
   await waitFor(() => expect(getLibrary.mock.calls.filter(([q]) => q.pinned === true).length).toBeGreaterThanOrEqual(2));
   await new Promise((r) => setTimeout(r, 50));
-  fireEvent.click(screen.getByRole("button", { name: /Do something with the chosen/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Actions for the selected/ }));
   // The same Add to as a book's own menu: Favourites is ticked and offers to take it out.
   fireEvent.click(screen.getByRole("menuitem", { name: /^Add to/ }));
   await waitFor(() => expect(screen.getByRole("menuitem", { name: /Favourites.*Take out/ })).toBeEnabled());
@@ -277,9 +277,9 @@ test("Deselect all lets every chosen book go and Select ends choosing", async ()
   const deselect = screen.getByRole("button", { name: "Deselect all" });
   expect(deselect).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: /Book 1/, pressed: false }));
-  expect(await screen.findByText("1 chosen")).toBeInTheDocument();
+  expect(await screen.findByText("1 selected")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
-  expect(await screen.findByText(/Click books to choose them/)).toBeInTheDocument();
+  expect(await screen.findByText(/Click books to select them/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Select", pressed: true }));
   expect(screen.queryByRole("button", { name: "Deselect all" })).toBeNull();
 });
@@ -352,9 +352,9 @@ test("Pinned has its own Select, with Select all for the pinned books", async ()
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   expect(screen.queryByText("Select page")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
-  expect(await screen.findByText("2 chosen")).toBeInTheDocument();
+  expect(await screen.findByText("2 selected")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Deselect all" }));
-  expect(await screen.findByText(/to choose them/)).toBeInTheDocument();
+  expect(await screen.findByText(/to select them/)).toBeInTheDocument();
 });
 
 test("search with no results says so and offers a way back", async () => {
@@ -582,25 +582,25 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
   expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
   // A stack's menu offers what the selection's Actions do, without choosing first.
-  for (const name of ["Edit details", "Find info online", "Mark as", "Delete"]) {
+  for (const name of ["Edit info", "Find info online", "Mark as", "Delete"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
   // A stack's Add to can't tick its places, so adding and taking out are separate (27 December).
   fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
-  for (const name of ["Up next", "Take out of Up next", "Collection…"]) {
+  for (const name of ["Up Next", "Take out of Up Next", "Collection…"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
   expect(screen.queryByRole("menuitem", { name: "Favourites" })).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
   // Not in an item's menu (embre, 3 December).
-  for (const name of ["Select", "Tags", "Reading status"]) {
+  for (const name of ["Select", "Tags"]) {
     expect(screen.queryByRole("menuitem", { name })).toBeNull();
   }
   fireEvent.click(screen.getByRole("menuitem", { name: "Remove download" }));
   const confirm = await screen.findByRole("button", { name: "Remove downloads" });
   // Only the one really downloaded here is counted (embre, 1 December).
   expect(screen.getByText("Remove the download of “Book 1”?")).toBeInTheDocument();
-  expect(screen.getByText(/1 not in the cloud yet stays here/)).toBeInTheDocument();
+  expect(screen.getByText(/1 download retained pending upload/)).toBeInTheDocument();
   expect(removeDownload).not.toHaveBeenCalled();
   fireEvent.click(confirm);
   await waitFor(() => expect(screen.getByText("Removed 1 download.")).toBeInTheDocument());
@@ -616,13 +616,13 @@ test("marking chosen books read changes only the unread ones, says how many, and
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("button", { name: /Book 1/, pressed: false }));
   fireEvent.click(screen.getByRole("button", { name: /Book 2/, pressed: false }));
-  expect(await screen.findByText("2 chosen")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /Do something with the chosen/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Reading status" }));
+  expect(await screen.findByText("2 selected")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Actions for the selected/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Mark as finished" }));
   expect(await screen.findByText("Marked 1 book as finished.")).toBeInTheDocument();
   expect(setBookStatus.mock.calls).toEqual([[unread.id, "read"]]);
-  expect(screen.queryByText(/chosen/)).toBeNull();
+  expect(screen.queryByText(/\d selected/)).toBeNull();
   expect(screen.getByRole("button", { name: "Select", pressed: false })).toBeInTheDocument();
 });
 
@@ -642,7 +642,7 @@ test("Shift-click chooses a range of books, series stacks whole", async () => {
   fireEvent.click(await screen.findByRole("button", { name: /Book 1/, pressed: false }));
   fireEvent.click(screen.getByRole("button", { name: /Book 4/, pressed: false }), { shiftKey: true });
   await waitFor(() => expect(screen.getByRole("button", { name: "Choose series Long series" })).toHaveAttribute("aria-pressed", "true"));
-  expect(screen.getByText(/4 chosen|4 books/)).toBeInTheDocument();
+  expect(screen.getByText(/4 selected|4 books/)).toBeInTheDocument();
 });
 
 test("a series' Download and Remove download grey out when there's nothing for them to do", async () => {

@@ -184,9 +184,9 @@ export function BookDetailsPage({
   ];
   // Said this way when no device or place has noted the book yet.
   const where = book.fileUnavailable
-    ? "Its file isn't in the cloud yet"
+    ? "Upload pending"
     : book.availability === "cloud"
-      ? "In the cloud only"
+      ? "Cloud only"
       : book.availability === "missing"
         ? "File missing"
         : book.inCloud
@@ -241,12 +241,12 @@ export function BookDetailsPage({
             <Icon name="play" size={16} />{" "}
             {isAudio(book.format)
               ? started
-                ? "Continue listening"
+                ? "Continue Listening"
                 : book.status === "read"
                   ? "Listen again"
                   : "Listen"
               : started
-                ? "Continue reading"
+                ? "Continue Reading"
                 : book.status === "read"
                   ? "Read again"
                   : "Read"}
@@ -334,7 +334,7 @@ export function BookDetailsPage({
             <span className="muted">
               {book.status === "read" ? "Finished" : book.status === "dropped" ? "Dropped" : book.status === "in_progress" ? "Reading" : "Not started"}
               {book.favorite && " · Favourite"}
-              {book.wantToRead && " · Up next"}
+              {book.wantToRead && " · Up Next"}
             </span>
           </div>
 

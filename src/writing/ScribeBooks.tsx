@@ -264,7 +264,7 @@ export function ScribeBooks({
     { label: "Open Book", icon: "bookOpen", onSelect: () => onOpen(p.id) },
     { label: "Change Cover", icon: "image", onSelect: () => setDialog({ kind: "details", project: p, focus: "cover" }) },
     { label: "Change Author", icon: "edit", onSelect: () => setDialog({ kind: "details", project: p, focus: "author" }) },
-    { label: "Plagiarism Check", icon: "checkCircle", onSelect: () => setDialog({ kind: "copies", project: p }) },
+    { label: "Plagiarism Check…", icon: "checkCircle", onSelect: () => setDialog({ kind: "copies", project: p }) },
     {
       label: "Save as .tbv File",
       icon: "download",

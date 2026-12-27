@@ -44,5 +44,5 @@ export function archiveMatchText(archiveTitle: string, how: string, book: BookPr
   const theirs = book?.format ? ` (${book.format.toUpperCase()})` : "";
   const mine = format ? ` · this one is ${format.toUpperCase()}` : "";
   const why = how.charAt(0).toLowerCase() + how.slice(1);
-  return `Already in your Archive as ${book?.title ?? archiveTitle}${theirs} · ${why}${mine}`;
+  return `Already in Archive as ${book?.title ?? archiveTitle}${theirs} · ${why}${mine}`;
 }

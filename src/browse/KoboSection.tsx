@@ -237,7 +237,7 @@ export function KoboSection({ onOpenWeb }: { onOpenWeb?: (url: string) => void }
               <span className="at-row-value">{view.locked}</span>
             </AtRow>
             {(view.inArchive ?? 0) > 0 && (
-              <AtRow label="Already in your Archive" hint="Left on Kobo, not downloaded again">
+              <AtRow label="Already in Archive" hint="Left on Kobo, not downloaded again">
                 <span className="at-row-value">{view.inArchive}</span>
               </AtRow>
             )}

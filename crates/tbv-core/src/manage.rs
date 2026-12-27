@@ -61,7 +61,7 @@ pub struct DuplicateBook {
     pub book: BookPreview,
     pub file_size: u64,
     pub notes: u32,
-    /// The collections and shelves it's on, Up next included.
+    /// The collections and shelves it's on, Up Next included.
     pub collections: u32,
     /// The cover's width and height in pixels, when there is one.
     pub cover_size: Option<[u32; 2]>,
@@ -700,21 +700,21 @@ impl Library {
     /// to download again when it's next opened. Only when the cloud has it.
     pub fn remove_download(&self, book_id: &str) -> Result<()> {
         if self.setting(crate::reader::BACKUP_BOOK)?.as_deref() == Some(book_id) {
-            return Err(Error::Unsuitable("This download is protected on this device.".into()));
+            return Err(Error::Unsuitable("Download locked.".into()));
         }
         if self.file_in_cloud(book_id)? && !self.copy_verified(book_id)? {
             return Err(Error::Unsuitable(
-                "TBV hasn't been able to check the cloud copy of this book byte for byte yet, so this device's copy is kept. Try again when your sync place can be reached.".into(),
+                "Verification failed. Check your sync connection and try again.".into(),
             ));
         }
         if !self.file_in_cloud(book_id)? {
             if self.file_copied(book_id)? {
                 return Err(Error::Unsuitable(
-                    "This book's file was copied to your sync place, but the place hasn't confirmed it has it yet (its cloud app may still be uploading it), so this device's copy is kept. Try again after the next sync.".into(),
+                    "Backup to cloud unconfirmed. Try again after next sync.".into(),
                 ));
             }
             return Err(Error::Unsuitable(
-                "This book's file isn't in the cloud yet, so this device's copy is the only one. Turn on Sync book files and sync first.".into(),
+                "Local copy only. Enable Sync book files and complete initial backup to cloud before removal.".into(),
             ));
         }
         // The file goes first: if it can't be removed (open in another
@@ -916,7 +916,7 @@ impl Library {
 
     /// Before a copy of a book leaves in a duplicate clean-up, everything of
     /// yours on it moves to the copy that stays: highlights, notes and
-    /// bookmarks, your place, status, rating, favourite, Up next, tags,
+    /// bookmarks, your place, status, rating, favourite, Up Next, tags,
     /// collections and your own edits to its details (the kept copy's own
     /// win). Your marks belong to the book, not to one file of it. Places
     /// marked in another format keep their page, fraction and words, and say
@@ -1391,12 +1391,12 @@ mod tests {
             .unwrap();
         // Only copied there: the place hasn't confirmed it, so the copy here stays.
         let refused = library.remove_download(&a).unwrap_err().to_string();
-        assert!(refused.contains("hasn't confirmed"), "{refused}");
+        assert!(refused.contains("Backup to cloud unconfirmed"), "{refused}");
         assert!(!library.library_page(&LibraryQuery::default()).unwrap().books[0].in_cloud);
         library.conn.execute("UPDATE sync_files SET confirmed_at = uploaded_at, confirmed_how = 'listed'", []).unwrap();
         // Confirmed, but not checked byte for byte yet: still kept.
         let refused = library.remove_download(&a).unwrap_err().to_string();
-        assert!(refused.contains("byte for byte"), "{refused}");
+        assert!(refused.contains("Verification failed"), "{refused}");
         library.note_verified("lane:main", &a, "test").unwrap();
         let before = library
             .library_page(&LibraryQuery::default())
