@@ -1,18 +1,23 @@
 // "Send with LocalSend": any book menu, or the Library's Actions menu, asks
 // for this dialog; the one host in App shows it, for books, documents and
 // audiobooks alike. It finds devices nearby with LocalSend open, sends to the
-// one chosen once its person accepts, and shows how it's going.
+// one chosen once its person accepts, and shows how it's going. A whole
+// collection can go too (embre, 27 December): all its books, fetched first
+// when they aren't downloaded here, arriving as that collection on another TBV.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
-import type { BookPreview, LocalSendSending, NearbyDevice } from "../api/types";
+import type { BookPreview, CollectionRef, LocalSendSending, NearbyDevice } from "../api/types";
+import type { MenuEntry } from "../components/Menu";
 import { Icon } from "../components/Icon";
 import { ProgressBar } from "../components/ProgressBar";
 import { useToast } from "../components/Toast";
 import { kindOf } from "../lib/queryBooks";
 import { Dialog } from "../components/Dialog";
 
-let listener: ((books: BookPreview[]) => void) | null = null;
+type Asked = { books: BookPreview[]; collection: string | null };
+
+let listener: ((asked: Asked) => void) | null = null;
 
 /** The web version and the at-home phone page can't reach devices nearby. */
 export const canSendWithLocalSend = !isWeb && !isHome;
@@ -20,16 +25,38 @@ export const canSendWithLocalSend = !isWeb && !isHome;
 /** Runs once sending starts (a selection closes then), never on Cancel. */
 let whenSent: (() => void) | null = null;
 
-export function askSendWithLocalSend(books: BookPreview[], onDone?: () => void) {
+/** `collection`: the name they go as, which another TBV makes into a collection. */
+export function askSendWithLocalSend(books: BookPreview[], onDone?: () => void, collection?: string) {
   if (!books.length) return;
   whenSent = onDone ?? null;
-  listener?.(books);
+  listener?.({ books, collection: collection?.trim() || null });
+}
+
+/** "Share with Grimoire…" for a collection's menu, in every place one shows
+ *  (Compendium, Sanctum, the collection's own page): all its books go. One you
+ *  made arrives on another TBV as a collection by its name; a smart list's or
+ *  a device's books arrive as books. */
+export function collectionGrimoireEntries(ref: CollectionRef, name: string, toast: (message: string) => void): MenuEntry[] {
+  if (!canSendWithLocalSend) return [];
+  const asCollection = ref.kind === "collection" && !ref.id.startsWith("shelf:");
+  return [
+    {
+      label: "Share with Grimoire…",
+      icon: "upload",
+      onSelect: () =>
+        void api.getCollection(ref).then(
+          ({ books }) => (books.length ? askSendWithLocalSend(books, undefined, asCollection ? name : undefined) : toast(`${name} has no books to send.`)),
+          (e: unknown) => toast(String(e).replace(/^Error: /, "")),
+        ),
+    },
+  ];
 }
 
 type Stage = { at: "choosing" } | { at: "sending"; to: NearbyDevice; progress: LocalSendSending | null };
 
 export function SendWithLocalSendHost() {
   const [books, setBooks] = useState<BookPreview[] | null>(null);
+  const [collection, setCollection] = useState<string | null>(null);
   const [shown, setShown] = useState(false);
   const [stage, setStage] = useState<Stage>({ at: "choosing" });
   const toast = useToast();
@@ -37,7 +64,10 @@ export function SendWithLocalSendHost() {
     listener = (asked) => {
       // One send at a time: while one is going, asking again shows it.
       setStage((now) => {
-        if (now.at === "choosing") setBooks(asked);
+        if (now.at === "choosing") {
+          setBooks(asked.books);
+          setCollection(asked.collection);
+        }
         return now;
       });
       setShown(true);
@@ -54,10 +84,12 @@ export function SendWithLocalSendHost() {
     const done = whenSent;
     whenSent = null;
     done?.();
-    api.sendWithLocalSend(to, books.map((b) => b.id)).then(
+    api.sendWithLocalSend(to, books.map((b) => b.id), collection ?? undefined).then(
       ({ sent, skipped }) => {
         const word = wordFor(books);
-        const what = sent === 1 ? `1 ${word.replace(/s$/, "")}` : `${sent} ${word}`;
+        const counted = sent === 1 ? `1 ${word.replace(/s$/, "")}` : `${sent} ${word}`;
+        // Another TBV gets them as the collection; other apps get the books.
+        const what = collection && to.deviceModel === TBV_MODEL ? `${collection} (${counted})` : counted;
         const left = skipped.length ? ` ${skipped.length === 1 ? `“${skipped[0][0]}” couldn't go: ${skipped[0][1]}` : `${skipped.length} couldn't go.`}` : "";
         toast(sent ? `Sent ${what} to ${to.alias}.${left}` : skipped.length ? `Nothing was sent.${left}` : `${to.alias} already has them.`);
         finish();
@@ -71,11 +103,13 @@ export function SendWithLocalSendHost() {
   const finish = () => {
     setStage({ at: "choosing" });
     setBooks(null);
+    setCollection(null);
     setShown(false);
   };
 
   if (!books || !shown) return null;
-  const what = books.length === 1 ? books[0].title : `${books.length} ${wordFor(books)}`;
+  const counted = books.length === 1 ? (collection ? `1 ${wordFor(books).replace(/s$/, "")}` : books[0].title) : `${books.length} ${wordFor(books)}`;
+  const what = collection ? `${collection} · ${counted}` : counted;
   const close = () => (stage.at === "sending" ? setShown(false) : finish());
   return (
     <Dialog className="dialog send-dialog" aria-label="Send with Grimoire" onClose={close}>
@@ -85,7 +119,14 @@ export function SendWithLocalSendHost() {
         <Devices onSend={send} onClose={close} />
       ) : (
         <>
-          {stage.progress ? (
+          {stage.progress?.getting ? (
+            <div className="localsend-progress">
+              <p>
+                Getting {stage.progress.books > 1 ? `${stage.progress.book} of ${stage.progress.books}` : "it"} ready: {stage.progress.title}
+              </p>
+              <ProgressBar value={stage.progress.books ? (stage.progress.book - 1) / stage.progress.books : null} label="Getting the books ready" />
+            </div>
+          ) : stage.progress ? (
             <div className="localsend-progress">
               <p>
                 {stage.progress.books > 1 && `${stage.progress.book} of ${stage.progress.books}: `}
@@ -111,6 +152,9 @@ export function SendWithLocalSendHost() {
     </Dialog>
   );
 }
+
+/** How another TBV names itself to LocalSend devices (tbv-core localsend.rs). */
+const TBV_MODEL = "The Bound Vigil";
 
 /** "documents" when they're all documents, and so on; "books" when mixed. */
 function wordFor(books: BookPreview[]): string {

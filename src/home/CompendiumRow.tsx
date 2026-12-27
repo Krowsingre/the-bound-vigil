@@ -3,6 +3,7 @@
 // collections on their pictures, pinned ones first, or with none of your own
 // yet, the smart compendiums. Each card says how many books it holds.
 
+import { collectionGrimoireEntries } from "../localsend/SendWithLocalSend";
 import { useEffect, useState } from "react";
 import { Marquee } from "../components/Marquee";
 import { api } from "../api";
@@ -161,6 +162,7 @@ export function CompendiumRow({
                   ),
               }]
             : []),
+          ...collectionGrimoireEntries({ kind: "collection", id: c.id }, c.name, toast),
           "divider",
           { label: "Edit in the Compendium", icon: "edit", hint: "Picture, badge, books", onSelect: open },
           ...pickEntries(`collection:${c.id}`),
@@ -171,7 +173,7 @@ export function CompendiumRow({
   const smartCard = (kind: SmartKind, count: number, covers: CoverRef[] = []): Card => {
     const open = () => onOpenCompendium(kind);
     // No built-in badge (embre, 11 December): only one you chose shows.
-    return { key: kind, name: SMART_INFO[kind].name, count, badge: null, picture: null, own: false, cref: { kind: "smart", smart: kind }, covers, open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(`smart:${kind}`), ...collectionDownloadEntries({ kind: "smart", smart: kind }, SMART_INFO[kind].name)] };
+    return { key: kind, name: SMART_INFO[kind].name, count, badge: null, picture: null, own: false, cref: { kind: "smart", smart: kind }, covers, open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(`smart:${kind}`), ...collectionGrimoireEntries({ kind: "smart", smart: kind }, SMART_INFO[kind].name, toast), ...collectionDownloadEntries({ kind: "smart", smart: kind }, SMART_INFO[kind].name)] };
   };
   const chosen: Card[] = !overview
     ? []
@@ -192,7 +194,7 @@ export function CompendiumRow({
           const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
           const info = deviceInfo(ref);
           const open = () => onOpenRef?.(ref);
-          return [{ key: pick, name: info.name, count: d.count, badge: null, picture: null, own: false, cref: ref, covers: d.covers ?? [], open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(pick), ...collectionDownloadEntries(ref, info.name)] }];
+          return [{ key: pick, name: info.name, count: d.count, badge: null, picture: null, own: false, cref: ref, covers: d.covers ?? [], open, menu: (): MenuEntry[] => [{ label: "Open", onSelect: open }, ...pickEntries(pick), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)] }];
         }
         return [];
       });

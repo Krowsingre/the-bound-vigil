@@ -1,4 +1,5 @@
 import { collectionDownloadEntries } from "./CollectionDownloads";
+import { collectionGrimoireEntries } from "../localsend/SendWithLocalSend";
 import { useEffect, useMemo, useState } from "react";
 import { sanctumEntry, useSanctumPicks } from "../home/sanctumCompendiums";
 import { holdForMenu } from "../components/ContextMenu";
@@ -71,7 +72,7 @@ export function CollectionPanel({
         : c?.description;
   const kindLabel = smartOne ? "Smart collection" : selected.kind === "series" ? "Series" : c?.rules ? "Filled by rules" : c && KIND_LABEL[c.kind];
   const covers = detail.books.slice(0, 3).map(({ id, title, authors, coverPath }) => ({ id, title, authors, coverPath }));
-  const menu = [...menuFor(detail), ...(selected.kind === "collection" ? [] : [...sanctumEntry(selected), ...collectionDownloadEntries(selected, name)])];
+  const menu = [...menuFor(detail), ...(selected.kind === "collection" ? [] : [...sanctumEntry(selected), ...collectionGrimoireEntries(selected, name, toast), ...collectionDownloadEntries(selected, name)])];
 
   return (
     <aside className="collection-panel" aria-label={`${name}, selected`}>
