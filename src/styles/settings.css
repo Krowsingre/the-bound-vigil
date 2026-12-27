@@ -5399,3 +5399,9 @@ kbd {
 .theme-swatch-rose {
   background: linear-gradient(135deg, #f6ecee 0 50%, #2a1318 50%);
 }
+
+/* Bind Oathkin on the computer layout (iPad sideways, Mac): an error takes its own line. */
+.account-add > .attune-error {
+  flex-basis: 100%;
+  margin: 0;
+}
