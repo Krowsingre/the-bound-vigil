@@ -445,10 +445,10 @@ pub fn line_up(
     };
     // The speech model only knows English.
     if book.language.as_deref().is_some_and(|l| !l.to_ascii_lowercase().starts_with("en")) {
-        return fail(&mut lineup, "Lining up only works for books in English so far.");
+        return fail(&mut lineup, "Convergence currently supports English only.");
     }
     if book.words.is_empty() {
-        return fail(&mut lineup, "TBV couldn't find any words in this ebook to line up.");
+        return fail(&mut lineup, "No readable text found.");
     }
     let sign = |l: &mut LineUp| {
         l.worker = Some(Worker { device: me.device.clone(), computer: me.computer, at: crate::time::now_utc() });
@@ -520,7 +520,7 @@ pub fn line_up(
         _ => 0.0,
     };
     if anchors.len() < ENOUGH_WORDS || reach < ENOUGH_REACH {
-        return fail(&mut lineup, "TBV couldn't line this audiobook up with the ebook. They may be different editions.");
+        return fail(&mut lineup, "The ebook and audiobook may be different editions.");
     }
     lineup.done = true;
     lineup.failed = None;

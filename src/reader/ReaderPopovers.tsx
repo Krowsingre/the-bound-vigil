@@ -697,7 +697,7 @@ export function NoteDialog({
   );
 }
 
-/** How far the book and its audiobook are lined up, word by word, for following the narrator. */
+/** How far the book and its audiobook have converged, word by word, for following the narrator. */
 export function LiningUpStatus({ readAlong, ebookId }: { readAlong: ReadAlong; ebookId: string }) {
   const [work, setWork] = useState<LiningUp | null>(liningUp());
   const { paused, until } = usePause();
@@ -711,38 +711,47 @@ export function LiningUpStatus({ readAlong, ebookId }: { readAlong: ReadAlong; e
   if (readAlong.manual)
     return (
       <p className="read-aloud-note" role="status">
-        This is a document, so TBV can't follow the narrator through it. Turn the pages yourself as it plays.
+        Manual page navigation
       </p>
     );
   if (!waiting)
     return (
       <p className="read-aloud-note" role="status">
-        {lineUp?.failed
-          ? `TBV couldn't line this book up with the audiobook word by word (${lineUp.failed}), so it follows by chapter. The highlight can be a sentence or two out.`
-          : lineUp?.done
-            ? "Follows the narrator word by word."
-            : "Follows by chapter, so the highlight can be a sentence or two out."}
+        {lineUp?.failed ? (
+          <>
+            <strong>Convergence failed</strong>
+            <br />
+            {lineUp.failed}
+            <br />
+            Chapter-level Immersion remains available.
+          </>
+        ) : lineUp?.done ? (
+          "Convergence complete"
+        ) : (
+          "Chapter-level Immersion"
+        )}
       </p>
     );
   return (
     <div className="listen-along-timing" role="status">
       <p className="read-aloud-note">
-        <strong>Converging… {percent}%</strong>
-        {ours?.stage === "model" && ours.modelTotal ? ` Getting the speech model: ${mb(ours.modelLoaded)} of ${mb(ours.modelTotal)}.` : ""}
+        <strong>Convergence in progress</strong>
       </p>
+      <p className="read-aloud-note">Immersive reading will be available once convergence is complete.</p>
       <p className="read-aloud-note">
         {paused
-          ? `Confluence is paused on this device ${pausedUntilText(until)}.`
+          ? `Paused ${pausedUntilText(until)}`
           : ours?.stage === "cooling"
-            ? "Confluence is paused while the phone cools down. It carries on by itself."
-            : ours
-            ? "TBV is listening through the audiobook and matching every word to the book, in the background."
-            : isApp
-              ? isIOS
-              ? "TBV lines up every word in the background on a computer with TBV open, or on this phone if you turn it on in Attunement › Reading › Read-along."
-              : "TBV lines up every word in the background, one pair at a time, on each device that has both the book and the audiobook downloaded."
-              : "TBV lines up every word in the app on your computer or phone."}{" "}
-        Until it's done you can read the book or listen to the audiobook, but not both together.
+            ? "Paused · Device temperature"
+            : ours?.stage === "model"
+              ? ours.modelTotal
+                ? `Downloading speech model · ${mb(ours.modelLoaded)} of ${mb(ours.modelTotal)}`
+                : "Preparing speech model"
+              : ours
+                ? `Converging · ${percent}%`
+                : percent > 0
+                  ? `${percent}% complete`
+                  : "Not started"}
       </p>
       {isApp && <PauseLiningUpButton pauseLabel="Pause Confluence" resumeLabel="Resume Confluence" />}
     </div>

@@ -89,7 +89,7 @@ final class TbvBackgroundWork: NSObject {
     finishSync()
     guard busy else { return }
     // A little time to finish the piece under way, so it's kept.
-    shortTask = UIApplication.shared.beginBackgroundTask(withName: "Lining up read-along") { [weak self] in
+    shortTask = UIApplication.shared.beginBackgroundTask(withName: "Convergence") { [weak self] in
       self?.endShortTask()
     }
     schedule()

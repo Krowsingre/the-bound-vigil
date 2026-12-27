@@ -160,7 +160,7 @@ export function PlayerBar({ onShowAudiobooks, onReadAlong }: { onShowAudiobooks:
         )}
         {/* Read along sits here now that Resonance's side bar is the filter (embre, 5 December). */}
         {book.ebook && onReadAlong && (
-          <button type="button" className="icon-btn" aria-label="Read along" title={`Read ${book.ebook.name} as you listen`} onClick={() => onReadAlong(book.ebook!.id)}>
+          <button type="button" className="icon-btn" aria-label="Immersion" title={`Read ${book.ebook.name} as you listen`} onClick={() => onReadAlong(book.ebook!.id)}>
             <Icon name="library" size={18} />
           </button>
         )}

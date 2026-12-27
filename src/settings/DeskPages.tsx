@@ -403,7 +403,7 @@ function Discovery() {
   );
 }
 
-/** Library: Presentation | Compendium, Privacy mode | Discovery, Read-along (Watching moved under Management, 10 December). */
+/** Library: Presentation | Compendium, Privacy mode | Discovery, Read Aloud & Confluence (Watching moved under Management, 10 December). */
 export function DeskLibrary() {
   const { settings, change, togglePrivacy } = useAppSettings();
   const privacy = settings.privacy;

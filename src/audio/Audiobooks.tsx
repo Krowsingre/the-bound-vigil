@@ -344,7 +344,7 @@ function AudiobookPanel({
                 title={`Read ${book.ebook.name} as you listen`}
                 onClick={() => onReadAlong(book.ebook!.id)}
               >
-                <Icon name="library" size={16} /> Read along
+                <Icon name="library" size={16} /> Immersion
               </button>
             )}
             <button
@@ -437,11 +437,11 @@ function AudiobookPanel({
               <dd>{b.status === "read" ? "Finished" : b.status === "in_progress" ? "Listening" : "Not started"}</dd>
             </div>
             <div>
-              <dt>Read along with</dt>
+              <dt>Paired with</dt>
               <dd>
-                {book.ebook ? book.ebook.name : <span className="muted">No ebook linked</span>}{" "}
+                {book.ebook ? book.ebook.name : <span className="muted">Not paired</span>}{" "}
                 <button type="button" className="view-all" onClick={() => setLinking(true)}>
-                  {book.ebook ? "Change" : "Link an ebook"}
+                  {book.ebook ? "Change" : "Pair with an ebook"}
                 </button>
                 {book.ebook && (
                   <button
@@ -457,7 +457,7 @@ function AudiobookPanel({
                       )
                     }
                   >
-                    Unlink
+                    Unpair
                   </button>
                 )}
               </dd>

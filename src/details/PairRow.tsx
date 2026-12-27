@@ -38,7 +38,7 @@ export function PairRow({ book, refreshKey }: { book: BookPreview; refreshKey: n
     };
   }, [book.id, listening, refreshKey, reload]);
 
-  // How far the pair is lined up word by word, kept up to date while it happens.
+  // How far the pair has converged word by word, kept up to date while it happens.
   const ebookId = partner ? (listening ? partner.id : book.id) : null;
   const audiobookId = partner ? (listening ? book.id : partner.id) : null;
   const [lineUp, setLineUp] = useState<LineUpState | null>(null);
@@ -73,7 +73,7 @@ export function PairRow({ book, refreshKey }: { book: BookPreview; refreshKey: n
 
   return (
     <div>
-      <dt>{listening ? "Read along with" : "Listen along with"}</dt>
+      <dt>Paired with</dt>
       <dd>
         {partner ? (
           <button type="button" className="view-all" onClick={() => showBookDetails(partner.id)}>
@@ -94,12 +94,14 @@ export function PairRow({ book, refreshKey }: { book: BookPreview; refreshKey: n
         {partner && !byHand && lineUp && linesUp(listening ? (partner.format ?? "") : book.format) && (
           <span className="details-origin">
             {lineUp.failed
-              ? `Couldn't converge word by word (${lineUp.failed}), so read-along follows by chapter.`
+              ? `Convergence failed · ${lineUp.failed} Chapter-level Immersion remains available.`
               : lineUp.done
-                ? "Converged word by word."
+                ? "Convergence complete"
                 : live !== null
-                  ? `Converging word by word… ${Math.floor(live * 100)}%`
-                  : `Waiting to converge word by word (${Math.floor(lineUp.fraction * 100)}% so far). This happens while TBV is open on a device that has both the book and the audiobook downloaded.`}
+                  ? `Converging · ${Math.floor(live * 100)}%`
+                  : lineUp.fraction > 0
+                    ? `${Math.floor(lineUp.fraction * 100)}% complete`
+                    : "Not started"}
           </span>
         )}
         {choosing && (
