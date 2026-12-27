@@ -1,0 +1,20 @@
+name: Windows update test
+
+# Checks TBV's Windows updating end to end on a GitHub Windows machine.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/update-test/**", ".github/workflows/update-test.yml"]
+  workflow_dispatch:
+
+jobs:
+  released:
+    name: Released installers
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update while closing / held open
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/update-test/repro-released.ps1
