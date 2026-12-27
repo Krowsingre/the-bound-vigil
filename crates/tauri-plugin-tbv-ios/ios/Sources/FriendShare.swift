@@ -218,23 +218,31 @@ final class TbvFriendShare: NSObject {
       // As Apple's sharing guide does (embre, 2 December): the books first,
       // then the share on its own. Saving both at once could report success
       // while iCloud never kept the share, so no link ever came.
-      var bookTrouble: Error?
-      let saveBooks = CKModifyRecordsOperation(recordsToSave: records, recordIDsToDelete: nil)
-      saveBooks.qualityOfService = .userInitiated
-      saveBooks.perRecordSaveBlock = { _, result in
-        if case .failure(let error) = result, bookTrouble == nil { bookTrouble = error }
+      // A few books to a request: a collection can be dozens of books, more
+      // than iCloud takes in one go (embre, 27 December).
+      let books = records
+      func saveBooks(from start: Int, then next: @escaping () -> Void) {
+        guard start < books.count else { next(); return }
+        let part = Array(books[start..<min(start + Self.booksPerSave, books.count)])
+        var bookTrouble: Error?
+        let save = CKModifyRecordsOperation(recordsToSave: part, recordIDsToDelete: nil)
+        save.qualityOfService = .userInitiated
+        save.perRecordSaveBlock = { _, result in
+          if case .failure(let error) = result, bookTrouble == nil { bookTrouble = error }
+        }
+        save.modifyRecordsResultBlock = { result in
+          var failure = bookTrouble
+          if failure == nil, case .failure(let error) = result { failure = error }
+          if let error = failure {
+            undo()
+            done(.failure(Self.problem("iCloud didn't keep the books: " + Self.exactly(error))))
+            return
+          }
+          saveBooks(from: start + part.count, then: next)
+        }
+        db.add(save)
       }
-      saveBooks.modifyRecordsResultBlock = { result in
-        if case .failure(let error) = result {
-          undo()
-          done(.failure(Self.problem("iCloud didn't keep the books: " + Self.exactly(bookTrouble ?? error))))
-          return
-        }
-        if let error = bookTrouble {
-          undo()
-          done(.failure(Self.problem("iCloud didn't keep the books: " + Self.exactly(error))))
-          return
-        }
+      saveBooks(from: 0) {
         var saved: CKShare?
         var shareTrouble: Error?
         let saveShare = CKModifyRecordsOperation(recordsToSave: [share], recordIDsToDelete: nil)
@@ -287,10 +295,12 @@ final class TbvFriendShare: NSObject {
         }
         db.add(saveShare)
       }
-      db.add(saveBooks)
     }
     db.add(makeZone)
   }
+
+  /// How many books go to iCloud in one request.
+  private static let booksPerSave = 20
 
   /// What iCloud says about a share without a link, in words for the Sync activity page.
   private static func describe(_ share: CKShare, error: Error?) -> String {
