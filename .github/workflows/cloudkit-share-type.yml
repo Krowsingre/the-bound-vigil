@@ -51,40 +51,38 @@ jobs:
             echo "Development already has cloudkit.share: only the Deploy step in the Console is left."
             exit 0
           fi
-          # The fields every record type carries, with the access CloudKit
-          # gives shares: their maker changes them, anyone signed in to iCloud
-          # can make one, and only those on a share can open it.
-          for name in 'cloudkit.share' '"cloudkit.share"'; do
-            cp development.ckdb next.ckdb
-            cat >> next.ckdb <<EOF
+          # Exactly as Apple's own exports write it once an app has saved a
+          # share: the fields every type carries, plus the share's title, type
+          # and thumbnail (TBV sets the title on every send).
+          cat >> development.ckdb <<'EOF'
 
-              RECORD TYPE $name (
-                  "___createTime" TIMESTAMP,
-                  "___createdBy"  REFERENCE,
-                  "___etag"       STRING,
-                  "___modTime"    TIMESTAMP,
-                  "___modifiedBy" REFERENCE,
-                  "___recordID"   REFERENCE,
+              RECORD TYPE "cloudkit.share" (
+                  "___createTime"               TIMESTAMP,
+                  "___createdBy"                REFERENCE,
+                  "___etag"                     STRING,
+                  "___modTime"                  TIMESTAMP,
+                  "___modifiedBy"               REFERENCE,
+                  "___recordID"                 REFERENCE,
+                  "cloudkit.thumbnailImageData" BYTES,
+                  "cloudkit.title"              STRING,
+                  "cloudkit.type"               STRING,
                   GRANT WRITE TO "_creator",
                   GRANT CREATE TO "_icloud",
                   GRANT READ TO "_world"
               );
           EOF
-            if xcrun cktool validate-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --file next.ckdb; then
-              xcrun cktool import-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --file next.ckdb
-              exit 0
-            fi
-            echo "Apple didn't take it written as $name; trying the other way."
-          done
-          echo "::error::Apple's cktool refused the share type both ways. See the log above."
-          exit 1
+          xcrun cktool validate-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --file development.ckdb
+          xcrun cktool import-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --file development.ckdb
 
       - name: Check it's there now
         run: |
           xcrun cktool export-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --output-file after.ckdb
           cat after.ckdb
           for type in SentBook Signet Delivery Oath; do
-            grep -q "RECORD TYPE $type" after.ckdb || { echo "::error::$type is missing after the import."; exit 1; }
+            grep -Eq "RECORD TYPE \"?$type\"? " after.ckdb || { echo "::error::$type is missing after the import."; exit 1; }
           done
           grep -Eq 'RECORD TYPE "?cloudkit\.share"?' after.ckdb || { echo "::error::cloudkit.share still isn't in Development."; exit 1; }
+          for field in cloudkit.title cloudkit.type cloudkit.thumbnailImageData; do
+            grep -q "\"$field\"" after.ckdb || { echo "::error::cloudkit.share has no $field field."; exit 1; }
+          done
           echo "Done. Now open the CloudKit Console and press Deploy Schema Changes…"
