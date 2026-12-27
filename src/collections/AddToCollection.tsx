@@ -134,7 +134,7 @@ function AddToCollectionDialog({ books, onClose }: { books: BookPreview[]; onClo
 
   return (
     <Dialog className="dialog add-dialog" aria-label="Add to collection" onClose={() => onClose(changed)}>
-      <h2>{one ? "Add to collection" : "Add to or take out of a collection"}</h2>
+      <h2>Add to collection</h2>
       <p className="muted add-dialog-book">{one ? books[0].title : `${named} chosen`}</p>
       {collections === null ? (
         <div className="library-loading" aria-busy="true" />

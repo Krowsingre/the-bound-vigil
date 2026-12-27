@@ -322,11 +322,16 @@ export function Library({
     const filteredStack = (searchOrFilterOn(query) || !!scope);
     // A stack's menu (embre, 3 December): no Select or Tags, and plainer names.
     const plainer: Record<string, string> = {
-      "Find details online": "Find info online", "Mark as finished": "Finished", "Mark as listened": "Listened",
+      "Mark as finished": "Finished", "Mark as listened": "Listened",
       "Mark as unread": "Unread", "Mark as unplayed": "Unplayed", "Mark as dropped": "Dropped",
     };
     const stackEntries = groupActions
       .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags"))
+      // A stack's books aren't known until it's chosen, so Add to can't show a tick there:
+      // its places say plainly whether they add or take out (Codex review, 27 December).
+      .flatMap((a): (GroupAction | "divider")[] => (a !== "divider" && a.takeOut
+        ? [{ ...a, run: a.takeOut.add }, { ...a, label: `Take out of ${a.label}`, run: a.takeOut.remove }]
+        : [a]))
       .map((a) => (a === "divider" ? a : {
         ...a,
         label: plainer[a.label] ?? a.label,
@@ -1045,8 +1050,12 @@ export function Library({
     icon?: MenuItem["icon"];
     hint?: string;
     danger?: boolean;
-    /** Shown inside this submenu, as a book's menu has them (Organize, Reading status). */
+    /** Shown inside this submenu, as a book's menu has them (Add to, Reading status). */
     group?: { label: string; icon: MenuItem["icon"] };
+    /** Ticked when it's true of every chosen book (Add to's places). */
+    checked?: (books: BookPreview[]) => boolean;
+    /** Add to's places: adding only and taking out only, for a series' menu, which can't show a tick. */
+    takeOut?: { add: (books: BookPreview[]) => void; remove: (books: BookPreview[]) => void };
     /** Left out of a series' or album's own menu (a series has its own favourite). */
     bookOnly?: boolean;
     /** Uncategorized stack entries belong to Library; bulk selection ignores this. */
@@ -1088,19 +1097,34 @@ export function Library({
   const rateAll = (r: number | null) =>
     each((b) => (b.rating ?? null) !== r, (b) => api.setRating(b.id, r), (n) => (r ? `Rated ${n}.` : `Cleared the rating of ${n}.`));
   const listening = kind === "audiobooks";
-  const organize = { label: "Organize", icon: "collections" as const };
+  // The same "Add to" as a book's own menu, for many books at once (embre, 27 December).
+  const addToGroup = { label: "Add to", icon: "collections" as const };
   const statusGroup = { label: listening ? "Listening status" : "Reading status", icon: "checkCircle" as const };
   const audioGroup = { label: "Audio type", icon: "headphones" as const };
+  /**
+   * One of Add to's places for many books: ticked when every one is there, and
+   * choosing it then takes them all out; otherwise it adds the ones not there yet.
+   */
+  const addToPlace = (label: string, there: (b: BookPreview) => boolean, set: (b: BookPreview, on: boolean) => Promise<unknown>, extra: Partial<GroupAction> = {}): GroupAction => {
+    const add = (books: BookPreview[]) => void each((b) => !there(b), (b) => set(b, true), (n) => `Added ${n} to ${label}.`)(books);
+    const remove = (books: BookPreview[]) => void each(there, (b) => set(b, false), (n) => `Took ${n} out of ${label}.`)(books);
+    return {
+      label, group: addToGroup, checked: (books) => books.length > 0 && books.every(there), takeOut: { add, remove }, ...extra,
+      run: (books) => (books.length && books.every(there) ? remove(books) : add(books)),
+    };
+  };
   // Everything a book's own menu offers, for many books at once (embre, 20 November).
   const bookOptions: GroupAction[] = [
-    { label: "Add to favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => !b.favorite),
-      run: each((b) => !b.favorite, (b) => api.setFavorite(b.id, true), (n) => `Added ${n} to favourites.`) },
-    { label: "Remove from favourites", icon: "heart", group: organize, bookOnly: true, can: (books) => books.some((b) => b.favorite),
-      run: each((b) => b.favorite, (b) => api.setFavorite(b.id, false), (n) => `Took ${n} out of favourites.`) },
-    { label: "Add to Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => !b.wantToRead),
-      run: each((b) => !b.wantToRead, (b) => api.setWantToRead(b.id, true), (n) => `Added ${n} to Up next.`) },
-    { label: "Remove from Up next", icon: "bookmark", group: organize, can: (books) => books.some((b) => b.wantToRead),
-      run: each((b) => b.wantToRead, (b) => api.setWantToRead(b.id, false), (n) => `Took ${n} out of Up next.`) },
+    { label: listening ? "Mark as listened" : "Mark as finished", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
+      run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "finished"}.`) },
+    { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"),
+      run: each((b) => b.status !== "unread", (b) => api.setBookStatus(b.id, "unread"), (n) => `Marked ${n} as ${listening ? "unplayed" : "unread"}.`) },
+    { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),
+      run: each((b) => b.status !== "dropped", (b) => api.setBookStatus(b.id, "dropped"), (n) => `Marked ${n} as dropped.`) },
+    // A series has its own favourite, so Favourites stays out of a series' menu.
+    addToPlace("Favourites", (b) => b.favorite, (b, on) => api.setFavorite(b.id, on), { bookOnly: true }),
+    addToPlace("Up next", (b) => b.wantToRead, (b, on) => api.setWantToRead(b.id, on)),
+    { label: "Collection…", group: addToGroup, run: (books) => askAddToCollection(books, finishChosen) },
     ...(listening && api.setAudioType
       ? ([["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]] as const).map(
           ([type, label]): GroupAction => ({
@@ -1109,12 +1133,6 @@ export function Library({
           }),
         )
       : []),
-    { label: listening ? "Mark as listened" : "Mark as finished", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
-      run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "finished"}.`) },
-    { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"),
-      run: each((b) => b.status !== "unread", (b) => api.setBookStatus(b.id, "unread"), (n) => `Marked ${n} as ${listening ? "unplayed" : "unread"}.`) },
-    { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),
-      run: each((b) => b.status !== "dropped", (b) => api.setBookStatus(b.id, "dropped"), (n) => `Marked ${n} as dropped.`) },
   ];
   /** Puts grouped actions into their submenus, where the first of each group stood. */
   const withSubmenus = (entries: (MenuEntry & { group?: GroupAction["group"] })[]): MenuEntry[] => {
@@ -1140,7 +1158,7 @@ export function Library({
   };
   const groupActions: (GroupAction | "divider")[] = [
     { label: "Edit details", icon: "edit", sheetGroup: "series", run: (books) => askEditDetails(books, finishChosen) },
-    { label: "Find details online", icon: "search", sheetGroup: "series", run: (books) => askFetchManyDetails(books, finishChosen) },
+    { label: "Find info online", icon: "search", sheetGroup: "series", run: (books) => askFetchManyDetails(books, finishChosen) },
     ...bookOptions,
     // Music albums: songs kept together, each still its own item (embre, 19 November).
     ...(kind === "audiobooks"
@@ -1150,7 +1168,6 @@ export function Library({
         ]
       : []),
     { label: "Tags", icon: "tag", run: (books, stack) => { setSeriesRemoval(stack ? { name: stack, books } : null); setTagging(true); } },
-    { label: "Add to or take out of a collection", icon: "collections", run: (books) => askAddToCollection(books, finishChosen) },
     ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", sheetGroup: "share", run: (books) => askSendToEreader(books, finishChosen) } as GroupAction] : []),
     ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", sheetGroup: "share", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
     ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", sheetGroup: "share", run: (books) => askOathkin(books, undefined, finishChosen) } as GroupAction] : []),
@@ -1185,7 +1202,7 @@ export function Library({
     } as MenuEntry]),
     ...withSubmenus(groupActions.map((a) => a === "divider" ? a : {
       label: a.label,
-      icon: a.icon, hint: a.hint, danger: a.danger, group: a.group,
+      icon: a.checked?.(chosen) ? "check" : a.icon, hint: a.checked?.(chosen) ? "Take out" : a.hint, danger: a.danger, group: a.group,
       disabled: none || busy !== null || (a.can ? !a.can(chosen) : false),
       onSelect: () => a.run(chosen),
     })),
