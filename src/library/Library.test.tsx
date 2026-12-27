@@ -585,6 +585,13 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   for (const name of ["Edit details", "Find info online", "Mark as", "Delete"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
+  // A stack's Add to can't tick its places, so adding and taking out are separate (27 December).
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
+  for (const name of ["Up next", "Take out of Up next", "Collection…"]) {
+    expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
+  }
+  expect(screen.queryByRole("menuitem", { name: "Favourites" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
   // Not in an item's menu (embre, 3 December).
   for (const name of ["Select", "Tags", "Reading status"]) {
     expect(screen.queryByRole("menuitem", { name })).toBeNull();

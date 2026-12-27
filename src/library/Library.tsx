@@ -327,6 +327,11 @@ export function Library({
     };
     const stackEntries = groupActions
       .filter((a) => a === "divider" || (a.label !== "Group as album" && !a.bookOnly && a.label !== "Tags"))
+      // A stack's books aren't known until it's chosen, so Add to can't show a tick there:
+      // its places say plainly whether they add or take out (Codex review, 27 December).
+      .flatMap((a): (GroupAction | "divider")[] => (a !== "divider" && a.takeOut
+        ? [{ ...a, run: a.takeOut.add }, { ...a, label: `Take out of ${a.label}`, run: a.takeOut.remove }]
+        : [a]))
       .map((a) => (a === "divider" ? a : {
         ...a,
         label: plainer[a.label] ?? a.label,
@@ -1049,6 +1054,8 @@ export function Library({
     group?: { label: string; icon: MenuItem["icon"] };
     /** Ticked when it's true of every chosen book (Add to's places). */
     checked?: (books: BookPreview[]) => boolean;
+    /** Add to's places: adding only and taking out only, for a series' menu, which can't show a tick. */
+    takeOut?: { add: (books: BookPreview[]) => void; remove: (books: BookPreview[]) => void };
     /** Left out of a series' or album's own menu (a series has its own favourite). */
     bookOnly?: boolean;
     /** Uncategorized stack entries belong to Library; bulk selection ignores this. */
@@ -1098,12 +1105,14 @@ export function Library({
    * One of Add to's places for many books: ticked when every one is there, and
    * choosing it then takes them all out; otherwise it adds the ones not there yet.
    */
-  const addToPlace = (label: string, there: (b: BookPreview) => boolean, set: (b: BookPreview, on: boolean) => Promise<unknown>, extra: Partial<GroupAction> = {}): GroupAction => ({
-    label, group: addToGroup, checked: (books) => books.length > 0 && books.every(there), ...extra,
-    run: (books) => void (books.length && books.every(there)
-      ? each(there, (b) => set(b, false), (n) => `Took ${n} out of ${label}.`)
-      : each((b) => !there(b), (b) => set(b, true), (n) => `Added ${n} to ${label}.`))(books),
-  });
+  const addToPlace = (label: string, there: (b: BookPreview) => boolean, set: (b: BookPreview, on: boolean) => Promise<unknown>, extra: Partial<GroupAction> = {}): GroupAction => {
+    const add = (books: BookPreview[]) => void each((b) => !there(b), (b) => set(b, true), (n) => `Added ${n} to ${label}.`)(books);
+    const remove = (books: BookPreview[]) => void each(there, (b) => set(b, false), (n) => `Took ${n} out of ${label}.`)(books);
+    return {
+      label, group: addToGroup, checked: (books) => books.length > 0 && books.every(there), takeOut: { add, remove }, ...extra,
+      run: (books) => (books.length && books.every(there) ? remove(books) : add(books)),
+    };
+  };
   // Everything a book's own menu offers, for many books at once (embre, 20 November).
   const bookOptions: GroupAction[] = [
     { label: listening ? "Mark as listened" : "Mark as finished", group: statusGroup, can: (books) => books.some((b) => b.status !== "read"),
