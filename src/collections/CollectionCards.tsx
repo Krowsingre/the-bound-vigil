@@ -80,37 +80,6 @@ function MissingStripCover({ book }: { book: MissingCover }) {
   );
 }
 
-/** The large picture cards in the pinned row. */
-export function PinnedCard({
-  collection,
-  selected,
-  menu,
-  onSelect,
-  onOpen,
-}: {
-  collection: CollectionSummary;
-  selected: boolean;
-  menu: MenuEntry[];
-  onSelect: () => void;
-  onOpen: () => void;
-}) {
-  return (
-    <li className={`pinned-card${selected ? " is-selected" : ""}`}>
-      <button type="button" className="pinned-open" onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected}>
-        <CollectionPicture collection={collection} shape="square" cref={{ kind: "collection", id: collection.id }} />
-        <span className="pinned-text">
-          <span className="pinned-name">
-            <Badge name={collection.badge} size={16} />
-            {collection.name}
-          </span>
-          <span className="pinned-count">{bookCount(collection.count)}</span>
-        </span>
-      </button>
-      <Menu label={`More for ${collection.name}`} trigger={<Icon name="more" />} items={menu} />
-    </li>
-  );
-}
-
 export function SmartCard({
   smart,
   info: given,
