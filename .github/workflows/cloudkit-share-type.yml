@@ -33,12 +33,14 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "$CLOUDKIT_MANAGEMENT_TOKEN" ]; then
-            echo "::error::Add the CLOUDKIT_MANAGEMENT_TOKEN secret first (CloudKit Console › Manage Tokens)."
-            exit 1
+            # Not an error in the code: nothing can be done until the token is saved.
+            echo "::warning::Add the CLOUDKIT_MANAGEMENT_TOKEN secret first (CloudKit Console › Manage Tokens), then run this again."
+            echo "SKIP=1" >> "$GITHUB_ENV"
           fi
           echo "TEAM=$(echo "$APPLE_TEAM_ID" | tr -d '[:space:]')" >> "$GITHUB_ENV"
 
       - name: Read both schemas as they are
+        if: env.SKIP != '1'
         run: |
           xcrun cktool export-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --output-file development.ckdb
           xcrun cktool export-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment production --output-file production.ckdb
@@ -46,6 +48,7 @@ jobs:
           echo "── Production ──"; cat production.ckdb
 
       - name: Add the share type, if missing
+        if: env.SKIP != '1'
         run: |
           if grep -Eq 'RECORD TYPE "?cloudkit\.share"?' development.ckdb; then
             echo "Development already has cloudkit.share: only the Deploy step in the Console is left."
@@ -75,6 +78,7 @@ jobs:
           xcrun cktool import-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --file development.ckdb
 
       - name: Check it's there now
+        if: env.SKIP != '1'
         run: |
           xcrun cktool export-schema --team-id "$TEAM" --container-id "$CONTAINER" --environment development --output-file after.ckdb
           cat after.ckdb
