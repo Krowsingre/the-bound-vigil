@@ -24,7 +24,9 @@ export function LocalSendOffers() {
   return (
     <div className="dialog-backdrop">
       <div className="dialog" role="alertdialog" aria-label={`${offer.from} wants to send files`}>
-        <h2>{offer.from} wants to send {taken.length === 1 ? "a book" : `${taken.length} books`}</h2>
+        <h2>
+          {offer.from} wants to send {offer.collection ? `${offer.collection} (${taken.length === 1 ? "1 book" : `${taken.length} books`})` : taken.length === 1 ? "a book" : `${taken.length} books`}
+        </h2>
         <ul className="localsend-files">
           {taken.map((f) => (
             <li key={f.id}>
