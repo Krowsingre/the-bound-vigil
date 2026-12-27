@@ -241,9 +241,9 @@ test("chosen pinned books keep up with changes, so the right actions stay open",
   await waitFor(() => expect(getLibrary.mock.calls.filter(([q]) => q.pinned === true).length).toBeGreaterThanOrEqual(2));
   await new Promise((r) => setTimeout(r, 50));
   fireEvent.click(screen.getByRole("button", { name: /Do something with the chosen/ }));
-  const organise = screen.queryByRole("menuitem", { name: /Organi[sz]e/ });
-  if (organise) fireEvent.click(organise);
-  await waitFor(() => expect(screen.getByRole("menuitem", { name: /Remove from favourites/ })).toBeEnabled());
+  // The same Add to as a book's own menu: Favourites is ticked and offers to take it out.
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Add to/ }));
+  await waitFor(() => expect(screen.getByRole("menuitem", { name: /Favourites.*Take out/ })).toBeEnabled());
 });
 
 test("the Pinned stack only leads the first page", async () => {
