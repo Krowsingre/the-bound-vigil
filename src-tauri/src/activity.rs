@@ -93,6 +93,12 @@ pub fn attach(app: AppHandle) {
     let _ = APP.set(app);
 }
 
+/// The app, once it has started.
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn app() -> Option<AppHandle> {
+    APP.get().cloned()
+}
+
 pub fn current() -> SyncActivity {
     ACTIVITY.lock().ok().and_then(|a| a.clone()).unwrap_or_default()
 }

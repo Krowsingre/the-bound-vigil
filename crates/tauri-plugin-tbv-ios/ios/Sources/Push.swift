@@ -1,4 +1,9 @@
+import CloudKit
 import UIKit
+
+/// TBV's own Rust: looks for books from Oathkin, telling `done` whether any came.
+@_silgen_name("tbv_check_deliveries")
+func tbvCheckDeliveries(_ done: @convention(c) (Bool) -> Void)
 
 /// TBV's own Rust: this phone's push address, and whether it's for Apple's test service.
 @_silgen_name("tbv_push_token")
@@ -40,7 +45,15 @@ final class TbvPush: NSObject {
       target, "application:didRegisterForRemoteNotificationsWithDeviceToken:",
       imp_implementationWithBlock(unsafeBitCast(gotAddress, to: AnyObject.self)), "v@:@@")
 
-    let woken: @convention(block) (AnyObject, UIApplication, NSDictionary, @escaping @convention(block) (UIBackgroundFetchResult) -> Void) -> Void = { _, _, _, done in
+    let woken: @convention(block) (AnyObject, UIApplication, NSDictionary, @escaping @convention(block) (UIBackgroundFetchResult) -> Void) -> Void = { _, _, info, done in
+      // iCloud's silent notice of a send from Oathkin (FriendShare.swift):
+      // only that is looked at, not a whole sync.
+      if #available(iOS 15.0, *),
+         let notice = CKNotification(fromRemoteNotificationDictionary: info as? [AnyHashable: Any] ?? [:]),
+         notice.subscriptionID?.hasPrefix(TbvFriendShare.deliveriesSubscription) == true {
+        TbvPush.shared.deliveries(then: done)
+        return
+      }
       TbvPush.shared.sync(then: done)
     }
     Self.answer(
@@ -59,6 +72,22 @@ final class TbvPush: NSObject {
     guard waiting.count == 1 else { return }
     tbvBackgroundSync { finished in
       DispatchQueue.main.async { TbvPush.shared.synced(finished) }
+    }
+  }
+
+  /// iOS's "done" for each notice of a send while a look for them runs.
+  private var looking: [(UIBackgroundFetchResult) -> Void] = []
+
+  /// One look for books from Oathkin for any number of notices.
+  private func deliveries(then done: @escaping (UIBackgroundFetchResult) -> Void) {
+    looking.append(done)
+    guard looking.count == 1 else { return }
+    tbvCheckDeliveries { came in
+      DispatchQueue.main.async {
+        let all = TbvPush.shared.looking
+        TbvPush.shared.looking = []
+        for done in all { done(came ? .newData : .noData) }
+      }
     }
   }
 
