@@ -117,4 +117,5 @@ Show-Logs "try again"
 
 Stop-Tbv
 Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+Copy-Item (Join-Path $data "Logs") (Join-Path $Dir "logs") -Recurse -Force -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Error "Failed: $($failures -join ', ')" }

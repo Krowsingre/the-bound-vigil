@@ -78,41 +78,6 @@ ManifestDPIAwareness PerMonitorV2
   tbv_done_${TbvID}:
   !undef TbvID
 !macroend
-; One line in Logs\Install.txt in TBV's data folder (the user's, even when
-; installing for everyone), with the time in UTC.
-Function TbvLogLine
-  Exch $0
-  Push $1
-  Push $2
-  Push $3
-  Push $4
-  Push $5
-  Push $6
-  Push $7
-  Push $8
-  Push $9
-  ReadEnvStr $9 APPDATA
-  CreateDirectory "$9\${BUNDLEID}\Logs"
-  ClearErrors
-  FileOpen $1 "$9\${BUNDLEID}\Logs\Install.txt" a
-  ${IfNot} ${Errors}
-    FileSeek $1 0 END
-    ${GetTime} "" "LS" $2 $3 $4 $5 $6 $7 $8
-    FileWrite $1 "$4-$3-$2T$6:$7:$8Z [install ${VERSION}] $0$\r$\n"
-    FileClose $1
-  ${EndIf}
-  Pop $9
-  Pop $8
-  Pop $7
-  Pop $6
-  Pop $5
-  Pop $4
-  Pop $3
-  Pop $2
-  Pop $1
-  Pop $0
-FunctionEnd
-
 !macro TbvLog text
   Push "${text}"
   Call TbvLogLine
@@ -254,6 +219,42 @@ Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
 Var TbvFailed
+
+; One line in Logs\Install.txt in TBV's data folder (the user's, even when
+; installing for everyone), with the time in UTC.
+Function TbvLogLine
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  ReadEnvStr $9 APPDATA
+  CreateDirectory "$9\${BUNDLEID}\Logs"
+  ClearErrors
+  FileOpen $1 "$9\${BUNDLEID}\Logs\Install.txt" a
+  ${IfNot} ${Errors}
+    FileSeek $1 0 END
+    ${GetTime} "" "LS" $2 $3 $4 $5 $6 $7 $8
+    FileWrite $1 "$4-$3-$2T$6:$7:$8Z [install ${VERSION}] $0$\r$\n"
+    FileClose $1
+  ${EndIf}
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
 
 Name "${PRODUCTNAME}"
 ; A file that can't be written stops the install; it is never quietly skipped.
