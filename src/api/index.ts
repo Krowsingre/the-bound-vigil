@@ -761,7 +761,8 @@ export interface Api {
   /** The device at an address LocalSend shows, typed in by hand. */
   localSendDeviceAt(address: string): Promise<NearbyDevice>;
   /** Sends books to a device nearby, once its person accepts them. */
-  sendWithLocalSend(device: NearbyDevice, bookIds: string[]): Promise<SentWithLocalSend>;
+  /** `collection`: the name they're sent as, which another TBV makes into a collection. */
+  sendWithLocalSend(device: NearbyDevice, bookIds: string[], collection?: string): Promise<SentWithLocalSend>;
   stopSendingWithLocalSend(): Promise<void>;
   onLocalSendSending(listener: (sending: LocalSendSending) => void): () => void;
   /** A private key file, for SFTP. */
@@ -1733,7 +1734,7 @@ function appApi(): Api {
     onLocalSendChanged: (listener) => onEvent<null>("localsend-changed", () => listener()),
     localSendNearby: async () => (await core).invoke<NearbyDevice[]>("localsend_nearby"),
     localSendDeviceAt: async (address) => (await core).invoke<NearbyDevice>("localsend_device_at", { address }),
-    sendWithLocalSend: async (device, bookIds) => (await core).invoke<SentWithLocalSend>("localsend_send", { device, bookIds }),
+    sendWithLocalSend: async (device, bookIds, collection) => (await core).invoke<SentWithLocalSend>("localsend_send", { device, bookIds, collection: collection ?? null }),
     stopSendingWithLocalSend: async () => (await core).invoke("localsend_stop_sending"),
     onLocalSendSending: (listener) => onEvent<LocalSendSending>("localsend-sending", listener),
     onServerQueue: (listener) => {

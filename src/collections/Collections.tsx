@@ -1,4 +1,5 @@
 import type { BackupSwap } from "../reader/backupBook";
+import { collectionGrimoireEntries } from "../localsend/SendWithLocalSend";
 import { libraryReadTicket } from "../lib/libraryRevision";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -373,6 +374,7 @@ export function Collections({
         ? { label: "Unpin from the top", onSelect: () => void togglePin(c) }
         : { label: "Pin to the top", onSelect: () => void togglePin(c) },
       ...(api.sendToFriend && c.kind !== "shelf" ? [{ label: "Share to Oathkin…", icon: "person" as const, onSelect: () => share(c) }] : []),
+      ...collectionGrimoireEntries({ kind: "collection", id: c.id }, c.name, toast),
       ...sanctumEntry({ kind: "collection", id: c.id }),
       ...collectionDownloadEntries({ kind: "collection", id: c.id }, c.name),
       ...(api.mergeCollections && handMade(c) && mergeable.some((o) => o.id !== c.id)
@@ -383,7 +385,7 @@ export function Collections({
         : (["divider", { label: "Delete…", icon: "trash", danger: true, onSelect: () => setDeleting(c) }] as MenuEntry[])),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [edit, togglePin, onOpen, share, mergeable, sanctumPicks],
+    [edit, togglePin, onOpen, share, mergeable, sanctumPicks, toast],
   );
   const detailMenu = useCallback(
     (detail: CollectionDetail) => (detail.collection ? menuFor(detail.collection).slice(1) : []),
@@ -806,7 +808,7 @@ export function Collections({
           cards.push(
             <ListCard key={x.kind} cref={ref} name={info.name} meta={bookCount(x.count)} description={info.description} covers={x.covers ?? []} count={x.count}
               layout={prefs.layout} selected={isSel(ref)} reorder={reorderSmart(x.kind)}
-              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionDownloadEntries(ref, info.name)]}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
               onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
           );
         }
@@ -817,7 +819,7 @@ export function Collections({
           cards.push(
             <ListCard key={`device:${d.id}`} cref={ref} name={info.name} meta={bookCount(d.count)} covers={d.covers ?? []} count={d.count}
               layout={prefs.layout} selected={isSel(ref)}
-              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionDownloadEntries(ref, info.name)]}
+              menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
               onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />,
           );
         }
@@ -1034,7 +1036,7 @@ export function Collections({
                       smart={s}
                       selected={isSel(ref)}
                       reorder={reorderSmart(s.kind)}
-                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionDownloadEntries(ref, SMART_INFO[s.kind].name)]}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, SMART_INFO[s.kind].name, toast), ...collectionDownloadEntries(ref, SMART_INFO[s.kind].name)]}
                       // With the side panel, one click shows a smart compendium there and a
                       // double-click opens it; your own collections open on one click (embre, 21 November).
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
@@ -1050,7 +1052,7 @@ export function Collections({
                       key={`device:${d.id}`}
                       smart={d}
                       info={deviceInfo(ref)}
-                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionDownloadEntries(ref, deviceInfo(ref).name)]}
+                      menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, deviceInfo(ref).name, toast), ...collectionDownloadEntries(ref, deviceInfo(ref).name)]}
                       selected={isSel(ref)}
                       onSelect={() => (wide ? setSelected(ref) : pick(ref))}
                       onOpen={() => onOpen(ref)}

@@ -188,7 +188,8 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
 
 export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[]), extras: MenuEntry[] = []): BookMenuContent {
   const p = bookMenuParts(book, actions, around);
-  const compact = [p.open, p.info, ...extras];
+  // Find info online straight from a book's menu, with nothing selected first (embre, 27 December).
+  const compact = [p.open, p.info, p.fetch, ...extras];
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
   // Translate and Pair sit together under Reading tools, opened like Share (embre, 10 December).
   const tools = present<MenuEntry>([p.translate, p.pair]);
@@ -196,7 +197,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   return {
     title: book.title,
     // Edit info right below View info (embre, 10 December). The phone sheet keeps its own list.
-    book: present<MenuEntry>([p.open, p.info, p.edit, ...extras, p.split, more, p.sharing]),
+    book: present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing]),
     library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
     // A note goes under the action, never beside it, where it squeezed the label
     // to a letter a line (embre, 18 December).

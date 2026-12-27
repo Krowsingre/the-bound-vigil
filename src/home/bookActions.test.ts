@@ -17,13 +17,13 @@ const actions: BookActions = {
 
 test("the approved desktop tabs keep their own action groups without changing the mobile sheet", () => {
   const menu = bookMenu(book, actions);
-  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info"]);
+  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info", "Find info online…"]);
   expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark as", "Add to"]);
   expect(items(menu.file).map(item => item.label)).toEqual(["Share"]);
   expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
-  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Edit info", "Reading tools", "Share"]);
+  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Edit info", "Find info online…", "Reading tools", "Share"]);
   expect(items(items(menu.book).find(item => item.label === "Reading tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with audiobook…"]);
   expect(items(menu.library).map(item => item.label)).toEqual(["Mark as", "Add to", "Go to", "Watch", "Hide", "Ignore author"]);
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
