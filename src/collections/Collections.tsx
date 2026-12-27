@@ -20,7 +20,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
-import { CollectionCard, PinnedCard, SeriesCard, SmartCard } from "./CollectionCards";
+import { CollectionCard, SeriesCard, SmartCard } from "./CollectionCards";
 import { BookCover } from "../components/BookCover";
 import { CollectionEditor } from "./CollectionEditor";
 import { bookCount, deviceInfo, sameRef, SMART_INFO } from "./collectionInfo";
@@ -506,7 +506,10 @@ export function Collections({
       changed: (a, b) => b.updatedAt.localeCompare(a.updatedAt),
     };
     const sorted = [...list].sort(sorters[prefs.sort]);
-    return prefs.reverse ? sorted.reverse() : sorted;
+    if (prefs.reverse) sorted.reverse();
+    // Pinned collections sit at the top whatever the sort, with the same card
+    // as the rest (embre, 27 December).
+    return [...sorted.filter((c) => c.pinned), ...sorted.filter((c) => !c.pinned)];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [overview, tab, q, prefs.sort, prefs.reverse]);
   const smart = useMemo(() => {
@@ -545,6 +548,10 @@ export function Collections({
     prefs.sort === "custom" && !prefs.reverse && !q,
     (id, to) => {
       if (!overview) return;
+      // Pinned ones stay above the rest, so a card moves only among its own group.
+      const pinned = !!own.find((c) => c.id === id)?.pinned;
+      const top = own.filter((c) => c.pinned).length;
+      to = pinned ? Math.min(to, top - 1) : Math.max(to, top);
       const target = own[to]?.id;
       const full = overview.collections.map((c) => c.id);
       const index = target ? full.indexOf(target) : full.length - 1;
@@ -924,16 +931,6 @@ export function Collections({
                 return toolsTucked && headerEnd ? createPortal(controls, headerEnd) : controls;
               })()}
             </div>
-            {overview.pinned.length > 0 && !q && deskTab === "collections" && side === "compendiums" && (
-              <section aria-label="Pinned">
-                <ul className="pinned-row">
-                  {overview.pinned.filter((c) => !c.rules).map((c) => {
-                    const ref: CollectionRef = { kind: "collection", id: c.id };
-                    return <PinnedCard key={c.id} collection={c} selected={isSel(ref)} menu={menuFor(c)} onSelect={() => choose(ref)} onOpen={() => onOpen(ref)} />;
-                  })}
-                </ul>
-              </section>
-            )}
             <section className="collections-section">{body}</section>
           </div>
           {selected && panel && (
@@ -1008,26 +1005,6 @@ export function Collections({
             </section>
           ) : (
             <>
-          {overview.pinned.length > 0 && !q && (
-            <section aria-label="Pinned">
-              <ul className="pinned-row">
-                {overview.pinned.map((c) => {
-                  const ref: CollectionRef = { kind: "collection", id: c.id };
-                  return (
-                    <PinnedCard
-                      key={c.id}
-                      collection={c}
-                      selected={isSel(ref)}
-                      menu={menuFor(c)}
-                      onSelect={() => pick(ref)}
-                      onOpen={() => onOpen(ref)}
-                    />
-                  );
-                })}
-              </ul>
-            </section>
-          )}
-
           {!q && settings.showSmartCollections && (
             <section className="collections-section">
               <div className="section-head section-head-tools">
