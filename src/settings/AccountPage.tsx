@@ -160,31 +160,163 @@ function ProfilePart() {
 }
 
 /**
- * Oathkin: friends saved by their Signet. A computer can't bind new oaths yet, so there's no
- * Bind Oathkin or Sever bond here; Monikers can always be changed (embre, 27 November).
+ * Oathkin: friends saved by their Signet. Where oaths can be bound (iPad held sideways, Mac),
+ * Bind Oathkin, Pending and Sever bond are here as on a phone (embre, 27 December). Windows
+ * can't bind new oaths yet, so there it's Monikers only (embre, 27 November).
  */
 function OathkinPart() {
   const toast = useToast();
   const [friends, setFriends] = useState<Friend[] | null>(null);
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [severing, setSevering] = useState<Friend | null>(null);
+  const canBind = !!api.swearOath;
   useEffect(() => {
     const load = () => void api.friends().then(setFriends, (e: unknown) => toast(sentence(e)));
     load();
+    window.addEventListener(OATHKIN_CHANGED, load);
     // Oathkin saved on another device arrive with a sync.
-    return api.onSync({ libraryChanged: load });
+    const off = api.onSync({ libraryChanged: load });
+    return () => {
+      window.removeEventListener(OATHKIN_CHANGED, load);
+      off();
+    };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // A theboundvigil://bind link: the Signet filled in, ready to Bind.
+  useEffect(() => {
+    if (!canBind) return;
+    const fill = (signet: string) => {
+      waitingSignet = null;
+      setCode(signet);
+      setError("");
+    };
+    if (waitingSignet) fill(waitingSignet);
+    const heard = (e: Event) => fill((e as CustomEvent<string>).detail);
+    window.addEventListener(BIND_SIGNET, heard);
+    return () => window.removeEventListener(BIND_SIGNET, heard);
+  }, [canBind]);
   const rename = (friend: Friend, to: string) => api.saveFriend(friend.code, to).then(setFriends, (e: unknown) => toast(sentence(e)));
+  const bind = async (signet = code) => {
+    if (busy || !signet.trim() || !api.swearOath) return;
+    setBusy(true);
+    setError("");
+    try {
+      setFriends(await api.swearOath(signet, name));
+      setCode("");
+      setName("");
+      toast("Oath sent.");
+      window.dispatchEvent(new CustomEvent(OATHKIN_CHANGED));
+    } catch (e) {
+      setError(sentence(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const scan = async () => {
+    try {
+      const scanned = await api.scanCode!();
+      if (scanned === null) return;
+      const signet = signetFrom(scanned);
+      if (!signet) {
+        setError("That QR code isn't a Signet.");
+        return;
+      }
+      setCode(signet);
+      await bind(signet);
+    } catch (e) {
+      setError(sentence(e));
+    }
+  };
   return (
     <AtSection id="account-friends" title="Oathkin" also={["oathkin"]}>
       {friends === null ? null : friends.length === 0 ? (
         <p className="attune-hint">No oaths yet sworn.</p>
       ) : (
         <ul className="oathkin-list account-friends">
-          {friends.map((friend) => (
-            <FriendRow key={friend.code} friend={friend} onRename={(to) => void rename(friend, to)} />
-          ))}
+          {friends.map((friend) =>
+            friend.pending ? (
+              <li key={friend.code} className="oathkin-friend">
+                <span className="profile-field-icon" aria-hidden>
+                  <Icon name="person" size={18} />
+                </span>
+                <span className="oathkin-friend-text">
+                  <span>{friend.name || "No name yet"}</span>
+                  <span className="oathkin-friend-code">{friend.code}</span>
+                </span>
+                <span className="attune-hint">Pending</span>
+              </li>
+            ) : (
+              <FriendRow
+                key={friend.code}
+                friend={friend}
+                onRename={(to) => void rename(friend, to)}
+                onRemove={canBind ? () => setSevering(friend) : undefined}
+                removeLabel="Sever bond"
+              />
+            ),
+          )}
         </ul>
       )}
-      <p className="attune-hint account-foot">This Conduit cannot bind new oaths, but honors those sworn through compatible Conduits.</p>
+      {canBind ? (
+        <form
+          className="account-add account-foot"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void bind();
+          }}
+        >
+          <Field label="Signet">
+            {(id) => (
+              <input
+                id={id}
+                className="attune-input"
+                value={code}
+                placeholder="TBV-XXXX-XXXX"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={20}
+                onChange={(e) => (setCode(e.target.value), setError(""))}
+              />
+            )}
+          </Field>
+          <Field label="Their name">
+            {(id) => <input id={id} className="attune-input" value={name} maxLength={60} placeholder="You can leave it empty" onChange={(e) => setName(e.target.value)} />}
+          </Field>
+          {api.scanCode && (
+            <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => void scan()}>
+              Scan QR code
+            </button>
+          )}
+          <button type="submit" className="btn btn-primary" disabled={busy || !code.trim()}>
+            {busy ? "Binding…" : "Bind Oathkin"}
+          </button>
+          {error && (
+            <p className="attune-error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      ) : (
+        <p className="attune-hint account-foot">This Conduit cannot bind new oaths, but honors those sworn through compatible Conduits.</p>
+      )}
+      {severing && (
+        <ConfirmDialog
+          title={`Sever your bond with ${severing.name || severing.code}?`}
+          body="They leave your Oathkin on every device. You can bind them again with their Signet."
+          confirm="Sever bond"
+          danger
+          onCancel={() => setSevering(null)}
+          onConfirm={() => {
+            const gone = severing;
+            setSevering(null);
+            void api.removeFriend(gone.code).then(setFriends, (e: unknown) => toast(sentence(e)));
+          }}
+        />
+      )}
     </AtSection>
   );
 }
