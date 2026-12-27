@@ -348,7 +348,7 @@ fn ensure_model(engine: &Engine, file: &str) -> Result<PathBuf, String> {
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let part = dir.join(format!("{file}.part"));
-    let response = ureq::get(&model_url(file)).call().map_err(|e| format!("Couldn't get the speech model: {e}"))?;
+    let response = ureq::get(&model_url(file)).call().map_err(|e| format!("Couldn't download the speech model: {e}"))?;
     let total: u64 = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
     let mut body = response.into_body().into_reader();
     let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
@@ -356,7 +356,7 @@ fn ensure_model(engine: &Engine, file: &str) -> Result<PathBuf, String> {
     let mut loaded = 0u64;
     let mut told = Instant::now();
     loop {
-        let n = body.read(&mut buffer).map_err(|e| format!("The speech model stopped coming down: {e}"))?;
+        let n = body.read(&mut buffer).map_err(|e| format!("The speech model download stopped: {e}"))?;
         if n == 0 {
             break;
         }
@@ -374,7 +374,7 @@ fn ensure_model(engine: &Engine, file: &str) -> Result<PathBuf, String> {
     drop(out);
     if total > 0 && loaded != total {
         let _ = std::fs::remove_file(&part);
-        return Err("The speech model didn't come down whole.".into());
+        return Err("The speech model download was incomplete.".into());
     }
     std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
     Ok(path)

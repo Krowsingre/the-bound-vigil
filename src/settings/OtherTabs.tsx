@@ -86,14 +86,18 @@ interface LineUpSettings {
   agreed: boolean;
 }
 
-/** On a phone, lining up is off until it's turned on and the warning agreed to. */
+/** On a phone, Confluence is off until it's turned on and the warning agreed to. */
 const LINE_UP_DEFAULTS: LineUpSettings = { auto: !isIOS && !isAndroid, model: "standard", effort: "gentle", background: true, agreed: false };
-/** Said before lining up is turned on on a phone, and under the switch. */
+/** Said before Confluence is turned on on a phone, and under the switch. */
 export const PHONE_LINE_UP_WARNING =
-  "Confluence works the phone's processor hard for a long time. It can drain the battery, even when the phone is plugged in, and it may make the phone overheat. TBV pauses when the phone gets too warm and carries on once it has cooled down. A computer with TBV open converges pairs for your phone as well.";
+  "Convergence works the phone's processor hard for a long time. It can drain the battery, even when the phone is plugged in, and it may make the phone overheat. Convergence pauses when the phone gets too warm and resumes once it has cooled down. A computer with TBV open converges pairs for your phone as well.";
+/** What turning Confluence on does, under its switch. */
+const ENABLE_HINT = "Allow this device to process downloaded ebook and audiobook pairs. Progress is shared across your synced devices.";
+/** Attunement's description of Confluence. */
+const CONFLUENCE_LEDE = "Synchronizes ebook text with audiobook narration for an immersive reading experience.";
 const LINE_UP_KEY = "readAlong.lineUp";
 
-/** How this device lines up books with their audiobooks, word by word. */
+/** How this device converges books with their audiobooks, word by word. */
 function ReadAlongSection() {
   const [set, setSet] = useState<LineUpSettings | null>(null);
   const [models, setModels] = useState<[string, number][]>([]);
@@ -118,8 +122,8 @@ function ReadAlongSection() {
   if (!set) return null;
   if (isAndroid)
     return (
-      <Section id="read-along" title="Read-along">
-        <p className="settings-row-hint">Confluence doesn't run in the Android test version yet. Pairs converged on your computer or iPhone sync here, and the others follow along by chapter.</p>
+      <Section id="read-along" title="Confluence">
+        <p className="settings-row-hint">Confluence is currently unavailable on Android. Convergence data syncs across devices.</p>
       </Section>
     );
   const change = (patch: Partial<LineUpSettings>) => {
@@ -130,7 +134,7 @@ function ReadAlongSection() {
   const size = models.reduce((sum, [, bytes]) => sum + bytes, 0);
   const tune = (
     <>
-      <Row label="Accuracy" hint="Applies to what converges from now on." stack>
+      <Row label="Accuracy" hint="Applies to future convergence tasks." stack>
         <RadioList<LineUpSettings["model"]>
           label="Accuracy"
           value={set.model}
@@ -141,9 +145,9 @@ function ReadAlongSection() {
           onChange={(model) => change({ model })}
         />
       </Row>
-      <Row label="Speed" hint="Gently uses half the processor, so everything else stays quick.">
+      <Row label="Convergence Speed" hint="Gently uses half the processor, so everything else stays quick.">
         <Segmented<LineUpSettings["effort"]>
-          label="Speed"
+          label="Convergence Speed"
           value={set.effort}
           options={[
             { value: "gentle", label: "Gently" },
@@ -160,7 +164,7 @@ function ReadAlongSection() {
           onChange={(background) => change({ background })}
         />
       )}
-      <Row label="Speech model" hint={size ? `${formatBytes(size)} on this device.` : "Not downloaded yet. It's fetched the first time a pair converges."}>
+      <Row label="Speech model" hint={size ? `${formatBytes(size)} on this device.` : "Not downloaded yet. It downloads with the first convergence."}>
         {size > 0 && (
           <button
             type="button"
@@ -184,22 +188,18 @@ function ReadAlongSection() {
   return (
     <Section
       id="read-along"
-      title="Read-along"
-      lede="A book paired with its audiobook converges with it word by word in Confluence, so the words light up as they're read. Activity shows how far each pair has got."
+      title="Confluence"
+      lede={CONFLUENCE_LEDE}
     >
       <Toggle
-        label="Run Confluence by itself"
-        hint={
-          isIOS
-            ? `Off unless you turn it on. ${PHONE_LINE_UP_WARNING}`
-            : "When it's off, nothing converges on this device. Pairs still follow along by chapter."
-        }
+        label="Enable Confluence"
+        hint={isIOS ? `${ENABLE_HINT} ${PHONE_LINE_UP_WARNING}` : ENABLE_HINT}
         checked={set.auto && (!isIOS || set.agreed)}
         onChange={(auto) => (auto && isIOS ? setAsking(true) : change({ auto }))}
       />
       {asking && (
         <ConfirmDialog
-          title="Run Confluence on this phone?"
+          title="Enable Confluence on this device?"
           body={PHONE_LINE_UP_WARNING}
           confirm="Turn on"
           onConfirm={() => {
@@ -222,7 +222,7 @@ function ReadAlongSection() {
 }
 
 /**
- * Attunement › Library › Read-along on a computer (embre, 27 November): the same settings
+ * Attunement › Library › Read Aloud & Confluence on a computer (embre, 27 November): the same settings
  * as above, in rows, with TBV's own words.
  */
 export function DeskReadAlong() {
@@ -266,16 +266,15 @@ export function DeskReadAlong() {
   return (
     <AtSection
       id="read-along"
-      title="Text to Speech & Audio Sync"
+      title="Read Aloud & Confluence"
       info={
         <>
           <p>
-            <strong>Text to Speech</strong> reads any book aloud with this device's own voices, from the listening button in the reader. Its voice, speed and
+            <strong>Read Aloud</strong> reads any book aloud with this device's own voices, from the listening button in the reader. Its voice, speed and
             scrolling are set here and in the reader.
           </p>
           <p>
-            <strong>Audio Sync</strong> pairs a book with its audiobook. Confluence lines the two up word by word on this device, so the words light up as
-            the narrator reads them. Until a pair is lined up, it follows along by chapter. Activity shows how far each pair has got.
+            <strong>Confluence</strong> {CONFLUENCE_LEDE.charAt(0).toLowerCase() + CONFLUENCE_LEDE.slice(1)}
           </p>
         </>
       }
@@ -332,14 +331,14 @@ export function DeskReadAlong() {
           onChange={(followVoice) => changeReader({ followVoice })}
         />
         <AtSwitch
-          label="Run Confluence by itself"
-          hint={isIOS ? `Off unless you turn it on. ${PHONE_LINE_UP_WARNING}` : "When it's off, nothing converges on this device. Pairs still follow along by chapter."}
+          label="Enable Confluence"
+          hint={isIOS ? `${ENABLE_HINT} ${PHONE_LINE_UP_WARNING}` : ENABLE_HINT}
           checked={on}
           onChange={(auto) => (auto && isIOS ? setAsking(true) : change({ auto }))}
         />
         {asking && (
           <ConfirmDialog
-            title="Run Confluence on this phone?"
+            title="Enable Confluence on this device?"
             body={PHONE_LINE_UP_WARNING}
             confirm="Turn on"
             onConfirm={() => {
@@ -351,7 +350,7 @@ export function DeskReadAlong() {
         )}
         {/* Confluence's own choices fold away while it's off (embre, 2 December). */}
         {on && (
-          <AtRow label="Accuracy" hint="Applies to what converges from now on." wide>
+          <AtRow label="Accuracy" hint="Applies to future convergence tasks." wide>
             <AtChoice<LineUpSettings["model"]>
               label="Accuracy"
               value={set.model}
@@ -364,9 +363,9 @@ export function DeskReadAlong() {
           </AtRow>
         )}
         {on && (
-          <AtRow label="Confluence speed" hint="Gently uses half the processor, so everything else stays quick." wide>
+          <AtRow label="Convergence Speed" hint="Gently uses half the processor, so everything else stays quick." wide>
             <AtChoice<LineUpSettings["effort"]>
-              label="Confluence speed"
+              label="Convergence Speed"
               value={set.effort}
               options={[
                 { value: "gentle", label: "Gently" },
@@ -376,7 +375,7 @@ export function DeskReadAlong() {
             />
           </AtRow>
         )}
-        <AtRow label="Speech model" hint={size ? `${formatBytes(size)} on this device.` : "Not downloaded yet. It's fetched the first time a pair converges."}>
+        <AtRow label="Speech model" hint={size ? `${formatBytes(size)} on this device.` : "Not downloaded yet. It downloads with the first convergence."}>
           {size > 0 && (
             <button
               type="button"
@@ -1678,7 +1677,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.66");
+  const [version, setVersion] = useState("0.251.67");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

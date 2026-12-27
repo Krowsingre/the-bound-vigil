@@ -20,7 +20,7 @@ pub struct Whisper;
 #[cfg(target_os = "android")]
 impl Whisper {
     pub fn open(_path: &Path) -> Result<Whisper, String> {
-        Err("Lining up read-along isn't on Android yet. Your computer or iPhone does it, and the result syncs here.".into())
+        Err("Confluence is currently unavailable on Android. Convergence data syncs across devices.".into())
     }
 
     pub fn set_threads(&mut self, _threads: i32) {}

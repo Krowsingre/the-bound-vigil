@@ -60,7 +60,7 @@ export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = 
         <Dialog
           as="form"
           className="dialog pause-for"
-          aria-label="Pause Confluence for"
+          aria-label="Pause for…"
           onSubmit={(e) => {
               e.preventDefault();
               const n = Number(hours);
@@ -70,7 +70,7 @@ export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = 
             }}
           onClose={() => setAsking(false)}
         >
-          <h2>Pause Confluence for</h2>
+          <h2>Pause for…</h2>
           <div className="pause-for-row">
             <input type="number" min={0.25} step={0.25} max={unit === "days" ? 365 : 8760} value={hours} onChange={(e) => setHours(e.target.value)} autoFocus aria-label="How long" />
             <select value={unit} onChange={(e) => setUnit(e.target.value as "hours" | "days")} aria-label="Hours or days">
@@ -78,7 +78,6 @@ export function PauseLiningUpButton({ className = "btn btn-quiet", pauseLabel = 
               <option value="days">days</option>
             </select>
           </div>
-          <p className="muted">It carries on by itself after that, even if TBV was closed in between.</p>
           <div className="dialog-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setAsking(false)}>
               Cancel

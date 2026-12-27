@@ -1172,7 +1172,7 @@ impl crate::library::Library {
         if let Some(ebook) = ebook_id {
             let format: Option<String> = self.book(ebook)?.map(|b| b.format);
             if format.as_deref().is_none_or(is_audio) {
-                return Err(Error::Unsuitable("Choose an ebook to read along with.".into()));
+                return Err(Error::Unsuitable("Choose an ebook to pair with.".into()));
             }
         }
         // Unlinking by hand leaves an empty link, so it isn't linked again
@@ -1269,7 +1269,7 @@ impl crate::library::Library {
 
     /// Keeps read-along timing, which syncs to other devices.
     pub fn save_read_along_timing(&self, ebook_id: &str, audiobook_id: &str, timing: &str) -> Result<()> {
-        serde_json::from_str::<serde_json::Value>(timing).map_err(|_| Error::Unsuitable("That read-along timing isn't readable.".into()))?;
+        serde_json::from_str::<serde_json::Value>(timing).map_err(|_| Error::Unsuitable("That Immersion timing isn't readable.".into()))?;
         self.conn.execute(
             "INSERT INTO read_along (ebook_id, audiobook_id, timing, updated_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(ebook_id, audiobook_id) DO UPDATE SET timing = excluded.timing, updated_at = excluded.updated_at",
@@ -1292,7 +1292,7 @@ impl crate::library::Library {
     /// whichever device lined it up, so one that's already here is left alone.
     pub fn save_read_along_piece(&self, ebook_id: &str, audiobook_id: &str, piece: i64, anchors: &str) -> Result<()> {
         if !serde_json::from_str::<serde_json::Value>(anchors).is_ok_and(|v| v.is_array()) {
-            return Err(Error::Unsuitable("That piece of read-along timing isn't readable.".into()));
+            return Err(Error::Unsuitable("That piece of convergence progress isn't readable.".into()));
         }
         self.conn.execute(
             "INSERT OR IGNORE INTO read_along_pieces (ebook_id, audiobook_id, piece, anchors, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",

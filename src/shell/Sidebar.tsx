@@ -215,7 +215,7 @@ export function Sidebar({
                   className="nav-item nav-imports nav-lining"
                   {...split("lining", "Converging")}
                   onClick={() => onNavigate("lining")}
-                  title={`${lining.title || "A book"} is converging with its audiobook: ${liningPercent}%`}
+                  title={`${lining.title || "A book"} · Converging · ${liningPercent}%`}
                 >
                   <Icon name="confluence" size={20} />
                   <span className="nav-label">

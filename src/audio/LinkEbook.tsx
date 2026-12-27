@@ -21,7 +21,7 @@ const fold = (text: string) =>
     .trim();
 
 /** What's said when a document is paired: TBV can't follow one. */
-export const DOCUMENT_PAIR_NOTE = "With a document, the audiobook plays alongside but TBV can't follow it: you turn the pages yourself.";
+export const DOCUMENT_PAIR_NOTE = "Manual page navigation: Immersion can't follow a document.";
 
 export function LinkEbook({
   audiobook,
@@ -90,7 +90,7 @@ export function PairDialog({ book, onClose }: { book: BookPreview; onClose: (oth
 
   return (
     <Dialog className="dialog link-ebook" aria-label={listening ? "Pair with an ebook or document" : "Pair with an audiobook"} onClose={onClose}>
-      <h2>{listening ? "Read along with an ebook or document" : "Listen along with an audiobook"}</h2>
+      <h2>{listening ? "Pair with an ebook or document" : "Pair with an audiobook"}</h2>
       <p className="muted add-dialog-book">
         {listening
           ? `Choose the ebook or document of “${book.title}”. While it plays, an ebook follows along page by page.`
