@@ -131,7 +131,9 @@ impl SyncWorker {
                     Ok(Wake::Background(done)) => {
                         // "Only when I ask" means only when asked, even in the background.
                         if options.frequency != Frequency::Manual {
+                            IN_BACKGROUND.store(true, Ordering::Relaxed);
                             run_noted(&app, &library, &worker_busy, Depth::Full, "in the background");
+                            IN_BACKGROUND.store(false, Ordering::Relaxed);
                             last_full = Some(Instant::now());
                         }
                         let _ = done.send(());
@@ -444,6 +446,15 @@ fn run_noted(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, 
 
 fn run(app: &AppHandle, library: &Arc<Mutex<Library>>, busy: &AtomicBool, depth: Depth) -> After {
     run_counted(app, library, busy, depth).0
+}
+
+/// A sync for iOS's background time is running: work that belongs to it
+/// is done before it's over, not left running after.
+static IN_BACKGROUND: AtomicBool = AtomicBool::new(false);
+
+#[cfg_attr(not(any(target_os = "ios", target_os = "macos")), allow(dead_code))]
+pub(crate) fn in_background() -> bool {
+    IN_BACKGROUND.load(Ordering::Relaxed)
 }
 
 /// After a sync that reached a place, on an iPhone, iPad or Mac: books from

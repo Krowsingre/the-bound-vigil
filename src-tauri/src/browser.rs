@@ -3180,10 +3180,11 @@ pub(crate) fn deliveries_now(app: &tauri::AppHandle) -> CommandResult<Deliveries
     if let Ok(mut last) = LAST_LOOK.lock() {
         *last = Some(std::time::Instant::now());
     }
-    let (from, oathkin) = {
-        let state = app.state::<crate::AppLibrary>();
-        signets(&state)?
+    // Woken from closed, the library may not be open yet.
+    let Some(state) = app.try_state::<crate::AppLibrary>() else {
+        return Err("The library isn't open yet.".into());
     };
+    let (from, oathkin) = signets(&state)?;
     let args = serde_json::json!({ "action": "inbox", "from": from, "oathkin": oathkin, "inbox": crate::shared::mac_inbox(app) });
     let answer = match friend_share(args) {
         Ok(answer) => answer,
@@ -3218,6 +3219,12 @@ pub(crate) fn deliveries_after_sync(app: &tauri::AppHandle) {
     if !due {
         return;
     }
+    // In iOS's background time, the look is part of the sync, so iOS isn't
+    // told it's over (and TBV put to sleep) while books are coming down.
+    if crate::sync::in_background() {
+        let _ = deliveries_now(app);
+        return;
+    }
     let app = app.clone();
     std::thread::spawn(move || {
         let _ = deliveries_now(&app);
@@ -3233,7 +3240,7 @@ pub extern "C" fn tbv_check_deliveries(done: extern "C" fn(bool)) {
         // Woken from closed, TBV may still be opening.
         let began = std::time::Instant::now();
         let app = loop {
-            if let Some(app) = crate::activity::app() {
+            if let Some(app) = crate::activity::app().filter(|app| app.try_state::<crate::AppLibrary>().is_some()) {
                 break Some(app);
             }
             if began.elapsed() > std::time::Duration::from_secs(8) {
