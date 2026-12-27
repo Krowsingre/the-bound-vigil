@@ -23,7 +23,8 @@ on:
 jobs:
   share-type:
     name: Add cloudkit.share to Development
-    runs-on: macos-26
+    # Any Mac with Xcode has cktool; the most common runner is picked up soonest.
+    runs-on: macos-latest
     env:
       CLOUDKIT_MANAGEMENT_TOKEN: ${{ secrets.CLOUDKIT_MANAGEMENT_TOKEN }}
       CONTAINER: iCloud.com.krowsingre.theboundvigil
