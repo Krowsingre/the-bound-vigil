@@ -3049,6 +3049,11 @@ pub fn run() {
             let cache_dir = app.path().app_cache_dir()?;
             // Before anything else, so whatever goes wrong is written down (embre, 2 December).
             errlog::start(&data_dir, &app.package_info().version.to_string());
+            // Whether the last update went in (and not to try a failed one again by itself).
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updates::note_opening(app.handle());
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            updates::test_run(app.handle());
             // Discover's shared block lists, kept fresh in the background (Android has no browser yet).
             #[cfg(not(target_os = "android"))]
             blocklists::start(cache_dir.join("Block lists"));
@@ -3478,6 +3483,7 @@ pub fn run() {
             cloud_sign_in,
             updates::update_check,
             updates::update_install,
+            updates::update_saved,
             cloud_services,
             license_status,
             license_buy,

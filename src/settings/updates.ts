@@ -30,7 +30,12 @@ export function useStartupUpdateCheck(enabled = true) {
     if (!enabled || !canSelfUpdate) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const say = (info: UpdateInfo | null) =>
-      info?.version && toast(`The Bound Vigil ${info.version} is ready. Install it in Attunement › About.`);
+      info?.version &&
+      toast(
+        info.failedBefore
+          ? `The update to ${info.version} didn't install last time. Try again in Attunement › About.`
+          : `The Bound Vigil ${info.version} is ready. Install it in Attunement › About.`,
+      );
     void api.getSetting(APP_SETTINGS_KEY).then((json) => {
       const settings = parseAppSettings(json);
       if (!settings.checkUpdates) return;
@@ -43,6 +48,11 @@ export function useStartupUpdateCheck(enabled = true) {
           if (!info?.version) {
             // Too slow to wait for: it's said once it comes.
             if (info === null) void looking.then((late) => late && say(late));
+            return;
+          }
+          // Tried before and it didn't install: not again by itself (27 December).
+          if (info.failedBefore) {
+            say(info);
             return;
           }
           const version = info.version;
@@ -84,8 +94,9 @@ export function useUpdater() {
     setState({ step: "installing", info, progress: null });
     if (info.version) remember(info.version);
     const stop = api.onUpdateProgress((progress) => setState({ step: "installing", info, progress }));
-    // TBV starts again by itself once it's installed.
-    api.installUpdate().then(stop, (e: unknown) => {
+    // TBV starts again by itself once it's installed. Asked for by hand, so
+    // an update that didn't install last time is tried again.
+    api.installUpdate(true).then(stop, (e: unknown) => {
       stop();
       setState({ step: "failed", message: String(e) });
     });

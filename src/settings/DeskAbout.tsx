@@ -163,7 +163,7 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.251.71");
+  const [version, setVersion] = useState("0.251.72");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
@@ -344,6 +344,8 @@ function Updates() {
         ? "Installing…"
         : state.step === "checked" && !ready
           ? "Up to date"
+          : ready?.failedBefore
+            ? `${ready.version} didn't install last time`
           : state.step === "failed"
             ? "Couldn't check"
             : null;

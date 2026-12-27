@@ -481,8 +481,8 @@ export interface Api {
   cloudServices(): Promise<CloudService[]>;
   /** Asks whether there's a newer version of TBV. */
   checkForUpdate(): Promise<UpdateInfo>;
-  /** Downloads and installs the newer version, then starts TBV again. */
-  installUpdate(): Promise<void>;
+  /** Downloads and installs the newest version, then starts TBV again. `retry`: asked for by hand, so an update that didn't install last time is tried again. */
+  installUpdate(retry?: boolean): Promise<void>;
   onUpdateProgress(listener: (progress: UpdateProgress) => void): () => void;
   /** Whether TBV is being tried, is bought, or its trial is over. */
   licenseStatus(): Promise<LicenseView>;
@@ -1532,7 +1532,7 @@ function appApi(): Api {
     cloudSignIn: async (service) => (await core).invoke<ProviderChoice>("cloud_sign_in", { service }),
     cloudServices: async () => (await core).invoke<CloudService[]>("cloud_services"),
     checkForUpdate: async () => (await core).invoke<UpdateInfo>("update_check"),
-    installUpdate: async () => (await core).invoke("update_install"),
+    installUpdate: async (retry) => (await core).invoke("update_install", { retry: retry ?? false }),
     onUpdateProgress: (listener) => onEvent<UpdateProgress>("update-progress", listener),
     licenseStatus: async () => (await core).invoke<LicenseView>("license_status"),
     buyLicense: async (plan) => (await core).invoke<LicenseView>("license_buy", { plan }),

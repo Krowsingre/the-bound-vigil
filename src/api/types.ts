@@ -239,6 +239,8 @@ export interface UpdateInfo {
   current: string;
   version: string | null;
   notes: string | null;
+  /** This same update was tried and didn't install, so it isn't installed by itself at opening. */
+  failedBefore?: boolean;
 }
 
 export interface UpdateProgress {

@@ -38,7 +38,7 @@ pub fn start(data_dir: &std::path::Path, version: &str) {
 fn file_for(kind: &str) -> &'static str {
     match kind {
         "crash" => "Crash",
-        "start" | "open" | "close" => "Startup",
+        "start" | "open" | "close" | "update" => "Startup",
         "sync" => "Sync",
         "import" => "Import",
         "downloads" => "Downloads",

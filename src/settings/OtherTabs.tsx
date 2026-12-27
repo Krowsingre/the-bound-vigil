@@ -1568,6 +1568,7 @@ function updateWords(state: UpdateState): string {
     case "checking":
       return "Looking for a newer version…";
     case "checked":
+      if (state.info.version && state.info.failedBefore) return `Version ${state.info.version} didn't install last time. TBV won't try it again by itself.`;
       return state.info.version ? `Version ${state.info.version} is ready to install.` : "You have the newest version.";
     case "installing": {
       const p = state.progress;
@@ -1677,7 +1678,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.71");
+  const [version, setVersion] = useState("0.251.72");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));
