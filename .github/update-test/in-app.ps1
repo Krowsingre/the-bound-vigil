@@ -45,8 +45,8 @@ function Wait-For([scriptblock]$done, [int]$seconds) {
   return $false
 }
 function Show-Logs([string]$title) {
-  Write-Host "----- $title: Startup.txt"; if (Test-Path $startup) { Get-Content $startup }
-  Write-Host "----- $title: Install.txt"; if (Test-Path $install) { Get-Content $install }
+  Write-Host "----- ${title}: Startup.txt"; if (Test-Path $startup) { Get-Content $startup }
+  Write-Host "----- ${title}: Install.txt"; if (Test-Path $install) { Get-Content $install }
 }
 
 $server = Start-Process python -ArgumentList "-m", "http.server", "8765", "--bind", "127.0.0.1" -WorkingDirectory $Dir -PassThru -WindowStyle Hidden
