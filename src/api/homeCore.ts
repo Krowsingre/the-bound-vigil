@@ -3,6 +3,16 @@
 // would make inside TBV goes to the computer over the network instead.
 
 const KEY = "tbv.homeKey";
+const DEVICE = "tbv.homeDevice";
+
+/** The paired computer's name, as it said when pairing. */
+function homeDevice(): string {
+  try {
+    return localStorage.getItem(DEVICE) || "Computer";
+  } catch {
+    return "Computer";
+  }
+}
 
 export function homeKey(): string | null {
   try {
@@ -28,9 +38,14 @@ export async function pairHome(code: string): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code: code.trim() }),
   });
-  const reply = (await answer.json().catch(() => ({}))) as { key?: string; error?: string };
+  const reply = (await answer.json().catch(() => ({}))) as { key?: string; device?: string; error?: string };
   if (!answer.ok || !reply.key) throw new Error(reply.error ?? "The computer didn't answer. Is TBV open there?");
   setHomeKey(reply.key);
+  try {
+    if (reply.device) localStorage.setItem(DEVICE, reply.device);
+  } catch {
+    /* "Computer" stands in */
+  }
 }
 
 /** Stands in for Tauri's `invoke` and `convertFileSrc`. */
@@ -57,7 +72,7 @@ export const homeCore = {
       return (await answer.arrayBuffer()) as T;
     }
     const reply = (await answer.json().catch(() => null)) as unknown;
-    if (!answer.ok) throw new Error((reply as { error?: string } | null)?.error ?? `The computer answered ${answer.status}.`);
+    if (!answer.ok) throw new Error((reply as { error?: string } | null)?.error ?? `${homeDevice()} status: ${answer.status}`);
     return reply as T;
   },
   convertFileSrc(path: string): string {

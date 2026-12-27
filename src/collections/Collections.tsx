@@ -902,7 +902,7 @@ export function Collections({
             </header>
             <div className="compendium-tabs-row" ref={setTabsRow}>
               {side === "compendiums" || !settings.showSeries ? (
-                <div className="tabs compendium-tabs" role="tablist" aria-label="Smart lists or collections">
+                <div className="tabs compendium-tabs" role="tablist" aria-label="Smart Lists or Collections">
                   {(
                     [
                       ["smart", "Smart Lists"],
@@ -1009,11 +1009,11 @@ export function Collections({
             <section className="collections-section">
               <div className="section-head section-head-tools">
                 <button type="button" className="section-fold" aria-expanded={!smartFolded} onClick={foldSmart}>
-                  <h2>Smart compendiums</h2>
+                  <h2>Smart Lists</h2>
                   <Icon name={smartFolded ? "chevronDown" : "chevronUp"} size={18} />
                 </button>
                 {!smartFolded && <Menu
-                  label="Sort smart compendiums"
+                  label="Sort Smart Lists"
                   className="toolbar-button"
                   trigger={
                     <>
@@ -1089,7 +1089,7 @@ export function Collections({
 
           <section className="collections-section">
             <div className="section-head section-head-tools">
-              <h2>Your compendiums</h2>
+              <h2>Collections</h2>
               <button type="button" className="btn btn-primary btn-small" onClick={() => setEditing({ books: [] })}>
                 <Icon name="plus" size={14} /> New
               </button>

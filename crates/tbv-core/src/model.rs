@@ -747,7 +747,7 @@ pub enum SmartKind {
     /// Started and not finished.
     InProgress,
     Favorites,
-    /// The Up next shelf's books.
+    /// The Up Next shelf's books.
     UpNext,
     /// The Sent to device shelf's books.
     SendToDevice,
@@ -755,7 +755,7 @@ pub enum SmartKind {
 
 impl SmartKind {
     /// The ones Compendium shows (embre, 2026-10-23), in their usual order.
-    /// Sent to device is no longer one (embre, 28 November): its books went into Up next.
+    /// Sent to device is no longer one (embre, 28 November): its books went into Up Next.
     pub const ALL: [SmartKind; 4] = [
         SmartKind::InProgress,
         SmartKind::UpNext,

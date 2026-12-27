@@ -1,4 +1,5 @@
 import { libraryReadTicket } from "../lib/libraryRevision";
+import { downloadBody, nothingToRemove, removeDownloadsTitle } from "./downloadWords";
 import { downloadable, useBatchDownloads } from "./BatchDownloads";
 import { askOathkin } from "./SendToOathkin";
 import { counted, failedNote } from "../lib/counted";
@@ -45,18 +46,6 @@ const WORDS = {
   documents: { title: "Archive", one: "document", many: "documents", total: "Total" },
   audiobooks: { title: "Resonance", one: "audiobook", many: "audiobooks", total: "Total" },
 } as const;
-
-/** What removing downloads does, in a few words: the space it frees, and what stays. */
-export function downloadBody(plan: { books: BookPreview[]; sizes: Record<string, number>; kept: number; backupKept?: boolean } | null): string {
-  if (!plan) return "";
-  const bytes = plan.books.reduce((sum, b) => sum + (plan.sizes[b.id] ?? 0), 0);
-  return [
-    bytes ? `Frees ${formatBytes(bytes)} on this device.` : "",
-    "They stay in the cloud.",
-    plan.backupKept ? "One protected copy stays on this device." : "",
-    plan.kept ? `${plan.kept.toLocaleString()} not in the cloud yet ${plan.kept === 1 ? "stays" : "stay"} here.` : "",
-  ].filter(Boolean).join(" ");
-}
 
 /** A compendium shown on the Archive's own page. */
 export interface LibraryScope {
@@ -214,7 +203,7 @@ export function Library({
     const list = here.filter((book) => book.inCloud && book.id !== protectedId);
     if (!list.length) {
       setSeriesRemoval(null);
-      toast(here.some((book) => book.id === protectedId) ? "Protected copies stay on this device." : here.length ? "Those downloads are the only copies, so they stay here." : "None of these are downloaded here.");
+      toast(nothingToRemove(here.filter((book) => book.id !== protectedId).length, here.some((book) => book.id === protectedId)));
       return;
     }
     const sizes = await (api.downloadSizes?.(list.map((b) => b.id)) ?? Promise.resolve({})).catch(() => ({}));
@@ -1099,7 +1088,7 @@ export function Library({
   const listening = kind === "audiobooks";
   // The same "Add to" as a book's own menu, for many books at once (embre, 27 December).
   const addToGroup = { label: "Add to", icon: "collections" as const };
-  const statusGroup = { label: listening ? "Listening status" : "Reading status", icon: "checkCircle" as const };
+  const statusGroup = { label: "Mark as", icon: "checkCircle" as const };
   const audioGroup = { label: "Audio type", icon: "headphones" as const };
   /**
    * One of Add to's places for many books: ticked when every one is there, and
@@ -1119,11 +1108,11 @@ export function Library({
       run: each((b) => b.status !== "read", (b) => api.setBookStatus(b.id, "read"), (n) => `Marked ${n} as ${listening ? "listened" : "finished"}.`) },
     { label: listening ? "Mark as unplayed" : "Mark as unread", group: statusGroup, can: (books) => books.some((b) => b.status !== "unread"),
       run: each((b) => b.status !== "unread", (b) => api.setBookStatus(b.id, "unread"), (n) => `Marked ${n} as ${listening ? "unplayed" : "unread"}.`) },
-    { label: "Mark as dropped", hint: "Stopped, not going back", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),
+    { label: "Mark as dropped", hint: "DNF Book", group: statusGroup, can: (books) => books.some((b) => b.status !== "dropped"),
       run: each((b) => b.status !== "dropped", (b) => api.setBookStatus(b.id, "dropped"), (n) => `Marked ${n} as dropped.`) },
     // A series has its own favourite, so Favourites stays out of a series' menu.
     addToPlace("Favourites", (b) => b.favorite, (b, on) => api.setFavorite(b.id, on), { bookOnly: true }),
-    addToPlace("Up next", (b) => b.wantToRead, (b, on) => api.setWantToRead(b.id, on)),
+    addToPlace("Up Next", (b) => b.wantToRead, (b, on) => api.setWantToRead(b.id, on)),
     { label: "Collection…", group: addToGroup, run: (books) => askAddToCollection(books, finishChosen) },
     ...(listening && api.setAudioType
       ? ([["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]] as const).map(
@@ -1157,7 +1146,7 @@ export function Library({
     else setAsking(what);
   };
   const groupActions: (GroupAction | "divider")[] = [
-    { label: "Edit details", icon: "edit", sheetGroup: "series", run: (books) => askEditDetails(books, finishChosen) },
+    { label: "Edit info", icon: "edit", sheetGroup: "series", run: (books) => askEditDetails(books, finishChosen) },
     { label: "Find info online", icon: "search", sheetGroup: "series", run: (books) => askFetchManyDetails(books, finishChosen) },
     ...bookOptions,
     // Music albums: songs kept together, each still its own item (embre, 19 November).
@@ -1169,12 +1158,12 @@ export function Library({
       : []),
     { label: "Tags", icon: "tag", run: (books, stack) => { setSeriesRemoval(stack ? { name: stack, books } : null); setTagging(true); } },
     ...(kind !== "audiobooks" ? [{ label: "Send to e-reader", icon: "ereader", sheetGroup: "share", run: (books) => askSendToEreader(books, finishChosen) } as GroupAction] : []),
-    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire", icon: "upload", sheetGroup: "share", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
+    ...(canSendWithLocalSend ? [{ label: "Share with Grimoire…", icon: "upload", sheetGroup: "share", run: (books) => askSendWithLocalSend(books, finishChosen) } as GroupAction] : []),
     ...(actions.sendToFriend ? [{ label: "Share to Oathkin", icon: "person", sheetGroup: "share", run: (books) => askOathkin(books, undefined, finishChosen) } as GroupAction] : []),
     ...(!isWeb && phoneChoiceShown()
       ? [
-          { label: "Share to device", icon: "upload", sheetGroup: "share", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
-          { label: "Stop sharing to device", icon: "cloudOff", sheetGroup: "share", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
+          { label: "Send to device", icon: "upload", sheetGroup: "share", run: (books) => actions.setPhoneWanted?.(books, true) } as GroupAction,
+          { label: "Stop sharing", icon: "cloudOff", sheetGroup: "share", can: (books) => books.some((b) => b.phoneWanted), run: (books) => actions.setPhoneWanted?.(books.filter((b) => b.phoneWanted), false) } as GroupAction,
         ]
       : []),
     { label: "Download", icon: "download", sheetGroup: "file", can: (books) => books.some(downloadable),
@@ -1183,7 +1172,6 @@ export function Library({
       label: "Remove download",
       icon: "cloudOff",
       sheetGroup: "file",
-      hint: "Keeps the cloud copy",
       can: (books) => books.some((b) => b.availability === "local" && b.inCloud),
       run: ask("download"),
     },
@@ -1195,7 +1183,7 @@ export function Library({
     ...(none ? [] : [{
       heading: (
         <span className="menu-rating">
-          Rate the chosen ones
+          Rate
           <StarRating value={null} size={18} onChange={(r) => void rateAll(r)(chosen)} />
         </span>
       ),
@@ -1206,7 +1194,6 @@ export function Library({
       disabled: none || busy !== null || (a.can ? !a.can(chosen) : false),
       onSelect: () => a.run(chosen),
     })),
-    { label: "Clear choice", icon: "close", disabled: none || busy !== null, onSelect: () => setSelected(new Map()) },
     // Find alike (embre, 21 November): a toolbar button on the computer; phones and iPads keep it here.
     ...(api.findAlike && narrow
       ? ["divider" as const, { label: "Find alike…", icon: "search" as const, onSelect: () => setFindingAlike(chosen) }]
@@ -1514,12 +1501,12 @@ export function Library({
       {selected && view.tab !== "collections" && (
         <div className="select-bar" role="toolbar" aria-label={`Change many ${words.many}`}>
           <span className="select-count">
-            {selected.size ? `${selected.size} chosen` : `Click ${words.many} to choose them`}
+            {selected.size ? `${selected.size.toLocaleString()} selected` : `Click ${words.many} to select them`}
           </span>
           {busy && <span className="select-count">{busy}</span>}
           <span className="select-actions">
             <Menu
-              label={`Do something with the chosen ${words.many}`}
+              label={`Actions for the selected ${words.many}`}
               className="btn btn-quiet"
               align="start"
               trigger={
@@ -1569,7 +1556,7 @@ export function Library({
             {
               // Only the downloads really here are counted (embre, 1 December).
               download: !downloadPlan ? "" : downloadPlan.books.length === 1 ? `Remove the download of “${downloadPlan.books[0].title}”?`
-                : `Remove ${downloadPlan.books.length.toLocaleString()} downloads?`,
+                : removeDownloadsTitle(downloadPlan.books.length),
               delete: seriesRemoval ? `Delete “${seriesRemoval.name}” (${counted(seriesRemoval.books)})?` :
                 `Delete ${chosen.length === 1 ? `“${chosen[0].title}”` : counted(chosen)}?`,
             }[asking]

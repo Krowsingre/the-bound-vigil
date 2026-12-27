@@ -6,6 +6,7 @@ import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { useBatchDownloads } from "../library/BatchDownloads";
 import { counted } from "../lib/counted";
+import { downloadBody, nothingToRemove, removeDownloadsTitle } from "../library/downloadWords";
 
 // A whole collection downloaded or taken off this device from its menu,
 // wherever the menu appears (embre, 12 December): Compendium, Sanctum, the
@@ -27,7 +28,7 @@ export function collectionDownloadEntries(ref: CollectionRef, name: string): Men
   ];
 }
 
-type Plan = { name: string; books: BookPreview[]; kept: number };
+type Plan = { name: string; books: BookPreview[]; kept: number; backupKept: boolean; sizes: Record<string, number> };
 
 /** Mounted once; does what the menus ask. */
 export function CollectionDownloads() {
@@ -51,11 +52,13 @@ export function CollectionDownloads() {
           const protectedId = await api.backupBook?.().catch(() => null);
           // Only books the cloud also has, so nothing is lost; the protected copy stays.
           const list = here.filter((book) => book.inCloud && book.id !== protectedId);
+          const locked = here.some((book) => book.id === protectedId);
           if (!list.length) {
-            toast(here.length ? "Those downloads are the only copies, so they stay here." : `Nothing in “${name}” is downloaded here.`);
+            toast(nothingToRemove(here.length - (locked ? 1 : 0), locked));
             return;
           }
-          setPlan({ name, books: list, kept: here.length - list.length });
+          const sizes = await (api.downloadSizes?.(list.map((b) => b.id)) ?? Promise.resolve({})).catch(() => ({}));
+          setPlan({ name, books: list, kept: here.length - list.length - (locked ? 1 : 0), backupKept: locked, sizes });
         } catch (error) {
           toast(String(error).replace(/^Error: /, ""));
         }
@@ -96,8 +99,8 @@ export function CollectionDownloads() {
       )}
       {plan && (
         <ConfirmDialog
-          title={`Remove the downloads in “${plan.name}”?`}
-          body={`${counted(plan.books)} will be taken off this device. They stay in your library and can be downloaded again.${plan.kept ? ` ${plan.kept} that only this device has stay here.` : ""}`}
+          title={removeDownloadsTitle(plan.books.length)}
+          body={downloadBody(plan)}
           confirm="Remove downloads"
           cancel="Keep"
           confirmDisabled={busy}

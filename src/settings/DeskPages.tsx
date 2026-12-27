@@ -323,7 +323,7 @@ export function DeskReading() {
           </AtRow>
         </AtRows>
       </AtSection>
-      <AtSection id="focus" title="Focus mode">
+      <AtSection id="focus" title="Focus Mode">
         <AtRows>
           <AtRow label="Fade" wide>
             <AtSlider

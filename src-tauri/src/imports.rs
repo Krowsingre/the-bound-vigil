@@ -721,8 +721,8 @@ impl Imports {
                     ImportResult::Failed { reason, .. } => (None, Some(reason.clone())),
                     ImportResult::Unsupported { .. } => (None, Some("That file format isn't supported.".into())),
                     ImportResult::SkippedDeleted { .. } => (None, Some("This book was previously deleted.".into())),
-                    ImportResult::SkippedBlocked { author, .. } => (None, Some(format!("Imports from {author} are blocked."))),
-                    ImportResult::SkippedInArchive { archive_title, .. } => (None, Some(format!("Already in your Archive as {archive_title}."))),
+                    ImportResult::SkippedBlocked { author, .. } => (None, Some(format!("Skipped · Ignored author ({author})"))),
+                    ImportResult::SkippedInArchive { archive_title, .. } => (None, Some(format!("Already in Archive as {archive_title}."))),
                 };
                 crate::browser::tell(app, crate::browser::Event::DownloadImport { id: download, book_id, error, in_archive });
             }

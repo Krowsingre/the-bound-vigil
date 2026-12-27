@@ -531,7 +531,7 @@ fn outcome_of(import: u64, result: &ImportResult) -> FileOutcome {
             path: path.clone(),
             import,
             blocked: true,
-            reason: format!("Skipped: {author} is blocked"),
+            reason: format!("Skipped · Ignored author ({author})"),
             archive_id: None,
         },
         ImportResult::SkippedInArchive { title, book_id, path, archive_id, archive_title, .. } => FileOutcome::Skipped {
@@ -540,7 +540,7 @@ fn outcome_of(import: u64, result: &ImportResult) -> FileOutcome {
             path: path.clone(),
             import,
             blocked: true,
-            reason: format!("Already in your Archive as {archive_title}"),
+            reason: format!("Already in Archive as {archive_title}"),
             archive_id: Some(archive_id.clone()),
         },
         ImportResult::Unsupported { .. } => FileOutcome::NotABook,

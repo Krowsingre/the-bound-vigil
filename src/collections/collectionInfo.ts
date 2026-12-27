@@ -10,7 +10,7 @@ export const SMART_INFO: Record<SmartKind, { name: string; badge: string; descri
   read: { name: "Finished", badge: "check", description: "Books you've finished or dropped." },
   in_progress: { name: "In progress", badge: "bookmark", description: "Books you've started and not finished." },
   favorites: { name: "Favourites", badge: "heart", description: "Books and series you've marked as a favourite." },
-  up_next: { name: "Up next", badge: "hourglass", description: "Books you want to read next." },
+  up_next: { name: "Up Next", badge: "hourglass", description: "Books you want to read next." },
   send_to_device: { name: "Sent to device", badge: "phone", description: "Books you've chosen for your phone." },
 };
 
@@ -29,7 +29,7 @@ export function smartInfo(ref: CollectionRef): { name: string; badge: string; de
 }
 
 export const KIND_LABEL: Record<CollectionKind, string> = {
-  shelf: "Built-in shelf",
+  shelf: "Smart List",
   collection: "Collection",
   reading_list: "Reading list",
 };

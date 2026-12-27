@@ -77,9 +77,9 @@ export function PublisherPlans({ license, onDone }: { license: LicenseView; onDo
   // only someone who bought it (not family) gets the upgrade's price.
   const forLife = license.state === "owned" && license.plan === "lifetime" && !license.publisher;
   const upgrade = forLife && !license.lifetimeShared;
-  const yearly = license.publisherYearlyPrice ? `${license.publisherYearlyPrice} a year` : "Yearly";
+  const yearly = license.publisherYearlyPrice ? `${license.publisherYearlyPrice} a year` : "Annual";
   const monthly = license.publisherMonthlyPrice ? `${license.publisherMonthlyPrice} a month` : "Monthly";
-  const life = license.publisherPrice ? `${license.publisherPrice} for life` : "For life";
+  const life = license.publisherPrice ? `Lifetime · ${license.publisherPrice}` : "Lifetime";
   const done = () => onDone?.();
   return (
     <div className="license-plans">

@@ -4,7 +4,7 @@ import type { NoteItem, NoteKind } from "../api/types";
 
 export const KIND_LABEL: Record<NoteKind, string> = {
   highlight: "Highlight",
-  annotation: "Annotation",
+  annotation: "Annotated Highlight",
   book_note: "Book note",
   personal: "Personal note",
 };

@@ -282,7 +282,7 @@ export function RightPanel({
   }, [marks, filter, sort, query, reverse]);
 
   return (
-    <aside className="reader-right" aria-label="Book info, bookmarks, highlights and notes">
+    <aside className="reader-right" aria-label="Book Info, Bookmarks, Highlights & Notes">
       <div className="reader-right-head">
         <div className="tabs" role="tablist">
           {RIGHT_TABS.map(([value, label]) => (

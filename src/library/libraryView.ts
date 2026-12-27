@@ -71,7 +71,7 @@ export const NO_FILTERS: Partial<LibraryView> = {
 export const TABS: { tab: LibraryTab; label: string }[] = [
   { tab: "all", label: "All books" },
   { tab: "favorites", label: "Favourites" },
-  { tab: "want_to_read", label: "Up next" },
+  { tab: "want_to_read", label: "Up Next" },
   { tab: "send_to_device", label: "Sent to device" },
   { tab: "in_progress", label: "In progress" },
   { tab: "read", label: "Finished" },

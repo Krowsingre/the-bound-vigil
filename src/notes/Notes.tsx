@@ -51,7 +51,7 @@ const TYPE_LABEL: Record<NoteKind, string> = {
   personal: "Notes",
   book_note: "Reading notes",
   highlight: "Highlights",
-  annotation: "Highlights with notes",
+  annotation: "Annotated Highlights",
 };
 
 type When = "any" | "week" | "month" | "year";
@@ -619,12 +619,12 @@ export function Notes({
       )}
 
       {chosen && (
-        <div className="notes-chosen-bar" role="toolbar" aria-label="Chosen notes">
+        <div className="notes-chosen-bar" role="toolbar" aria-label="Selected notes">
           <span>
-            {chosen.size} {chosen.size === 1 ? "note" : "notes"} chosen
+            {chosen.size.toLocaleString()} selected
           </span>
           <button type="button" className="link-btn" onClick={() => setChosen(new Set(notes.map((n) => n.id)))}>
-            Choose all
+            Select all
           </button>
           <span className="notes-chosen-actions">
             <button type="button" className="btn btn-quiet btn-small" disabled={!chosen.size}

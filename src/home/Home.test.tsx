@@ -120,7 +120,7 @@ test("the resume hero shows the in-progress book and other devices' positions", 
   renderHome();
   expect(await screen.findByRole("heading", { name: "Dracula", level: 2 })).toBeInTheDocument();
   expect(screen.getByText(/On Phone you're at 50%/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Resume reading$/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Continue Reading$/ })).toBeInTheDocument();
 });
 
 test("Continue reading and Continue listening take turns; the cover opens details", async () => {
@@ -132,12 +132,12 @@ test("Continue reading and Continue listening take turns; the cover opens detail
   renderHome();
   expect(await screen.findByRole("heading", { name: "Dracula", level: 2 })).toBeInTheDocument();
   expect(await screen.findByRole("button", { name: "Next" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Show Continue reading" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "Show Continue Reading" })).toHaveAttribute("aria-current", "true");
 
   // It turns by itself.
   await act(async () => vi.advanceTimersByTimeAsync(8000));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Show Continue listening" })).toHaveAttribute("aria-current", "true"));
-  fireEvent.click(screen.getByRole("button", { name: "Continue listening" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Show Continue Listening" })).toHaveAttribute("aria-current", "true"));
+  fireEvent.click(screen.getByRole("button", { name: "Continue Listening" }));
   expect(player.playAudiobook).toHaveBeenCalledWith("sha256:cd");
 
   // Arrows turn it back, and the cover opens Book details.
@@ -167,7 +167,7 @@ test("mobile Sanctum keeps both shelves at four and opens the compact activity w
   try {
     const viewAllNews = vi.fn();
     const { container, unmount } = renderHome(undefined, viewAllNews);
-    expect(await screen.findByRole("button", { name: "Resume reading" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Continue Reading" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Sanctum" })).not.toBeInTheDocument();
     expect(container.querySelector(".home-reading-room")?.firstElementChild).toHaveClass("hero--reading-room");
     expect(container.querySelector(".reading-room-progress")?.nextElementSibling).toHaveClass("reading-room-recent");
@@ -237,7 +237,7 @@ test("desktop Sanctum shows three real progress rows and keeps the five-slot Sig
   const sigils = await screen.findByRole("region", { name: "Sigils" });
   expect(sigils.closest(".rr-heading")).not.toBeNull();
   expect(sigils.querySelectorAll(".link-tiles > li")).toHaveLength(5);
-  fireEvent.click(within(sigils).getByRole("button", { name: "Add Sigil in slot 2" }));
+  fireEvent.click(within(sigils).getByRole("button", { name: "Assign Sigil to slot 2" }));
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Missing from your library" })).not.toBeInTheDocument();
 });

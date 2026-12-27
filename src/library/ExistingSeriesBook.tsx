@@ -42,7 +42,7 @@ export function ExistingSeriesBook({ listing, action, onClose, onDone }: { listi
   const [error, setError] = useState("");
   const alternate = action === "cover";
   const cover = listingCover(listing);
-  const title = alternate ? "Save cover to an existing book" : "Already in my Archive";
+  const title = alternate ? "Save cover to an existing book" : "Already in Archive";
   useEffect(() => {
     let live = true;
     const term = query.trim();
@@ -77,7 +77,7 @@ export function ExistingSeriesBook({ listing, action, onClose, onDone }: { listi
           throw new Error("Choose the right volume in this omnibus’s Book Details → Covers.");
         }
         await api.addOnlineBookCover(book.id, part?.part ?? "", `${listing.links?.[0]?.site ?? "Series listing"} · ${listing.title}`, cover);
-        toast("Added as an alternate cover. The selected cover is unchanged.");
+        toast("Cover variant saved.");
       } else {
         const after = placesForConfirmedListing(book, listing);
         // A copy already holding another number keeps it: the listing is
@@ -127,7 +127,7 @@ export function ExistingSeriesBook({ listing, action, onClose, onDone }: { listi
     <div className="dialog-actions">
       <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>Cancel</button>
       <button type="button" className="btn btn-primary" disabled={!selected || busy || (alternate && !cover)} onClick={() => void confirm()}>
-        {busy ? "Saving…" : alternate ? "Save as alternate" : "Confirm match"}
+        {busy ? "Saving…" : alternate ? "Save as variant" : "Confirm match"}
       </button>
     </div>
   </Dialog>;

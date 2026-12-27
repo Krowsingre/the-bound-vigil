@@ -724,7 +724,7 @@ function SetComparison({
                 <label className="dup-keep-check">
                   <input type="checkbox" checked={!!to} disabled={busy} onChange={(e) => onKeepArt(b.id, e.target.checked)} />
                   <span className="dup-keep-text">
-                    <strong>Keep the {name} cover as an alternate</strong>
+                    <strong>Keep the {name} cover as a variant</strong>
                     <span>
                       {to
                         ? `The ${copyName(to, books)} keeps its current cover.`

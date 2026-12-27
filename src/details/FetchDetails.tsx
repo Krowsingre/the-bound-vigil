@@ -496,7 +496,7 @@ export function FetchDetails({ book, onClose, step, found: given }: { book: Book
           <p className="fetch-chosen">
             {chosen.source === "page" ? `From the page you're on (${chosen.site ?? "this page"}).` : `From ${SOURCE_NAME[chosen.source]}.`} Tick what to keep.
             {details?.fields.some((f) => f.edited !== null && values[f.field]) &&
-              " A checked value replaces your manual edit for that field."}
+              " Selected fields overwrite existing values."}
           </p>
           <div className="fetch-compare" role="table" aria-label="Details found">
             <div className="fetch-row fetch-row-head" role="row">

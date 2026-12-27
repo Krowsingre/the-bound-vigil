@@ -136,7 +136,7 @@ function standardPlan(license: LicenseView): string {
   if (license.shop === "android") return "Activated";
   if (license.state === "owned") {
     if (license.plan === "lifetime") return "Lifetime";
-    if (license.plan === "yearly") return "Yearly";
+    if (license.plan === "yearly") return "Annual";
     if (license.plan === "monthly") return "Monthly";
     return "Unlocked";
   }
@@ -147,7 +147,7 @@ function standardPlan(license: LicenseView): string {
 function publisherPlan(license: LicenseView): string {
   if (!license.publisher) return "Not added";
   if (license.publisherForLife) return "Lifetime";
-  if (license.publisherPlan === "yearly") return "Yearly";
+  if (license.publisherPlan === "yearly") return "Annual";
   if (license.publisherPlan === "monthly") return "Monthly";
   return "Included";
 }
@@ -163,7 +163,7 @@ function useLogFile() {
 }
 
 function useVersion() {
-  const [version, setVersion] = useState("0.251.70");
+  const [version, setVersion] = useState("0.251.71");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

@@ -68,7 +68,7 @@ export function MobileBookMenu({ title, book, library, file, footer, primarySect
     const label = item.label;
     const description = removeDownload ? undefined : item.description;
     // Keep any unavailable-state reason accessible, without adding flavor text to the row.
-    const reason = removeDownload && (!item.disabled || item.hint === "Keeps the cloud copy") ? undefined : item.hint;
+    const reason = removeDownload && !item.disabled ? undefined : item.hint;
     const submenu = !!item.submenu?.length;
     return (
       <button

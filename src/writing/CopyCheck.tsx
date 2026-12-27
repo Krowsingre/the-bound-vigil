@@ -58,8 +58,8 @@ export function CopyCheckDialog({ project, onFlush, onClose }: { project: Writin
   const words = found?.reduce((n, m) => n + m.words, 0) ?? 0;
 
   return (
-    <Dialog className="dialog writing-dialog copy-check" aria-label="Check for copied passages" onClose={onClose}>
-      <h2>Check for copied passages</h2>
+    <Dialog className="dialog writing-dialog copy-check" aria-label="Plagiarism Check" onClose={onClose}>
+      <h2>Plagiarism Check</h2>
       <p className="muted dialog-lede">
         Looks for passages of twelve words or more that also appear, word for word, in the books in your library on this device. Quotations and epigraphs are left out, and so are copies of this book. Nothing leaves your
         device.

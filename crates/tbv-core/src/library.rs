@@ -147,7 +147,7 @@ const MIGRATIONS: &[&str] = &[
     // v4: the Collections page. Collections gain a description, a badge, a
     // picture, pinning and an order; reading lists keep their books in order.
     // Removing a book leaves a tombstone so sync can pass the removal on. The
-    // built-in Up next shelf gets a fixed id so every device agrees on it.
+    // built-in Up Next shelf gets a fixed id so every device agrees on it.
     r#"
     ALTER TABLE collections ADD COLUMN description TEXT;
     ALTER TABLE collections ADD COLUMN kind TEXT NOT NULL DEFAULT 'collection';
@@ -164,7 +164,7 @@ const MIGRATIONS: &[&str] = &[
     UPDATE collection_books SET updated_at = added_at;
 
     INSERT OR IGNORE INTO collections (id, name, created_at, updated_at, kind, badge, picture, pinned, position) VALUES
-        ('shelf:want_to_read', 'Up next', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'shelf', 'bookmark', 'gallery:forest', 1, 1);
+        ('shelf:want_to_read', 'Up Next', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', 'shelf', 'bookmark', 'gallery:forest', 1, 1);
     "#,
     // v5: the Notes page. Book notes (about a whole book) live with the
     // other annotations as kind 'book_note'. Personal notes belong to no
@@ -368,7 +368,7 @@ const MIGRATIONS: &[&str] = &[
     );
     "#,
     // v16: a second built-in shelf, Send to device: the books chosen for the
-    // phone (`phone_wanted`), next to Up next. Every device adds the same row,
+    // phone (`phone_wanted`), next to Up Next. Every device adds the same row,
     // so its sync stamp is dropped and none of them overrules another's edits.
     r#"
     INSERT OR IGNORE INTO collections (id, name, created_at, updated_at, kind, badge, picture, pinned, position) VALUES
@@ -1146,13 +1146,13 @@ const MIGRATIONS: &[&str] = &[
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
-/// collections (Favourites, In progress, Read). Only Up next is kept
+/// collections (Favourites, In progress, Read). Only Up Next is kept
 /// (Sent to device came later, in v16). Run at
 /// every open, so it also tidies a library restored from an old backup.
 const RETIRED_SHELVES: &str = r#"
     DELETE FROM collection_books WHERE collection_id IN ('shelf:favorites', 'shelf:reading', 'shelf:completed');
     DELETE FROM collections WHERE id IN ('shelf:favorites', 'shelf:reading', 'shelf:completed');
-    UPDATE collections SET name = 'Up next' WHERE id = 'shelf:want_to_read' AND name = 'To be read';
+    UPDATE collections SET name = 'Up Next' WHERE id = 'shelf:want_to_read' AND name IN ('To be read', 'Up next');
     UPDATE collections SET name = 'Sent to device' WHERE id = 'shelf:send_to_device' AND name = 'Send to device';
 "#;
 
@@ -1452,7 +1452,7 @@ impl Library {
     }
 
     /// Sent to device is gone from the smart compendiums (embre, 28 November):
-    /// the books in it go into Up next instead, once.
+    /// the books in it go into Up Next instead, once.
     pub(crate) fn sent_to_device_to_up_next_once(&self) -> Result<()> {
         const DONE: &str = "once.sentToUpNext";
         if self.setting(DONE)?.is_some() {
@@ -2656,7 +2656,7 @@ FILE "Sample Book.m4b" WAVE
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        assert_eq!(shelves, [("shelf:want_to_read".to_string(), "Up next".to_string())]);
+        assert_eq!(shelves, [("shelf:want_to_read".to_string(), "Up Next".to_string())]);
     }
 
     #[test]

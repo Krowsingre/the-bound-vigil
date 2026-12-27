@@ -175,7 +175,7 @@ export function ResumeHero({
     return (
       <section className={`hero hero-empty${readingRoom ? " hero--reading-room" : ""}`} aria-labelledby="hero-title">
         <div className="hero-body">
-          <p className="eyebrow">Continue reading</p>
+          <p className="eyebrow">Continue Reading</p>
           <Heading id="hero-title" className="hero-title">
             Begin reading
           </Heading>
@@ -195,7 +195,7 @@ export function ResumeHero({
     <section
       className={`hero${turning ? " is-turning" : ""}${readingRoom ? " hero--reading-room" : ""}`}
       aria-roledescription={turning ? "carousel" : undefined}
-      aria-label={turning ? "Continue reading and listening" : undefined}
+      aria-label={turning ? "Continue Reading and Listening" : undefined}
       aria-labelledby={turning ? undefined : `hero-title-${slides[0].kind}`}
       onPointerEnter={(e) => e.pointerType === "mouse" && setResting(true)}
       onPointerLeave={(e) => e.pointerType === "mouse" && setResting(false)}
@@ -235,7 +235,7 @@ export function ResumeHero({
                 key={slide.kind}
                 type="button"
                 className={`hero-dot${i === showing ? " is-on" : ""}`}
-                aria-label={slide.kind === "read" ? "Show Continue reading" : "Show Continue listening"}
+                aria-label={slide.kind === "read" ? "Show Continue Reading" : "Show Continue Listening"}
                 aria-current={i === showing ? "true" : undefined}
                 onClick={() => go(i)}
               />
@@ -254,7 +254,6 @@ function Slide({
   on,
   label,
   onTitleTime,
-  readingRoom,
   subheading,
 }: {
   kind: "read" | "listen";
@@ -299,7 +298,7 @@ function Slide({
           <BookCover book={book} size="l" />
         </button>
         <div className="hero-body">
-          <p className="eyebrow">{reading ? "Continue reading" : "Continue listening"}</p>
+          <p className="eyebrow">{reading ? "Continue Reading" : "Continue Listening"}</p>
           {reading && !subheading ? (
             <h1 id={titleId} ref={titleBox} className="hero-title">
               <span className="hero-title-text">{book.title}</span>
@@ -326,13 +325,13 @@ function Slide({
           {elsewhere && <p className="visually-hidden">{elsewhere}</p>}
           <div className="hero-actions">
             {reading ? (
-              // The button just says Continue, for books and audio alike (embre, 20 November).
-              <button type="button" className="btn btn-primary btn-large" aria-label={readingRoom ? "Resume reading" : "Continue reading"} onClick={() => actions.open(book)}>
-                <Icon name="play" size={16} /> {readingRoom ? "Resume reading" : "Continue"}
+              // Continue Reading and Continue Listening everywhere (embre, part 2 item 23, 27 December).
+              <button type="button" className="btn btn-primary btn-large" aria-label="Continue Reading" onClick={() => actions.open(book)}>
+                <Icon name="play" size={16} /> Continue Reading
               </button>
             ) : (
-              <button type="button" className="btn btn-primary btn-large" aria-label="Continue listening" onClick={() => playAudiobook(book.id)}>
-                <Icon name="play" size={16} /> Continue
+              <button type="button" className="btn btn-primary btn-large" aria-label="Continue Listening" onClick={() => playAudiobook(book.id)}>
+                <Icon name="play" size={16} /> Continue Listening
               </button>
             )}
             <BookMore book={book} actions={actions} className="icon-btn icon-btn-round" align="start" />

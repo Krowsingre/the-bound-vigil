@@ -481,8 +481,8 @@ export function BookmarksPanel({ onGo, onClose, onChanged, onOpenAll, page }: {
 
   const toolbar = selecting ? (
     <div className="bookmark-toolbar">
-      <span className="bookmark-chosen">{chosen.size === 1 ? "1 chosen" : `${chosen.size} chosen`}</span>
-      <button type="button" className="btn btn-quiet btn-small" onClick={() => setChosen(new Set((found ?? marksIn(at)).map((m) => m.id)))}>Choose all</button>
+      <span className="bookmark-chosen">{`${chosen.size.toLocaleString()} selected`}</span>
+      <button type="button" className="btn btn-quiet btn-small" onClick={() => setChosen(new Set((found ?? marksIn(at)).map((m) => m.id)))}>Select all</button>
       <Menu label="Move to folder" className="btn btn-quiet btn-small" align="start" trigger={<>Move to folder…</>} items={chosen.size ? moveChosenMenu : []} />
       <button type="button" className="btn btn-danger btn-small" disabled={!chosen.size || busy}
         onClick={() => undoable(chosen.size === 1 ? "Bookmark removed." : `${chosen.size} bookmarks removed.`, async () => {

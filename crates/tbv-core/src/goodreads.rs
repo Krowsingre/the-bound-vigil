@@ -4,7 +4,7 @@
 //!
 //! Each row is matched to a book already in the library, first by ISBN, then
 //! by title and author. A matched book takes your Goodreads rating, its read
-//! status and finish date, Up next for "to-read", Favourites for a favourites
+//! status and finish date, Up Next for "to-read", Favourites for a favourites
 //! shelf, and your other shelves as collections. Anything you already set in
 //! TBV is kept: the export only fills in what's missing. Rows for books that
 //! aren't in the library are listed, never added as empty books.
@@ -398,7 +398,7 @@ fn goodreads_date(iso: &str) -> String {
 impl Library {
     /// Writes a file in Goodreads' export format, for its importer (My Books
     /// › Import and export › Import). Books you've rated, read, started or
-    /// put in Up next are included; others would only crowd your Goodreads
+    /// put in Up Next are included; others would only crowd your Goodreads
     /// shelves. Returns how many books were written.
     pub fn export_goodreads(&self, file: &Path) -> Result<u32> {
         let mut statement = self.conn.prepare(&format!(
@@ -431,7 +431,7 @@ impl Library {
 
         let mut writer = csv::Writer::from_path(file).map_err(|e| Error::Unsuitable(e.to_string()))?;
         writer.write_record(EXPORT_HEADER).map_err(|e| Error::Unsuitable(e.to_string()))?;
-        // Books in Up next and other unread books go to Goodreads' "to-read".
+        // Books in Up Next and other unread books go to Goodreads' "to-read".
         for (id, title, authors, isbn, rating, status, finished, added, _up_next, favourite, publisher) in &rows {
             let authors: Vec<String> = serde_json::from_str(authors).unwrap_or_default();
             let exclusive = match status.as_str() {

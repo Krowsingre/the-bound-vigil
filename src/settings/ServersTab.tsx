@@ -640,7 +640,7 @@ function BrowseDialog({
                     {hints.has(entry.path) && (
                       <span className={`browse-in-archive${hints.get(entry.path)!.sure ? " is-sure" : ""}`}
                         title={`${hints.get(entry.path)!.how}: “${hints.get(entry.path)!.title}”`}>
-                        {hints.get(entry.path)!.sure ? "In your Archive" : "May be in your Archive"}
+                        {hints.get(entry.path)!.sure ? "Already in Archive" : "May be in Archive"}
                       </span>
                     )}
                     <span className="browse-size">{formatBytes(entry.size)}</span>
@@ -662,7 +662,7 @@ function BrowseDialog({
         they're different books. You can keep browsing while files come down.
       </p>
       {asking ? (
-        <div className="browse-ask" role="alertdialog" aria-label="Already in your Archive">
+        <div className="browse-ask" role="alertdialog" aria-label="Already in Archive">
           <p>{askText(asking)}</p>
           <div className="dialog-actions">
             <button type="button" className="btn btn-quiet" onClick={() => setAsking(null)}>

@@ -39,7 +39,7 @@ function CatalogDialog({
   onAddBibles,
 }: {
   catalog: CatalogView | null;
-  /** More Catalogue Sources: only the suggestions. */
+  /** Catalogue Sources: only the suggestions. */
   sourcesOnly?: boolean;
   /** Puts the Bibles in Libram; none once they're there. */
   onAddBibles?: () => void;
@@ -97,14 +97,14 @@ function CatalogDialog({
     <Dialog
       as="form"
       className="dialog writing-dialog catalog-dialog"
-      aria-label={catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}
+      aria-label={catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue Sources" : "Add catalogue"}
       onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       onClose={() => { if (!busy) onCancel(); }}
     >
-      <h2>{catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue sources" : "Add a catalogue"}</h2>
+      <h2>{catalog ? "Edit catalogue" : sourcesOnly ? "Catalogue Sources" : "Add catalogue"}</h2>
       {!sourcesOnly && (
         <>
           {!catalog && <p className="muted dialog-lede">An Audiobookshelf server is signed in to in Discover › Commune, and then shows here.</p>}
@@ -453,15 +453,15 @@ export function Catalogs({
     <div className="libram-landing">
       <div className="libram-actions">
         <button type="button" className="btn btn-primary libram-add" onClick={() => setEditing("new")}>
-          <Icon name="plus" size={18} /> Add a Catalogue
+          <Icon name="plus" size={18} /> Add catalogue
         </button>
         <button type="button" className="btn btn-quiet libram-sources" onClick={() => setEditing("sources")}>
-          <Icon name="external" size={17} /> More Catalogue Sources
+          <Icon name="external" size={17} /> Catalogue Sources
         </button>
       </div>
       <section className="libram-catalogues" aria-labelledby="libram-catalogues-title">
         <h2 id="libram-catalogues-title">Catalogues</h2>
-        <p className="muted">Your available catalogues. Add a catalogue to find books, including Bibles.</p>
+        <p className="muted">Your available catalogues. Add catalogue to find books, including Bibles.</p>
         <ul className="libram-cards">
           {(catalogs ?? []).map((c) => (
             <CatalogCard
@@ -489,11 +489,11 @@ export function Catalogs({
           <li className="libram-card is-add">
             <Icon name="layers" size={40} className="libram-card-mark" />
             <span className="libram-card-text">
-              <strong>Add a Catalogue</strong>
+              <strong>Add catalogue</strong>
               <span className="libram-card-about">Connect to a public domain library or other supported catalogue.</span>
             </span>
             <span className="libram-card-actions">
-              <button type="button" className="btn btn-quiet libram-card-plus" aria-label="Add a catalogue" onClick={() => setEditing("new")}>
+              <button type="button" className="btn btn-quiet libram-card-plus" aria-label="Add catalogue" onClick={() => setEditing("new")}>
                 <Icon name="plus" size={20} />
               </button>
             </span>

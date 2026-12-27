@@ -130,7 +130,7 @@ let previewActivity: SyncActivity = new URLSearchParams(location.search).has("ac
       changes: [
         { lane: "main", direction: "down", what: "Reading place: Warlock", at: secondsAgo(4) },
         { lane: "main", direction: "down", what: "Highlight: Warlock", at: secondsAgo(4) },
-        { lane: "main", direction: "down", what: "Up next, favourite or rating: Piranesi", at: secondsAgo(5) },
+        { lane: "main", direction: "down", what: "Up Next, favourite or rating: Piranesi", at: secondsAgo(5) },
         { lane: "main", direction: "up", what: "Reading place: The Left Hand of Darkness", at: secondsAgo(11) },
         { lane: "also", direction: "up", what: "Compendium: Winter reading", at: secondsAgo(16) },
       ],
@@ -1298,7 +1298,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.70", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.71", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },

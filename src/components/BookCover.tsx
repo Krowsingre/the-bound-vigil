@@ -76,8 +76,8 @@ export function BookCover({ book, size = "m", onExpand, seriesCount, seriesPubli
         </span>
       )}
       {book.availability === "cloud" && (
-        <span className="cover-badge" title="In your library, not downloaded to this device">
-          <Icon name="cloud" size={14} label="In the cloud" />
+        <span className="cover-badge" title="Cloud only">
+          <Icon name="cloud" size={14} label="Cloud only" />
         </span>
       )}
       {seriesCount !== undefined && <span className={`cover-series-count${morePublished ? " has-more" : ""}`} title={seriesLabel} aria-label={seriesLabel}>{seriesCount}</span>}

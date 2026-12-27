@@ -2912,7 +2912,7 @@ fn a_download_goes_only_once_the_cloud_copy_is_checked_byte_for_byte() {
     pc.sync(&cloud);
     // Listed at the right size: in the cloud, but not checked yet.
     assert!(pc.lib().file_in_cloud(&good).unwrap());
-    assert!(pc.lib().remove_download(&good).unwrap_err().to_string().contains("byte for byte"));
+    assert!(pc.lib().remove_download(&good).unwrap_err().to_string().contains("Verification failed"));
     // Carmilla's copy in the place gets spoiled, at the same size.
     let path = tidying::book_path(&bad);
     {

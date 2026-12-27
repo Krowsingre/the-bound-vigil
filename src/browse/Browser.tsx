@@ -2088,7 +2088,7 @@ export function Browser({
               : <>Downloaded <b title={d.name}>{d.name}</b>.</>}
           </span>
           {d.media !== "other" && (
-            <button type="button" className="btn btn-primary btn-small" title={d.inArchive ? "Adds this copy too, as its own book" : undefined} onClick={() => void answer(d, "add")}>
+            <button type="button" className="btn btn-primary btn-small" title={d.inArchive ? "Import as separate book" : undefined} onClick={() => void answer(d, "add")}>
               {d.inArchive ? "Add anyway" : d.media === "audio" ? "Add to Resonance" : "Add to Archive"}
             </button>
           )}

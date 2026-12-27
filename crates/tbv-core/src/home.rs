@@ -185,7 +185,7 @@ impl Library {
     }
 
     /// Books you own and haven't started, for Suggested reading when nothing
-    /// comes from online: Up next first, then the rest, a new few each day.
+    /// comes from online: Up Next first, then the rest, a new few each day.
     fn suggested_from_shelves(&self) -> Result<Vec<BookPreview>> {
         let audio = crate::audio::AUDIO_FORMATS.iter().map(|f| format!("'{f}'")).collect::<Vec<_>>().join(", ");
         let mut statement = self.conn.prepare(&format!(

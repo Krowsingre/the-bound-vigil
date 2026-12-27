@@ -125,10 +125,10 @@ export interface BookRow {
   audio_type?: import("../api/types").AudioType | null;
 }
 
-/** The built-in Up next shelf, as every device starts with it. */
+/** The built-in Up Next shelf, as every device starts with it. */
 export const UP_NEXT: Row = {
   id: "shelf:want_to_read",
-  name: "Up next",
+  name: "Up Next",
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
   kind: "shelf",

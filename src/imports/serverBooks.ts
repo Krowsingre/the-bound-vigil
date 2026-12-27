@@ -97,9 +97,9 @@ export function stageText(stage: BookStage, size: number): { text: string; tone:
     case "added":
       return { text: "Added to Archive", tone: "ok" };
     case "already":
-      return { text: "Already in your Archive", tone: "same" };
+      return { text: "Already in Archive", tone: "same" };
     case "inArchive":
-      return { text: `Already in your Archive, not downloaded (${stage.how.toLowerCase()})`, tone: "same" };
+      return { text: `Already in Archive, not downloaded (${stage.how.toLowerCase()})`, tone: "same" };
     case "skipped":
       return { text: stage.reason, tone: "same" };
     case "notABook":

@@ -93,7 +93,7 @@ test("another copy of a book you have shows your copy's cover, Add anyway and Re
     onCancel={noop} onClear={noop} onImportBooks={noop} onImportFolder={noop} onOpenBook={onOpenBook} /></ToastProvider>);
 
   expect(screen.getByText(/1 already in your Archive as another copy, skipped/)).toBeTruthy();
-  const li = (await screen.findByText(/Already in your Archive as Dracula \(MOBI\)/)).closest("li")!;
+  const li = (await screen.findByText(/Already in Archive as Dracula \(MOBI\)/)).closest("li")!;
   const row = within(li);
   expect(row.getByText(/same title and author · this one is EPUB/)).toBeTruthy();
   // The cover of the book you have, looked up in the library (cloud-only too).

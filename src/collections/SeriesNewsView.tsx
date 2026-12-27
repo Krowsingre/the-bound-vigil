@@ -285,7 +285,7 @@ export function SeriesNewsView({
             {SERIES_NEWS_INFO.name}
           </h1>
           <p className="collection-hero-meta">
-            {bookCount(shown.length)} · Smart collection
+            {bookCount(shown.length)} · Smart List
           </p>
           <p className="collection-hero-description">{SERIES_NEWS_INFO.description}</p>
         </div>
@@ -359,7 +359,7 @@ export function SeriesNewsView({
 
       {chosen && (
         <div className="select-bar" role="toolbar" aria-label="Change many books">
-          <span className="select-count">{chosen.size ? `${chosen.size} chosen` : "Click books to choose them"}</span>
+          <span className="select-count">{chosen.size ? `${chosen.size.toLocaleString()} selected` : "Click books to select them"}</span>
           <span className="select-actions">
             <button type="button" className="btn btn-primary" disabled={!chosen.size} onClick={() => act(!showIgnored)}>
               <Icon name={showIgnored ? "eye" : "eyeOff"} size={16} /> {showIgnored ? "Stop ignoring" : "Ignore"}

@@ -277,7 +277,9 @@ impl Home {
         }
         // Settings shows the phone straight away.
         let _ = app.emit("home-changed", ());
-        Reply::json(200, &json!({ "key": key }))
+        // The computer's own name, for "{deviceName} status: {status}" (embre, 27 December).
+        let device = library.lock().ok().and_then(|l| l.device_name().ok()).unwrap_or_default();
+        Reply::json(200, &json!({ "key": key, "device": device }))
     }
 }
 
