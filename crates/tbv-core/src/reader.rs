@@ -124,6 +124,13 @@ impl Library {
                 "This book is no longer in your library.".into(),
             ));
         }
+        // Opened, so off Up Next, even one that was already in progress
+        // (embre, 28 December). The status trigger only sees a change into
+        // In progress; a finished book read again keeps its place there.
+        self.conn.execute(
+            "UPDATE books SET want_to_read = 0 WHERE id = ?1 AND want_to_read = 1 AND status = 'in_progress'",
+            params![book_id],
+        )?;
         let mut opened = self.reader_book(book_id)?;
         opened.previously_opened_at = previously_opened_at;
         Ok(opened)
@@ -317,7 +324,11 @@ mod tests {
         assert_eq!(again.previously_opened_at, opened.book.last_opened_at);
         assert!(library.book_file(&id).unwrap().exists());
 
-        // Already in progress: putting it back in Up Next and opening it again keeps it there.
+        // Already in progress: opening it takes it off the Queue Shelf too (embre, 28 December).
+        library.set_want_to_read(&id, true).unwrap();
+        assert!(!library.open_book(&id).unwrap().book.want_to_read);
+        // A finished book read again keeps its place there.
+        library.set_status(&id, ReadStatus::Read).unwrap();
         library.set_want_to_read(&id, true).unwrap();
         assert!(library.open_book(&id).unwrap().book.want_to_read);
 

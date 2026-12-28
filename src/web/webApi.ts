@@ -328,10 +328,17 @@ export async function webApi(): Promise<Api> {
 
   // ---- Collections ----
 
+  const pinsInUse = () =>
+    library.rows("archive_series_pins").filter((row) => row.pinned_at).length +
+    library.rows("resonance_series_pins").filter((row) => row.pinned_at).length +
+    books().filter((book) => book.pinnedAt).length;
   const collectionRows = () =>
     library
       .rows("collections")
       .filter((c) => !c.deleted_at)
+      // The built-in shelf is always the Queue Shelf (embre, 28 December), even
+      // if an older device synced its old name.
+      .map((c) => (c.id === "shelf:want_to_read" ? { ...c, name: "Queue Shelf" } : c))
       .sort(
         (a, b) =>
           Number(a.position == null) - Number(b.position == null) ||
@@ -738,19 +745,28 @@ export async function webApi(): Promise<Api> {
     setTopFavourite: async () => {
       throw new Error(DESKTOP_ONLY);
     },
+    // One ten-pin limit across pinned books, Archive series and Resonance series.
     archiveSeriesPins: async () => library.rows("archive_series_pins").filter((row) => row.pinned_at).map((row) => String(row.label)),
     setArchiveSeriesPin: async (label, pinned) => {
       const name = label.trim().toLowerCase();
       const pins = library.rows("archive_series_pins").filter((row) => row.pinned_at);
       if (pins.some((row) => row.name === name) === pinned) return;
-      if (pinned && pins.length + books().filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      if (pinned && pinsInUse() >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
       await library.write("archive_series_pin", { name, label, pinned_at: pinned ? now() : null });
+    },
+    resonanceSeriesPins: async () => library.rows("resonance_series_pins").filter((row) => row.pinned_at).map((row) => String(row.label)),
+    setResonanceSeriesPin: async (label, pinned) => {
+      const name = label.trim().toLowerCase();
+      const pins = library.rows("resonance_series_pins").filter((row) => row.pinned_at);
+      if (pins.some((row) => row.name === name) === pinned) return;
+      if (pinned && pinsInUse() >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      await library.write("resonance_series_pin", { name, label, pinned_at: pinned ? now() : null });
     },
     setAudioType: async (bookId, audio_type) => library.write("book_audio_type", { ...find(bookId), audio_type }),
     setPinned: async (bookId, pinned) => {
       const b = find(bookId);
       if (!!b.pinned_at === pinned) return;
-      if (pinned && library.rows("archive_series_pins").filter((row) => row.pinned_at).length + books().filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      if (pinned && pinsInUse() >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
       await library.write("book_pin", { ...b, pinned_at: pinned ? new Date().toISOString().replace(/\.\d+Z$/, "Z") : null });
     },
     setWantToRead: async (bookId, want, replace) => {
@@ -884,7 +900,7 @@ export async function webApi(): Promise<Api> {
     openBook: async (bookId) => {
       const before = find(bookId);
       const progress: Row = { ...before, last_opened_at: now(), status: before.status === "unread" ? "in_progress" : before.status };
-      await library.writeAll(before.want_to_read
+      await library.writeAll(before.want_to_read && progress.status === "in_progress"
         ? [["book_progress", progress], ["book_shelves", { ...before, want_to_read: 0 }]]
         : [["book_progress", progress]]);
       return {

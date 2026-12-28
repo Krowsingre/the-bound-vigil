@@ -3366,3 +3366,42 @@ fn a_book_marked_unread_stops_being_last_read_on_every_device() {
     a.sync(&cloud);
     assert!(a.lib().book(&book).unwrap().unwrap().last_opened_at.is_some());
 }
+
+#[test]
+fn resonance_series_pins_survive_an_older_device_and_its_update() {
+    // embre, 28 December: adding, unpinning and syncing while another device is
+    // on 0.251.72 mustn't lose or bring back a pin once that device updates.
+    let options = SyncOptions::default();
+    let (_a, newer) = open_temp_library();
+    newer.set_resonance_series_pin("The Expanse", true).unwrap();
+    newer.set_resonance_series_pin("Dune", true).unwrap();
+    let pinned = newer.sync_outbox(&options, 100).unwrap().into_iter().filter(|r| r.kind == "resonance_series_pin").collect::<Vec<_>>();
+    assert_eq!(pinned.len(), 2);
+    newer.sync_mark_sent(&pinned).unwrap();
+    newer.set_resonance_series_pin("Dune", false).unwrap();
+    let unpinned = newer.sync_outbox(&options, 100).unwrap().into_iter().filter(|r| r.kind == "resonance_series_pin").collect::<Vec<_>>();
+    assert_eq!(unpinned.len(), 1);
+
+    // The older device didn't know the kind: it kept every change for later
+    // (sync/mod.rs merge parks unknown kinds), in whatever order they came.
+    let (_b, older) = open_temp_library();
+    for record in unpinned.iter().chain(&pinned) {
+        older
+            .conn
+            .execute(
+                "INSERT INTO sync_parked (lane, kind, key, changed_at, record) VALUES ('main', ?1, ?2, ?3, ?4)
+                 ON CONFLICT (lane, kind, key) DO UPDATE SET changed_at = excluded.changed_at, record = excluded.record
+                 WHERE excluded.changed_at >= sync_parked.changed_at",
+                params![record.kind, record.key, record.changed_at, serde_json::to_string(record).unwrap()],
+            )
+            .unwrap();
+    }
+    // After it updates, it takes them in: Dune stays unpinned, The Expanse pinned.
+    older.apply_parked(&options, Lane::Main).unwrap();
+    assert_eq!(older.resonance_series_pins().unwrap(), ["The Expanse"]);
+    // And a late copy of the older pin doesn't bring Dune back.
+    older.sync_apply(&pinned, &options).unwrap();
+    assert_eq!(older.resonance_series_pins().unwrap(), ["The Expanse"]);
+    // Archive series pins are a separate list.
+    assert!(older.archive_series_pins().unwrap().is_empty());
+}

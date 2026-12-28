@@ -244,7 +244,9 @@ impl Library {
 
     fn summaries(&self, filter: &str) -> Result<Vec<CollectionSummary>> {
         let mut statement = self.conn.prepare(&format!(
-            "SELECT id, name, description, kind, badge, picture, pinned, created_at,
+            // The Queue Shelf's name is fixed (embre, 28 December), whatever
+            // name a device on an older version last sent for it.
+            "SELECT id, CASE id WHEN 'shelf:want_to_read' THEN 'Queue Shelf' ELSE name END, description, kind, badge, picture, pinned, created_at,
                     COALESCE(updated_at, created_at), rules
              FROM collections WHERE deleted_at IS NULL {filter}
              ORDER BY position IS NULL, position, created_at"
@@ -1037,7 +1039,7 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(changed.name, "Up Next");
+        assert_eq!(changed.name, "Queue Shelf");
         assert_eq!(changed.badge.as_deref(), Some("moon"));
         // Unpinned, it's still there among the smart ones.
         let overview = library.collections_overview().unwrap();

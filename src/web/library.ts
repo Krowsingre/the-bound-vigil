@@ -18,6 +18,7 @@ export type Table =
   | "hidden_lock"
   | "audiobooks"
   | "archive_series_pins"
+  | "resonance_series_pins"
   | "metadata_overrides"
   | "metadata_fetched"
   | "collections"
@@ -49,6 +50,7 @@ export const KINDS: Kind[] = [
   { name: "book_same", table: "books", keys: ["id"], cols: ["same_as"] },
   { name: "book_audio_type", table: "books", keys: ["id"], cols: ["audio_type"] },
   { name: "archive_series_pin", table: "archive_series_pins", keys: ["name"], cols: ["label", "pinned_at"] },
+  { name: "resonance_series_pin", table: "resonance_series_pins", keys: ["name"], cols: ["label", "pinned_at"] },
   { name: "book_pin", table: "books", keys: ["id"], cols: ["pinned_at"] },
   { name: "book_hidden", table: "books", keys: ["id"], cols: ["hidden_at"] },
   { name: "hidden_lock", table: "hidden_lock", keys: ["id"], cols: ["salt", "hash", "rounds", "updated_at"] },
@@ -128,7 +130,7 @@ export interface BookRow {
 /** The built-in Up Next shelf, as every device starts with it. */
 export const UP_NEXT: Row = {
   id: "shelf:want_to_read",
-  name: "Up Next",
+  name: "Queue Shelf",
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
   kind: "shelf",

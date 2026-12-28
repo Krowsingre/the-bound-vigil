@@ -103,8 +103,8 @@ export function Audiobooks({
     if (first) onChange({ audioType: first.type, page: 0 });
   }, [counted]); // eslint-disable-line react-hooks/exhaustive-deps
   // The item last listened to on this tab, finished or not: it leads the list and fills the side bar.
-  // It keeps to what the Downloaded, Downloadable and Finished choices leave showing.
-  const onlyDownloadable = useNarrow() && view.downloadable;
+  // An activity card, not the list's first item: the Downloaded, Downloadable and
+  // Finished filters pass it by, and a dropped one never leads (embre, 28 December).
   useEffect(() => {
     let current = true;
     api
@@ -114,10 +114,8 @@ export function Audiobooks({
         sort: "recently_opened",
         search: null,
         formats: [],
-        location: view.location,
-        downloadable: onlyDownloadable,
-        hideRead: view.hideRead,
-        onlyRead: view.onlyRead,
+        location: null,
+        skipDropped: true,
         audioType: shownType,
         page: 0,
         pageSize: 1,
@@ -130,7 +128,7 @@ export function Audiobooks({
     return () => {
       current = false;
     };
-  }, [refreshKey, reload, player.playing, view.location, onlyDownloadable, view.hideRead, view.onlyRead, shownType]);
+  }, [refreshKey, reload, player.playing, shownType]);
 
   // The side bar is always there (embre, 20 November): the item chosen, else the one playing
   // (if it's on this tab and in the library, not played from a server), else the last listened

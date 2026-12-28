@@ -940,8 +940,8 @@ function GoodreadsReport({ report, onClose }: { report: GoodreadsImport; onClose
   const lines = [
     report.ratings > 0 && `Ratings added to ${books(report.ratings)}.`,
     report.statuses > 0 && `Reading status brought in for ${books(report.statuses)}.`,
-    !!report.upNextSkipped && `${books(report.upNextSkipped)} left out because Up Next is full.`,
-    report.upNext > 0 && `${books(report.upNext)} put in Up Next.`,
+    !!report.upNextSkipped && `${books(report.upNextSkipped)} left out because the Queue Shelf is full.`,
+    report.upNext > 0 && `${books(report.upNext)} put on the Queue Shelf.`,
     report.favourites > 0 && `${books(report.favourites)} marked as favourites.`,
     report.collectionsCreated.length > 0 &&
       `New ${report.collectionsCreated.length === 1 ? "collection" : "collections"} from your shelves: ${report.collectionsCreated.join(", ")}.`,
@@ -1678,7 +1678,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.72");
+  const [version, setVersion] = useState("0.251.73");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

@@ -730,4 +730,45 @@ mod speed_check {
             drop(library.library_page(&LibraryQuery { kind: Some(crate::model::ItemKind::Audiobooks), paired: Some(true), ..Default::default() }).unwrap())
         });
     }
+
+    /// Update 1 (embre, 28 December): Last read, pins and pinned series on a
+    /// library of embre's size, the old way (following the Downloaded and
+    /// Finished buttons) and the new way. Run with --ignored --nocapture.
+    #[test]
+    #[ignore]
+    fn last_read_and_pins_at_eleven_thousand_books() {
+        use crate::model::{Location, SortOrder};
+        let (_dir, library) = open_temp_library();
+        let tx = library.conn.unchecked_transaction().unwrap();
+        for i in 0..11_000 {
+            let status = ["unread", "in_progress", "read", "dropped"][i % 4];
+            let series = if i % 3 == 0 { Some(format!("Series {}", i / 9)) } else { None };
+            tx.execute(
+                "INSERT INTO books (id, title, authors, format, file_size, added_at, status, total_progression, series, last_opened_at, pinned_at)
+                 VALUES (?1, ?2, '[]', 'epub', 1, '2026-01-01T00:00:00Z', ?3, 0.5, ?4, ?5, ?6)",
+                params![
+                    format!("sha256:{i:064}"), format!("Book {i}"), status, series,
+                    (i % 2 == 0).then(|| format!("2026-12-{:02}T{:02}:{:02}:00Z", 1 + i % 27, i % 24, i % 60)),
+                    (i < 8).then_some("2026-12-01T00:00:00Z"),
+                ],
+            ).unwrap();
+        }
+        tx.commit().unwrap();
+        for s in 0..2 { library.set_archive_series_pin(&format!("Series {s}"), true).unwrap(); }
+        let base = LibraryQuery::default();
+        let lead = |q: LibraryQuery| LibraryQuery { sort: SortOrder::RecentlyOpened, page_size: 1, ..q };
+        let time = |name: &str, q: &LibraryQuery| {
+            library.library_page(q).unwrap();
+            let start = std::time::Instant::now();
+            for _ in 0..5 { library.library_page(q).unwrap(); }
+            eprintln!("{name}: {:?} each", start.elapsed() / 5);
+        };
+        time("Archive page", &base);
+        time("Archive page, Downloaded on", &LibraryQuery { location: Some(Location::OnDevice), ..base.clone() });
+        time("Last read, old (Downloaded + Finished hidden)", &lead(LibraryQuery { location: Some(Location::OnDevice), hide_read: true, ..base.clone() }));
+        time("Last read, new (skip dropped only)", &lead(LibraryQuery { skip_dropped: true, ..base.clone() }));
+        time("Pinned books, old (Downloaded on)", &LibraryQuery { pinned: Some(true), location: Some(Location::OnDevice), page_size: 200, ..base.clone() });
+        time("Pinned books, new", &LibraryQuery { pinned: Some(true), page_size: 200, ..base.clone() });
+        time("Pinned series stack, new", &LibraryQuery { series: vec!["Series 0".into(), "Series 1".into()], group_series: true, page_size: 200, ..base.clone() });
+    }
 }

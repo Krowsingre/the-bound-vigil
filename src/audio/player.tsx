@@ -189,6 +189,8 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
   const streamAudio = useRef(true);
   streamAudio.current = useAppSettings().settings.sync.streamAudio;
   const lastSaved = useRef(0);
+  /** Audiobooks taken off Up Next as they started playing, this time the app is open. */
+  const leftUpNext = useRef(new Set<string>());
   const changed = useRef(onChanged);
   changed.current = onChanged;
 
@@ -358,7 +360,18 @@ export function PlayerProvider({ children, onChanged }: { children: React.ReactN
       update({ positionMs: p.startMs + audio.currentTime * 1000, loading: false });
       if (!audio.paused && Date.now() - lastSaved.current > SAVE_EVERY_MS) void save();
     };
-    const playing = () => update({ playing: true, loading: false });
+    const playing = () => {
+      update({ playing: true, loading: false });
+      // Opening a book takes it off Up Next, one already in progress too
+      // (embre, 28 December): once, when it first plays, so putting it back
+      // while listening keeps it there.
+      const { book } = now.current;
+      const id = book?.book.id;
+      if (id && book.book.wantToRead && book.book.status !== "read" && !leftUpNext.current.has(id)) {
+        leftUpNext.current.add(id);
+        void api.setWantToRead(id, false).then(() => changed.current?.(), () => undefined);
+      }
+    };
     const paused = () => {
       update({ playing: false });
       void save().then(() => changed.current?.());

@@ -16,6 +16,7 @@ import { ProgressBar } from "../components/ProgressBar";
 import { StarRating } from "../components/StarRating";
 import { useToast } from "../components/Toast";
 import { bookMenu, bookMenuParts, makeBookActions } from "../home/bookActions";
+import { menuCase } from "../components/menuCase";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
 import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
@@ -213,7 +214,8 @@ export function BookDetailsPage({
     );
   };
   const fileMenu: MenuEntry[] = [...(menu.sharing ? [menu.sharing] : []), ...findItems];
-  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", "Open online…", download.label]);
+  // The menu's items are capitalised (menuCase), so the page's are too before comparing.
+  const onPage = new Set(["Read", "Listen", "View info", "Find info online…", "Open online…", download.label].map(menuCase));
   // More options opens the same menu as right-click (embre, 11 December), without what the page
   // already has a button for; Find on device / in the cloud ride along in its Book tab.
   const offPage = (entry: MenuEntry) => typeof entry !== "object" || !("label" in entry) || !onPage.has(entry.label);
@@ -334,7 +336,7 @@ export function BookDetailsPage({
             <span className="muted">
               {book.status === "read" ? "Finished" : book.status === "dropped" ? "Dropped" : book.status === "in_progress" ? "Reading" : "Not started"}
               {book.favorite && " · Favourite"}
-              {book.wantToRead && " · Up Next"}
+              {book.wantToRead && " · Queue Shelf"}
             </span>
           </div>
 

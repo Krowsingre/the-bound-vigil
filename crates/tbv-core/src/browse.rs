@@ -357,6 +357,22 @@ fn shelf_condition(shelf: Shelf) -> Option<std::borrow::Cow<'static, str>> {
     condition.map(Into::into)
 }
 
+/// Whose pinned series: the Archive's or Resonance's.
+#[derive(Clone, Copy)]
+enum SeriesPins {
+    Archive,
+    Resonance,
+}
+
+impl SeriesPins {
+    fn table(self) -> &'static str {
+        match self {
+            SeriesPins::Archive => "archive_series_pins",
+            SeriesPins::Resonance => "resonance_series_pins",
+        }
+    }
+}
+
 impl Library {
     /// A few unfinished Archive books at random, for Sanctum's Random shelf
     /// (embre, 10 December: Shuffle was slow). One quick read picks them;
@@ -473,6 +489,9 @@ impl Library {
         }
         if query.only_read {
             conditions.push("b.status IN ('read', 'dropped')".into());
+        }
+        if query.skip_dropped {
+            conditions.push("b.status IS NOT 'dropped'".into());
         }
 
         if let Some(kind) = query.kind {
@@ -1001,28 +1020,47 @@ impl Library {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    /// Pins a book to the top of the Archive, or takes the pin off.
+    /// The Archive's pinned series, by the name as pinned.
     pub fn archive_series_pins(&self) -> Result<Vec<String>> {
-        let mut statement = self.conn.prepare("SELECT label FROM archive_series_pins WHERE pinned_at IS NOT NULL ORDER BY name")?;
+        self.series_pins(SeriesPins::Archive)
+    }
+
+    pub fn set_archive_series_pin(&self, label: &str, pinned: bool) -> Result<()> {
+        self.set_series_pin(SeriesPins::Archive, label, pinned)
+    }
+
+    /// Resonance's pinned series (embre, 28 December), apart from the Archive's.
+    pub fn resonance_series_pins(&self) -> Result<Vec<String>> {
+        self.series_pins(SeriesPins::Resonance)
+    }
+
+    pub fn set_resonance_series_pin(&self, label: &str, pinned: bool) -> Result<()> {
+        self.set_series_pin(SeriesPins::Resonance, label, pinned)
+    }
+
+    fn series_pins(&self, place: SeriesPins) -> Result<Vec<String>> {
+        let table = place.table();
+        let mut statement = self.conn.prepare(&format!("SELECT label FROM {table} WHERE pinned_at IS NOT NULL ORDER BY name"))?;
         let rows = statement.query_map([], |row| row.get(0))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
-    pub fn set_archive_series_pin(&self, label: &str, pinned: bool) -> Result<()> {
+    fn set_series_pin(&self, place: SeriesPins, label: &str, pinned: bool) -> Result<()> {
+        let table = place.table();
         let label = label.trim();
         if label.is_empty() { return Err(Error::Unsuitable("Choose a series to pin.".into())); }
         let name = label.to_lowercase();
         let tx = self.conn.unchecked_transaction()?;
         let already: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM archive_series_pins WHERE name = ?1 AND pinned_at IS NOT NULL)",
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE name = ?1 AND pinned_at IS NOT NULL)"),
             params![name], |row| row.get(0),
         )?;
         if already == pinned { return Ok(()); }
         if pinned { Self::check_archive_pin_limit(&tx)?; }
         let at = pinned.then(crate::time::now_utc);
         tx.execute(
-            "INSERT INTO archive_series_pins (name, label, pinned_at) VALUES (?1, ?2, ?3)
-             ON CONFLICT(name) DO UPDATE SET label = excluded.label, pinned_at = excluded.pinned_at",
+            &format!("INSERT INTO {table} (name, label, pinned_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(name) DO UPDATE SET label = excluded.label, pinned_at = excluded.pinned_at"),
             params![name, label, at],
         )?;
         tx.commit()?;
@@ -1117,11 +1155,12 @@ impl Library {
     fn check_archive_pin_limit(conn: &rusqlite::Connection) -> Result<()> {
         let count: u32 = conn.query_row(
             "SELECT (SELECT COUNT(*) FROM books WHERE pinned_at IS NOT NULL AND deleted_at IS NULL AND same_as IS NULL AND hidden_at IS NULL)
-                  + (SELECT COUNT(*) FROM archive_series_pins WHERE pinned_at IS NOT NULL)",
+                  + (SELECT COUNT(*) FROM archive_series_pins WHERE pinned_at IS NOT NULL)
+                  + (SELECT COUNT(*) FROM resonance_series_pins WHERE pinned_at IS NOT NULL)",
             [], |row| row.get(0),
         )?;
         if count >= 10 {
-            return Err(Error::Unsuitable("The Archive holds ten pins. Unpin a book or series first.".into()));
+            return Err(Error::Unsuitable("Ten pins at most, across the Archive and Resonance. Unpin a book or series first.".into()));
         }
         Ok(())
     }
@@ -1200,7 +1239,7 @@ impl Library {
                 |row| row.get(0),
             )?;
             if count > UP_NEXT_LIMIT {
-                return Err(Error::Unsuitable(format!("Up Next already exceeds {UP_NEXT_LIMIT} books. Remove books before adding another.")));
+                return Err(Error::Unsuitable(format!("The Queue Shelf already holds more than {UP_NEXT_LIMIT} books. Remove books before adding another.")));
             }
             if let Some(old) = replace {
                 let changed = tx.execute(
@@ -1208,10 +1247,10 @@ impl Library {
                     params![old],
                 )?;
                 if changed == 0 {
-                    return Err(Error::Unsuitable("That book is no longer in Up Next. Choose another book.".into()));
+                    return Err(Error::Unsuitable("That book is no longer on the Queue Shelf. Choose another book.".into()));
                 }
             } else if count == UP_NEXT_LIMIT {
-                return Err(Error::Unsuitable("Up Next is full.".into()));
+                return Err(Error::Unsuitable("The Queue Shelf is full.".into()));
             }
         }
         tx.execute("UPDATE books SET want_to_read = ?2 WHERE id = ?1", params![book_id, want])?;
@@ -1346,6 +1385,32 @@ mod tests {
         assert_eq!(sorted(&|q| q.hide_read = true), ["Carmilla", "Emma"]);
         // A shelf left out: the same, by its second click in Filter.
         assert_eq!(sorted(&|q| q.exclude.shelves = vec![Shelf::Read]), ["Carmilla", "Emma"]);
+    }
+
+    #[test]
+    fn the_last_read_lookup_keeps_finished_books_and_skips_dropped_ones() {
+        // embre, 28 December: Last read is the last book opened, finished or not,
+        // but never a dropped one.
+        let (dir, mut library) = open_temp_library();
+        let a = add(&mut library, dir.path(), "Dracula", "Bram Stoker");
+        let b = add(&mut library, dir.path(), "Carmilla", "Sheridan Le Fanu");
+        library.conn.execute("UPDATE books SET last_opened_at = '2026-12-01T00:00:00Z' WHERE id = ?1", [&a]).unwrap();
+        library.conn.execute("UPDATE books SET last_opened_at = '2026-12-02T00:00:00Z' WHERE id = ?1", [&b]).unwrap();
+        let lead = |library: &Library| {
+            let page = library.library_page(&query(|q| {
+                q.sort = SortOrder::RecentlyOpened;
+                q.page_size = 1;
+                q.skip_dropped = true;
+            }));
+            titles(&page.unwrap()).into_iter().map(str::to_string).collect::<Vec<_>>()
+        };
+        library.set_status(&b, ReadStatus::Read).unwrap();
+        assert_eq!(lead(&library), ["Carmilla"]);
+        library.set_status(&b, ReadStatus::Dropped).unwrap();
+        assert_eq!(lead(&library), ["Dracula"]);
+        // Only that lookup skips them: the Archive's own list is unchanged here.
+        let all = library.library_page(&query(|q| q.sort = SortOrder::Title)).unwrap();
+        assert_eq!(titles(&all), ["Carmilla", "Dracula"]);
     }
 
     #[test]

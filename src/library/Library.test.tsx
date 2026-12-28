@@ -184,6 +184,23 @@ test("pinned books are the first stack, opened like a series", async () => {
   expect(await screen.findByRole("button", { name: "More for Book 25" })).toBeInTheDocument();
 });
 
+test("pinned books and series stay pinned whether downloaded or in the cloud (embre, 28 December)", async () => {
+  archiveSeriesPins.mockResolvedValueOnce(["Saga"]);
+  getLibrary.mockImplementation(async (query) => ({
+    // A pinned book in the cloud, and a pinned series with nothing downloaded.
+    books: query?.pinned ? (query.location ? [] : [book(1, { pinnedAt: "2026-01-01" })]) : query?.series?.length ? (query.location ? [] : [book(7, { series: "Saga" })]) : [book(25)],
+    seriesCounts: query?.series?.length && query.groupSeries && !query.location ? { "sha256:7": 3 } : undefined,
+    total: query?.pinned ? (query.location ? 0 : 1) : 30,
+    page: query?.page ?? 0, pageSize: query?.pageSize ?? 24, counts, formats: ["epub"],
+    tags: [], genres: [], authors: [], narrators: [], languages: [],
+  }));
+  renderLibrary({ view: { ...view, location: "on_device" } });
+  expect(await screen.findByRole("button", { name: "Open Pinned, 2 pinned" })).toBeInTheDocument();
+  const pinCalls = getLibrary.mock.calls.filter(([q]) => q?.pinned === true || (q?.series?.length && q.groupSeries));
+  expect(pinCalls.length).toBeGreaterThan(0);
+  expect(pinCalls.every(([q]) => !q?.location && !q?.downloadable)).toBe(true);
+});
+
 test("opening a series from Pinned shows that series' books", async () => {
   getLibrary.mockImplementation(async (query) => ({
     books: query?.pinned ? [book(1, { pinnedAt: "2026-01-01" })] : query?.series?.length ? [book(7, { series: "Saga" })] : [book(25)],
@@ -307,7 +324,7 @@ test("the Archive leads with the last book read, marked Last read", async () => 
   expect(titles).toEqual(["More for Book 3", "More for Book 1"]);
 });
 
-test("Last read still leads whatever the sort, its direction, or the Downloaded and Finished buttons", async () => {
+test("Last read still leads whatever the sort or its direction, and ignores the Downloaded and Finished buttons", async () => {
   getLibrary.mockImplementation(async (query) => ({
     books: query?.sort === "recently_opened" && query.pageSize === 1 ? [book(3, { lastOpenedAt: "2026-11-19T10:00:00.000Z" })] : [book(1), book(3)],
     total: 2, page: 0, pageSize: query?.pageSize ?? 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [],
@@ -316,8 +333,10 @@ test("Last read still leads whatever the sort, its direction, or the Downloaded 
   expect(await screen.findByText("Last read")).toBeInTheDocument();
   const titles = screen.getAllByRole("button", { name: /^More for Book/ }).map((b) => b.getAttribute("aria-label"));
   expect(titles[0]).toBe("More for Book 3");
-  // The last read of the books those buttons leave showing.
-  expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ sort: "recently_opened", pageSize: 1, location: "on_device", hideRead: true }));
+    expect(getLibrary).toHaveBeenCalledWith(expect.objectContaining({ sort: "recently_opened", pageSize: 1, location: null, skipDropped: true }));
+  // Not the last read of what the Downloaded and Finished buttons leave (embre, 28 December).
+  const leadCalls = getLibrary.mock.calls.filter(([q]) => q?.sort === "recently_opened" && q.pageSize === 1);
+  expect(leadCalls.every(([q]) => !q?.hideRead && !q?.onlyRead && !q?.location)).toBe(true);
 });
 
 test("a finished last-read book is marked Finished instead of Last read", async () => {
@@ -392,7 +411,7 @@ test("the book menu can add a favourite", async () => {
   await screen.findAllByText("Book 7");
   fireEvent.click(screen.getByRole("button", { name: "More for Book 7" }));
   fireEvent.click(screen.getByRole("tab", { name: "Library" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add To" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Favourites" }));
   expect(setFavorite).toHaveBeenCalledWith("sha256:7", true);
 });
@@ -464,7 +483,7 @@ test("Undo restores reading status after dismissing the download prompt", async 
   renderLibrary();
   fireEvent.click(await screen.findByRole("button", { name: "More for Book 4" }));
   fireEvent.click(screen.getByRole("tab", { name: "Library" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark As" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Finished" }));
   fireEvent.click(await screen.findByRole("button", { name: "Keep on device" }));
   fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
@@ -491,7 +510,7 @@ test("the mobile Archive series ellipsis opens the shared bottom sheet, not a po
       expect(within(sheet).getByRole("region", { name: section })).toBeVisible();
     }
     expect(screen.queryByRole("menu", { name: "More for Shared series" })).not.toBeInTheDocument();
-    expect(within(sheet).getByRole("button", { name: "Delete books…" })).toBeVisible();
+    expect(within(sheet).getByRole("button", { name: "Delete Books…" })).toBeVisible();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -521,7 +540,7 @@ test("mobile stack rating and confirmed deletion only affect books matching the 
     expect(within(sheet).getByText("Rate matching books")).toBeVisible();
     fireEvent.keyDown(within(sheet).getByRole("slider"), { key: "End" });
     await waitFor(() => expect(setRating.mock.calls).toEqual([[matching.id, 5]]));
-    fireEvent.click(within(sheet).getByRole("button", { name: "Delete books…" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete Books…" }));
     const confirm = await screen.findByRole("button", { name: "Delete" });
     expect(deleteBook).not.toHaveBeenCalled();
     fireEvent.click(confirm);
@@ -582,12 +601,12 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
   expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
   // A stack's menu offers what the selection's Actions do, without choosing first.
-  for (const name of ["Edit info", "Find info online", "Mark as", "Delete"]) {
+  for (const name of ["Edit Info", "Find Info Online", "Mark As", "Delete"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
   // A stack's Add to can't tick its places, so adding and taking out are separate (27 December).
-  fireEvent.click(screen.getByRole("menuitem", { name: "Add to" }));
-  for (const name of ["Up Next", "Take out of Up Next", "Collection…"]) {
+  fireEvent.click(screen.getByRole("menuitem", { name: "Add To" }));
+  for (const name of ["Queue Shelf", "Take Out of Queue Shelf", "Collection…"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
   expect(screen.queryByRole("menuitem", { name: "Favourites" })).toBeNull();
@@ -596,7 +615,7 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   for (const name of ["Select", "Tags"]) {
     expect(screen.queryByRole("menuitem", { name })).toBeNull();
   }
-  fireEvent.click(screen.getByRole("menuitem", { name: "Remove download" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove Download" }));
   const confirm = await screen.findByRole("button", { name: "Remove downloads" });
   // Only the one really downloaded here is counted (embre, 1 December).
   expect(screen.getByText("Remove the download of “Book 1”?")).toBeInTheDocument();

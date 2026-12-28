@@ -224,6 +224,9 @@ export interface Api {
   setBackupBook?(bookId: string | null): Promise<void>;
   archiveSeriesPins(): Promise<string[]>;
   setArchiveSeriesPin(name: string, pinned: boolean): Promise<void>;
+  /** Resonance's pinned series, apart from the Archive's (embre, 28 December). */
+  resonanceSeriesPins?(): Promise<string[]>;
+  setResonanceSeriesPin?(name: string, pinned: boolean): Promise<void>;
   /** Favourite series (the stack, not each book), as named. */
   favouriteSeries(): Promise<string[]>;
   setSeriesFavourite(name: string, favourite: boolean): Promise<void>;
@@ -1256,6 +1259,8 @@ function appApi(): Api {
     setBackupBook: isApp ? async (bookId) => (await core).invoke("set_backup_book", { bookId }) : undefined,
     archiveSeriesPins: async () => (await core).invoke<string[]>("archive_series_pins"),
     setArchiveSeriesPin: async (name, pinned) => (await core).invoke("set_archive_series_pin", { name, pinned }),
+    resonanceSeriesPins: async () => (await core).invoke<string[]>("resonance_series_pins"),
+    setResonanceSeriesPin: async (name, pinned) => (await core).invoke("set_resonance_series_pin", { name, pinned }),
     favouriteSeries: async () => (await core).invoke<string[]>("favourite_series"),
     setSeriesFavourite: async (name, favourite) => (await core).invoke("set_series_favourite", { name, favourite }),
     topFavourites: async () => (await core).invoke<TopFavourite[]>("top_favourites"),

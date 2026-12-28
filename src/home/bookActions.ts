@@ -1,5 +1,6 @@
 import type { ShowToast } from "../components/Toast";
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
+import { caseMenu } from "../components/menuCase";
 import type { AudioType, BookPreview } from "../api/types";
 import { askAddToCollection } from "../collections/AddToCollection";
 import { holdForMenu, type BookMenuContent } from "../components/ContextMenu";
@@ -91,7 +92,6 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   const among = () => actions.editAround?.(book) ?? around;
   const audio = isAudio(book.format);
   const types: [AudioType, string][] = [["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]];
-  const place = audio ? "Resonance" : "Archive";
   /** One of Add to's places: ticked when the book is there, and choosing it again takes it out. */
   const toggle = (label: string, on: boolean, set: (on: boolean) => void): MenuEntry =>
     ({ label, icon: on ? "check" : undefined, hint: on ? "Take out" : undefined, onSelect: () => set(!on) });
@@ -155,7 +155,7 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
     markAs(book, actions),
     { label: "Add to", icon: "collections", submenu: [
       toggle("Favourites", book.favorite, (on) => actions.setFavorite(book, on)),
-      toggle("Up Next", book.wantToRead, (on) => actions.setWantToRead(book, on)),
+      toggle("Queue Shelf", book.wantToRead, (on) => actions.setWantToRead(book, on)),
       ...(book.favorite && actions.setTopFive
         ? [toggle("Top five", isTopFive(bookTopKey(book.id)), (on) => actions.setTopFive!(book, on))]
         : []),
@@ -163,7 +163,6 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
       ...(actions.removeFromCollection
         ? [{ label: `Take out of ${actions.removeFromCollection.name}`, onSelect: () => actions.removeFromCollection?.remove(book) }]
         : []),
-      ...(actions.setPinned ? [toggle(`Pin to ${place}`, !!book.pinnedAt, (on) => actions.setPinned?.(book, on))] : []),
     ] },
     ...(actions.compendiumCover
       ? [{
@@ -182,8 +181,12 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   const go: MenuItem | null = goTo.length ? { label: "Go to", icon: "arrowRight", submenu: goTo } : null;
   const download = downloadItem(book, actions);
   const remove: MenuItem = { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) };
+  // One item, right above Download and Delete (embre, 28 December).
+  const pin: MenuItem | null = actions.setPinned
+    ? { label: book.pinnedAt ? "Unpin Book" : "Pin Book", icon: "pin", onSelect: () => actions.setPinned?.(book, !book.pinnedAt) }
+    : null;
   const fetch: MenuItem = { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) };
-  return { edit, fetch, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, download, remove };
+  return { edit, fetch, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, pin, download, remove };
 }
 
 export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[]), extras: MenuEntry[] = []): BookMenuContent {
@@ -194,23 +197,26 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   // Translate and Pair sit together under Reading tools, opened like Share (embre, 10 December).
   const tools = present<MenuEntry>([p.translate, p.pair]);
   const more: MenuItem | null = tools.length ? { label: "Reading tools", icon: "translate", submenu: tools } : null;
+  const pinned = present<MenuItem>([p.pin]);
+  // Every item capitalised (embre, 28 December), names in them kept as they are.
   return {
     title: book.title,
     // Edit info right below View info (embre, 10 December). The phone sheet keeps its own list.
-    book: present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing]),
-    library: present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]),
+    book: caseMenu(present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing])),
+    library: caseMenu(present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup])),
     // A note goes under the action, never beside it, where it squeezed the label
     // to a letter a line (embre, 18 December).
-    desktopFooter: [
+    desktopFooter: caseMenu([
+      ...pinned,
       p.download.hint
         ? { ...p.download, description: p.download.hint, hint: undefined }
         : p.download,
       p.remove,
-    ],
-    mobileBook: compact,
-    mobileLibrary: [...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])],
-    file: present([p.sharing]),
-    footer: [p.download, p.remove],
+    ]),
+    mobileBook: caseMenu(compact),
+    mobileLibrary: caseMenu([...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])]),
+    file: caseMenu(present([p.sharing])),
+    footer: caseMenu([...pinned, p.download, p.remove]),
   };
 }
 
@@ -333,7 +339,7 @@ export function makeBookActions(
     setTopFive: (book, top) => void run(book, setTopFive(bookTopKey(book.id), book.title, top)),
     setWantToRead: (book, want) => {
       void run(book, api.setWantToRead(book.id, want).then(() => {
-        if (!want && book.wantToRead) toast("Removed from Up Next.", { label: "Undo", run: () => void run(book, api.setWantToRead(book.id, true)) });
+        if (!want && book.wantToRead) toast("Removed from the Queue Shelf.", { label: "Undo", run: () => void run(book, api.setWantToRead(book.id, true)) });
       }).catch((error: unknown) => {
         if (!want || !String(error).includes(UP_NEXT_FULL)) throw error;
         askUpNextReplacement(book);
@@ -343,7 +349,7 @@ export function makeBookActions(
     setRating: (book, rating) => void run(book, api.setRating(book.id, rating)),
     hide: (book) => askHide([book], refresh),
     setPinned: api.setPinned && ((book, pinned) => void run(book, api.setPinned!(book.id, pinned).then(() => {
-      if (!pinned && book.pinnedAt) toast(`Unpinned from ${isAudio(book.format) ? "Resonance" : "the Archive"}.`, { label: "Undo", run: () => void run(book, api.setPinned!(book.id, true)) });
+      if (!pinned && book.pinnedAt) toast("Unpinned.", { label: "Undo", run: () => void run(book, api.setPinned!(book.id, true)) });
     }))),
     download: api.downloadBook && ((book) => {
       const stop = api.stopDownload && { label: "Stop", run: () => void api.stopDownload!(bookDownload(book.id)) };

@@ -425,6 +425,16 @@ async fn set_archive_series_pin(state: State<'_, AppLibrary>, name: String, pinn
 }
 
 #[tauri::command]
+async fn resonance_series_pins(state: State<'_, AppLibrary>) -> CommandResult<Vec<String>> {
+    with_reader(state, |library| library.resonance_series_pins()).await
+}
+
+#[tauri::command]
+async fn set_resonance_series_pin(state: State<'_, AppLibrary>, name: String, pinned: bool) -> CommandResult<()> {
+    with_library(state, move |library| library.set_resonance_series_pin(&name, pinned)).await
+}
+
+#[tauri::command]
 async fn set_audio_type(state: State<'_, AppLibrary>, book_id: String, kind: Option<String>) -> CommandResult<()> {
     with_library(state, move |library| library.set_audio_type(&book_id, kind.as_deref())).await
 }
@@ -3542,6 +3552,8 @@ pub fn run() {
             set_audio_type,
             archive_series_pins,
             set_archive_series_pin,
+            resonance_series_pins,
+            set_resonance_series_pin,
             set_want_to_read,
             set_phone_wanted,
             set_rating,

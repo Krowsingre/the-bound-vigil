@@ -130,7 +130,7 @@ let previewActivity: SyncActivity = new URLSearchParams(location.search).has("ac
       changes: [
         { lane: "main", direction: "down", what: "Reading place: Warlock", at: secondsAgo(4) },
         { lane: "main", direction: "down", what: "Highlight: Warlock", at: secondsAgo(4) },
-        { lane: "main", direction: "down", what: "Up Next, favourite or rating: Piranesi", at: secondsAgo(5) },
+        { lane: "main", direction: "down", what: "Queue Shelf, favourite or rating: Piranesi", at: secondsAgo(5) },
         { lane: "main", direction: "up", what: "Reading place: The Left Hand of Darkness", at: secondsAgo(11) },
         { lane: "also", direction: "up", what: "Compendium: Winter reading", at: secondsAgo(16) },
       ],
@@ -577,6 +577,7 @@ function home(): HomeViewModel {
 }
 
 const seriesPins = new Map<string, string>();
+const resonancePins = new Map<string, string>();
 const seriesFavourites = new Map<string, string>([["sherlock holmes", "Sherlock Holmes"]]);
 const topFavourites = new Map<string, string>();
 
@@ -955,14 +956,22 @@ export function previewApi(): Api {
     setArchiveSeriesPin: async (label, pinned) => {
       const key = label.trim().toLowerCase();
       if (seriesPins.has(key) === pinned) return;
-      if (pinned && seriesPins.size + books.filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      if (pinned && seriesPins.size + resonancePins.size + books.filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
       if (pinned) seriesPins.set(key, label);
       else seriesPins.delete(key);
+    },
+    resonanceSeriesPins: async () => [...resonancePins.values()],
+    setResonanceSeriesPin: async (label, pinned) => {
+      const key = label.trim().toLowerCase();
+      if (resonancePins.has(key) === pinned) return;
+      if (pinned && seriesPins.size + resonancePins.size + books.filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      if (pinned) resonancePins.set(key, label);
+      else resonancePins.delete(key);
     },
     setAudioType: async (bookId, audioType) => update(bookId, { audioType }),
     setPinned: async (bookId, pinned) => {
       if (!!find(bookId).pinnedAt === pinned) return;
-      if (pinned && seriesPins.size + books.filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      if (pinned && seriesPins.size + resonancePins.size + books.filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
       update(bookId, { pinnedAt: pinned ? new Date().toISOString() : null });
     },
     setWantToRead: async (bookId, want, replace) => {
@@ -1176,7 +1185,7 @@ export function previewApi(): Api {
     },
     openBook: async (bookId) => {
       const before = find(bookId);
-      update(bookId, { lastOpenedAt: new Date().toISOString(), status: before.status === "unread" ? "in_progress" : before.status, wantToRead: before.status === "unread" ? false : before.wantToRead });
+      update(bookId, { lastOpenedAt: new Date().toISOString(), status: before.status === "unread" ? "in_progress" : before.status, wantToRead: before.status === "unread" || before.status === "in_progress" ? false : before.wantToRead });
       return { book: find(bookId), publisher: "Sample Press", language: "en", fileSize: 48_000, previouslyOpenedAt: before.lastOpenedAt };
     },
     readBookFile: async (bookId) => {
@@ -1298,7 +1307,7 @@ export function previewApi(): Api {
     chooseFolder: async () => "C:\\Users\\you\\Dropbox",
     cloudSignIn: async (service) => ({ kind: "cloud", service, accountId: `${service}-1`, name: "you@example.com", refreshToken: "preview" }),
     cloudServices: async () => ["dropbox", "google", "onedrive"],
-    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.72", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
+    checkForUpdate: async () => ({ canUpdate: true, current: "0.251.73", version: "0.207.0", notes: "The Bound Vigil 0.207.0" }),
     installUpdate: async () => {
       throw new Error("The preview can't install updates.");
     },
