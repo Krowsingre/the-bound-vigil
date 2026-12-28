@@ -17,15 +17,15 @@ const actions: BookActions = {
 
 test("the approved desktop tabs keep their own action groups without changing the mobile sheet", () => {
   const menu = bookMenu(book, actions);
-  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View info", "Find info online…"]);
-  expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark as", "Add to"]);
+  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View Info", "Find Info Online…"]);
+  expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark As", "Add To"]);
   expect(items(menu.file).map(item => item.label)).toEqual(["Share"]);
-  expect(menu.footer.map(item => item.label)).toEqual(["Remove download", "Delete…"]);
+  expect(menu.footer.map(item => item.label)).toEqual(["Remove Download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
-  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View info", "Edit info", "Find info online…", "Reading tools", "Share"]);
-  expect(items(items(menu.book).find(item => item.label === "Reading tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with audiobook…"]);
-  expect(items(menu.library).map(item => item.label)).toEqual(["Mark as", "Add to", "Go to", "Watch", "Hide", "Ignore author"]);
+  expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View Info", "Edit Info", "Find Info Online…", "Reading Tools", "Share"]);
+  expect(items(items(menu.book).find(item => item.label === "Reading Tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with Audiobook…"]);
+  expect(items(menu.library).map(item => item.label)).toEqual(["Mark As", "Add To", "Go To", "Watch", "Hide", "Ignore Author"]);
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
   items(menu.mobileBook)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
@@ -60,4 +60,19 @@ test("download action keeps local-only items protected and has no removable-copy
   expect(downloadItem(book, handler).disabled).toBe(true);
   expect(downloadItem({ ...stored, availability: "cloud" }, handler).label).toBe("Download");
   expect(downloadItem({ ...stored, availability: "missing" }, handler).label).toBe("Download again");
+});
+
+test("Pin Book is one item, first among the download and delete items (embre, 28 December)", () => {
+  const setPinned = vi.fn();
+  const unpinned = bookMenu(book, { ...actions, setPinned });
+  expect(unpinned.footer.map(item => item.label)).toEqual(["Pin Book", "Remove Download", "Delete…"]);
+  expect(unpinned.desktopFooter?.map(item => item.label)[0]).toBe("Pin Book");
+  // Not inside Add to any more.
+  expect(JSON.stringify(unpinned.library)).not.toMatch(/Pin/);
+  unpinned.footer[0].onSelect?.();
+  expect(setPinned).toHaveBeenCalledWith(book, true);
+  const pinned = bookMenu({ ...book, pinnedAt: "2026-12-28T00:00:00.000Z" }, { ...actions, setPinned });
+  expect(pinned.footer[0].label).toBe("Unpin Book");
+  pinned.footer[0].onSelect?.();
+  expect(setPinned).toHaveBeenLastCalledWith(expect.objectContaining({ id: book.id }), false);
 });

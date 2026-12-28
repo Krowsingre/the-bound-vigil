@@ -36,7 +36,7 @@ describe("the web version's library", () => {
     expect(library.waiting()).toBe(0);
   });
 
-  it("keeps the newest change, and always offers the Up Next shelf", async () => {
+  it("keeps the newest change, and always offers the Queue Shelf", async () => {
     const library = new WebLibrary(await WebDb.open());
     await library.merge([book("sha256:a", "Old title")]);
     await library.merge([{ ...book("sha256:a", "Older title"), changed_at: "2026-09-01T00:00:00.000Z" }]);
@@ -45,7 +45,7 @@ describe("the web version's library", () => {
     expect(library.book("sha256:a")?.title).toBe("New title");
     await library.merge([{ kind: "book", key: '["sha256:a"]', data: null, changed_at: "2026-10-06T00:00:00.000Z" }]);
     expect(library.books()).toEqual([]);
-    expect(library.row("collections", ["shelf:want_to_read"])?.name).toBe("Up Next");
+    expect(library.row("collections", ["shelf:want_to_read"])?.name).toBe("Queue Shelf");
   });
 
   it("never stamps a change earlier than the one before it", () => {

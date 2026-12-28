@@ -111,6 +111,7 @@ export function queryBooks(everything: BookPreview[], q: LibraryQuery, collectio
     if (q.downloadable && !b.inCloud) return false;
     if (q.hideRead && (b.status === "read" || b.status === "dropped")) return false;
     if (q.onlyRead && !(b.status === "read" || b.status === "dropped")) return false;
+    if (q.skipDropped && b.status === "dropped") return false;
     if (q.ratings?.length && !q.ratings.includes(starsOf(b))) return false;
     if (q.pinned != null && !!b.pinnedAt !== q.pinned) return false;
     if (q.audioType && (b.audioType ?? "audiobook") !== q.audioType) return false;

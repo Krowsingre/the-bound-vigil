@@ -172,8 +172,8 @@ function Marks({ book }: { book: BookPreview }) {
         </span>
       )}
       {book.wantToRead && (
-        <span className="mark" title="Up Next">
-          <Icon name="bookmark" size={13} label="Up Next" />
+        <span className="mark" title="Queue Shelf">
+          <Icon name="bookmark" size={13} label="Queue Shelf" />
         </span>
       )}
     </>

@@ -384,6 +384,10 @@ pub struct LibraryQuery {
     /// Only books marked finished (the Finished button's first state, embre 5 December).
     #[serde(default)]
     pub only_read: bool,
+    /// Leaves out books marked Dropped: the Last read and Last listened
+    /// cards, which show what was read last, not a filtered list (embre, 28 December).
+    #[serde(default)]
+    pub skip_dropped: bool,
     /// Books rated in any of these whole stars ("1" to "5"), or "none" for unrated.
     #[serde(default)]
     pub ratings: Vec<String>,

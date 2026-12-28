@@ -746,6 +746,14 @@ export async function webApi(): Promise<Api> {
       if (pinned && pins.length + books().filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
       await library.write("archive_series_pin", { name, label, pinned_at: pinned ? now() : null });
     },
+    resonanceSeriesPins: async () => library.rows("resonance_series_pins").filter((row) => row.pinned_at).map((row) => String(row.label)),
+    setResonanceSeriesPin: async (label, pinned) => {
+      const name = label.trim().toLowerCase();
+      const pins = library.rows("resonance_series_pins").filter((row) => row.pinned_at);
+      if (pins.some((row) => row.name === name) === pinned) return;
+      if (pinned && pins.length + library.rows("archive_series_pins").filter((row) => row.pinned_at).length + books().filter((book) => book.pinnedAt).length >= PIN_LIMIT) throw new Error(PIN_LIMIT_MESSAGE);
+      await library.write("resonance_series_pin", { name, label, pinned_at: pinned ? now() : null });
+    },
     setAudioType: async (bookId, audio_type) => library.write("book_audio_type", { ...find(bookId), audio_type }),
     setPinned: async (bookId, pinned) => {
       const b = find(bookId);
@@ -884,7 +892,7 @@ export async function webApi(): Promise<Api> {
     openBook: async (bookId) => {
       const before = find(bookId);
       const progress: Row = { ...before, last_opened_at: now(), status: before.status === "unread" ? "in_progress" : before.status };
-      await library.writeAll(before.want_to_read
+      await library.writeAll(before.want_to_read && progress.status === "in_progress"
         ? [["book_progress", progress], ["book_shelves", { ...before, want_to_read: 0 }]]
         : [["book_progress", progress]]);
       return {

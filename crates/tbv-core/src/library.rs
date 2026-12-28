@@ -1143,6 +1143,15 @@ const MIGRATIONS: &[&str] = &[
     UPDATE books SET last_opened_at = NULL
     WHERE status = 'unread' AND last_opened_at IS NOT NULL AND resume_locator IS NULL AND total_progression IS NULL;
     "#,
+    // v72: Resonance's pinned series (embre, 28 December), kept apart from the
+    // Archive's so a series name in both places is pinned in each on its own.
+    r#"
+    CREATE TABLE IF NOT EXISTS resonance_series_pins (
+        name TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        pinned_at TEXT
+    );
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -1152,7 +1161,7 @@ const MIGRATIONS: &[&str] = &[
 const RETIRED_SHELVES: &str = r#"
     DELETE FROM collection_books WHERE collection_id IN ('shelf:favorites', 'shelf:reading', 'shelf:completed');
     DELETE FROM collections WHERE id IN ('shelf:favorites', 'shelf:reading', 'shelf:completed');
-    UPDATE collections SET name = 'Up Next' WHERE id = 'shelf:want_to_read' AND name IN ('To be read', 'Up next');
+    UPDATE collections SET name = 'Queue Shelf' WHERE id = 'shelf:want_to_read' AND name IS NOT 'Queue Shelf';
     UPDATE collections SET name = 'Sent to device' WHERE id = 'shelf:send_to_device' AND name = 'Send to device';
 "#;
 
@@ -2656,7 +2665,7 @@ FILE "Sample Book.m4b" WAVE
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();
-        assert_eq!(shelves, [("shelf:want_to_read".to_string(), "Up Next".to_string())]);
+        assert_eq!(shelves, [("shelf:want_to_read".to_string(), "Queue Shelf".to_string())]);
     }
 
     #[test]

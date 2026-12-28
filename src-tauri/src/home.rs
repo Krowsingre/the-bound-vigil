@@ -464,6 +464,8 @@ async fn dispatch(app: &AppHandle, command: &str, a: Value) -> Result<Answer, St
         "set_book_status" => answer(set_book_status(app.clone(), s(), arg(&a, "bookId")?, arg(&a, "status")?).await),
         "archive_series_pins" => answer(archive_series_pins(s()).await),
         "set_archive_series_pin" => answer(set_archive_series_pin(s(), arg(&a, "name")?, arg(&a, "pinned")?).await),
+        "resonance_series_pins" => answer(resonance_series_pins(s()).await),
+        "set_resonance_series_pin" => answer(set_resonance_series_pin(s(), arg(&a, "name")?, arg(&a, "pinned")?).await),
         "favourite_series" => answer(favourite_series(s()).await),
         "set_series_favourite" => answer(set_series_favourite(s(), arg(&a, "name")?, arg(&a, "favourite")?).await),
         "top_favourites" => answer(top_favourites(s()).await),

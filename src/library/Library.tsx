@@ -5,6 +5,7 @@ import { askOathkin } from "./SendToOathkin";
 import { counted, failedNote } from "../lib/counted";
 import { formatBytes } from "../settings/controls";
 import { filtersOn as searchOrFilterOn, kindOf, sameShelf } from "../lib/queryBooks";
+import { caseMenu } from "../components/menuCase";
 import { SeriesCoverPicker } from "./SeriesCoverPicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, isHome, isWeb } from "../api";
@@ -186,7 +187,8 @@ export function Library({
     // With a search or a filter on, only the books of it that match (embre, 5 December).
     if ((searchOrFilterOn(query) || !!scope)) return seriesShown(name);
     const books = await seriesBooks(name);
-    const where = view.location;
+    // A pinned series opened among the pins keeps every book, downloaded or not.
+    const where = pinnedHere(name) ? null : view.location;
     if (where === "on_device") return books.filter((book) => book.availability === "local");
     if (where === "cloud_only") return books.filter((book) => book.availability === "cloud");
     return books;
@@ -241,6 +243,9 @@ export function Library({
   const { settings: { scrollLibrary, privacy }, change: changeSettings } = useAppSettings();
   const [pins, setPins] = useState<BookPreview[]>([]);
   const [pinnedSeries, setPinnedSeries] = useState<string[]>([]);
+  /** A pinned series, opened among the pins (not as a stack in the list). */
+  const pinnedHere = (name: string) => showPinnedNow.current && pinnedSeries.some((value) => value.trim().toLowerCase() === name.trim().toLowerCase());
+  const showPinnedNow = useRef(false);
   const favourites = useFavourites(refreshKey);
   const [pinnedStacks, setPinnedStacks] = useState<LibraryPage | null>(null);
   const [facets, setFacets] = useState<LibraryPage | null>(null);
@@ -261,8 +266,12 @@ export function Library({
     setCoverChoices(next);
     try { localStorage.setItem(coverKey, JSON.stringify(next)); } catch { /* Keep this session's choice. */ }
   };
+  /** Pinned series: the Archive's, or Resonance's own (embre, 28 December). */
+  const seriesPinsHere = kind === "books" ? api.archiveSeriesPins : kind === "audiobooks" ? api.resonanceSeriesPins : undefined;
+  const setSeriesPinHere = kind === "books" ? api.setArchiveSeriesPin : kind === "audiobooks" ? api.setResonanceSeriesPin : undefined;
   const toggleSeriesPin = (name: string, pinned: boolean) => {
-    void api.setArchiveSeriesPin(name, pinned).then(() => {
+    if (!setSeriesPinHere) return;
+    void setSeriesPinHere(name, pinned).then(() => {
       setReload((n) => n + 1);
       if (!pinned) toast("Series unpinned.", { label: "Undo", run: () => toggleSeriesPin(name, true) });
     }, (error: unknown) => toast(String(error)));
@@ -363,28 +372,37 @@ export function Library({
     const stackOptions: MenuItem[] = [
       { label: "Choose stack cover", onSelect: () => setCoverPicker(name) },
       ...(coverChoices[key] ? [{ label: "Reset to automatic", onSelect: () => changeCover(name) }] : []),
-      ...(kind === "books" ? [{ label: pinned ? "Unpin series" : "Pin series", onSelect: () => toggleSeriesPin(name, !pinned) }] : []),
     ];
-    return { filteredStack, stackEntries, favouriteItems, rating, stackOptions };
+    // One item, right above the series' Download, Remove download and Delete (embre, 28 December).
+    const pinItem: MenuItem | null = setSeriesPinHere
+      ? { label: pinned ? "Unpin Series" : "Pin Series", icon: "pin", onSelect: () => toggleSeriesPin(name, !pinned) }
+      : null;
+    return { filteredStack, stackEntries, favouriteItems, rating, stackOptions, pinItem };
   };
   const seriesMenu = (name: string): MenuEntry[] => {
-    const { stackEntries, favouriteItems, rating, stackOptions } = seriesActions(name, false);
-    return [
+    const { stackEntries, favouriteItems, rating, stackOptions, pinItem } = seriesActions(name, false);
+    const entries = withSubmenus(stackEntries.map((entry) => {
+      if (entry === "divider") return entry;
+      const { sheetGroup: _, ...item } = entry;
+      return item;
+    }));
+    // Pin Series goes right above the first of the series' file items (Download).
+    const firstFile = stackEntries.flatMap((entry) => (entry !== "divider" && entry.sheetGroup === "file" ? [entry.label] : []))[0];
+    const at = firstFile ? entries.findIndex((entry) => entry !== "divider" && "label" in entry && entry.label === firstFile) : -1;
+    if (pinItem) entries.splice(at < 0 ? entries.length : at, 0, pinItem);
+    // Every item capitalised (embre, 28 December).
+    return caseMenu([
       // Desktop preserves its existing anchored menu and action order.
       ...(!narrow ? [{ label: albums ? "Open album page" : "Open series page", icon: "chevronRight" as const, onSelect: () => goToSeries(name) }] : []),
       ...favouriteItems,
       rating,
-      ...withSubmenus(stackEntries.map((entry) => {
-        if (entry === "divider") return entry;
-        const { sheetGroup: _, ...item } = entry;
-        return item;
-      })),
+      ...entries,
       "divider",
       ...stackOptions,
-    ];
+    ]);
   };
   const seriesSheet = (name: string): MobileBookMenuContent => {
-    const { filteredStack, stackEntries, favouriteItems, rating, stackOptions } = seriesActions(name, true);
+    const { filteredStack, stackEntries, favouriteItems, rating, stackOptions, pinItem } = seriesActions(name, true);
     const entries = stackEntries.flatMap((entry) => entry === "divider" ? [] : [entry]);
     const share = entries.filter((i) => i.sheetGroup === "share");
     const file = entries.filter((i) => i.sheetGroup === "file");
@@ -398,14 +416,15 @@ export function Library({
       scope: filteredStack
         ? `Batch actions apply to matching ${countNoun}.`
         : `Batch actions apply to all ${countNoun} in this ${groupNoun}.`,
-      book: [rating, ...entries.filter((i) => i.sheetGroup === "series"), ...stackOptions],
-      library: withSubmenus([...entries.filter((i) => !i.sheetGroup), ...favouriteItems]),
-      file: share.length ? [{ label: "Share", icon: "share", submenu: share }] : [],
-      footer: file.map((i) => i.danger ? { ...i, label: `Delete ${countNoun}…` } : i),
+      book: caseMenu([rating, ...entries.filter((i) => i.sheetGroup === "series"), ...stackOptions]),
+      library: caseMenu(withSubmenus([...entries.filter((i) => !i.sheetGroup), ...favouriteItems])),
+      file: share.length ? caseMenu([{ label: "Share", icon: "share", submenu: share }]) : [],
+      footer: caseMenu([...(pinItem ? [pinItem] : []), ...file.map((i) => i.danger ? { ...i, label: `Delete ${countNoun}…` } : i)]),
     };
   };
   // Pinned books and series open as their own stack, the first card in the list (embre, 20 November).
   const [showPinned, setShowPinned] = useState(false);
+  showPinnedNow.current = showPinned;
   useEffect(() => {
     if (reload > 0) onLibraryChanged?.();
   }, [reload]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -530,6 +549,8 @@ export function Library({
   // 3 December: Downloaded showed the series looked at before). A new search
   // keeps the last list up while typing.
   const filterKey = JSON.stringify({ ...query, search: null });
+  /** The page's filters for its pins: all but Downloaded and Downloadable. */
+  const pinQuery = { ...query, location: null, downloadable: false };
   const queryNow = useRef(queryKey);
   queryNow.current = queryKey;
   // A new search, filter, sort or page folds every stack back.
@@ -600,7 +621,7 @@ export function Library({
     // Resonance's counts and filter lists are for the tab showing (Audiobooks, Podcasts…).
     void api.getLibrary({ kind: scope ? undefined : kind, shelf: "all", sort: "recently_added", search: null, formats: [], location: null, audioType: scope ? undefined : view.audioType, ids: scope?.ids, page: 0, pageSize: 1 })
       .then((data) => { if (current) setFacets(data); }, () => undefined);
-    if (kind === "books") void api.archiveSeriesPins?.().then((names) => {
+    void seriesPinsHere?.().then((names) => {
       if (current) setPinnedSeries(names);
     }, () => undefined);
     return () => { current = false; };
@@ -635,11 +656,13 @@ export function Library({
       );
       const pinnedRequests: Promise<unknown>[] = [];
       if (separatePins && view.tab !== "collections") {
-        pinnedRequests.push(api.getLibrary({ ...query, pinned: true, groupSeries: false, page: 0, pageSize: 200 })
+        // Pins stay pinned whether their books are downloaded or in the cloud
+        // (embre, 28 December): the Downloaded and Downloadable filters pass them by.
+        pinnedRequests.push(api.getLibrary({ ...pinQuery, pinned: true, groupSeries: false, page: 0, pageSize: 200 })
           .then((data) => { if (current) setPins(data.books.filter((book) => book.pinnedAt)); }, () => { if (current) setPins([]); }));
         const matching = pinnedSeries.filter((name) => !query.series.length || query.series.some((value) => value.toLowerCase() === name.toLowerCase()));
         if (matching.length) pinnedRequests.push(api.getLibrary({
-          ...query, pinned: undefined, pinnedFirst: false, groupSeries: true, mixSeries: false, series: matching, page: 0, pageSize: 200,
+          ...pinQuery, pinned: undefined, pinnedFirst: false, groupSeries: true, mixSeries: false, series: matching, page: 0, pageSize: 200,
         }).then((data) => { if (current) setPinnedStacks(data); }, () => { if (current) setPinnedStacks(null); }));
         else setPinnedStacks(null);
       }
@@ -906,7 +929,7 @@ export function Library({
     const found: BookPreview[] = [];
     for (let p = 0; ; p++) {
       // In series order, whatever the Archive is sorted by (embre, 6 December).
-      const got = await api.getLibrary({ ...query, series: [name], sort: "series", reverse: false, pinned: undefined, pinnedFirst: false, groupSeries: false, page: p, pageSize: 200 });
+      const got = await api.getLibrary({ ...(pinnedHere(name) ? pinQuery : query), series: [name], sort: "series", reverse: false, pinned: undefined, pinnedFirst: false, groupSeries: false, page: p, pageSize: 200 });
       found.push(...got.books);
       if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
     }
@@ -1112,7 +1135,7 @@ export function Library({
       run: each((b) => b.status !== "dropped", (b) => api.setBookStatus(b.id, "dropped"), (n) => `Marked ${n} as dropped.`) },
     // A series has its own favourite, so Favourites stays out of a series' menu.
     addToPlace("Favourites", (b) => b.favorite, (b, on) => api.setFavorite(b.id, on), { bookOnly: true }),
-    addToPlace("Up Next", (b) => b.wantToRead, (b, on) => api.setWantToRead(b.id, on)),
+    addToPlace("Queue Shelf", (b) => b.wantToRead, (b, on) => api.setWantToRead(b.id, on)),
     { label: "Collection…", group: addToGroup, run: (books) => askAddToCollection(books, finishChosen) },
     ...(listening && api.setAudioType
       ? ([["audiobook", "Audiobook"], ["podcast", "Podcast"], ["music", "Music"], ["other", "Other"]] as const).map(
@@ -1239,16 +1262,18 @@ export function Library({
   useEffect(() => {
     if (lead !== undefined) return;
     let current = true;
-    // The Downloaded and Finished buttons keep it: the last read of the books they leave showing.
-    void api.getLibrary({ kind, shelf: "all", sort: "recently_opened", search: null, formats: [], location: view.location, downloadable: onlyDownloadable, hideRead: view.hideRead, onlyRead: view.onlyRead, page: 0, pageSize: 1, omitFacets: true })
+    // The book read last, whatever the Downloaded, Downloadable and Finished
+    // filters show: an activity card, not the list's first book. A finished book
+    // stays; a dropped one doesn't (embre, 28 December).
+    void api.getLibrary({ kind, shelf: "all", sort: "recently_opened", search: null, formats: [], location: null, skipDropped: true, page: 0, pageSize: 1, omitFacets: true })
       .then((got) => { if (current) setOwnLead(got.books.find((b) => b.lastOpenedAt) ?? null); }, () => { if (current) setOwnLead(null); });
     return () => { current = false; };
-  }, [kind, lead === undefined, refreshKey, reload, view.location, onlyDownloadable, view.hideRead, view.onlyRead]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kind, lead === undefined, refreshKey, reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const leadBook = lead === undefined ? ownLead : lead;
   // Privacy mode › Hide reading activity leaves out the Last read / Last listened card.
-  // Whatever the sort, its direction, or the Downloaded and Finished buttons, the last
-  // book read leads (embre, 5 December); only a search or names picked in the filter
-  // (a list asked for by name) leave it out.
+  // Whatever the sort, its direction, or the Downloaded and Finished filters, the last
+  // book read leads (embre, 5 December and 28 December); only a search or names picked
+  // in the filter (a list asked for by name) leave it out.
   // A compendium has no "Last read" card of its own: its books show once, in its order.
   const leadHere = leadBook && !scope && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
   const firstPage = endless || (page?.page ?? 0) === 0;

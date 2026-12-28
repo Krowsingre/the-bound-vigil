@@ -626,6 +626,8 @@ export interface LibraryQuery {
   hideRead?: boolean;
   /** Only books marked finished (the Finished button's first state). */
   onlyRead?: boolean;
+  /** Leaves out books marked Dropped (the Last read and Last listened cards). */
+  skipDropped?: boolean;
   /** Books rated in any of these whole stars ("1" to "5"), or "none" for unrated. */
   ratings?: string[];
   /** Ask for the side filter's names with their book counts. */

@@ -52,9 +52,9 @@ export function UpNextReplacementHost({ onChanged }: { onChanged: () => void }) 
   };
   return (
     <ConfirmDialog
-      title="Replace a book in Up Next"
+      title="Replace a book on the Queue Shelf"
       body={<>
-        <p>Up Next holds {UP_NEXT_LIMIT} books. Choose which book to replace with “{book.title}”.</p>
+        <p>The Queue Shelf holds {UP_NEXT_LIMIT} books. Choose which book to replace with “{book.title}”.</p>
         <label>
           Book to replace
           <select disabled={busy || !members.length} value={picked} onChange={(event) => { setPicked(event.target.value); setError(""); }}>
