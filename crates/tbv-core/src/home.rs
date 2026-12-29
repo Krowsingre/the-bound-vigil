@@ -829,7 +829,7 @@ mod speed_check {
                 changed_at: "2026-12-28T00:00:00.000Z".into(),
             })
             .collect();
-        time("Taking in 11,000 reading-place changes", &|| drop(library.sync_apply(&records, &SyncOptions::default()).unwrap()));
+        time("Taking in 11,000 reading-place changes", &|| { library.sync_apply(&records, &SyncOptions::default()).unwrap(); });
         time("Reading history", &|| drop(library.reading_history().unwrap()));
     }
 }
