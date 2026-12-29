@@ -198,6 +198,8 @@ export function LeftPanel({
   const activeRow = useRef<HTMLLIElement>(null);
   const pendingReveal = useRef(false);
   const parentsKey = JSON.stringify(current?.parents ?? []);
+  // Computers: coming back to Contents from Bookmarks shows a fresh list, which reveals the current entry again.
+  const contentsShowing = !wide || wide.tab === "contents";
   const reveal = useCallback(() => {
     const container = body.current;
     const row = activeRow.current;
@@ -217,16 +219,16 @@ export function LeftPanel({
     pendingReveal.current = true;
     const parents = current?.parents ?? [];
     setOpen((o) => parents.every((p) => o.has(p)) ? o : new Set([...o, ...parents]));
-  }, [currentId, parentsKey, revealRequest]);
+  }, [currentId, parentsKey, revealRequest, contentsShowing]);
   useLayoutEffect(() => {
     if (pendingReveal.current && reveal()) pendingReveal.current = false;
-  }, [currentId, parentsKey, revealRequest, open, reveal]);
+  }, [currentId, parentsKey, revealRequest, open, reveal, contentsShowing]);
   useEffect(() => {
-    if (!body.current || typeof ResizeObserver === "undefined") return;
+    if (!contentsShowing || !body.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => reveal());
     observer.observe(body.current);
     return () => observer.disconnect();
-  }, [reveal]);
+  }, [reveal, contentsShowing]);
 
   const visible = entries.filter((e) => e.parents.every((p) => open.has(p)));
   const toggle = (id: string) => {
