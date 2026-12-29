@@ -172,7 +172,10 @@ export function LeftPanel({
   revealRequest,
   onGoHref,
   wide,
+  onClose,
 }: {
+  /** iPads: an X that closes the card. */
+  onClose?: () => void;
   book: BookPreview;
   fraction: number | null;
   position: PagePosition | null;
@@ -250,6 +253,7 @@ export function LeftPanel({
               {label}
             </button>
           ))}
+          {onClose && <CardClose onClose={onClose} />}
         </div>
       ) : (
         <>
@@ -428,7 +432,9 @@ export type WideRightTab = "appearance" | "info";
 const WIDE_RIGHT_TABS = [["appearance", "Appearance"], ["info", "Info"]] as const;
 
 /** Computers and sideways iPads: Appearance (the reading settings) and Info (the book), on the right. */
-export function WideRightPanel({ tab, onTab, appearance, info, totalPages, fraction, position }: {
+export function WideRightPanel({ tab, onTab, appearance, info, totalPages, fraction, position, onClose }: {
+  /** iPads: an X that closes the card. */
+  onClose?: () => void;
   tab: WideRightTab;
   onTab: (tab: WideRightTab) => void;
   appearance: React.ReactNode;
@@ -446,17 +452,32 @@ export function WideRightPanel({ tab, onTab, appearance, info, totalPages, fract
               {label}
             </button>
           ))}
+          {onClose && <CardClose onClose={onClose} />}
         </div>
       </div>
       <div className="reader-right-body">
-        {tab === "appearance" ? appearance : (
-          <>
-            <BookSummary book={info.book} fraction={fraction} position={position} previouslyOpenedAt={info.previouslyOpenedAt} />
-            <BookInfo info={info} totalPages={totalPages} />
-          </>
-        )}
+        {tab === "appearance" ? appearance : <BookInfoBody info={info} totalPages={totalPages} fraction={fraction} position={position} />}
       </div>
     </aside>
+  );
+}
+
+/** The book, its progress and its details: Info on computers and iPads, the Info sheet on iPhones. */
+export function BookInfoBody({ info, totalPages, fraction, position }: { info: ReaderBook; totalPages: number; fraction: number | null; position: PagePosition | null }) {
+  return (
+    <>
+      <BookSummary book={info.book} fraction={fraction} position={position} previouslyOpenedAt={info.previouslyOpenedAt} />
+      <BookInfo info={info} totalPages={totalPages} />
+    </>
+  );
+}
+
+/** The X at the end of an iPad card's tabs. */
+function CardClose({ onClose }: { onClose: () => void }) {
+  return (
+    <button type="button" className="icon-btn reader-card-close" aria-label="Close" title="Close" onClick={onClose}>
+      <Icon name="close" size={18} />
+    </button>
   );
 }
 

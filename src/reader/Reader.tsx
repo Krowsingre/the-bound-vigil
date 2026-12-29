@@ -6,7 +6,7 @@ import { api, isAndroid, isApp, isIOS, isIPhone, isMac } from "../api";
 import { READER_NARROW, useNarrow } from "../lib/useNarrow";
 import type { Annotation, BookPreview, HighlightColor, OmnibusPart, Profile, ReadStatus, ReaderBook, ReaderLocator, SyncStatus, WordDefinition } from "../api/types";
 import { Icon } from "../components/Icon";
-import { MenusSuspended, type MenuEntry } from "../components/Menu";
+import { MenusSuspended, type MenuEntry, type MenuItem } from "../components/Menu";
 import { useToast } from "../components/Toast";
 import { onBeforeQuit } from "../lib/beforeQuit";
 import { noteReading, recordReading } from "../lib/recordTime";
@@ -19,10 +19,10 @@ import { contentsEntries, currentEntry, pageOf, pushJump, type Jump } from "./pa
 import { parseBibleTarget } from "../browse/bibleBooks";
 import { openChapter } from "../browse/openChapter";
 import { isBackupShortcut, ownsBackupKey } from "./backupBook";
-import { ReaderBottomBar, ReaderTopBar, ReturnPill, Popover } from "./ReaderBars";
-import { LeftPanel, RightPanel, WideRightPanel, type AnnotationHandlers, type LeftTab, type RightTab, type WideRightTab } from "./ReaderPanels";
+import { ColumnPageNumbers, PhoneReaderMenu, ReaderBottomBar, ReaderTopBar, ReturnPill, Popover, TouchBottom, TouchTopControls, type ColumnPage } from "./ReaderBars";
+import { BookInfoBody, LeftPanel, RightPanel, WideRightPanel, type AnnotationHandlers, type LeftTab, type RightTab, type WideRightTab } from "./ReaderPanels";
 import { navigationDirection } from "../shell/navigationKeys";
-import { AppearancePanel, DefineCard, NoteDialog, PageSettings, ReadingAppearance, SelectionToolbar, ZoomControls } from "./ReaderPopovers";
+import { AppearancePanel, DefineCard, NoteDialog, PageSettings, ReaderSheet, ReadingAppearance, SelectionToolbar, ZoomControls } from "./ReaderPopovers";
 import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
 import { ReaderSearch } from "./ReaderSearch";
 import { canTranslateInReader, TranslatePanel } from "./TranslatePanel";
@@ -88,6 +88,12 @@ function readRightTab(bookId: string): RightTab {
 const isApple = isIOS || isMac;
 /** iPhones, iPads and Android phones (and the web version on a touch screen); everything else is a computer. */
 const isMobile = isIOS || isAndroid || (!isApp && typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
+/** iPads and other tablets: their own reader layout, upright and sideways (embre, 29 December). */
+const isTablet = isMobile && (isIOS ? !isIPhone : typeof screen !== "undefined" && Math.min(screen.width, screen.height) >= 600);
+/** The ••• items the iPhone keeps under More: what's done less often. */
+const PHONE_MORE = /^(Mark as|Not Dropped|Share|Use This Page)/;
+/** Two quick taps in a row: no longer apart than this. */
+const DOUBLE_TAP_GAP_MS = 400;
 
 export { googleTranslate } from "../lib/googleTranslate";
 const SAVE_DELAY_MS = 800;
@@ -101,8 +107,9 @@ const AUTO_SCROLL_SEND_MS = 5 * 60_000;
 const SAVE_AT_MOST_MS = 30_000;
 
 function readPanels(): { left: boolean; right: boolean } {
-  // On a phone the panels cover the page, so it opens on the text alone.
-  if (typeof matchMedia === "function" && matchMedia(READER_NARROW).matches) return { left: false, right: false };
+  // On a phone the panels cover the page, so it opens on the text alone; an
+  // iPad's cards open only from their buttons.
+  if (isTablet || (typeof matchMedia === "function" && matchMedia(READER_NARROW).matches)) return { left: false, right: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null");
     // On a computer each panel opens and closes on its own (embre, 29 December; until then both together).
@@ -264,12 +271,26 @@ export function Reader({
   const keys = useShortcuts();
   const keysRef = useRef(keys);
   keysRef.current = keys;
-  // Phones (and a narrow pane): the bars lie over the page and slide away while reading.
-  const overlay = narrow;
+  // iPhones and iPads have their own controls with no bar across the top
+  // (embre, 29 December); a split-screen pane keeps the narrow computer controls.
+  const touch = isMobile && !compact;
+  const tablet = touch && isTablet;
+  const phone = touch && !tablet;
+  const touchRef = useRef(touch);
+  touchRef.current = touch;
+  // Phones (and a narrow pane): the bars lie over the page and slide away while
+  // reading. iPads, upright too, have floating cards beside the text instead.
+  const overlay = narrow && !tablet;
   const overlayRef = useRef(overlay);
   overlayRef.current = overlay;
-  // Focus is the default on a computer as well as on a phone.
-  const [focus, setFocus] = useState(overlay || !isMobile);
+  // Focus is the default everywhere.
+  const [focus, setFocus] = useState(true);
+  /** iPhone: the round menu in the corner. */
+  const [phoneMenu, setPhoneMenu] = useState(false);
+  /** iPhone: Info, a sheet from the bottom. */
+  const [infoSheet, setInfoSheet] = useState(false);
+  /** Taps counted towards a double tap (iPhones and iPads). */
+  const taps = useRef({ n: 0, at: 0 });
   /** Moves made by the reader's own controls (seeking, jumping) don't hide the bars. */
   const quietUntil = useRef(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -277,7 +298,8 @@ export function Reader({
   const now = useRef({ busy: false, overlay, focus, panels: false, toFocus: false });
   // Focus on a computer is one uninterrupted page: the book scrolls, fading
   // in at one edge and out at the other, whatever paging is chosen otherwise.
-  const flowing = focus && !overlay;
+  // iPhones and iPads keep pages turning as chosen (embre, 29 December).
+  const flowing = focus && !overlay && !isMobile;
   const viewSettings = useMemo<ReaderSettings>(
     () => (flowing ? { ...settings, flow: "scrolled", pageFlow: "scrolled" } : settings),
     [flowing, settings],
@@ -439,8 +461,8 @@ export function Reader({
   const theme = resolveTheme(settings.theme, prefersDark);
   const colors = PAGE_COLORS[theme];
   useReaderStatusBar(colors.background);
-  // Match reader theme (computers and sideways iPads): the window takes the page's colours while the book is open.
-  const matchTheme = settings.matchReaderTheme && !overlay && !compact;
+  // Match reader theme: the window and the reader's controls take the page's colours while the book is open.
+  const matchTheme = settings.matchReaderTheme && !compact && (!overlay || touch);
   useLayoutEffect(() => {
     if (!matchTheme) return;
     const root = document.documentElement;
@@ -468,6 +490,23 @@ export function Reader({
   const acrossRef = useRef(false);
   const across = useCallback(() => acrossRef.current, []);
   const [endRequest, setEndRequest] = useState<string | null>(null);
+  // iPhones and iPads: a double tap goes in and out of Focus Mode, and a
+  // single tap does nothing, so a swipe taken for a tap never changes it
+  // (embre, 29 December). A third tap starts auto-scroll instead.
+  const countTap = (p: { src: string; alt: string } | null) => {
+    const at = performance.now();
+    const t = taps.current;
+    t.n = at - t.at <= DOUBLE_TAP_GAP_MS ? t.n + 1 : 1;
+    t.at = at;
+    if (t.n === 1 && p) tapTimer.current = setTimeout(() => setPicture(p), TAP_WAIT_MS);
+    if (t.n !== 2) return;
+    tapTimer.current = setTimeout(() => {
+      taps.current.n = 0;
+      if (now.current.busy) return;
+      setPhoneMenu(false);
+      setFocus((f) => !f);
+    }, TAP_WAIT_MS);
+  };
   const engine = useReaderEngine({
     direction,
     translated,
@@ -495,14 +534,17 @@ export function Reader({
       onTap: () => {
         clearTimeout(tapTimer.current);
         if (isComputer() && !overlayRef.current) return;
+        if (touchRef.current) return countTap(null);
         tapTimer.current = setTimeout(() => {
           if (now.current.busy) return;
           setFocus((f) => !f);
         }, TAP_WAIT_MS);
       },
       // A picture in the text: shown closer, and focus mode stays as it was.
+      // iPhones and iPads wait a moment, in case it's the first of a double tap.
       onPicture: (p) => {
         clearTimeout(tapTimer.current);
+        if (touchRef.current) return countTap(p);
         setPicture(p);
       },
       onRelocate: (r) => {
@@ -618,6 +660,48 @@ export function Reader({
 
   const r = engine.relocation;
   const position = pageOf(r?.location);
+  // Two columns side by side: where each one's foot is, and its page.
+  const [columnPages, setColumnPages] = useState<ColumnPage[]>([]);
+  const measureColumns = useCallback(() => {
+    const feet = (engine.getView()?.renderer as { feet?: HTMLElement[] | null } | undefined)?.feet;
+    const root = readerRoot.current;
+    const loc = engine.relocation?.location as { current: number; next?: number; total: number } | undefined;
+    const next: ColumnPage[] = [];
+    if (root && feet && feet.length >= 2 && loc && loc.total > 0) {
+      const box = root.getBoundingClientRect();
+      const rects = feet.map((f) => f.getBoundingClientRect()).filter((b) => b.width > 0);
+      // Reading order runs right to left in a right-to-left book.
+      const ordered = [...rects].sort((a, b) => (engine.direction === "rtl" ? b.left - a.left : a.left - b.left));
+      const span = Math.max(0, (loc.next ?? loc.current) - loc.current);
+      ordered.forEach((b, i) => {
+        next.push({
+          page: Math.min(loc.total, loc.current + 1 + Math.ceil((i * span) / ordered.length)),
+          x: b.left + b.width / 2 - box.left,
+          y: b.top + b.height / 2 - box.top,
+        });
+      });
+    }
+    setColumnPages((was) => (JSON.stringify(was) === JSON.stringify(next.length >= 2 ? next : []) ? was : next.length >= 2 ? next : []));
+  }, [engine]);
+  useLayoutEffect(() => {
+    // After the page has laid itself out for the change.
+    const frame = requestAnimationFrame(measureColumns);
+    return () => cancelAnimationFrame(frame);
+  }, [measureColumns, engine.relocation, engine.ready, focus, panels.left, panels.right, viewSettings]);
+  useEffect(() => {
+    const root = readerRoot.current;
+    if (!root || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measureColumns);
+    });
+    observer.observe(root);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [measureColumns]);
   const totalPages = position?.total ?? 0;
   const here = useCallback(
     (cfi: string): ReaderLocator => ({
@@ -1331,7 +1415,7 @@ export function Reader({
   // How far the text sits from the middle of the book's area, so it stays
   // centred on the whole window beside the side panels (as the room in
   // reader.css gives turned pages: half of it).
-  const textShift = overlay || compact ? 0 : showLeft && showRight ? 20 : showLeft ? -160 : showRight ? 180 : 0;
+  const textShift = overlay || compact || tablet ? 0 : showLeft && showRight ? 20 : showLeft ? -160 : showRight ? 180 : 0;
   // A scrolling page keeps the book's full width, so its scroll bar stays at
   // the edge; the text is moved inside it instead.
   const scrolledText = scrolling && !engine.fixed;
@@ -1341,6 +1425,15 @@ export function Reader({
     const value = String(scrolledText ? textShift : 0);
     if (renderer.getAttribute("shift") !== value) renderer.setAttribute("shift", value);
   }, [engine, engine.ready, scrolledText, textShift, viewSettings]);
+  // iPhones and iPads: going into Focus Mode closes the cards, so a double
+  // tap out of it brings only the controls back.
+  useEffect(() => {
+    if (touch && focus) setPanels((p) => (p.left || p.right ? { left: false, right: false } : p));
+  }, [touch, focus, setPanels]);
+  // An iPad card opening or closing moves the text, which isn't reading on.
+  useLayoutEffect(() => {
+    quietUntil.current = performance.now() + QUIET_MS;
+  }, [panels.left, panels.right]);
   // Leaving focus mode resizes the page, which moves the reading place a
   // little; that must not count as reading on and turn focus back on.
   useLayoutEffect(() => {
@@ -1348,12 +1441,12 @@ export function Reader({
   }, [focus]);
   const noteCount = annotations.filter((a) => !isBookmark(a)).length;
   now.current = {
-    busy: !!(selection || active || noteEdit || lookOpen || translateOpen || listenOpen || expandedContent || phoneSearch),
+    busy: !!(selection || active || noteEdit || lookOpen || translateOpen || listenOpen || expandedContent || phoneSearch || infoSheet),
     overlay,
     focus,
     panels: showLeft || showRight,
     // A landscape iPad lays out as a computer, where focus means one scrolling page: only when the book already scrolls.
-    toFocus: isMobile ? settings.scrollFocus && (overlay || scrolling) : overlay,
+    toFocus: isMobile ? settings.scrollFocus : overlay,
   };
   const openContents = () => {
     setFocus(false);
@@ -1382,6 +1475,40 @@ export function Reader({
         />
   );
 
+  const listenButton = (
+    <div className="menu-root">
+      <button
+        type="button"
+        className={`icon-btn${listenOpen || readAloud.status !== "stopped" || readAlong.playing ? " is-on" : ""}`}
+        aria-label="Listening"
+        title={keys ? (readAlong.audiobookId ? "Listening: read aloud, or the audiobook (R reads aloud)" : "Listening: read aloud (R)") : "Listening"}
+        aria-haspopup="dialog"
+        aria-expanded={listenOpen}
+        onClick={() => setListenOpen((o) => !o)}
+      >
+        <Icon name={readAlong.audiobookId ? "headphones" : "readAloud"} size={20} />
+      </button>
+      {listenOpen && !overlay && listening(true)}
+    </div>
+  );
+  // iPhone menu: the things done less often sit under More (embre, 29 December).
+  const phoneMore = wideMenu.filter((m): m is MenuItem => typeof m === "object" && "label" in m && PHONE_MORE.test(m.label));
+  const phoneRows = [
+    {
+      label: "Appearance",
+      icon: <span className="aa" aria-hidden>Aa</span>,
+      onSelect: () => {
+        setFocus(false);
+        setLookOpen(true);
+      },
+    },
+    { label: "Listening", icon: <Icon name={readAlong.audiobookId ? "headphones" : "readAloud"} size={20} />, onSelect: () => setListenOpen(true) },
+    ...(canTranslate ? [{ label: "Translate", icon: <Icon name="translate" size={20} />, note: translation.showing ? "On" : undefined, onSelect: () => setTranslateOpen(true) }] : []),
+    { label: "Info", icon: <Icon name="info" size={20} />, onSelect: () => setInfoSheet(true) },
+  ];
+  // A spread of two columns: each page's number under its own column.
+  const spread = columnPages.length >= 2;
+
   return (
     <MenusSuspended.Provider value={backupMasked}>
     <div
@@ -1390,11 +1517,27 @@ export function Reader({
       inert={backupMasked || exitSaving}
       aria-busy={exitSaving || undefined}
       aria-hidden={backupMasked || undefined}
-      className={`reader${backupMasked ? " is-backup-masked" : ""} theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}`}
+      className={`reader${backupMasked ? " is-backup-masked" : ""} theme-${theme}${overlay ? " is-overlay" : ""}${compact ? " is-compact" : ""}${focus ? " is-focus" : ""}${flowing ? " is-flowing" : ""}${fading ? " has-fade" : ""}${showLeft ? " has-left" : ""}${showRight ? " has-right" : ""}${scrolledText ? " is-scrolled" : ""}${isMobile ? "" : " on-computer"}${touch ? " is-touch" : ""}${tablet ? " is-tablet" : ""}${phone ? " is-phone" : ""}`}
       style={{ visibility: backupMasked ? "hidden" : undefined, ["--text-shift" as string]: `${textShift}px`, ["--fade" as string]: `${settings.fadeStrength}%`, ["--page-bg" as string]: colors.background, ["--page-text" as string]: colors.text, ["--page-muted" as string]: colors.muted }}
     >
       {backupMasked && <div className="reader-backup-veil" aria-hidden="true" />}
-      <ReaderTopBar
+      {touch ? (
+        <TouchTopControls
+          tablet={tablet}
+          focus={focus}
+          onHome={leave}
+          onBackupHome={mobileBackup ? () => openBackup() : undefined}
+          contentsOn={showLeft}
+          onContents={() => (showLeft ? pagePanels({ left: false }) : openContents())}
+          appearanceOn={showRight && wideTabs.right === "appearance"}
+          onAppearance={() => panelTab("right", "appearance")}
+          readAloud={listenButton}
+          bookmarked={!!bookmarkHere}
+          onToggleBookmark={toggleBookmark}
+          menu={menu}
+          translateOn={canTranslate && translation.showing}
+        />
+      ) : <ReaderTopBar
         title={info?.book.title ?? ""}
         focus={focus}
         overlay={overlay}
@@ -1425,22 +1568,7 @@ export function Reader({
           )
         }
         translateOn={canTranslate && translation.showing}
-        readAloud={
-          <div className="menu-root">
-          <button
-            type="button"
-            className={`icon-btn${listenOpen || readAloud.status !== "stopped" || readAlong.playing ? " is-on" : ""}`}
-            aria-label="Listening"
-            title={readAlong.audiobookId ? "Listening: read aloud, or the audiobook (R reads aloud)" : "Listening: read aloud (R)"}
-            aria-haspopup="dialog"
-            aria-expanded={listenOpen}
-            onClick={() => setListenOpen((o) => !o)}
-          >
-            <Icon name={readAlong.audiobookId ? "headphones" : "readAloud"} size={20} />
-          </button>
-          {listenOpen && !overlay && listening(true)}
-          </div>
-        }
+        readAloud={listenButton}
         bookmarked={!!bookmarkHere}
         onToggleBookmark={toggleBookmark}
         notesOpen={showRight && rightTab === "notes"}
@@ -1453,12 +1581,13 @@ export function Reader({
         }}
         menu={menu}
         avatar={narrow ? undefined : <SyncMenu {...shell} />}
-      />
+      />}
       <div className="reader-body">
         {showLeft && info && (
           <LeftPanel
             key={info.book.id}
-            wide={overlay ? undefined : { tab: wideTabs.left, onTab: (left) => setWideTabs({ left }), annotations, totalPages, handlers }}
+            wide={overlay && !touch ? undefined : { tab: wideTabs.left, onTab: (left) => setWideTabs({ left }), annotations, totalPages, handlers }}
+            onClose={tablet ? () => pagePanels({ left: false }) : undefined}
             book={info.book}
             fraction={r?.fraction ?? info.book.totalProgression}
             position={position}
@@ -1520,9 +1649,39 @@ export function Reader({
             settings={settings}
             timer={listenTimer}
             onTimer={setListenTimer}
-            raised={overlay && !focus}
+            raised={(overlay || touch) && !focus}
           />
-          <ReaderBottomBar
+          {touch ? (
+            <TouchBottom
+              tablet={tablet}
+              focus={focus}
+              position={position}
+              fraction={r?.fraction ?? 0}
+              onSeek={(f) => {
+                quietUntil.current = performance.now() + QUIET_MS;
+                remember();
+                void engine.goToFraction(f);
+              }}
+              onLeft={() => ((quietUntil.current = performance.now() + QUIET_MS), turnSide("left"))}
+              onRight={() => ((quietUntil.current = performance.now() + QUIET_MS), turnSide("right"))}
+              rtl={engine.direction === "rtl"}
+              arrows={tablet && !scrolling}
+              spread={spread}
+              menuButton={phone ? (
+                <PhoneReaderMenu
+                  open={phoneMenu}
+                  onOpenChange={setPhoneMenu}
+                  bookmarked={!!bookmarkHere}
+                  onContents={openContents}
+                  onSearch={() => (setFocus(false), setPhoneSearch(true))}
+                  onToggleBookmark={toggleBookmark}
+                  rows={phoneRows}
+                  more={phoneMore}
+                />
+              ) : undefined}
+            />
+          ) : <ReaderBottomBar
+            spread={spread}
             position={position}
             fraction={r?.fraction ?? 0}
             chapter={r?.tocItem?.label?.trim() || null}
@@ -1544,9 +1703,9 @@ export function Reader({
                 <ZoomControls compact zoom={settings.pageZoom} scale={engine.scale} onChange={(pageZoom) => changeSettings({ pageZoom })} />
               ) : null
             }
-          />
+          />}
         </main>
-        {narrow && (showLeft || showRight) && (
+        {narrow && !tablet && (showLeft || showRight) && (
           <div className="reader-scrim" aria-hidden onClick={() => pagePanels({ left: false, right: false })} />
         )}
         {showRight && info && !overlay && (
@@ -1558,6 +1717,7 @@ export function Reader({
             fraction={r?.fraction ?? info.book.totalProgression}
             position={position}
             appearance={<AppearancePanel settings={settings} onChange={changeSettings} direction={directionControl} fixed={engine.fixed} scale={engine.scale} />}
+            onClose={tablet ? () => pagePanels({ right: false }) : undefined}
           />
         )}
         {showRight && info && overlay && (
@@ -1622,6 +1782,17 @@ export function Reader({
 {listenOpen && overlay && listening(false)}
       {translateOpen && canTranslate && <TranslateSheet t={translation} onClose={() => setTranslateOpen(false)} />}
       {lookOpen && !engine.fixed && <ReadingAppearance settings={settings} onChange={changeSettings} onClose={() => setLookOpen(false)} direction={directionControl} />}
+      {lookOpen && engine.fixed && (
+        <ReaderSheet title="Page settings" icon={<Icon name="sliders" size={22} />} onClose={() => setLookOpen(false)}>
+          <PageSettings settings={settings} scale={engine.scale} onChange={changeSettings} direction={directionControl} />
+        </ReaderSheet>
+      )}
+      {infoSheet && info && (
+        <ReaderSheet title="Info" icon={<Icon name="info" size={22} />} onClose={() => setInfoSheet(false)} className="reader-info-sheet">
+          <BookInfoBody info={info} totalPages={totalPages} fraction={r?.fraction ?? info.book.totalProgression} position={position} />
+        </ReaderSheet>
+      )}
+      <ColumnPageNumbers columns={columnPages} total={position?.total ?? 0} lifted={touch && !focus} />
       {picture && <PictureViewer picture={picture} onClose={() => setPicture(null)} onUseAsCover={isApp ? () => void keepAsCover(picture.src) : undefined} />}
       {noteEdit && (
         <NoteDialog

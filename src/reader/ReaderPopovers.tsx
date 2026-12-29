@@ -476,11 +476,11 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
   }, [onClose]);
   return (
     <div className="look-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={sheet} className="look-sheet" role="dialog" aria-label="Reading Appearance" tabIndex={-1}>
+      <div ref={sheet} className="look-sheet" role="dialog" aria-label="Appearance" tabIndex={-1}>
         <span className="look-handle" aria-hidden />
         <header className="look-head">
           <span className="look-head-aa" aria-hidden>Aa</span>
-          <h2>Reading Appearance</h2>
+          <h2>Appearance</h2>
           <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
@@ -544,6 +544,12 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
           </div>
         </fieldset>
         <div className="look-section look-justify">
+          <span id="look-match-theme">Match reader theme</span>
+          <button type="button" role="switch" className="switch" aria-labelledby="look-match-theme" aria-checked={settings.matchReaderTheme} onClick={() => onChange({ matchReaderTheme: !settings.matchReaderTheme })}>
+            <span className="switch-knob" aria-hidden />
+          </button>
+        </div>
+        <div className="look-section look-justify">
           <span id="look-justify">Justify text</span>
           <button type="button" role="switch" className="switch" aria-labelledby="look-justify" aria-checked={settings.justify} onClick={() => onChange({ justify: !settings.justify })}>
             <span className="switch-knob" aria-hidden />
@@ -560,6 +566,32 @@ export function ReadingAppearance({ settings, onChange, onClose, direction }: { 
         <Slider label="Fade strength" value={settings.fadeStrength} min={FADE_RANGE.min} max={FADE_RANGE.max} step={FADE_RANGE.step}
           shown={fadeShown(settings.fadeStrength)} low={<span className="fade-end">Off</span>} high={<span className="fade-end">Deep</span>}
           onChange={(fadeStrength) => onChange({ fadeStrength, edgeFade: fadeStrength > 0 })} />
+      </div>
+    </div>
+  );
+}
+
+/** A sheet from the bottom (iPhones): Info, and Page settings for PDFs and comics. */
+export function ReaderSheet({ title, icon, onClose, className = "", children }: { title: string; icon: React.ReactNode; onClose: () => void; className?: string; children: React.ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    sheet.current?.focus();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", key);
+    return () => document.removeEventListener("keydown", key);
+  }, [onClose]);
+  return (
+    <div className="look-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={sheet} className={`look-sheet ${className}`} role="dialog" aria-label={title} tabIndex={-1}>
+        <span className="look-handle" aria-hidden />
+        <header className="look-head">
+          <span className="look-head-aa" aria-hidden>{icon}</span>
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={20} />
+          </button>
+        </header>
+        {children}
       </div>
     </div>
   );
