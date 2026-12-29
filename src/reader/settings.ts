@@ -49,6 +49,8 @@ export interface ReaderSettings {
   edgeFade: boolean;
   /** iPhones and iPads: reading on (scrolling or turning pages) goes into focus mode; a tap leaves it. */
   scrollFocus: boolean;
+  /** Computers and sideways iPads: the whole reader (panels, menus, bars) takes the page's colours; the rest of TBV doesn't change. */
+  matchReaderTheme: boolean;
   /** The reader's Translate button, for reading a whole book in another language. */
   wholeBookTranslate: boolean;
   /** How much of the page height each fade covers, in percent. */
@@ -81,6 +83,7 @@ export const DEFAULT_SETTINGS: ReaderSettings = {
   justify: false,
   edgeFade: true,
   scrollFocus: true,
+  matchReaderTheme: false,
   wholeBookTranslate: true,
   fadeStrength: 16,
   followVoice: false,
@@ -169,6 +172,7 @@ export function parseSettings(json: string | null): ReaderSettings {
     justify: typeof raw.justify === "boolean" ? raw.justify : d.justify,
     edgeFade: typeof raw.edgeFade === "boolean" ? raw.edgeFade : d.edgeFade,
     scrollFocus: typeof raw.scrollFocus === "boolean" ? raw.scrollFocus : d.scrollFocus,
+    matchReaderTheme: typeof raw.matchReaderTheme === "boolean" ? raw.matchReaderTheme : d.matchReaderTheme,
     wholeBookTranslate: typeof raw.wholeBookTranslate === "boolean" ? raw.wholeBookTranslate : d.wholeBookTranslate,
     // The fade's old on/off switch is the slider's bottom now: switched off reads as 0.
     fadeStrength: raw.edgeFade === false ? 0 : typeof raw.fadeStrength === "number" && Number.isFinite(raw.fadeStrength)
@@ -202,6 +206,32 @@ export const PAGE_COLORS: Record<Exclude<ReadingTheme, "auto">, PageColors> = {
   dark: { background: "#1a1c1e", text: "#d9d5ce", muted: "#9a9ea3", link: "#8fa3b5" },
   vesper: { background: "#141310", text: "#E2DDD3", muted: "#A59E92", link: "#BBAA8C" },
 };
+
+/** Pages that are dark, which want dark scroll bars and form controls around them. */
+export const isDarkPage = (colors: PageColors) => colors.background === PAGE_COLORS.dark.background || colors.background === PAGE_COLORS.vesper.background;
+
+/**
+ * "Match reader theme": the app's colour names, remade from the page's colours,
+ * so the reader's panels, menus, bars, scroll bars and listening dock all take
+ * the page colour. Set on the window only while the reader is open.
+ */
+export function matchedReaderColors(colors: PageColors): Record<string, string> {
+  const mix = (share: number) => `color-mix(in srgb, ${colors.text} ${share}%, ${colors.background})`;
+  return {
+    "--bg": colors.background,
+    "--surface": mix(6),
+    "--surface-sunk": mix(10),
+    "--text": colors.text,
+    "--text-muted": colors.muted,
+    "--border": mix(16),
+    "--sidebar-bg": colors.background,
+    "--sidebar-text": colors.text,
+    "--sidebar-muted": colors.muted,
+    "--sidebar-hover": mix(8),
+    "--sidebar-active": mix(10),
+    "color-scheme": isDarkPage(colors) ? "dark" : "light",
+  };
+}
 
 export function resolveTheme(theme: ReadingTheme, prefersDark: boolean): Exclude<ReadingTheme, "auto"> {
   return theme === "auto" ? (prefersDark ? "dark" : "light") : theme;
@@ -264,7 +294,7 @@ export function readerCss(settings: ReaderSettings, colors: PageColors): string 
 ${fontFaces()}
 @namespace epub "http://www.idpf.org/2007/ops";
 html {
-  color-scheme: ${(colors.background === PAGE_COLORS.dark.background || colors.background === PAGE_COLORS.vesper.background) ? "dark" : "light"};
+  color-scheme: ${isDarkPage(colors) ? "dark" : "light"};
   background: ${colors.background} !important;
   color: ${colors.text} !important;
   --tbv-reading-size: ${settings.size}px;

@@ -55,7 +55,19 @@ function ListeningExample({ docked, mobile, readAloud }: {
 }
 
 describe("mobile reader controls", () => {
-  it.each([true, false])("exposes every tool with no chevron (overlay: %s)", (overlay) => {
+  it("a sideways iPad gets the computer's bar: listening, bookmark and •••, the rest in side panels", () => {
+    const { container } = render(<ReaderTopBar {...bar} overlay={false} translate={<button>Translate</button>} />);
+    expect(container.querySelector(".reader-top-row-mobile")).toBeNull();
+    for (const name of ["Back to Sanctum", "Focus Mode", "Listening", "Bookmark this page", "More"]) {
+      expect(screen.getByRole("button", { name })).toBeVisible();
+    }
+    for (const name of ["Contents", "Appearance", "Translate", "Highlights & Notes"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(container.querySelector(".window-controls")).toBeNull();
+  });
+
+  it.each([true])("exposes every tool with no chevron (overlay: %s)", (overlay) => {
     const { container } = render(<ReaderTopBar {...bar} overlay={overlay} translate={<button>Translate</button>} />);
     const row = container.querySelector(".reader-top-row-mobile")!;
     expect(row).not.toBeNull();

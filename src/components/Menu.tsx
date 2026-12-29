@@ -31,6 +31,8 @@ export interface MenuItem {
   danger?: boolean;
   /** Shown as a tick; the menu stays open so several can be toggled. */
   checked?: boolean;
+  /** A tick at the row's right end beside its icon (what's showing now); unlike `checked`, choosing it closes the menu. */
+  ticked?: boolean;
   /** With `checked`: turned round, so it's left out (shown as a cross). */
   excluded?: boolean;
   onSelect?: () => void;
@@ -319,6 +321,7 @@ export const MenuList = forwardRef<
               )}
               {item.submenu && <Icon name="chevronRight" size={14} />}
               {(item.excluded ? "Hidden" : item.hint) && <span className="menu-hint">{item.excluded ? "Hidden" : item.hint}</span>}
+              {item.ticked && <span className="menu-tick" aria-label="Showing"><Icon name="check" size={16} /></span>}
             </button>
           );
           if (!item.closeAction) return row;

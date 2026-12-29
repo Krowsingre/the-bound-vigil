@@ -113,7 +113,55 @@ function EmptyList({ children }: { children: React.ReactNode }) {
   return <p className="panel-empty">{children}</p>;
 }
 
-/** Book, progress and contents, on the left. */
+/** The cover, title, author and how far through: atop Contents on phones, atop Info on computers. */
+export function BookSummary({ book, fraction, position, previouslyOpenedAt }: {
+  book: BookPreview;
+  fraction: number | null;
+  position: PagePosition | null;
+  previouslyOpenedAt: string | null;
+}) {
+  return (
+    <div className="reader-book">
+      <ExpandableCover book={book} />
+      <div className="reader-book-text">
+        <h2>{book.title}</h2>
+        <p className="reader-book-author">{authorLine(book.authors)}</p>
+        <ProgressBar value={fraction ?? 0} />
+        <p className="reader-book-meta">{percent(fraction)} complete</p>
+        <p className="reader-book-meta">
+          <Icon name="clock" size={15} />
+          {previouslyOpenedAt ? `Last opened ${relativeTime(previouslyOpenedAt)}` : "First time reading"}
+        </p>
+        {position && (
+          <p className="reader-book-meta">
+            <Icon name="bookmark" size={15} />
+            {formatPage(position)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The computer's left panel: Contents or Bookmarks. */
+export type LeftTab = "contents" | "bookmarks";
+const LEFT_TABS = [["contents", "Contents"], ["bookmarks", "Bookmarks"]] as const;
+
+/** The book's bookmarks, newest place last. */
+function BookmarkList({ annotations, totalPages, handlers }: { annotations: Annotation[]; totalPages: number; handlers: AnnotationHandlers }) {
+  const bookmarks = useMemo(() => filterAnnotations(annotations, "bookmarks", "position"), [annotations]);
+  return bookmarks.length ? (
+    <ul className="ann-list reader-right-list">
+      {bookmarks.map((a) => <AnnotationItem key={a.id} a={a} totalPages={totalPages} handlers={handlers} />)}
+    </ul>
+  ) : <EmptyList>The bookmark button at the top marks the page you're on.</EmptyList>;
+}
+
+/**
+ * Book, progress and contents, on the left (phones). On a computer (`wide`)
+ * it holds Contents | Bookmarks and the list gets the panel's whole height;
+ * the book's details are under Info on the right.
+ */
 export function LeftPanel({
   book,
   fraction,
@@ -123,6 +171,7 @@ export function LeftPanel({
   currentId,
   revealRequest,
   onGoHref,
+  wide,
 }: {
   book: BookPreview;
   fraction: number | null;
@@ -133,6 +182,8 @@ export function LeftPanel({
   /** Repeated requests to show Contents reveal its current entry again. */
   revealRequest: number;
   onGoHref: (href: string) => void;
+  /** Computers and sideways iPads: tabs for Contents and Bookmarks. */
+  wide?: { tab: LeftTab; onTab: (tab: LeftTab) => void; annotations: Annotation[]; totalPages: number; handlers: AnnotationHandlers };
 }) {
   const current = entries.find((e) => e.id === currentId);
   const disclosureKey = `tbv.contents.expanded.${book.id}`;
@@ -189,27 +240,26 @@ export function LeftPanel({
   };
 
   return (
-    <aside className="reader-left" aria-label="Book and contents">
-      <div className="reader-book">
-        <ExpandableCover book={book} />
-        <div className="reader-book-text">
-          <h2>{book.title}</h2>
-          <p className="reader-book-author">{authorLine(book.authors)}</p>
-          <ProgressBar value={fraction ?? 0} />
-          <p className="reader-book-meta">{percent(fraction)} complete</p>
-          <p className="reader-book-meta">
-            <Icon name="clock" size={15} />
-            {previouslyOpenedAt ? `Last opened ${relativeTime(previouslyOpenedAt)}` : "First time reading"}
-          </p>
-          {position && (
-            <p className="reader-book-meta">
-              <Icon name="bookmark" size={15} />
-              {formatPage(position)}
-            </p>
-          )}
+    <aside className={`reader-left${wide ? " is-wide" : ""}`} aria-label={wide ? "Contents and bookmarks" : "Book and contents"}>
+      {wide ? (
+        <div className="tabs reader-tabs" role="tablist">
+          {LEFT_TABS.map(([value, label]) => (
+            <button key={value} type="button" role="tab" className={`tab${wide.tab === value ? " is-active" : ""}`} aria-selected={wide.tab === value} onClick={() => wide.onTab(value)}>
+              {label}
+            </button>
+          ))}
         </div>
-      </div>
-      <div className="tabs reader-tabs"><span className="tab is-active">Contents</span></div>
+      ) : (
+        <>
+          <BookSummary book={book} fraction={fraction} position={position} previouslyOpenedAt={previouslyOpenedAt} />
+          <div className="tabs reader-tabs"><span className="tab is-active">Contents</span></div>
+        </>
+      )}
+      {wide?.tab === "bookmarks" ? (
+        <div className="reader-left-body reader-left-bookmarks">
+          <BookmarkList annotations={wide.annotations} totalPages={wide.totalPages} handlers={wide.handlers} />
+        </div>
+      ) : (
       <div className="reader-left-body" ref={body}>
         {visible.length ? (
           <ul className="toc">
@@ -239,6 +289,7 @@ export function LeftPanel({
           <EmptyList>This book has no table of contents.</EmptyList>
         )}
       </div>
+      )}
     </aside>
   );
 }
@@ -273,7 +324,6 @@ export function RightPanel({
   const [reverse, setReverse] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const bookmarks = useMemo(() => filterAnnotations(annotations, "bookmarks", "position"), [annotations]);
   const marks = useMemo(() => annotations.filter((a) => !isBookmark(a)), [annotations]);
   const n = counts(marks);
   const list = useMemo(() => {
@@ -363,14 +413,47 @@ export function RightPanel({
           )}
         </>
       ) : tab === "bookmarks" ? (
-        bookmarks.length ? (
-          <ul className="ann-list reader-right-list">
-            {bookmarks.map((a) => <AnnotationItem key={a.id} a={a} totalPages={totalPages} handlers={handlers} />)}
-          </ul>
-        ) : <EmptyList>The bookmark button at the top marks the page you're on.</EmptyList>
+        <BookmarkList annotations={annotations} totalPages={totalPages} handlers={handlers} />
       ) : (
         <BookInfo info={info} totalPages={totalPages} />
       )}
+    </aside>
+  );
+}
+
+/** The computer's right panel: Appearance or Info. */
+export type WideRightTab = "appearance" | "info";
+const WIDE_RIGHT_TABS = [["appearance", "Appearance"], ["info", "Info"]] as const;
+
+/** Computers and sideways iPads: Appearance (the reading settings) and Info (the book), on the right. */
+export function WideRightPanel({ tab, onTab, appearance, info, totalPages, fraction, position }: {
+  tab: WideRightTab;
+  onTab: (tab: WideRightTab) => void;
+  appearance: React.ReactNode;
+  info: ReaderBook;
+  totalPages: number;
+  fraction: number | null;
+  position: PagePosition | null;
+}) {
+  return (
+    <aside className="reader-right is-wide" aria-label="Appearance and Info">
+      <div className="reader-right-head">
+        <div className="tabs" role="tablist">
+          {WIDE_RIGHT_TABS.map(([value, label]) => (
+            <button key={value} type="button" role="tab" className={`tab${tab === value ? " is-active" : ""}`} aria-selected={tab === value} onClick={() => onTab(value)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="reader-right-body">
+        {tab === "appearance" ? appearance : (
+          <>
+            <BookSummary book={info.book} fraction={fraction} position={position} previouslyOpenedAt={info.previouslyOpenedAt} />
+            <BookInfo info={info} totalPages={totalPages} />
+          </>
+        )}
+      </div>
     </aside>
   );
 }
