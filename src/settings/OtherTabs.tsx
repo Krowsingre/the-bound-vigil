@@ -1113,7 +1113,7 @@ export function NotesTab() {
             options={[
               { value: "recent", label: "Recently added" },
               { value: "updated", label: "Recently changed" },
-              { value: "book", label: "Book, in reading order" },
+              { value: "book", label: "Book: Last Read" },
             ]}
             onChange={(s) => {
               setSort(s);
@@ -1678,7 +1678,7 @@ function PublisherPlan() {
 
 export function AboutTab() {
   const desk = useDeskPrefs();
-  const [version, setVersion] = useState("0.251.73");
+  const [version, setVersion] = useState("0.251.74");
   useEffect(() => {
     if (!isApp) return;
     void import("@tauri-apps/api/app").then(({ getVersion }) => getVersion().then(setVersion, () => undefined));

@@ -55,6 +55,8 @@ export const KINDS: Kind[] = [
   { name: "book_hidden", table: "books", keys: ["id"], cols: ["hidden_at"] },
   { name: "hidden_lock", table: "hidden_lock", keys: ["id"], cols: ["salt", "hash", "rounds", "updated_at"] },
   { name: "book_progress", table: "books", keys: ["id"], cols: ["status", "total_progression", "resume_locator", "last_opened_at", "finished_at"] },
+  // The status on its own (sync/mod.rs book_status); the web version, paused, takes it as it comes.
+  { name: "book_status", table: "books", keys: ["id"], cols: ["status", "finished_at", "status_changed_at"] },
   { name: "book_shelves", table: "books", keys: ["id"], cols: ["favorite", "want_to_read", "rating"] },
   { name: "override", table: "metadata_overrides", keys: ["book_id", "field"], cols: ["value", "updated_at"] },
   { name: "fetched", table: "metadata_fetched", keys: ["book_id", "field"], cols: ["value", "source", "updated_at"] },

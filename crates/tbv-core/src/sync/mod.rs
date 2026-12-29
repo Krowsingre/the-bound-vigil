@@ -130,6 +130,19 @@ pub(crate) const KINDS: &[Kind] = &[
         category: Category::Progress,
         creates: false,
     },
+    // A book's reading status on its own (embre's spec, 28 December): only a
+    // status change made on purpose stamps it (`status_changed_at`, set by a
+    // trigger whenever the status changes here). `book_progress` still carries
+    // the status for devices on 0.251.73 or older, which set this record
+    // aside until they update; `merge` keeps those from undoing a Drop.
+    Kind {
+        name: "book_status",
+        table: "books",
+        keys: &["id"],
+        cols: &["status", "finished_at", "status_changed_at"],
+        category: Category::Progress,
+        creates: false,
+    },
     Kind {
         name: "book_phone",
         table: "books",
@@ -457,7 +470,9 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "reading_history",
         table: "reading_history",
         keys: &["book_id"],
-        cols: &["title", "authors", "status", "stars", "finished_at", "updated_at", "deleted_at"],
+        // Older versions write only the columns they know, so series, number
+        // and hidden survive them.
+        cols: &["title", "authors", "status", "stars", "finished_at", "updated_at", "deleted_at", "series", "series_index", "hidden"],
         category: Category::Progress,
         creates: true,
     },
@@ -537,7 +552,7 @@ pub(crate) const KINDS: &[Kind] = &[
         name: "omnibus_part",
         table: "omnibus_parts",
         keys: &["book_id", "part"],
-        cols: &["title", "start", "start_label", "done_at", "updated_at"],
+        cols: &["title", "start", "start_label", "done_at", "updated_at", "dropped_at"],
         category: Category::Progress,
         creates: true,
     },
@@ -669,6 +684,13 @@ pub(crate) fn install_triggers(conn: &Connection) -> Result<()> {
     // into In progress moves one. The shelf trigger above stamps the change
     // when it's made here; while another device's changes are applied it
     // isn't stamped, so that device's favourite or rating edits still win.
+    // A status changed here, on purpose or by reading, is stamped so it
+    // travels as `book_status`. A status taken in from another device isn't
+    // (`tbv_sync_live` is off while it's applied): it brings its own stamp.
+    sql += "DROP TRIGGER IF EXISTS status_changed_upd;\n";
+    sql += "CREATE TRIGGER status_changed_upd AFTER UPDATE OF status ON books
+         WHEN tbv_sync_live() AND NEW.status IS NOT OLD.status
+         BEGIN UPDATE books SET status_changed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = NEW.id; END;\n";
     let leave = "UPDATE books SET want_to_read = 0 WHERE id = NEW.id;";
     sql += "DROP TRIGGER IF EXISTS up_next_started_upd;\nDROP TRIGGER IF EXISTS up_next_started_ins;\n";
     sql += &format!(
@@ -681,6 +703,15 @@ pub(crate) fn install_triggers(conn: &Connection) -> Result<()> {
     );
     conn.execute_batch(&sql)?;
     Ok(())
+}
+
+/// What `guard_status` makes of an incoming record.
+enum Guard {
+    Take,
+    /// Take this instead (the record without its status).
+    Instead(Record),
+    /// The status here is newer: keep it.
+    Skip,
 }
 
 /// One record as it travels: the row's columns, or `None` once it's gone.
@@ -2370,6 +2401,7 @@ impl Library {
             "book" => format!("Book: {}", book(0)),
             "audiobook" => format!("Audiobook details: {}", book(0)),
             "book_progress" => format!("Reading place: {}", book(0)),
+            "book_status" => format!("Reading status: {}", book(0)),
             "book_phone" => format!("On the phone: {}", book(0)),
             "book_same" => format!("Kept together: {}", book(0)),
             "book_pin" => format!("Pinned in the Archive: {}", book(0)),
@@ -2556,6 +2588,24 @@ impl Library {
         if !take {
             return Ok(Merge::Kept);
         }
+        let guarded;
+        let record = if kind.name == "book_progress" || kind.name == "book_status" {
+            match self.guard_status(kind, record)? {
+                Guard::Take => record,
+                Guard::Instead(r) => {
+                    guarded = r;
+                    &guarded
+                }
+                Guard::Skip => {
+                    // Already newer here: sent back, so the other side catches up.
+                    let at = self.conn.query_row("SELECT changed_at FROM sync_clock WHERE kind = ?1 AND key = ?2", params![record.kind, record.key], |r| r.get::<_, String>(0)).optional()?;
+                    self.stamp(record, after(&record.changed_at).max(at.unwrap_or_default()), false)?;
+                    return Ok(Merge::Kept);
+                }
+            }
+        } else {
+            record
+        };
         if self.write(kind, record)? {
             // Authors' names are read into memory: read again (author_names.rs).
             if kind.name == "author_name" {
@@ -2585,6 +2635,53 @@ impl Library {
             )?;
             Ok(Merge::Kept)
         }
+    }
+
+    /// Keeps a reading status from being undone by a record that didn't know
+    /// about it (embre's spec and mixed-version rule, 28 December). Returns
+    /// the record to write instead, when it has to change.
+    ///
+    /// - `book_status` is the status on its own: it's taken only when it was
+    ///   changed no earlier than the status here.
+    /// - `book_progress` is mostly the reading place, saved as often as a page
+    ///   turns, and still carries the status for devices on 0.251.73 or older.
+    ///   Its status is left out (the place is still taken) when this book's
+    ///   status was changed on purpose since updating, since `book_status`
+    ///   speaks for that, and whenever Dropped is involved on either side: a
+    ///   save from a device that hadn't heard of a Drop, or of its undoing,
+    ///   never changes it. So a Drop or a restore made on an older device
+    ///   isn't taken from it; statuses are changed on updated devices.
+    fn guard_status(&self, kind: &Kind, record: &Record) -> Result<Guard> {
+        let Some(data) = record.data.as_ref() else { return Ok(Guard::Take) };
+        let keys: Vec<Value> = serde_json::from_str(&record.key).unwrap_or_default();
+        let Some(Value::String(id)) = keys.first() else { return Ok(Guard::Take) };
+        let here: Option<(String, Option<String>)> = self
+            .conn
+            .query_row("SELECT status, status_changed_at FROM books WHERE id = ?1", params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        let Some((status_here, changed_here)) = here else { return Ok(Guard::Take) };
+        let theirs = data.get("status").and_then(Value::as_str).unwrap_or_default();
+        let strip = |cols: &[&str]| {
+            let mut data = data.clone();
+            for c in cols {
+                data.remove(*c);
+            }
+            Guard::Instead(Record { data: Some(data), ..record.clone() })
+        };
+        if kind.name == "book_status" {
+            let their_at = data.get("status_changed_at").and_then(Value::as_str);
+            let older = matches!((their_at, changed_here.as_deref()), (Some(t), Some(h)) if t < h) || (their_at.is_none() && changed_here.is_some());
+            // Nothing else rides in it: an older change leaves the row as it is.
+            return Ok(if older { Guard::Skip } else { Guard::Take });
+        }
+        if !data.contains_key("status") {
+            return Ok(Guard::Take);
+        }
+        let dropped = status_here == "dropped" || theirs == "dropped";
+        if (changed_here.is_some() || dropped) && theirs != status_here {
+            return Ok(strip(&["status", "finished_at"]));
+        }
+        Ok(Guard::Take)
     }
 
     fn stamp(&self, record: &Record, changed_at: IsoUtc, pushed: bool) -> Result<()> {
@@ -2733,6 +2830,7 @@ impl Library {
         Ok(match kind.name {
             "book" => format!("Details of {}", field("title").unwrap_or_else(|| "a book".into())),
             "book_progress" => format!("Reading progress{}", book(key.first())?),
+            "book_status" => format!("Reading status{}", book(key.first())?),
             "book_shelves" => format!("Favourite and To be read{}", book(key.first())?),
             "book_phone" => format!("Whether the phone has it{}", book(key.first())?),
             "book_same" => format!("Copies kept together{}", book(key.first())?),
@@ -3325,6 +3423,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
             let status = match text("status").as_str() {
                 "read" => "Finished",
                 "in_progress" => "In progress",
+                "dropped" => "Dropped",
                 _ => "Unread",
             };
             format!("{status}{}", pct.unwrap_or_default())
@@ -3332,9 +3431,9 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "book_shelves" => {
             let on = |name: &str| data.get(name).and_then(Value::as_i64) == Some(1);
             match (on("favorite"), on("want_to_read")) {
-                (true, true) => "Favourite, To be read".into(),
+                (true, true) => "Favourite, Queue Shelf".into(),
                 (true, false) => "Favourite".into(),
-                (false, true) => "To be read".into(),
+                (false, true) => "Queue Shelf".into(),
                 (false, false) => "Neither".into(),
             }
         }
@@ -3360,6 +3459,7 @@ fn summarize(kind: &Kind, data: Option<&Map<String, Value>>) -> String {
         "book_pin" => if text("pinned_at").is_empty() { "Unpinned".into() } else { "Pinned to the top of the Archive".into() },
         "book_audio_type" => match text("audio_type").as_str() { "podcast" => "Podcast".into(), "music" => "Music".into(), "other" => "Other".into(), _ => "Audiobook".into() },
         "archive_series_pin" => if text("pinned_at").is_empty() { "Series unpinned".into() } else { "Series pinned".into() },
+        "book_status" => match text("status").as_str() { "read" => "Finished".into(), "dropped" => "Dropped".into(), "in_progress" => "In progress".into(), _ => "Unread".into() },
         "resonance_series_pin" => if text("pinned_at").is_empty() { "Resonance series unpinned".into() } else { "Resonance series pinned".into() },
         "series_favourite" => if text("favourite_at").is_empty() { "Series taken out of favourites".into() } else { "Series added to favourites".into() },
         "top_favourite" => if text("top_at").is_empty() { "Taken out of the Top five".into() } else { "Added to the Top five".into() },

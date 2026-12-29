@@ -255,7 +255,17 @@ export async function webApi(): Promise<Api> {
   };
   const bookPreview = (id: string) => preview(find(id), overrides().get(id));
 
-  const writeProgress = (id: string, change: Partial<BookRow>) => library.write("book_progress", { ...find(id), ...change });
+  /** Saves the reading place. A status change also goes out on its own record (book_status), as on the
+   * computer: that record wins over book_progress when the two are put together, so it must move too. */
+  const writeProgress = (id: string, change: Partial<BookRow>) => {
+    const before = find(id);
+    const row = { ...before, ...change };
+    if (change.status === undefined || change.status === before.status) return library.write("book_progress", row);
+    return library.writeAll([
+      ["book_progress", row],
+      ["book_status", { ...row, status_changed_at: now() }],
+    ]);
+  };
   const writeShelves = (id: string, change: Partial<BookRow>) => library.write("book_shelves", { ...find(id), ...change });
   /** Tells the computer whether this phone holds a book, so tidying Supabase keeps it. */
   const notePhoneHas = async (id: string, has: boolean) => {
@@ -1197,7 +1207,7 @@ export async function webApi(): Promise<Api> {
         .map((m) => String(m.collection_id));
     },
 
-    getNotes: async (q) => notesPageOf(noteItems(), q),
+    getNotes: async (q) => notesPageOf(noteItems(), q, (id) => books().find((b) => b.id === id)?.lastOpenedAt),
     setNotePinned: async (id, pinned) => {
       const p = library.row("personal_notes", [id]);
       const pinnedAt = pinned ? now() : null;

@@ -31,7 +31,7 @@ export const NOTES_HEADING: Record<NotesKindTab, string> = { all: "All notes", p
 const SORTS: { sort: NotesSort; label: string }[] = [
   { sort: "recent", label: "Date added" },
   { sort: "updated", label: "Date modified" },
-  { sort: "book", label: "Book, in reading order" },
+  { sort: "book", label: "Book: Last Read" },
 ];
 
 const LAYOUTS: { layout: NotesLayout; label: string; icon: "grid" | "list" | "rows" }[] = [
@@ -414,7 +414,7 @@ export function Notes({
     ...(page?.books ?? []).map((b) => ({ label: b.title, checked: bookId === b.id, onSelect: () => setBookId(b.id) })),
   ];
   const tagItems: MenuEntry[] = [
-    { label: "All tags", checked: !tag, onSelect: () => setTag(null) },
+    { label: "Tags", checked: !tag, onSelect: () => setTag(null) },
     ...(page?.tags.length
       ? page.tags.map((t) => ({ label: t, checked: tag === t, onSelect: () => setTag(t) }))
       : [{ label: "No tags yet. Add them from a note's menu.", disabled: true, onSelect: () => undefined }]),
@@ -587,7 +587,7 @@ export function Notes({
             )}
             {kindTab === "book_notes" && <FilterButton label={colorLabel} on={colors.length > 0} items={colorItems} />}
             {kindTab !== "personal" && <FilterButton label={filterBook?.title ?? "All books"} on={!!bookId} items={bookItems} />}
-            <FilterButton label={tag ?? "All tags"} on={!!tag} items={tagItems} />
+            <FilterButton label={tag ?? "Tags"} on={!!tag} items={tagItems} />
             <FilterButton
               label={WHEN.find((w) => w.when === when)!.label}
               on={when !== "any"}

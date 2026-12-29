@@ -134,12 +134,35 @@ pub(crate) const BOOK_FROM: &str = r#"
     WHERE b.deleted_at IS NULL AND b.same_as IS NULL AND b.hidden_at IS NULL
 "#;
 
+/// What `BOOK_FROM` asks of a book (aliased `b`) for it to show, for queries
+/// that join books themselves. Keep the two alike.
+pub(crate) const SHOWN: &str = "b.deleted_at IS NULL AND b.same_as IS NULL AND b.hidden_at IS NULL";
+
 /// `BOOK_FROM` that also finds Scribe's drafts, which only the reader opens,
 /// and hidden books, which open from the Hidden collection.
 pub(crate) fn book_from_with_drafts() -> String {
     BOOK_FROM
         .replace("b.same_as IS NULL", "(b.same_as IS NULL OR b.same_as LIKE 'draft:%')")
         .replace(" AND b.hidden_at IS NULL", "")
+}
+
+/// `BOOK_FROM` for "does the library have this book?": every book kept,
+/// hidden ones too. Showing a book uses `BOOK_FROM`; owning one doesn't
+/// depend on whether it shows (embre's spec, 28 December), so a hidden or
+/// (later) dropped book is never offered as a book to get. What comes back
+/// must not be listed to the person as it is: leave out `hidden_book_ids`.
+pub(crate) fn book_from_owned() -> String {
+    BOOK_FROM.replace(" AND b.hidden_at IS NULL", "")
+}
+
+impl Library {
+    /// The books kept but hidden, to leave out of anything shown from
+    /// `book_from_owned`.
+    pub(crate) fn hidden_book_ids(&self) -> Result<std::collections::HashSet<String>> {
+        let mut statement = self.conn.prepare("SELECT id FROM books WHERE hidden_at IS NOT NULL AND deleted_at IS NULL")?;
+        let ids = statement.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
 }
 
 /// `BOOK_FROM` for the Hidden collection: only hidden books.
@@ -770,5 +793,43 @@ mod speed_check {
         time("Pinned books, old (Downloaded on)", &LibraryQuery { pinned: Some(true), location: Some(Location::OnDevice), page_size: 200, ..base.clone() });
         time("Pinned books, new", &LibraryQuery { pinned: Some(true), page_size: 200, ..base.clone() });
         time("Pinned series stack, new", &LibraryQuery { series: vec!["Series 0".into(), "Series 1".into()], group_series: true, page_size: 200, ..base.clone() });
+    }
+
+    /// Update 2 (embre, 28 December): what it changed, on 11,000 books with
+    /// 100 hidden. Run with --ignored --nocapture.
+    #[test]
+    #[ignore]
+    fn dropped_foundations_at_eleven_thousand_books() {
+        use crate::sync::{Record, SyncOptions};
+        let (_dir, library) = open_temp_library();
+        let tx = library.conn.unchecked_transaction().unwrap();
+        for i in 0..11_000 {
+            tx.execute(
+                "INSERT INTO books (id, title, authors, format, file_size, added_at, status, series, series_index, hidden_at)
+                 VALUES (?1, ?2, '[\"A. Writer\"]', 'epub', 1, '2026-01-01T00:00:00Z', ?3, ?4, ?5, ?6)",
+                params![
+                    format!("sha256:{i:064}"), format!("Book {i}"), ["unread", "in_progress", "read", "dropped"][i % 4],
+                    format!("Series {}", i / 10), (i % 10 + 1) as f64, (i % 110 == 0).then_some("2026-12-01T00:00:00Z"),
+                ],
+            ).unwrap();
+        }
+        tx.commit().unwrap();
+        let time = |name: &str, f: &dyn Fn()| {
+            let start = std::time::Instant::now();
+            f();
+            eprintln!("{name}: {:?}", start.elapsed());
+        };
+        time("Series suggestions (every series' review)", &|| drop(library.series_suggestions().unwrap()));
+        time("One series' review", &|| drop(library.series_review("Series 5").unwrap()));
+        let records: Vec<Record> = (0..11_000)
+            .map(|i| Record {
+                kind: "book_progress".into(),
+                key: serde_json::json!([format!("sha256:{i:064}")]).to_string(),
+                data: Some(serde_json::json!({ "status": "in_progress", "total_progression": 0.5, "resume_locator": null, "last_opened_at": "2026-12-28T00:00:00Z", "finished_at": null }).as_object().unwrap().clone()),
+                changed_at: "2026-12-28T00:00:00.000Z".into(),
+            })
+            .collect();
+        time("Taking in 11,000 reading-place changes", &|| { library.sync_apply(&records, &SyncOptions::default()).unwrap(); });
+        time("Reading history", &|| drop(library.reading_history().unwrap()));
     }
 }

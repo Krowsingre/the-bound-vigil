@@ -244,20 +244,31 @@ impl Library {
         match query.sort {
             NotesSort::Recent => {}
             NotesSort::Updated => notes.sort_by(|a, b| b.updated_at.cmp(&a.updated_at)),
-            NotesSort::Book => notes.sort_by(|a, b| {
-                let title = |n: &NoteItem| n.book.as_ref().map(|b| b.title.to_lowercase());
-                let place = |n: &NoteItem| {
-                    // A note about the whole book comes before notes inside it.
-                    n.locator
-                        .as_ref()
-                        .and_then(|l| l.total_progression)
-                        .unwrap_or(-1.0)
-                };
-                // Personal notes (no book) go last.
-                (title(a).is_none(), title(a))
-                    .cmp(&(title(b).is_none(), title(b)))
-                    .then(place(a).total_cmp(&place(b)))
-            }),
+            // "Book: Last Read" (embre, 29 December): the book read most
+            // recently first, each book's notes in page order.
+            NotesSort::Book => {
+                let opened: std::collections::HashMap<String, String> = self
+                    .conn
+                    .prepare("SELECT id, last_opened_at FROM books WHERE last_opened_at IS NOT NULL")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                notes.sort_by(|a, b| {
+                    let title = |n: &NoteItem| n.book.as_ref().map(|b| b.title.to_lowercase());
+                    let last_read = |n: &NoteItem| n.book.as_ref().and_then(|b| opened.get(b.id.as_str())).map(|at| std::cmp::Reverse(at.clone()));
+                    let id = |n: &NoteItem| n.book.as_ref().map(|b| b.id.to_string());
+                    let place = |n: &NoteItem| {
+                        // A note about the whole book comes before notes inside it.
+                        n.locator
+                            .as_ref()
+                            .and_then(|l| l.total_progression)
+                            .unwrap_or(-1.0)
+                    };
+                    // Personal notes (no book) go last, then books never opened, by title.
+                    (title(a).is_none(), last_read(a).is_none(), last_read(a), title(a), id(a))
+                        .cmp(&(title(b).is_none(), last_read(b).is_none(), last_read(b), title(b), id(b)))
+                        .then(place(a).total_cmp(&place(b)))
+                })
+            }
         }
 
         Ok(NotesPage {
@@ -575,6 +586,11 @@ mod tests {
                 (NoteKind::Personal, ""),
             ]
         );
+        // "Book: Last Read" (embre, 29 December): the book read most recently comes first.
+        library.conn.execute("UPDATE books SET last_opened_at = '2026-12-01T00:00:00Z' WHERE id = ?1", [&lamps]).unwrap();
+        library.conn.execute("UPDATE books SET last_opened_at = '2026-12-20T00:00:00Z' WHERE id = ?1", [&tides]).unwrap();
+        let kinds: Vec<_> = library.notes_page(&NotesQuery { sort: NotesSort::Book, ..Default::default() }).unwrap().notes.iter().map(|n| n.kind).collect();
+        assert_eq!(kinds, [NoteKind::BookNote, NoteKind::Annotation, NoteKind::Highlight, NoteKind::Personal]);
         assert_eq!(
             library
                 .notes_page(&NotesQuery {

@@ -48,6 +48,22 @@ describe("the web version's library", () => {
     expect(library.row("collections", ["shelf:want_to_read"])?.name).toBe("Queue Shelf");
   });
 
+  it("lets its own status change win over a status record from the computer", async () => {
+    const library = new WebLibrary(await WebDb.open());
+    await library.merge([
+      book("sha256:a", "Dracula"),
+      { kind: "book_status", key: '["sha256:a"]', data: { id: "sha256:a", status: "in_progress", finished_at: null, status_changed_at: "2026-10-02T00:00:00.000Z" }, changed_at: "2026-10-02T00:00:00.000Z" },
+    ]);
+    expect(library.book("sha256:a")?.status).toBe("in_progress");
+    // A reading-place save alone can't move a status that has its own record...
+    await library.write("book_progress", { ...library.book("sha256:a")!, status: "read" });
+    expect(library.book("sha256:a")?.status).toBe("in_progress");
+    // ...so the web version sends both, as webApi's writeProgress does.
+    const row = { ...library.book("sha256:a")!, status: "read", finished_at: "2026-10-03T00:00:00.000Z" };
+    await library.writeAll([["book_progress", row], ["book_status", { ...row, status_changed_at: "2026-10-03T00:00:00.000Z" }]]);
+    expect(library.book("sha256:a")?.status).toBe("read");
+  });
+
   it("never stamps a change earlier than the one before it", () => {
     const future = "2999-01-01T00:00:00.000Z";
     expect(stampAfter(future)).toBe("2999-01-01T00:00:00.001Z");

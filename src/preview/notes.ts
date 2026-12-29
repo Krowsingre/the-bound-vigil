@@ -193,7 +193,7 @@ export function previewNotes(
     annotations.set(annotations.get().map((a) => (a.id === id ? { ...a, ...change, updatedAt: stamp() } : a)));
 
   return {
-    getNotes: async (q: NotesQuery) => notesPageOf(all(), q),
+    getNotes: async (q: NotesQuery) => notesPageOf(all(), q, (id) => books().find((b) => b.id === id)?.lastOpenedAt),
     setNotePinned: async (id, pinned) => {
       one(id);
       marks.set(id, { ...markOf(id), pinnedAt: pinned ? stamp() : null });

@@ -2,6 +2,7 @@
 //! fill themselves, series read from the books, and the user's own
 //! collections and reading lists.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -871,7 +872,25 @@ impl Library {
                 return Ok(());
             };
             let book = ids.remove(from);
-            ids.insert(to.min(ids.len()), book);
+            // The place is counted among the books that show; members that
+            // don't (hidden, say) keep their own places around them, so the
+            // book lands where it was dropped (embre's spec, 28 December).
+            let shown: HashSet<String> = self
+                .conn
+                .prepare(&format!(
+                    "SELECT cb.book_id FROM collection_books cb JOIN books b ON b.id = cb.book_id
+                     WHERE cb.collection_id = ?1 AND cb.removed_at IS NULL AND {}",
+                    crate::home::SHOWN
+                ))?
+                .query_map(params![id], |r| r.get(0))?
+                .collect::<std::result::Result<_, _>>()?;
+            let shown_at: Vec<usize> = ids.iter().enumerate().filter(|(_, b)| shown.contains(*b)).map(|(i, _)| i).collect();
+            let at = match shown_at.get(to) {
+                Some(&i) => i,
+                // After the last book that shows (or at the end).
+                None => shown_at.last().map_or(ids.len(), |&i| i + 1),
+            };
+            ids.insert(at.min(ids.len()), book);
         }
         let now = now_utc();
         let tx = self.conn.unchecked_transaction()?;
@@ -1103,6 +1122,18 @@ mod tests {
         library
             .add_to_collection(&list.id, std::slice::from_ref(&b))
             .unwrap();
+        assert_eq!(order(&library), ["Gamma", "Alpha", "Beta"]);
+
+        // A hidden member in between: the place counts the books that show,
+        // so a dragged book lands where it was dropped, and the hidden one
+        // keeps its place (embre's spec, 28 December).
+        library.move_in_collection(&list.id, &b, 1).unwrap();
+        assert_eq!(order(&library), ["Gamma", "Beta", "Alpha"]);
+        library.set_hidden(std::slice::from_ref(&c), true).unwrap();
+        assert_eq!(order(&library), ["Beta", "Alpha"]);
+        library.move_in_collection(&list.id, &b, 1).unwrap();
+        assert_eq!(order(&library), ["Alpha", "Beta"]);
+        library.set_hidden(std::slice::from_ref(&c), false).unwrap();
         assert_eq!(order(&library), ["Gamma", "Alpha", "Beta"]);
         assert_eq!(library.collection(&list.id).unwrap().count, 3);
 

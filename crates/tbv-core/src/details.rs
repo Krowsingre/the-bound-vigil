@@ -440,6 +440,7 @@ impl Library {
             }
         }
         tx.commit()?;
+        self.refresh_history(book_ids)?;
         Ok(())
     }
 
@@ -472,6 +473,7 @@ impl Library {
             // And the cover it came with, if one found online replaced it.
             self.restore_cover(book_id)?;
         }
+        self.refresh_history(&[book_id.to_string()])?;
         Ok(())
     }
 

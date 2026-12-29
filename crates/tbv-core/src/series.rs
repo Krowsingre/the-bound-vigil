@@ -1271,9 +1271,11 @@ impl Library {
     /// Reviews of several series from one read of the library.
     fn reviews_of(&self, names: &[String]) -> Result<Vec<SeriesReview>> {
         let lists = self.all_series_lists()?;
-        let sql = format!("{BOOK_COLUMNS} {BOOK_FROM}");
+        // Owned, shown or not (see `review`); hidden books are left out of the reviews below.
+        let sql = format!("{BOOK_COLUMNS} {}", crate::home::book_from_owned());
         let mut statement = self.conn.prepare(&sql)?;
         let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let hidden = self.hidden_book_ids()?;
         // Which series each book is in, and whose books they are.
         let mut by_series: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
         let mut by_surname: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
@@ -1329,7 +1331,7 @@ impl Library {
             at.sort_unstable();
             at.dedup();
             let outside: Vec<&BookPreview> = at.into_iter().map(|i| &books[i]).filter(|b| !inside_ids.contains(b.id.as_str())).collect();
-            out.push(review_among(name, saved, &inside, &outside, &lists));
+            out.push(without_hidden(review_among(name, saved, &inside, &outside, &lists), &hidden));
         }
         Ok(out)
     }
@@ -1380,16 +1382,20 @@ impl Library {
     fn review(&self, name: &str, own_only: bool) -> Result<SeriesReview> {
         let saved = self.saved_series(name)?;
         let id = series_id(name);
+        // Every book kept, hidden ones too, so a hidden volume is owned and
+        // never listed as missing; hidden books are then left out of what shows.
+        let owned_from = crate::home::book_from_owned();
         let sql = if own_only {
-            format!("{BOOK_COLUMNS} {BOOK_FROM} AND {}", in_series_sql(&quoted(name)))
+            format!("{BOOK_COLUMNS} {owned_from} AND {}", in_series_sql(&quoted(name)))
         } else {
-            format!("{BOOK_COLUMNS} {BOOK_FROM}")
+            format!("{BOOK_COLUMNS} {owned_from}")
         };
         let mut statement = self.conn.prepare(&sql)?;
         let books = statement.query_map([], book_from_row)?.collect::<std::result::Result<Vec<_>, _>>()?;
         let (inside, outside): (Vec<&BookPreview>, Vec<&BookPreview>) = books.iter().partition(|b| place_in(b, &id).is_some());
         let lists = if own_only { SeriesLists::new() } else { self.all_series_lists()? };
-        Ok(review_among(name, saved, &inside, &outside, &lists))
+        let hidden = self.hidden_book_ids()?;
+        Ok(without_hidden(review_among(name, saved, &inside, &outside, &lists), &hidden))
     }
 }
 
@@ -1458,6 +1464,20 @@ fn label_state(book: &BookPreview, label: &str, lists: &SeriesLists) -> Label {
 /// A series as TBV sees it, from its saved list and the books given: those
 /// in it, and those outside it that may belong. `lists`: every series'
 /// saved list, to tell whether a book outside is right where it is.
+/// A review with hidden books left out of what it shows: they still count
+/// as owned for what's missing (so a hidden volume is never a book to get),
+/// but aren't listed, matched or counted (Hidden comes first, embre's spec).
+fn without_hidden(mut review: SeriesReview, hidden: &HashSet<String>) -> SeriesReview {
+    if hidden.is_empty() {
+        return review;
+    }
+    let shown_before = review.owned_books.len();
+    review.owned_books.retain(|o| !hidden.contains(o.book.id.as_str()));
+    review.owned = review.owned.saturating_sub(shown_before - review.owned_books.len());
+    review.matches.retain(|m| !hidden.contains(m.book.id.as_str()));
+    review
+}
+
 fn review_among(name: &str, saved: Option<Saved>, inside: &[&BookPreview], outside: &[&BookPreview], lists: &SeriesLists) -> SeriesReview {
     // Lists saved before a non-book was known to be one leave it out too.
     let saved = saved.map(|mut s| {
@@ -1760,6 +1780,27 @@ mod tests {
         write_test_epub_with(&path, title, "Terry Pratchett", false, &extra);
         library.import_files(&[path]);
         library.library_page(&Default::default()).unwrap().books.into_iter().find(|b| b.title == title).unwrap().id.to_string()
+    }
+
+    #[test]
+    fn a_hidden_volume_is_owned_but_not_shown() {
+        // embre's spec (28 December): owning a book doesn't depend on it
+        // showing. A hidden volume was listed as missing, a book to get.
+        let (dir, mut library) = open_temp_library();
+        add(&mut library, dir.path(), "The Colour of Magic", Some(("Discworld", 1)));
+        let hidden = add(&mut library, dir.path(), "The Light Fantastic", Some(("Discworld", 2)));
+        let list = vec![entry("The Colour of Magic", 1.0), entry("The Light Fantastic", 2.0), entry("Mort", 4.0)];
+        library.save_series_found("Discworld", list).unwrap();
+        library.set_hidden(std::slice::from_ref(&hidden), true).unwrap();
+        let review = library.series_review("Discworld").unwrap();
+        let missing: Vec<&str> = review.missing.iter().map(|m| m.entry.title.as_str()).collect();
+        assert_eq!(missing, ["Mort"], "the hidden book isn't missing");
+        // Hidden comes first: not listed, matched or counted.
+        assert!(review.owned_books.iter().all(|o| o.book.id.as_str() != hidden));
+        assert_eq!(review.owned, 1);
+        let light = library.series_news_review(&["discworld".into()]);
+        assert_eq!(light[0].as_ref().unwrap().missing.len(), 1);
+        assert!(library.series_suggestions().unwrap().iter().all(|s| s.matches.iter().all(|m| m.book.id.as_str() != hidden)));
     }
 
     #[test]
