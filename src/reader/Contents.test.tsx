@@ -157,3 +157,13 @@ test("the right panel lists book info, bookmarks, and highlights and notes in or
   fireEvent.click(screen.getByRole("radio", { name: "Notes (1)" }));
   expect(screen.getByText("A note")).toBeInTheDocument();
 });
+
+test("on a computer, going back from Bookmarks to Contents reveals the current entry again", () => {
+  geometry({ first: [110, 140], current: [460, 490] });
+  const entries = [entry("first"), entry("current")];
+  const wide = (tab: "contents" | "bookmarks") => ({ tab, onTab: vi.fn(), annotations: [], totalPages: 10, handlers: { onGo: vi.fn(), onEditNote: vi.fn(), onRecolor: vi.fn(), onDelete: vi.fn(), onCopy: vi.fn() } });
+  const props = { book, fraction: 0.5, position: null, previouslyOpenedAt: null, entries, currentId: "current", revealRequest: 0, onGoHref: vi.fn() };
+  const { container, rerender } = render(<LeftPanel {...props} wide={wide("bookmarks")} />);
+  rerender(<LeftPanel {...props} wide={wide("contents")} />);
+  expect((container.querySelector(".reader-left-body") as HTMLElement).scrollTop).toBe(190);
+});
