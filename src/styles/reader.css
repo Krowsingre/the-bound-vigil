@@ -128,11 +128,12 @@
 
 .reader-top-focus .reader-home,
 .reader-top-focus .reader-focus-toggle,
+.reader-top-focus .reader-more .icon-btn,
 .reader-top-focus .window-controls button {
   color: var(--page-text);
 }
 
-.reader-top-focus :is(.reader-home, .reader-focus-toggle, .window-controls button:not(.window-close)):hover {
+.reader-top-focus :is(.reader-home, .reader-focus-toggle, .reader-more .icon-btn, .window-controls button:not(.window-close)):hover {
   background: color-mix(in srgb, var(--page-text) 12%, var(--page-bg));
   color: var(--page-text);
 }
@@ -1353,13 +1354,14 @@
   color: var(--text-muted);
 }
 
-/* Focus leaves the home and focus controls, the title, and the window buttons.
+/* Focus leaves the home and focus controls, the title, ••• (so Contents,
+   Bookmarks, Appearance and Info stay reachable) and the window buttons.
    Other tools keep their places so shortcuts still open them as before. */
 .reader.is-flowing .reader-top {
   position: relative;
 }
 
-.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle),
+.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle, .reader-more),
 .reader.is-flowing .reader-slider,
 .reader.is-flowing .reader-bottom .icon-btn {
   visibility: hidden;
