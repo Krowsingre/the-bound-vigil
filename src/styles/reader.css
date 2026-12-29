@@ -847,13 +847,13 @@
    Turned pages get that room round them; a scrolling page keeps the full width,
    so its scroll bar stays at the edge, and moves its text inside instead
    (--text-shift, Reader.tsx). */
-.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled).has-left .reader-host {
+.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled):not(.is-tablet).has-left .reader-host {
   padding-right: 320px;
 }
-.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled).has-right .reader-host {
+.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled):not(.is-tablet).has-right .reader-host {
   padding-left: 360px;
 }
-.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled).has-left.has-right .reader-host {
+.reader:not(.is-compact):not(.is-overlay):not(.is-scrolled):not(.is-tablet).has-left.has-right .reader-host {
   padding-right: 0;
   padding-left: 40px;
 }
@@ -2737,4 +2737,375 @@
 
 .appearance-panel input[type="range"] {
   accent-color: var(--accent);
+}
+
+/* iPhones and iPads (embre, 29 December): no bar across the top. Focus Mode
+   shows only the book and its page number; a double tap brings the controls,
+   which float over the page in the page's own colours. */
+.reader.is-touch {
+  grid-template-rows: minmax(0, 1fr);
+}
+.reader.is-touch .reader-body {
+  grid-row: 1;
+}
+
+.reader-round {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  background: var(--page-bg);
+  color: var(--page-text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+}
+.reader-round:hover {
+  background: color-mix(in srgb, var(--page-text) 6%, var(--page-bg));
+  color: var(--page-text);
+}
+
+.reader-touch-top {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  z-index: 22;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.reader-touch-top > * {
+  pointer-events: auto;
+}
+.reader-touch-top.is-hidden {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+.reader-touch-top.is-hidden > * {
+  pointer-events: none;
+}
+
+.reader-pill {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  background: var(--page-bg);
+  color: var(--page-text);
+  box-shadow: 0 2px 12px rgb(0 0 0 / 0.12);
+}
+.reader-pill .icon-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: var(--page-text);
+}
+.reader-pill .icon-btn.is-on {
+  color: var(--accent);
+}
+.reader-pill .listen-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+}
+
+/* The page number alone, in Focus Mode. */
+.reader-touch-focus-page {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(6px + env(safe-area-inset-bottom));
+  z-index: 4;
+  text-align: center;
+  font: 400 13px var(--font-serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--page-muted);
+  pointer-events: none;
+}
+
+/* The controls along the bottom. */
+.reader-touch-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 21;
+  color: var(--page-muted);
+  background: linear-gradient(to top, var(--page-bg) 70%, transparent);
+}
+.reader-touch-bottom .reader-slider {
+  width: 100%;
+  margin: 0;
+}
+.reader-touch-page {
+  font: 400 14px var(--font-serif);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--page-muted);
+}
+
+.reader-touch-bottom.is-phone {
+  display: grid;
+  gap: 8px;
+  padding: 0 20px calc(10px + env(safe-area-inset-bottom));
+}
+.reader-touch-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+}
+.reader-touch-row .reader-phone-menu {
+  position: absolute;
+  right: -6px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.reader-touch-bottom.is-tablet {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px calc(12px + env(safe-area-inset-bottom));
+}
+.reader-touch-bottom.is-tablet .reader-slider {
+  flex: 1;
+  min-width: 0;
+}
+.reader-touch-bottom .reader-round {
+  width: 38px;
+  height: 38px;
+  flex: none;
+}
+
+/* A two-page spread: each page's number under its own column. */
+.reader-column-pages {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.reader-column-page {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font: 400 13px var(--font-serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--page-muted);
+}
+.reader-column-pages.is-lifted {
+  z-index: 23;
+}
+.reader-column-pages.is-lifted .reader-column-page {
+  top: auto;
+  bottom: calc(58px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+}
+.reader.is-phone .reader-column-pages.is-lifted .reader-column-page {
+  bottom: calc(46px + env(safe-area-inset-bottom));
+}
+
+/* The iPhone menu: a round button bottom right that becomes an X, and its card. */
+.reader-phone-menu {
+  z-index: 24;
+}
+.reader-phone-menu-btn.is-open {
+  color: var(--page-text);
+}
+.reader-phone-card {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  width: min(300px, calc(100vw - 32px));
+  max-height: calc(100dvh - 160px);
+  overflow-y: auto;
+  padding: 6px 4px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  background: var(--page-bg);
+  color: var(--page-text);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.reader-phone-tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 4px 4px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  margin-bottom: 4px;
+}
+.reader-phone-tools button {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--page-text);
+  font: 400 12.5px var(--font-sans);
+}
+.reader-phone-tools button.is-on {
+  color: var(--accent);
+}
+.reader-phone-tools button:active,
+.reader-phone-row:active {
+  background: color-mix(in srgb, var(--page-text) 8%, transparent);
+}
+.reader-phone-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--page-text);
+  font: 400 15.5px var(--font-serif);
+  text-align: left;
+}
+.reader-phone-row + .reader-phone-row {
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--page-muted) 16%, transparent);
+}
+.reader-phone-row:disabled {
+  opacity: 0.5;
+}
+.reader-phone-row-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  flex: none;
+}
+.reader-phone-row-icon .aa {
+  font-size: 18px;
+}
+.reader-phone-row-label {
+  flex: 1;
+  min-width: 0;
+}
+.reader-phone-row-note {
+  font: 400 12.5px var(--font-sans);
+  color: var(--page-muted);
+}
+.reader-phone-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 10px 8px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  margin-bottom: 4px;
+  background: transparent;
+  color: var(--page-text);
+  font: 500 15px var(--font-sans);
+}
+
+/* Things that sat under the old top bar keep clear of Home and the pills. */
+.reader.is-touch .reader-phone-search {
+  top: 66px;
+}
+.reader.is-touch .return-pill {
+  top: auto;
+  bottom: calc(112px + env(safe-area-inset-bottom));
+}
+.reader.is-touch .listen-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  width: auto;
+  max-width: 560px;
+  margin: 0 auto;
+  transition: bottom 0.22s ease;
+}
+.reader.is-touch .listen-bar.is-raised {
+  bottom: calc(112px + env(safe-area-inset-bottom));
+}
+.reader.is-tablet .listen-bar.is-raised {
+  bottom: calc(80px + env(safe-area-inset-bottom));
+}
+.reader.is-touch .reader-main:has(> .listen-bar) > .reader-host {
+  margin-bottom: calc(96px + env(safe-area-inset-bottom));
+}
+
+/* iPads: Contents | Bookmarks and Appearance | Info are floating cards beside
+   the text, which narrows to make room. Upright, one card at a time. */
+.reader.is-tablet .reader-body,
+.reader.is-tablet.has-left .reader-body,
+.reader.is-tablet.has-right .reader-body,
+.reader.is-tablet.has-left.has-right .reader-body {
+  position: relative;
+  background: var(--page-bg);
+}
+.reader.is-tablet.has-left .reader-body {
+  grid-template-columns: 300px minmax(0, 1fr);
+}
+.reader.is-tablet.has-right .reader-body {
+  grid-template-columns: minmax(0, 1fr) 330px;
+}
+.reader.is-tablet.has-left.has-right .reader-body {
+  grid-template-columns: 300px minmax(0, 1fr) 330px;
+}
+.reader.is-tablet .reader-left,
+.reader.is-tablet .reader-right {
+  position: relative;
+  top: auto;
+  bottom: auto;
+  z-index: 3;
+  width: auto;
+  min-height: 0;
+  margin: 68px 0 74px 12px;
+  border: 1px solid color-mix(in srgb, var(--page-muted) 22%, transparent);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  overflow: hidden;
+}
+.reader.is-tablet .reader-right {
+  margin: 68px 12px 74px 0;
+}
+.reader.is-tablet .reader-left .tabs,
+.reader.is-tablet .reader-right-head .tabs {
+  align-items: center;
+}
+.reader-card-close {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  flex: none;
+}
+.reader.is-tablet .reader-left-body {
+  overflow: auto;
+}
+.reader.is-tablet .look-backdrop {
+  padding-top: 68px;
+}
+
+/* iPhones: Contents | Bookmarks slide over the page from the left. */
+.reader.is-phone .reader-left .reader-tabs {
+  padding-top: 8px;
+}
+.reader-info-sheet .reader-book {
+  padding: 12px 0 16px;
+}
+
+/* Room under the text for the page number and the slider, the same in and
+   out of Focus Mode so the text never moves when the controls come. */
+.reader.is-touch .reader-host {
+  margin-bottom: calc(52px + env(safe-area-inset-bottom));
+}
+.reader.is-touch .reader-touch-focus-page {
+  bottom: calc(18px + env(safe-area-inset-bottom));
+}
+/* iPads: the slider runs the whole width, under the cards too. */
+.reader.is-tablet .reader-main {
+  position: static;
 }

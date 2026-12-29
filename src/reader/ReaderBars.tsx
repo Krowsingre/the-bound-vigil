@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useBackupHome } from "./backupBook";
 import { Icon } from "../components/Icon";
-import { Menu, type MenuEntry } from "../components/Menu";
+import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
 import { percent } from "../lib/format";
 import { WindowControls } from "../shell/WindowControls";
 import { formatNumber, formatPage, pageAtFraction, type Jump, type PagePosition } from "./pages";
@@ -231,7 +231,10 @@ export function ReaderBottomBar({
   arrows,
   zoom,
   slider = true,
+  spread = false,
 }: {
+  /** Two columns showing: each page's number is under its column, so the line keeps only the chapter. */
+  spread?: boolean;
   position: PagePosition | null;
   fraction: number;
   chapter: string | null;
@@ -304,8 +307,10 @@ export function ReaderBottomBar({
             {/* One quiet line: "Chapter 1: Over the Falls · Page 5 of 622". */}
             <div className="reader-bottom-where is-one-line">
               {chapter && <span className="reader-bottom-chapter">{chapter}</span>}
-              {chapter && <span className="reader-bottom-dot" aria-hidden>·</span>}
-              <span className="reader-bottom-page">{shownPage ? formatPage(shownPage) : percent(shown)}</span>
+              {(!spread || dragging !== null) && <>
+                {chapter && <span className="reader-bottom-dot" aria-hidden>·</span>}
+                <span className="reader-bottom-page">{shownPage ? formatPage(shownPage) : percent(shown)}</span>
+              </>}
             </div>
             {zoom}
           </>
@@ -447,6 +452,333 @@ export function Popover({
           {children}
         </div>
       )}
+    </div>
+  );
+}
+
+/*
+ * iPhones and iPads (embre, 29 December). No bar across the top: in Focus
+ * Mode only the book and its page number; a double tap brings the controls.
+ * iPhone: a round Home button top left, the page number and slider at the
+ * bottom, and a round menu button bottom right. iPad: two floating pills at
+ * the top corners (Home and Contents; Appearance, Listening, Bookmark and
+ * •••), and the slider along the bottom.
+ */
+
+/** Home, held down for the backup book on phones. */
+function HomeButton({ onHome, onBackupHome, round = false }: { onHome: () => void; onBackupHome?: () => void; round?: boolean }) {
+  const home = useBackupHome(onHome, onBackupHome);
+  return (
+    <button type="button" className={`icon-btn reader-home${round ? " reader-round" : ""}`} aria-label="Back to Sanctum" title="Back to Sanctum" {...home}>
+      <Icon name="home" size={20} />
+    </button>
+  );
+}
+
+/** The top of the page on iPhones (Home) and iPads (two pills); gone in Focus Mode. */
+export function TouchTopControls({
+  tablet,
+  focus,
+  onHome,
+  onBackupHome,
+  contentsOn = false,
+  onContents,
+  appearanceOn = false,
+  onAppearance,
+  readAloud,
+  bookmarked = false,
+  onToggleBookmark,
+  menu,
+  translateOn = false,
+}: {
+  tablet: boolean;
+  focus: boolean;
+  onHome: () => void;
+  onBackupHome?: () => void;
+  contentsOn?: boolean;
+  onContents?: () => void;
+  appearanceOn?: boolean;
+  onAppearance?: () => void;
+  readAloud?: ReactNode;
+  bookmarked?: boolean;
+  onToggleBookmark?: () => void;
+  menu?: MenuEntry[];
+  translateOn?: boolean;
+}) {
+  const hidden = focus;
+  return (
+    <div className={`reader-touch-top${tablet ? " is-tablet" : ""}${hidden ? " is-hidden" : ""}`} aria-hidden={hidden || undefined} inert={hidden || undefined}>
+      {tablet ? (
+        <>
+          <div className="reader-pill">
+            <HomeButton onHome={onHome} onBackupHome={onBackupHome} />
+            <button type="button" className={`icon-btn${contentsOn ? " is-on" : ""}`} aria-label="Contents" title="Contents" aria-pressed={contentsOn} onClick={onContents}>
+              <Icon name="listBullet" size={20} />
+            </button>
+          </div>
+          <div className="reader-pill">
+            <button type="button" className={`icon-btn${appearanceOn ? " is-on" : ""}`} aria-label="Appearance" title="Appearance" aria-pressed={appearanceOn} onClick={onAppearance}>
+              <Icon name="sliders" size={20} />
+            </button>
+            {readAloud}
+            <button type="button" className={`icon-btn${bookmarked ? " is-on" : ""}`} aria-label={bookmarked ? "Remove bookmark" : "Bookmark this page"} title={bookmarked ? "Remove bookmark" : "Bookmark this page"} aria-pressed={bookmarked} onClick={onToggleBookmark}>
+              <Icon name="bookmark" size={20} filled={bookmarked} />
+            </button>
+            <span className="reader-more">
+              <Menu label="More" trigger={<Icon name="more" size={20} />} items={menu ?? []} menuClassName="menu-narrow reader-more-menu" />
+              {translateOn && <span className="dot reader-more-dot" aria-label="Translation showing" />}
+            </span>
+          </div>
+        </>
+      ) : (
+        <HomeButton onHome={onHome} onBackupHome={onBackupHome} round />
+      )}
+    </div>
+  );
+}
+
+/** What's on each column of a two-page spread: its page number, and where the column's foot is on screen. */
+export interface ColumnPage {
+  page: number;
+  /** The middle of the column, across, in the reader's own pixels. */
+  x: number;
+  /** The middle of the column's foot, down, in the reader's own pixels. */
+  y: number;
+}
+
+/**
+ * A two-page spread: each page's number centred under its own column
+ * (embre, 29 December), on computers, iPads and phones alike. Held a little
+ * higher while the slider shows on iPhones and iPads.
+ */
+export function ColumnPageNumbers({ columns, total, lifted }: { columns: ColumnPage[]; total: number; lifted: boolean }) {
+  if (columns.length < 2) return null;
+  return (
+    <div className={`reader-column-pages${lifted ? " is-lifted" : ""}`} aria-hidden>
+      {columns.map((c, i) => (
+        <span key={i} className="reader-column-page" style={lifted ? { left: `${c.x}px` } : { left: `${c.x}px`, top: `${c.y}px` }}>
+          Page {formatNumber(c.page)} of {formatNumber(total)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The bottom of the page on iPhones and iPads. Focus Mode: the page number
+ * alone, centred. Otherwise the slider along the bottom; on an iPad the
+ * page turn buttons sit at its ends and the number moves to its right end,
+ * on an iPhone the number stays centred over it beside the menu button.
+ * A two-page spread has its numbers under its columns instead.
+ */
+export function TouchBottom({
+  tablet,
+  focus,
+  position,
+  fraction,
+  onSeek,
+  onLeft,
+  onRight,
+  rtl = false,
+  arrows,
+  spread,
+  menuButton,
+}: {
+  tablet: boolean;
+  focus: boolean;
+  position: PagePosition | null;
+  fraction: number;
+  onSeek: (fraction: number) => void;
+  onLeft: () => void;
+  onRight: () => void;
+  rtl?: boolean;
+  /** Page turn buttons: iPads, only when pages turn. */
+  arrows: boolean;
+  /** Two columns showing: their numbers are under them, not here. */
+  spread: boolean;
+  /** iPhones: the round menu button, bottom right. */
+  menuButton?: ReactNode;
+}) {
+  const [dragging, setDragging] = useState<number | null>(null);
+  const shown = dragging ?? fraction;
+  const total = position?.total ?? 0;
+  const shownPage = dragging !== null && total ? { page: pageAtFraction(dragging, total), total } : position;
+  const commit = () => {
+    if (dragging !== null) onSeek(dragging);
+    setDragging(null);
+  };
+  const label = shownPage ? formatPage(shownPage) : percent(shown);
+  // While dragging over a spread, where you'd land shows in place of the column numbers.
+  const showNumber = !spread || dragging !== null;
+  const leftName = rtl ? "Next page" : "Previous page";
+  const rightName = rtl ? "Previous page" : "Next page";
+  if (focus) {
+    return showNumber ? <div className="reader-touch-focus-page" aria-live="off">{label}</div> : null;
+  }
+  const slider = (
+    <input
+      type="range"
+      className={`reader-slider${rtl ? " is-rtl" : ""}`}
+      dir={rtl ? "rtl" : undefined}
+      min={0}
+      max={1}
+      step={0.0005}
+      value={shown}
+      style={{ ["--fill" as string]: `${shown * 100}%` }}
+      aria-label="Position in book"
+      aria-valuetext={shownPage ? `${formatPage(shownPage)}, ${percent(shown)}` : percent(shown)}
+      onChange={(e) => setDragging(Number(e.target.value))}
+      onPointerUp={commit}
+      onKeyUp={commit}
+      onBlur={() => setDragging(null)}
+    />
+  );
+  if (!tablet) {
+    return (
+      <footer className="reader-touch-bottom is-phone">
+        <div className="reader-touch-row">
+          <span className="reader-touch-page">{showNumber ? label : ""}</span>
+          {menuButton}
+        </div>
+        {slider}
+      </footer>
+    );
+  }
+  return (
+    <footer className="reader-touch-bottom is-tablet">
+      {arrows && (
+        <button type="button" className="icon-btn reader-round" aria-label={leftName} title={leftName} onClick={onLeft}>
+          <Icon name="chevronLeft" size={18} />
+        </button>
+      )}
+      {slider}
+      {showNumber && <span className="reader-touch-page">{label}</span>}
+      {arrows && (
+        <button type="button" className="icon-btn reader-round" aria-label={rightName} title={rightName} onClick={onRight}>
+          <Icon name="chevronRight" size={18} />
+        </button>
+      )}
+    </footer>
+  );
+}
+
+/** One row of the iPhone reader menu: icon, name, a small note, and an arrow. */
+interface PhoneMenuRow {
+  label: string;
+  icon: ReactNode;
+  note?: string;
+  onSelect: () => void;
+}
+
+/**
+ * The iPhone reader menu (embre, 29 December): a round button bottom right
+ * that turns into an X, opening a small card. Contents, Search and Bookmark
+ * along the top; Appearance, Listening, Translate, Info and More below. More
+ * opens inside the card, with the things done less often.
+ */
+export function PhoneReaderMenu({
+  open,
+  onOpenChange,
+  bookmarked,
+  onContents,
+  onSearch,
+  onToggleBookmark,
+  rows,
+  more,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  bookmarked: boolean;
+  onContents: () => void;
+  onSearch: () => void;
+  onToggleBookmark: () => void;
+  rows: PhoneMenuRow[];
+  more: MenuEntry[];
+}) {
+  const [inMore, setInMore] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) setInMore(false);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !root.current?.contains(e.target as Node)) onOpenChange(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open, onOpenChange]);
+  const pick = (run: () => void) => () => {
+    onOpenChange(false);
+    run();
+  };
+  const moreItems = more.filter((m): m is MenuItem => typeof m === "object" && "label" in m);
+  return (
+    <div className="reader-phone-menu" ref={root}>
+      {open && (
+        <div className="reader-phone-card" role="menu" aria-label={inMore ? "More" : "Reader menu"}>
+          {inMore ? (
+            <>
+              <button type="button" className="reader-phone-back" onClick={() => setInMore(false)}>
+                <Icon name="chevronLeft" size={18} />
+                More
+              </button>
+              {moreItems.map((m) => (
+                <button key={m.label} type="button" role="menuitem" className="reader-phone-row" disabled={m.disabled} onClick={pick(() => m.onSelect?.())}>
+                  <span className="reader-phone-row-icon" aria-hidden>{m.icon && <Icon name={m.icon} size={20} />}</span>
+                  <span className="reader-phone-row-label">{m.label}</span>
+                  {m.hint && <span className="reader-phone-row-note">{m.hint}</span>}
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              <div className="reader-phone-tools">
+                <button type="button" role="menuitem" onClick={pick(onContents)}>
+                  <Icon name="listBullet" size={22} />
+                  <span>Contents</span>
+                </button>
+                <button type="button" role="menuitem" onClick={pick(onSearch)}>
+                  <Icon name="search" size={22} />
+                  <span>Search</span>
+                </button>
+                <button type="button" role="menuitem" aria-pressed={bookmarked} className={bookmarked ? "is-on" : undefined} onClick={pick(onToggleBookmark)}>
+                  <Icon name="bookmark" size={22} filled={bookmarked} />
+                  <span>Bookmark</span>
+                </button>
+              </div>
+              {rows.map((r) => (
+                <button key={r.label} type="button" role="menuitem" className="reader-phone-row" onClick={pick(r.onSelect)}>
+                  <span className="reader-phone-row-icon" aria-hidden>{r.icon}</span>
+                  <span className="reader-phone-row-label">{r.label}</span>
+                  {r.note && <span className="reader-phone-row-note">{r.note}</span>}
+                  <Icon name="chevronRight" size={18} />
+                </button>
+              ))}
+              <button type="button" role="menuitem" className="reader-phone-row" onClick={() => setInMore(true)}>
+                <span className="reader-phone-row-icon" aria-hidden><Icon name="more" size={20} /></span>
+                <span className="reader-phone-row-label">More</span>
+                <Icon name="chevronRight" size={18} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className={`icon-btn reader-round reader-phone-menu-btn${open ? " is-open" : ""}`}
+        aria-label={open ? "Close menu" : "Reader menu"}
+        title={open ? "Close menu" : "Reader menu"}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => onOpenChange(!open)}
+      >
+        <Icon name={open ? "close" : "listBullet"} size={20} />
+      </button>
     </div>
   );
 }
