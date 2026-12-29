@@ -617,6 +617,11 @@
   color: var(--text-muted);
 }
 
+.menu-tick {
+  display: inline-flex;
+  color: var(--text);
+}
+
 .menu-heading {
   display: grid;
   gap: 2px;

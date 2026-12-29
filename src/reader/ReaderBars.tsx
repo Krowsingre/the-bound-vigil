@@ -38,6 +38,7 @@ export function ReaderTopBar({
   onToggleNotes,
   menu,
   avatar,
+  translateOn = false,
 }: {
   title: string;
   focus: boolean;
@@ -62,6 +63,8 @@ export function ReaderTopBar({
   menu: MenuEntry[];
   /** Computers: the sync circle. */
   avatar?: ReactNode;
+  /** Computers: a translation is showing (marked on •••, where Translate is). */
+  translateOn?: boolean;
 }) {
   const home = useBackupHome(onHome, mobile ? onBackupHome : undefined);
   const hidden = overlay && mobile && focus;
@@ -141,12 +144,18 @@ export function ReaderTopBar({
       aria-pressed={focus}
       onClick={onToggleFocus}
     >
-      <Icon name="info" size={20} />
+      <Icon name={overlay ? "info" : "fullscreen"} size={20} />
     </button>
   );
-  const more = <Menu label="More" trigger={<Icon name="more" size={20} />} items={menu} menuClassName="menu-narrow" />;
+  const more = (
+    <span className="reader-more">
+      <Menu label="More" trigger={<Icon name="more" size={20} />} items={menu} menuClassName={overlay ? "menu-narrow" : "menu-narrow reader-more-menu"} />
+      {/* Computers: Translate lives in •••, so a small mark says a translation is showing. */}
+      {!overlay && translateOn && <span className="dot reader-more-dot" aria-label="Translation showing" />}
+    </span>
+  );
   const readingTools = <>{contents}{textSettings}{translate}{readAloud}{bookmark}{notes}</>;
-  if (overlay || mobile) {
+  if (overlay) {
     return (
       <header
         className={`reader-top${focus ? " reader-top-focus" : ""}${overlay ? " is-overlay" : ""}${hidden ? " is-hidden" : ""}`}
@@ -195,13 +204,12 @@ export function ReaderTopBar({
         </button>
         {focusToggle}
         <span className="reader-top-spacer" data-tauri-drag-region />
-        {textSettings}
-        {translate}
+        {/* Computers and sideways iPads: Appearance and Info are side panels, Translate is in •••. */}
         {readAloud}
         {bookmark}
         {more}
         {avatar}
-        <WindowControls />
+        {!mobile && <WindowControls />}
       </div>
       <div className="reader-top-name" data-tauri-drag-region title={title}>{title}</div>
     </header>
@@ -293,8 +301,10 @@ export function ReaderBottomBar({
           </>
         ) : (
           <>
-            <div className="reader-bottom-where">
+            {/* One quiet line: "Chapter 1: Over the Falls · Page 5 of 622". */}
+            <div className="reader-bottom-where is-one-line">
               {chapter && <span className="reader-bottom-chapter">{chapter}</span>}
+              {chapter && <span className="reader-bottom-dot" aria-hidden>·</span>}
               <span className="reader-bottom-page">{shownPage ? formatPage(shownPage) : percent(shown)}</span>
             </div>
             {zoom}

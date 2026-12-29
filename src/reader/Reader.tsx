@@ -20,15 +20,15 @@ import { parseBibleTarget } from "../browse/bibleBooks";
 import { openChapter } from "../browse/openChapter";
 import { isBackupShortcut, ownsBackupKey } from "./backupBook";
 import { ReaderBottomBar, ReaderTopBar, ReturnPill, Popover } from "./ReaderBars";
-import { LeftPanel, RightPanel, type AnnotationHandlers, type RightTab } from "./ReaderPanels";
+import { LeftPanel, RightPanel, WideRightPanel, type AnnotationHandlers, type LeftTab, type RightTab, type WideRightTab } from "./ReaderPanels";
 import { navigationDirection } from "../shell/navigationKeys";
-import { TextSettings, DefineCard, NoteDialog, PageSettings, ReadingAppearance, SelectionToolbar, ZoomControls } from "./ReaderPopovers";
+import { AppearancePanel, DefineCard, NoteDialog, PageSettings, ReadingAppearance, SelectionToolbar, ZoomControls } from "./ReaderPopovers";
 import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
 import { ReaderSearch } from "./ReaderSearch";
 import { canTranslateInReader, TranslatePanel } from "./TranslatePanel";
 import { googleTranslate } from "../lib/googleTranslate";
 import { BOOK_OPENED, useAppDark } from "../settings/appSettings";
-import { DEFAULT_SETTINGS, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KEY, zoomStep, type ReaderSettings } from "./settings";
+import { DEFAULT_SETTINGS, matchedReaderColors, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KEY, zoomStep, type ReaderSettings } from "./settings";
 import { useKeyboardScroll } from "./useKeyboardScroll";
 import { ListeningDock, ListeningSheet, MS_PER_PAGE, type ListenMode, type ListenTimer, type NarrationPlace } from "./ListeningSheet";
 import { useReadAloud } from "./useReadAloud";
@@ -40,7 +40,7 @@ import { PictureViewer } from "./PictureViewer";
 import type { StructuredContent } from "./structuredContent";
 import { useReaderStatusBar } from "./statusBar";
 import { useReaderEngine, type ReadingDirection, type TextSelection } from "./useReaderEngine";
-import { TranslateChoices, TranslateSheet, useBookTranslation } from "./TranslateBook";
+import { TranslateSheet, useBookTranslation } from "./TranslateBook";
 import { writesAcross } from "./translation";
 
 /** No highlights drawn: while a translation is shown, they'd mark the wrong words. */
@@ -61,6 +61,17 @@ export interface ReaderShellProps {
 }
 
 const PANELS_KEY = "tbv.reader.panels";
+/** Computers and sideways iPads: the tab showing in each side panel (Contents | Bookmarks, Appearance | Info). */
+const WIDE_TABS_KEY = "tbv.reader.wideTabs";
+
+function readWideTabs(): { left: LeftTab; right: WideRightTab } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WIDE_TABS_KEY) ?? "null");
+    return { left: saved?.left === "bookmarks" ? "bookmarks" : "contents", right: saved?.right === "info" ? "info" : "appearance" };
+  } catch {
+    return { left: "contents", right: "appearance" };
+  }
+}
 /** Each book's last right panel tab; a book opened the first time starts on Book Info. */
 const TABS_KEY = "tbv.reader.tabs.";
 
@@ -94,11 +105,8 @@ function readPanels(): { left: boolean; right: boolean } {
   if (typeof matchMedia === "function" && matchMedia(READER_NARROW).matches) return { left: false, right: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PANELS_KEY) ?? "null");
-    // On a computer both panels open and close together (embre, 21 November).
-    if (saved && typeof saved.left === "boolean" && typeof saved.right === "boolean") {
-      const open = saved.left || saved.right;
-      return { left: open, right: open };
-    }
+    // On a computer each panel opens and closes on its own (embre, 29 December; until then both together).
+    if (saved && typeof saved.left === "boolean" && typeof saved.right === "boolean") return { left: saved.left, right: saved.right };
   } catch {
     /* fall through to the default */
   }
@@ -215,6 +223,15 @@ export function Reader({
       localStorage.setItem(TABS_KEY + bookId, JSON.stringify({ right }));
     } catch { /* not remembered */ }
   };
+  const [wideTabs, setSavedWideTabs] = useState(readWideTabs);
+  const setWideTabs = (change: Partial<typeof wideTabs>) =>
+    setSavedWideTabs((t) => {
+      const next = { ...t, ...change };
+      try {
+        localStorage.setItem(WIDE_TABS_KEY, JSON.stringify(next));
+      } catch { /* not remembered */ }
+      return next;
+    });
   const [contentsRequest, setContentsRequest] = useState(0);
   // Search in the book: a row under the top bar, opened from ••• (or Ctrl+F).
   const [phoneSearch, setPhoneSearch] = useState(false);
@@ -422,6 +439,19 @@ export function Reader({
   const theme = resolveTheme(settings.theme, prefersDark);
   const colors = PAGE_COLORS[theme];
   useReaderStatusBar(colors.background);
+  // Match reader theme (computers and sideways iPads): the window takes the page's colours while the book is open.
+  const matchTheme = settings.matchReaderTheme && !overlay && !compact;
+  useLayoutEffect(() => {
+    if (!matchTheme) return;
+    const root = document.documentElement;
+    const values = matchedReaderColors(colors);
+    for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
+    root.classList.add("reader-matched");
+    return () => {
+      for (const name of Object.keys(values)) root.style.removeProperty(name);
+      root.classList.remove("reader-matched");
+    };
+  }, [matchTheme, colors]);
 
   // Set below; the page engine reports zooming before that's defined.
   const changeSettingsRef = useRef<(change: Partial<ReaderSettings>) => void>(() => {});
@@ -794,9 +824,8 @@ export function Reader({
         const next = { ...p, ...change };
         return { left: change.right ? false : next.left, right: change.left ? false : next.right };
       }
-      // A computer opens and closes both panels together.
-      const open = change.left ?? change.right ?? p.left;
-      const next = { left: open, right: open };
+      // A computer opens and closes each panel on its own.
+      const next = { ...p, ...change };
       try {
         localStorage.setItem(PANELS_KEY, JSON.stringify(next));
       } catch {
@@ -1190,7 +1219,50 @@ export function Reader({
       (e: unknown) => toast(String(e)),
     );
 
-  const menu: MenuEntry[] = [
+  // Computers and sideways iPads: a side panel's tab from •••; choosing the tab that's showing closes its panel.
+  const panelTab = (side: "left" | "right", tab: LeftTab | WideRightTab) => {
+    const showing = !focus && panels[side] && wideTabs[side] === tab;
+    if (showing) return pagePanels({ [side]: false });
+    setFocus(false);
+    setWideTabs({ [side]: tab });
+    if (tab === "contents") setContentsRequest((n) => n + 1);
+    pagePanels({ [side]: true });
+  };
+  const tabShowing = (side: "left" | "right", tab: LeftTab | WideRightTab) => !focus && panels[side] && wideTabs[side] === tab;
+  const wideMenu: MenuEntry[] = [
+    { label: "Contents", icon: "listBullet", ticked: tabShowing("left", "contents"), onSelect: () => panelTab("left", "contents") },
+    { label: "Bookmarks", icon: "bookmark", ticked: tabShowing("left", "bookmarks"), onSelect: () => panelTab("left", "bookmarks") },
+    { label: "Appearance", icon: "sliders", ticked: tabShowing("right", "appearance"), onSelect: () => panelTab("right", "appearance") },
+    { label: "Info", icon: "info", ticked: tabShowing("right", "info"), onSelect: () => panelTab("right", "info") },
+    "divider",
+    { label: "Search This Book", icon: "search", hint: keys ? "Ctrl+F" : undefined, onSelect: () => (setFocus(false), setPhoneSearch(true)) },
+    ...(canTranslate ? [{ label: "Translate", icon: "translate" as const, ticked: translation.showing, onSelect: () => setTranslateOpen(true) }] : []),
+    "divider",
+    info?.book.status === "read"
+      ? { label: "Mark as Not Finished", icon: "circle", onSelect: () => void markStatus("in_progress", "Marked as in progress.") }
+      : { label: "Mark as Finished", icon: "checkCircle", onSelect: () => void markStatus("read", "Marked as finished.") },
+    info?.book.status === "dropped"
+      ? { label: "Not Dropped After All", icon: "circle", onSelect: () => void markStatus("in_progress", "Marked as in progress.") }
+      : { label: "Mark as Dropped", icon: "minusCircle", onSelect: () => void markStatus("dropped", "Marked as dropped.") },
+    ...(openedFile && engine.ready ? [{
+      label: "Share (Save a Copy)",
+      icon: "share" as const,
+      onSelect: () => void api.saveCopies([openedFile.id]).then(
+        (done) => done && toast(`Saved a copy to ${done.folder}.`),
+        (e: unknown) => toast(`Couldn't save a copy: ${String(e)}`),
+      ),
+    }] : []),
+    ...(isApp && engine.ready && engine.fixed ? [{
+      label: "Use This Page as a Cover",
+      icon: "image" as const,
+      onSelect: () => void pageAsCover(),
+    }] : []),
+    "divider",
+    { label: focus ? "Exit Focus Mode" : "Enter Focus Mode", icon: "fullscreen", hint: keyHint(keys, "F"), onSelect: () => setFocus((f) => !f) },
+    ...(isMobile ? [] : [{ label: fullscreen ? "Leave Full Screen" : "Full Screen", icon: "fullscreen" as const, hint: keyHint(keys, "F11"), onSelect: toggleFullscreen }]),
+  ];
+
+  const menu: MenuEntry[] = !overlay ? wideMenu : [
     { label: "Search this book", icon: "search", hint: narrow || !keys ? undefined : "Ctrl+F", onSelect: () => (setFocus(false), setPhoneSearch(true)) },
     {
       label: "Book Info",
@@ -1333,33 +1405,26 @@ export function Reader({
         onToggleContents={() => (showLeft ? pagePanels({ left: false }) : openContents())}
         onToggleFocus={() => setFocus((f) => !f)}
         textSettings={
-          engine.fixed ? (
+          // Computers and sideways iPads: these are in the Appearance panel instead.
+          !overlay ? null : engine.fixed ? (
             <Popover label="Page settings" trigger={<Icon name="sliders" size={20} />} className="text-settings-popover">
               <PageSettings settings={settings} scale={engine.scale} onChange={changeSettings} direction={directionControl} />
             </Popover>
-          ) : overlay ? (
+          ) : (
             <button type="button" className={`icon-btn${lookOpen ? " is-on" : ""}`} aria-label="Reading Appearance" title="Reading Appearance" aria-haspopup="dialog" aria-expanded={lookOpen} onClick={() => setLookOpen((o) => !o)}>
               <span className="aa">Aa</span>
             </button>
-          ) : (
-            // Computers keep the small drop-down from before the phone redesign.
-            <Popover label="Text settings" trigger={<span className="aa">Aa</span>} className="text-settings-popover">
-              <TextSettings settings={settings} onChange={changeSettings} direction={directionControl} />
-            </Popover>
           )
         }
         translate={
-          !canTranslate ? null : overlay ? (
+          // Computers and sideways iPads: Translate is in •••.
+          !canTranslate || !overlay ? null : (
             <button type="button" className={`icon-btn${translateOpen || translation.showing ? " is-on" : ""}`} aria-label="Translate" title="Translate" aria-haspopup="dialog" aria-expanded={translateOpen} onClick={() => setTranslateOpen((o) => !o)}>
               <Icon name="translate" size={20} />
             </button>
-          ) : (
-            <Popover label="Translate" trigger={<Icon name="translate" size={20} />} className="translate-popover" on={translation.showing}>
-              <h3 className="translate-title">Translate</h3>
-              <TranslateChoices t={translation} />
-            </Popover>
           )
         }
+        translateOn={canTranslate && translation.showing}
         readAloud={
           <div className="menu-root">
           <button
@@ -1393,6 +1458,7 @@ export function Reader({
         {showLeft && info && (
           <LeftPanel
             key={info.book.id}
+            wide={overlay ? undefined : { tab: wideTabs.left, onTab: (left) => setWideTabs({ left }), annotations, totalPages, handlers }}
             book={info.book}
             fraction={r?.fraction ?? info.book.totalProgression}
             position={position}
@@ -1483,7 +1549,18 @@ export function Reader({
         {narrow && (showLeft || showRight) && (
           <div className="reader-scrim" aria-hidden onClick={() => pagePanels({ left: false, right: false })} />
         )}
-        {showRight && info && (
+        {showRight && info && !overlay && (
+          <WideRightPanel
+            tab={wideTabs.right}
+            onTab={(right) => setWideTabs({ right })}
+            info={info}
+            totalPages={totalPages}
+            fraction={r?.fraction ?? info.book.totalProgression}
+            position={position}
+            appearance={<AppearancePanel settings={settings} onChange={changeSettings} direction={directionControl} fixed={engine.fixed} scale={engine.scale} />}
+          />
+        )}
+        {showRight && info && overlay && (
           <RightPanel
             tab={rightTab}
             onTab={setRightTab}
@@ -1543,7 +1620,7 @@ export function Reader({
         />
       )}
 {listenOpen && overlay && listening(false)}
-      {translateOpen && overlay && canTranslate && <TranslateSheet t={translation} onClose={() => setTranslateOpen(false)} />}
+      {translateOpen && canTranslate && <TranslateSheet t={translation} onClose={() => setTranslateOpen(false)} />}
       {lookOpen && !engine.fixed && <ReadingAppearance settings={settings} onChange={changeSettings} onClose={() => setLookOpen(false)} direction={directionControl} />}
       {picture && <PictureViewer picture={picture} onClose={() => setPicture(null)} onUseAsCover={isApp ? () => void keepAsCover(picture.src) : undefined} />}
       {noteEdit && (

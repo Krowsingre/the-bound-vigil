@@ -256,6 +256,149 @@ export function TextSettings({ settings, onChange, direction }: { settings: Read
   );
 }
 
+/** The "Match reader theme" switch: the whole reader takes the page's colours. */
+function MatchTheme({ settings, onChange }: { settings: ReaderSettings; onChange: (s: Partial<ReaderSettings>) => void }) {
+  return (
+    <div className="appearance-switch">
+      <span id="appearance-match-theme">Match reader theme</span>
+      <button type="button" role="switch" className="switch" aria-labelledby="appearance-match-theme" aria-checked={settings.matchReaderTheme}
+        onClick={() => onChange({ matchReaderTheme: !settings.matchReaderTheme })}>
+        <span className="switch-knob" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** Folded settings under "More settings", remembered on this device. */
+function MoreSettings({ children }: { children: React.ReactNode }) {
+  const KEY = "tbv.reader.moreSettings";
+  const [open, setOpen] = useState(() => {
+    try { return localStorage.getItem(KEY) === "open"; } catch { return false; }
+  });
+  const toggle = () => setOpen((was) => {
+    try { localStorage.setItem(KEY, was ? "folded" : "open"); } catch { /* for now only */ }
+    return !was;
+  });
+  return (
+    <section className={`appearance-more${open ? " is-open" : ""}`}>
+      <button type="button" className="appearance-more-head" aria-expanded={open} onClick={toggle}>
+        <Icon name={open ? "chevronDown" : "chevronRight"} size={16} />
+        More settings
+      </button>
+      {open && <div className="text-settings appearance-more-body">{children}</div>}
+    </section>
+  );
+}
+
+/**
+ * Computers and sideways iPads: the Appearance tab of the right panel, in
+ * place of the old Aa drop-down. What's changed most sits on top; the rest
+ * folds under More settings. PDFs and comics get their page settings.
+ */
+export function AppearancePanel({ settings, onChange, direction, fixed, scale }: {
+  settings: ReaderSettings;
+  onChange: (s: Partial<ReaderSettings>) => void;
+  direction: DirectionControl;
+  /** PDFs, comics and other books of fixed pages. */
+  fixed: boolean;
+  scale: number;
+}) {
+  if (fixed) {
+    return (
+      <div className="appearance-panel">
+        <MatchTheme settings={settings} onChange={onChange} />
+        <PageSettings settings={settings} scale={scale} onChange={onChange} direction={direction} />
+      </div>
+    );
+  }
+  return (
+    <div className="appearance-panel text-settings">
+      <Choice<ReadingTheme> label="Page colour" value={settings.theme} options={PAGE_THEME_OPTIONS} onChange={(theme) => onChange({ theme })} />
+      <MatchTheme settings={settings} onChange={onChange} />
+      <hr className="appearance-rule" />
+      <label className="choice appearance-font">
+        <span className="appearance-legend">Font</span>
+        <select className="settings-select" value={settings.font} onChange={(e) => onChange({ font: e.target.value as ReaderSettings["font"] })}>
+          {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+        </select>
+      </label>
+      <fieldset className="choice">
+        <legend>Text size</legend>
+        <div className="size-row">
+          <button type="button" className="icon-btn" aria-label="Smaller text" disabled={settings.size <= SIZE_RANGE.min} onClick={() => onChange({ size: settings.size - SIZE_RANGE.step })}>
+            <span className="size-a size-a-small">A</span>
+          </button>
+          <input type="range" min={SIZE_RANGE.min} max={SIZE_RANGE.max} step={SIZE_RANGE.step} value={settings.size} aria-label="Text size" onChange={(e) => onChange({ size: Number(e.target.value) })} />
+          <button type="button" className="icon-btn" aria-label="Larger text" disabled={settings.size >= SIZE_RANGE.max} onClick={() => onChange({ size: settings.size + SIZE_RANGE.step })}>
+            <span className="size-a size-a-large">A</span>
+          </button>
+          <span className="size-value">{settings.size}</span>
+        </div>
+      </fieldset>
+      <fieldset className="choice">
+        <legend>Line spacing</legend>
+        <div className="size-row line-row">
+          <input type="range" min={LINE_HEIGHT_RANGE.min} max={LINE_HEIGHT_RANGE.max} step={LINE_HEIGHT_RANGE.step} value={settings.lineHeight} aria-label="Line spacing"
+            onChange={(e) => onChange({ lineHeight: Math.round(Number(e.target.value) * 10) / 10 })} />
+          <span className="size-value">{settings.lineHeight.toFixed(1)}</span>
+        </div>
+      </fieldset>
+      <fieldset className="choice">
+        <legend>Page width</legend>
+        <div className="size-row line-row">
+          <input type="range" min={WIDTH_RANGE.min} max={WIDTH_RANGE.max} step={WIDTH_RANGE.step} value={settings.width} aria-label="Page width"
+            aria-valuetext={widthShown(settings.width)} onChange={(e) => onChange({ width: Number(e.target.value) })} />
+          <span className="size-value">{widthShown(settings.width)}</span>
+        </div>
+      </fieldset>
+      <Choice<ReadingFlow>
+        label="Reading mode"
+        value={settings.flow}
+        options={[
+          { value: "paginated", label: "Turn pages" },
+          { value: "scrolled", label: "Scroll" },
+        ]}
+        onChange={(flow) => onChange({ flow })}
+      />
+      <MoreSettings>
+        <DirectionChoice direction={direction} />
+        {settings.flow === "paginated" && (
+          <Choice<TextSpread>
+            label="Pages at a time"
+            value={settings.textSpread}
+            options={[
+              { value: "one", label: "One" },
+              { value: "auto", label: "Two when there's room" },
+            ]}
+            onChange={(textSpread) => onChange({ textSpread })}
+          />
+        )}
+        <label className="check-row">
+          <input type="checkbox" checked={settings.justify} onChange={(e) => onChange({ justify: e.target.checked })} />
+          Justify text (even right edge)
+        </label>
+        {onTouchDevice && (
+          <label className="check-row">
+            <input type="checkbox" checked={settings.scrollFocus} onChange={(e) => onChange({ scrollFocus: e.target.checked })} />
+            Scrolling turns on Focus Mode
+          </label>
+        )}
+        <ScrollSpeeds settings={settings} onChange={onChange} />
+        <fieldset className="choice">
+          <legend>Fade strength</legend>
+          <div className="size-row">
+            <span className="fade-end" aria-hidden>Off</span>
+            <input type="range" min={FADE_RANGE.min} max={FADE_RANGE.max} step={FADE_RANGE.step} value={settings.fadeStrength}
+              aria-label="Fade strength" aria-valuetext={fadeShown(settings.fadeStrength)}
+              onChange={(e) => onChange({ fadeStrength: Number(e.target.value), edgeFade: Number(e.target.value) > 0 })} />
+            <span className="fade-end" aria-hidden>Deep</span>
+          </div>
+        </fieldset>
+      </MoreSettings>
+    </div>
+  );
+}
+
 const FONT_FACE: Record<string, string | undefined> = {
   lora: '"Lora", serif',
   georgia: "var(--font-serif)",

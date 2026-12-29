@@ -128,11 +128,12 @@
 
 .reader-top-focus .reader-home,
 .reader-top-focus .reader-focus-toggle,
+.reader-top-focus .reader-more .icon-btn,
 .reader-top-focus .window-controls button {
   color: var(--page-text);
 }
 
-.reader-top-focus :is(.reader-home, .reader-focus-toggle, .window-controls button:not(.window-close)):hover {
+.reader-top-focus :is(.reader-home, .reader-focus-toggle, .reader-more .icon-btn, .window-controls button:not(.window-close)):hover {
   background: color-mix(in srgb, var(--page-text) 12%, var(--page-bg));
   color: var(--page-text);
 }
@@ -1353,13 +1354,14 @@
   color: var(--text-muted);
 }
 
-/* Focus leaves the home and focus controls, the title, and the window buttons.
+/* Focus leaves the home and focus controls, the title, ••• (so Contents,
+   Bookmarks, Appearance and Info stay reachable) and the window buttons.
    Other tools keep their places so shortcuts still open them as before. */
 .reader.is-flowing .reader-top {
   position: relative;
 }
 
-.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle),
+.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle, .reader-more),
 .reader.is-flowing .reader-slider,
 .reader.is-flowing .reader-bottom .icon-btn {
   visibility: hidden;
@@ -1380,7 +1382,8 @@
   pointer-events: none;
 }
 
-.reader.is-flowing .reader-bottom-chapter {
+.reader.is-flowing .reader-bottom-chapter,
+.reader.is-flowing .reader-bottom-dot {
   display: none;
 }
 
@@ -2556,4 +2559,182 @@
 /* A dialog takes focus itself so the keyboard reaches it; no ring for that. */
 .dialog:focus {
   outline: none;
+}
+
+/* Computers and sideways iPads (embre, 29 December): Contents | Bookmarks on the
+   left with the list at full height, Appearance | Info on the right. */
+.reader-left.is-wide .reader-tabs {
+  padding-top: 2px;
+}
+
+.reader-left-bookmarks {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 20px 24px;
+}
+
+.reader-left-bookmarks .reader-right-list {
+  overflow: visible;
+}
+
+.reader-right.is-wide {
+  padding: 0;
+}
+
+.reader-right.is-wide .reader-right-head {
+  padding: 0 20px;
+}
+
+.reader-right.is-wide .reader-right-head .tabs {
+  gap: 24px;
+  flex-wrap: nowrap;
+}
+
+.reader-right.is-wide .reader-right-head .tab {
+  padding: 14px 2px 12px;
+}
+
+/* The panel scrolls, so its scroll bar sits at the window's edge. */
+.reader-right-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 24px;
+}
+
+.reader-right.is-wide .reader-book {
+  padding: 20px 0 18px;
+}
+
+.reader-right.is-wide .book-info {
+  overflow: visible;
+}
+
+.appearance-panel {
+  padding-top: 18px;
+}
+
+.appearance-panel > .appearance-switch:first-child {
+  margin-bottom: 16px;
+}
+
+.appearance-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.appearance-rule {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.appearance-font {
+  display: grid;
+}
+
+.appearance-legend {
+  margin-bottom: 6px;
+  font: 500 11px var(--font-sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.appearance-font .settings-select {
+  width: 100%;
+}
+
+.appearance-more {
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.appearance-more-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 2px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 400 15px var(--font-serif);
+  text-align: left;
+}
+
+.appearance-more-head:hover {
+  color: var(--accent);
+}
+
+.appearance-more-body {
+  padding: 4px 0 16px;
+}
+
+/* Translate lives in •••: a small mark on ••• while a translation shows. */
+.reader-more {
+  position: relative;
+  display: inline-flex;
+}
+
+.reader-more-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1.5px solid var(--bg);
+  pointer-events: none;
+}
+
+/* The bottom line: "Chapter 1: Over the Falls · Page 5 of 622". */
+.reader-bottom-where.is-one-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  color: var(--page-muted);
+}
+
+.reader-bottom-where.is-one-line .reader-bottom-chapter,
+.reader-bottom-where.is-one-line .reader-bottom-page {
+  font: 400 14px var(--font-serif);
+}
+
+/* The ••• menu's open panel tabs, ticked at the right. */
+.reader-more-menu .menu-item {
+  min-width: 250px;
+}
+
+/* Translate from •••: a card under the top bar, not a sheet from the bottom. */
+.reader:not(.is-overlay) .look-backdrop {
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: calc(var(--header-h) + 4px) 16px 0;
+}
+
+.reader:not(.is-overlay) .translate-sheet {
+  width: min(380px, 100%);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow);
+  padding-bottom: 16px;
+}
+
+.reader:not(.is-overlay) .translate-sheet .look-handle {
+  display: none;
+}
+
+.appearance-panel .line-row .size-value {
+  width: 42px;
+}
+
+.appearance-panel input[type="range"] {
+  accent-color: var(--accent);
 }
