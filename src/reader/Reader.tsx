@@ -295,7 +295,7 @@ export function Reader({
   const quietUntil = useRef(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** What the tap and page-turn handlers need to know now, set each render. */
-  const now = useRef({ busy: false, overlay, focus, panels: false, toFocus: false });
+  const now = useRef({ busy: false, busyOther: false, selecting: false, overlay, focus, panels: false, toFocus: false });
   // Focus on a computer is one uninterrupted page: the book scrolls, fading
   // in at one edge and out at the other, whatever paging is chosen otherwise.
   // iPhones and iPads keep pages turning as chosen (embre, 29 December).
@@ -502,7 +502,12 @@ export function Reader({
     if (t.n !== 2) return;
     tapTimer.current = setTimeout(() => {
       taps.current.n = 0;
-      if (now.current.busy) return;
+      // The phone may have picked out the word under a double tap: that isn't a selection.
+      if (now.current.selecting) {
+        engineRef.current.deselect();
+        setSelection(null);
+      }
+      if (now.current.busyOther) return;
       setPhoneMenu(false);
       setFocus((f) => !f);
     }, TAP_WAIT_MS);
@@ -1442,6 +1447,8 @@ export function Reader({
   const noteCount = annotations.filter((a) => !isBookmark(a)).length;
   now.current = {
     busy: !!(selection || active || noteEdit || lookOpen || translateOpen || listenOpen || expandedContent || phoneSearch || infoSheet),
+    busyOther: !!(active || noteEdit || lookOpen || translateOpen || listenOpen || expandedContent || phoneSearch || infoSheet),
+    selecting: !!selection,
     overlay,
     focus,
     panels: showLeft || showRight,
@@ -1524,7 +1531,8 @@ export function Reader({
       {touch ? (
         <TouchTopControls
           tablet={tablet}
-          focus={focus}
+          // Home stays until the book shows, so a book that fails to open can still be left.
+          focus={focus && engine.ready && !engine.error}
           onHome={leave}
           onBackupHome={mobileBackup ? () => openBackup() : undefined}
           contentsOn={showLeft}
