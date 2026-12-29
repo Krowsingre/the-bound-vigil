@@ -24,7 +24,7 @@ function inTab(n: NoteItem, tab: NotesQuery["tab"]): boolean {
 }
 
 /** The notes page for a list of every note, as the core makes it. */
-export function notesPageOf(list: NoteItem[], q: NotesQuery): NotesPage {
+export function notesPageOf(list: NoteItem[], q: NotesQuery, lastOpened: (bookId: string) => string | null | undefined = () => null): NotesPage {
   const books: NonNullable<NoteItem["book"]>[] = [];
   for (const n of list) if (n.book && !books.some((b) => b.id === n.book!.id)) books.push(n.book);
   const tags = cleanTags(list.flatMap((n) => n.tags ?? [])).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
@@ -44,13 +44,20 @@ export function notesPageOf(list: NoteItem[], q: NotesQuery): NotesPage {
         )),
   );
   if (q.sort === "updated") notes = [...notes].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  if (q.sort === "book")
+  // "Book: Last Read" (embre, 29 December): the book read most recently
+  // first, each book's notes in page order; personal notes last.
+  if (q.sort === "book") {
+    const opened = (n: NoteItem) => (n.book ? lastOpened(n.book.id) ?? "" : "");
     notes = [...notes].sort(
       (a, b) =>
         Number(!a.book) - Number(!b.book) ||
-        (a.book?.title ?? "").localeCompare(b.book?.title ?? "") ||
+        Number(!opened(a)) - Number(!opened(b)) ||
+        opened(b).localeCompare(opened(a)) ||
+        (a.book?.title ?? "").toLowerCase().localeCompare((b.book?.title ?? "").toLowerCase()) ||
+        (a.book?.id ?? "").localeCompare(b.book?.id ?? "") ||
         (a.locator?.totalProgression ?? -1) - (b.locator?.totalProgression ?? -1),
     );
+  }
   return {
     notes,
     counts: {

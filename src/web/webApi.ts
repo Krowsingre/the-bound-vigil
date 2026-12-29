@@ -1197,7 +1197,7 @@ export async function webApi(): Promise<Api> {
         .map((m) => String(m.collection_id));
     },
 
-    getNotes: async (q) => notesPageOf(noteItems(), q),
+    getNotes: async (q) => notesPageOf(noteItems(), q, (id) => books().find((b) => b.id === id)?.lastOpenedAt),
     setNotePinned: async (id, pinned) => {
       const p = library.row("personal_notes", [id]);
       const pinnedAt = pinned ? now() : null;

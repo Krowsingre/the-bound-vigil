@@ -3405,3 +3405,82 @@ fn resonance_series_pins_survive_an_older_device_and_its_update() {
     // Archive series pins are a separate list.
     assert!(older.archive_series_pins().unwrap().is_empty());
 }
+
+/// A reading-place record as a device on 0.251.73 or older sends it: the
+/// status rides along, and there's no `book_status` record.
+fn old_progress(book: &str, status: &str, progression: f64) -> Record {
+    tick();
+    Record {
+        kind: "book_progress".into(),
+        key: json!([book]).to_string(),
+        data: Some(json!({ "status": status, "total_progression": progression, "resume_locator": null, "last_opened_at": now_utc(), "finished_at": null }).as_object().unwrap().clone()),
+        changed_at: now_utc(),
+    }
+}
+
+#[test]
+fn a_device_that_hadnt_heard_of_a_drop_cant_undo_it() {
+    // embre's mixed-version rule (28 December): an older device must never
+    // undo a newer, intentional drop, whatever order the changes arrive in.
+    let cloud = FakeRemote::default();
+    let (a, b) = (Device::new(), Device::new());
+    let book = a.import("Carmilla");
+    a.lib().set_status(&book, ReadStatus::InProgress).unwrap();
+    a.sync(&cloud);
+    b.sync(&cloud);
+
+    tick();
+    a.lib().set_status(&book, ReadStatus::Dropped).unwrap();
+    let outbox = a.lib().sync_outbox(&SyncOptions::default(), 100).unwrap();
+    assert!(outbox.iter().any(|r| r.kind == "book_status"), "the status goes in its own record");
+    a.sync(&cloud);
+
+    // A device on 0.251.73 saves its page afterwards, still "In progress".
+    let stale = old_progress(&book, "in_progress", 0.6);
+    a.lib().sync_apply(std::slice::from_ref(&stale), &SyncOptions::default()).unwrap();
+    let here = a.lib().book(&book).unwrap().unwrap();
+    assert_eq!(here.status, ReadStatus::Dropped, "the Drop stays");
+    assert_eq!(here.total_progression, Some(0.6), "the reading place is still taken");
+
+    // Another updated device gets the stale save first, then the Drop.
+    b.lib().sync_apply(std::slice::from_ref(&stale), &SyncOptions::default()).unwrap();
+    b.sync(&cloud);
+    assert_eq!(b.lib().book(&book).unwrap().unwrap().status, ReadStatus::Dropped);
+    // An updated device's own later page save doesn't undo it either.
+    tick();
+    b.lib().save_position(&book, &locator(0.7)).unwrap();
+    b.sync(&cloud);
+    a.sync(&cloud);
+    assert_eq!(a.lib().book(&book).unwrap().unwrap().status, ReadStatus::Dropped);
+
+    // Brought back on purpose on an updated device: that travels, and an
+    // older device's stale "Dropped" doesn't drop it again.
+    tick();
+    b.lib().set_status(&book, ReadStatus::InProgress).unwrap();
+    b.sync(&cloud);
+    a.sync(&cloud);
+    assert_eq!(a.lib().book(&book).unwrap().unwrap().status, ReadStatus::InProgress);
+    a.lib().sync_apply(&[old_progress(&book, "dropped", 0.7)], &SyncOptions::default()).unwrap();
+    assert_eq!(a.lib().book(&book).unwrap().unwrap().status, ReadStatus::InProgress);
+}
+
+#[test]
+fn statuses_from_before_the_update_are_kept_and_ordinary_ones_still_flow() {
+    // A book dropped before updating (no stamp yet) stays dropped; a book an
+    // older device finishes, with no Drop involved and no status changed here
+    // since updating, still follows it.
+    let (_dir, library) = crate::library::tests::open_temp_library();
+    let tx = library.conn.unchecked_transaction().unwrap();
+    for (id, status) in [("sha256:dropped", "dropped"), ("sha256:reading", "in_progress")] {
+        tx.execute("INSERT INTO books (id, title, authors, format, file_size, added_at, status) VALUES (?1, 'T', '[]', 'epub', 1, '2026-01-01T00:00:00Z', ?2)", params![id, status]).unwrap();
+    }
+    tx.commit().unwrap();
+    let options = SyncOptions::default();
+    library.sync_apply(&[old_progress("sha256:dropped", "in_progress", 0.2), old_progress("sha256:reading", "read", 1.0)], &options).unwrap();
+    let status = |id: &str| -> String { library.conn.query_row("SELECT status FROM books WHERE id = ?1", [id], |r| r.get(0)).unwrap() };
+    assert_eq!(status("sha256:dropped"), "dropped");
+    assert_eq!(status("sha256:reading"), "read");
+    // An older device can't drop one either: statuses change on updated devices.
+    library.sync_apply(&[old_progress("sha256:reading", "dropped", 1.0)], &options).unwrap();
+    assert_eq!(status("sha256:reading"), "read");
+}

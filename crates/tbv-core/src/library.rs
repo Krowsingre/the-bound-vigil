@@ -1152,6 +1152,36 @@ const MIGRATIONS: &[&str] = &[
         pinned_at TEXT
     );
     "#,
+    // v73: foundations for Dropped (embre's spec, 28 December; update 2 of 3,
+    // nothing switched on yet).
+    // - books.status_changed_at: when this book's reading status was last
+    //   changed on purpose. It travels in its own sync record (book_status),
+    //   so a reading-place save from a device that hadn't heard of a Drop
+    //   can't undo it. Left empty for statuses set before now.
+    // - reading_history: the book's series and number, kept after the book
+    //   leaves the library, and whether it's hidden (Hidden comes first, even
+    //   once the book is deleted).
+    // - omnibus_parts.dropped_at: a book inside an omnibus can be dropped on
+    //   its own (stored, not used until update 3).
+    r#"
+    ALTER TABLE books ADD COLUMN status_changed_at TEXT;
+    ALTER TABLE reading_history ADD COLUMN series TEXT;
+    ALTER TABLE reading_history ADD COLUMN series_index REAL;
+    ALTER TABLE reading_history ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    UPDATE reading_history SET hidden = 1
+        WHERE book_id IN (SELECT id FROM books WHERE hidden_at IS NOT NULL AND deleted_at IS NULL);
+    UPDATE reading_history SET
+        series = (SELECT NULLIF(TRIM(COALESCE(
+                    (SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'series'),
+                    (SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'series'),
+                    b.series)), '') FROM books b WHERE b.id = reading_history.book_id),
+        series_index = (SELECT COALESCE(
+                    CAST(NULLIF((SELECT value FROM metadata_overrides WHERE book_id = b.id AND field = 'series_index'), '') AS REAL),
+                    CAST(NULLIF((SELECT value FROM metadata_fetched WHERE book_id = b.id AND field = 'series_index'), '') AS REAL),
+                    b.series_index) FROM books b WHERE b.id = reading_history.book_id)
+        WHERE book_id IN (SELECT id FROM books);
+    ALTER TABLE omnibus_parts ADD COLUMN dropped_at TEXT;
+    "#,
 ];
 
 /// Early builds had four built-in shelves, but three of them repeated smart
@@ -2853,6 +2883,10 @@ FILE "Sample Book.m4b" WAVE
                             ('sha256:cc', 'Reading', 'epub', 1, '2020-01-01T00:00:00.000Z', '2026-12-03T00:00:00.000Z', 'in_progress', NULL);
                      DELETE FROM sync_clock;
                      DROP TRIGGER unread_marked; DROP TABLE unread_marks; ALTER TABLE status_mark_source DROP COLUMN at;
+                     DROP TRIGGER status_changed_upd; DROP TRIGGER sync_book_status_upd; DROP TRIGGER sync_reading_history_upd;
+                     DROP TRIGGER sync_omnibus_part_upd; ALTER TABLE books DROP COLUMN status_changed_at;
+                     ALTER TABLE reading_history DROP COLUMN series; ALTER TABLE reading_history DROP COLUMN series_index;
+                     ALTER TABLE reading_history DROP COLUMN hidden; ALTER TABLE omnibus_parts DROP COLUMN dropped_at;
                      PRAGMA user_version = 70;",
                 )
                 .unwrap();

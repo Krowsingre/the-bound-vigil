@@ -2028,6 +2028,9 @@ export interface ReadingHistoryEntry {
   stars: number | null;
   finishedAt: IsoUtc | null;
   inLibrary: boolean;
+  /** The series it was in and its number there, kept after it leaves. */
+  series?: string | null;
+  seriesIndex?: number | null;
 }
 
 export interface WritingProjectView {

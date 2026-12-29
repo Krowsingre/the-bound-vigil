@@ -47,6 +47,14 @@ impl Library {
                 tx.execute("UPDATE books SET hidden_at = NULL WHERE id = ?1 AND hidden_at IS NOT NULL", params![id])?
             };
         }
+        // The reading history follows, so a hidden book's entry stays hidden
+        // even after the book is deleted (embre's spec, 28 December).
+        for id in book_ids {
+            tx.execute(
+                "UPDATE reading_history SET hidden = ?2, updated_at = ?3 WHERE book_id = ?1 AND hidden IS NOT ?2",
+                params![id, hidden, at],
+            )?;
+        }
         tx.commit()?;
         Ok(changed as u32)
     }

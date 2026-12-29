@@ -499,7 +499,8 @@ impl Library {
              COALESCE(o_series.value, f_series.value, b.series), \
              CASE WHEN o_series_index.value = '' THEN NULL ELSE COALESCE(CAST(o_series_index.value AS REAL), CAST(NULLIF(f_series_index.value, '') AS REAL), b.series_index) END \
              {}",
-            crate::home::BOOK_FROM
+            // Owned, shown or not: a hidden book is never "new" (embre's spec, 28 December).
+            crate::home::book_from_owned()
         );
         let mut statement = self.conn.prepare(&sql)?;
         let rows = statement.query_map([], |r| {

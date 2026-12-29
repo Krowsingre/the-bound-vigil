@@ -27,6 +27,11 @@ pub struct HistoryEntry {
     pub finished_at: Option<IsoUtc>,
     /// Whether the book is still in the library.
     pub in_library: bool,
+    /// The series it was in, and its number there, kept after it leaves.
+    #[serde(default)]
+    pub series: Option<String>,
+    #[serde(default)]
+    pub series_index: Option<f64>,
 }
 
 impl Library {
@@ -56,14 +61,32 @@ impl Library {
         }
         let authors = serde_json::to_string(&book.authors)?;
         let finished = status.and(book.finished_at.clone());
+        // Its series and number stay with the entry after the book leaves, and
+        // so does being hidden (embre's spec, 28 December).
+        let series = book.series.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let number = series.and(book.series_index);
+        let hidden: bool = self.conn.query_row("SELECT hidden_at IS NOT NULL FROM books WHERE id = ?1", params![book_id], |r| r.get(0))?;
         self.conn.execute(
-            "INSERT INTO reading_history (book_id, title, authors, status, stars, finished_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO reading_history (book_id, title, authors, status, stars, finished_at, updated_at, series, series_index, hidden)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT (book_id) DO UPDATE SET title = ?2, authors = ?3, status = ?4, stars = ?5, finished_at = ?6,
-                 updated_at = ?7, deleted_at = NULL
-             WHERE title IS NOT ?2 OR authors IS NOT ?3 OR status IS NOT ?4 OR stars IS NOT ?5 OR finished_at IS NOT ?6 OR deleted_at IS NOT NULL",
-            params![book_id, book.title, authors, status, book.rating, finished, now],
+                 updated_at = ?7, deleted_at = NULL, series = ?8, series_index = ?9, hidden = ?10
+             WHERE title IS NOT ?2 OR authors IS NOT ?3 OR status IS NOT ?4 OR stars IS NOT ?5 OR finished_at IS NOT ?6 OR deleted_at IS NOT NULL
+                 OR series IS NOT ?8 OR series_index IS NOT ?9 OR hidden IS NOT ?10",
+            params![book_id, book.title, authors, status, book.rating, finished, now, series, number, hidden],
         )?;
+        Ok(())
+    }
+
+    /// Brings these books' history entries, where they have one, up to date
+    /// after their details change (title, authors, series or number).
+    pub(crate) fn refresh_history(&self, book_ids: &[String]) -> Result<()> {
+        for id in book_ids {
+            let has: bool = self.conn.query_row("SELECT EXISTS (SELECT 1 FROM reading_history WHERE book_id = ?1 AND deleted_at IS NULL)", params![id], |r| r.get(0))?;
+            if has {
+                self.remember_reading(id)?;
+            }
+        }
         Ok(())
     }
 
@@ -115,8 +138,12 @@ impl Library {
             .conn
             .prepare(
                 "SELECT h.book_id, h.title, h.authors, h.status, h.stars, h.finished_at,
-                        EXISTS (SELECT 1 FROM books b WHERE b.id = h.book_id AND b.deleted_at IS NULL)
+                        EXISTS (SELECT 1 FROM books b WHERE b.id = h.book_id AND b.deleted_at IS NULL),
+                        h.series, h.series_index
                  FROM reading_history h WHERE h.deleted_at IS NULL
+                     -- Hidden comes first, also once the book has left (embre's spec).
+                     AND h.hidden = 0
+                     AND NOT EXISTS (SELECT 1 FROM books b WHERE b.id = h.book_id AND b.hidden_at IS NOT NULL AND b.deleted_at IS NULL)
                  ORDER BY COALESCE(h.finished_at, h.updated_at) DESC",
             )?
             .query_map([], |r| {
@@ -129,6 +156,8 @@ impl Library {
                     stars: r.get(4)?,
                     finished_at: r.get(5)?,
                     in_library: r.get(6)?,
+                    series: r.get(7)?,
+                    series_index: r.get(8)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -173,7 +202,7 @@ impl Library {
         let now = now_utc();
         self.conn.execute(
             "UPDATE reading_history SET title = '', authors = '[]', status = NULL, stars = NULL, finished_at = NULL,
-                 deleted_at = ?2, updated_at = ?2
+                 series = NULL, series_index = NULL, deleted_at = ?2, updated_at = ?2
              WHERE book_id = ?1 AND deleted_at IS NULL",
             params![book_id, now],
         )?;
@@ -219,6 +248,36 @@ mod tests {
         assert!(library.reading_history().unwrap().is_empty());
         let title: String = library.conn.query_row("SELECT title FROM reading_history WHERE book_id = ?1", [&book_id], |r| r.get(0)).unwrap();
         assert_eq!(title, "");
+    }
+
+    #[test]
+    fn the_history_keeps_series_and_number_and_hides_hidden_books_for_good() {
+        // embre's spec (28 December): the entry keeps the book's series place
+        // after it leaves, and Hidden comes first, even once it's deleted.
+        let (dir, mut library) = open_temp_library();
+        let path = dir.path().join("a.epub");
+        write_test_epub_with(&path, "Carmilla", "Le Fanu", false, "");
+        let ImportResult::Imported { book_id, .. } = library.import_files(&[path]).remove(0) else { panic!() };
+        let set = |field: &str, value: &str| crate::details::DetailChange { field: field.into(), value: Some(value.into()) };
+        library.edit_details(std::slice::from_ref(&book_id), &[set("series", "In a Glass Darkly"), set("series_index", "5")]).unwrap();
+        library.set_status(&book_id, ReadStatus::Dropped).unwrap();
+        let entry = library.reading_history().unwrap().remove(0);
+        assert_eq!((entry.series.as_deref(), entry.series_index), (Some("In a Glass Darkly"), Some(5.0)));
+        // A details change reaches the entry while the book is here.
+        library.edit_details(std::slice::from_ref(&book_id), &[set("series_index", "4")]).unwrap();
+        assert_eq!(library.reading_history().unwrap()[0].series_index, Some(4.0));
+        // Hidden: out of the history, and still out once the book is deleted.
+        library.set_hidden(std::slice::from_ref(&book_id), true).unwrap();
+        assert!(library.reading_history().unwrap().is_empty());
+        library.delete_book(&book_id).unwrap();
+        assert!(library.reading_history().unwrap().is_empty());
+        let (series, number): (Option<String>, Option<f64>) =
+            library.conn.query_row("SELECT series, series_index FROM reading_history WHERE book_id = ?1", [&book_id], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((series.as_deref(), number), (Some("In a Glass Darkly"), Some(4.0)), "kept after it left");
+        // Taking the entry off keeps nothing about the book.
+        library.forget_reading(&book_id).unwrap();
+        let series: Option<String> = library.conn.query_row("SELECT series FROM reading_history WHERE book_id = ?1", [&book_id], |r| r.get(0)).unwrap();
+        assert!(series.is_none());
     }
 
     #[test]
