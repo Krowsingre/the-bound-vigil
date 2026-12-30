@@ -379,10 +379,11 @@ export function Library({
       : null;
     return { filteredStack, stackEntries, favourite, favouriteItems, rating, stackOptions, pinItem };
   };
-  /** A series' authors, from a book of it on the page; none when none of it shows. */
+  /** A series' authors, from a book of it on the page or among the pinned; none when none of it shows. */
   const seriesAuthorsOf = (name: string): string[] => {
     const key = name.trim().toLowerCase();
-    return (page?.books ?? []).find((b) => b.series?.trim().toLowerCase() === key)?.authors ?? [];
+    // Pinned stacks too: a pinned series may have no book on this page (Codex review).
+    return [...(page?.books ?? []), ...(pinnedStacks?.books ?? [])].find((b) => b.series?.trim().toLowerCase() === key)?.authors ?? [];
   };
   /**
    * A series' computer menu takes the book menu's shape (embre, 30 December): a Series tab
