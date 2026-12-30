@@ -146,6 +146,8 @@
    scrollbar colors inherit from its host. Panel and app scrollbars don't. */
 .reader-host {
   scrollbar-color: var(--text-muted) var(--bg);
+  /* No double-tap zoom: a double tap goes in and out of focus. Pinching still zooms. */
+  touch-action: manipulation;
 }
 
 .reader.is-focus .reader-host {
