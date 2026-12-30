@@ -874,6 +874,25 @@
   border-radius: var(--radius-m);
 }
 
+/* A phone's back button, one layer deep: a bold chevron beside the menu button. */
+.header-back {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 40px;
+  margin-left: -6px;
+  padding: 0;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: var(--radius-m);
+}
+
+.header-back svg {
+  stroke-width: 3;
+}
+
 /* Each page's name with a few words under it. The names stay bright; only
    the captions are muted. */
 .nav-item {

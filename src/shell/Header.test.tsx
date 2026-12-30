@@ -39,3 +39,30 @@ it("clears the current search with Ctrl+X while preserving Cut in editable text"
     vi.unstubAllGlobals();
   }
 });
+
+it("shows a back button between the menu button and the search box only when given one", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const noop = () => undefined;
+  const back = vi.fn();
+  const header = (onBack?: () => void) => (
+    <Header sync={null} profile={null} search="" onSearchChange={noop} onSearchSubmit={noop} onOpenMenu={noop} onBack={onBack}
+      onImportBooks={noop} onImportFolder={noop} onOpenSyncSettings={noop} onOpenProfile={noop} />
+  );
+  try {
+    act(() => root.render(header()));
+    expect(container.querySelector(".header-back")).toBeNull();
+    act(() => root.render(header(back)));
+    const button = container.querySelector<HTMLButtonElement>(".header-back")!;
+    expect(button.previousElementSibling?.className).toBe("header-menu");
+    expect(button.compareDocumentPosition(container.querySelector("form.search")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => button.click());
+    expect(back).toHaveBeenCalledTimes(1);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

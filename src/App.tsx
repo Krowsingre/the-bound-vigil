@@ -22,7 +22,7 @@ import { SendToEreaderHost } from "./ereaders/SendToEreader";
 import { SendWithLocalSendHost } from "./localsend/SendWithLocalSend";
 import { BookDetailsPage } from "./details/BookDetailsPage";
 import { DetailsHost } from "./details/DetailsHost";
-import { type AroundList, detailsReturnHere, onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
+import { type AroundList, onShowBookDetails, onShowBookDetailsBeside, onShowInLibrary } from "./details/openDetails";
 import { Collections } from "./collections/Collections";
 import { Writing, type WritingSection } from "./writing/Writing";
 import { Browse } from "./browse/Browse";
@@ -375,8 +375,10 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
       activePlace.current.route === place.route && activePlace.current.details === place.details &&
       activePlace.current.seriesPlace === place.seriesPlace && activePlace.current.reading === place.reading;
     // A page that asks to be come back to (For review) is where Back goes.
-    const stay = !external && place.route !== "book" && !archiveOrigin(place.route) && detailsReturnHere() ? place.route : null;
-    const from = external ? null : stay ?? archiveOrigin(place.route, place.details?.from);
+    // Back goes back to where you were (embre, 30 December): the page the
+    // book was opened from, whichever it is. Only a book opened from outside
+    // TBV (a widget, a shared link) has no page behind it, and goes to the Archive.
+    const from = external ? null : place.route === "book" ? place.details?.from ?? null : place.route;
     const show = (format?: string) => {
       if (!stillHere()) return;
       // Audio has its own playback and navigation. A book's metadata must
@@ -1056,6 +1058,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setSeriesSearch("");
     setSeriesPage(0);
   };
+  // The phone's back button, one layer deep (embre, 30 December).
+  const headerBack = !narrow || workspaceSplit || reading ? undefined
+    : route === "book" && details ? () => closeDetails()
+    : showingSeries ? () => leaveSeries()
+    : route === "collections" && openCollection ? () => { if (!back()) setOpenCollection(null); }
+    : route === "collections" && (kindleOpen || compendiumList) ? () => { setKindleOpen(false); setCompendiumList(null); }
+    : undefined;
   const closeDetails = () => {
     if (back()) return;
     if (details?.canonical) return setArchiveRoot(archiveOrigin("book", details.from) ?? "library");
@@ -1122,6 +1131,7 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
         <Header
           ref={search}
           onOpenMenu={workspaceSplit ? undefined : () => setMenuOpen(true)}
+          onBack={headerBack}
           sync={sync}
           profile={profile}
           search={route === "catalogs" ? browserDraft : inside ? insideSearch : showingSeries ? seriesSearch : searchText}
