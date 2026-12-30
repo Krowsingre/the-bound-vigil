@@ -38,6 +38,7 @@ export function SeriesRow({
   refreshKey,
   titled = false,
   actions,
+  phone = false,
 }: {
   name: string;
   author: string;
@@ -47,6 +48,8 @@ export function SeriesRow({
   titled?: boolean;
   /** For a book you have: its usual right-click menu. */
   actions?: BookActions;
+  /** The iPhone book page (embre, 30 December): name, "You have 3 of 5" and Open series on top; Finished, This book, Missing under the books. */
+  phone?: boolean;
 }) {
   const toast = useToast();
   const { news } = useSeriesNews();
@@ -102,8 +105,16 @@ export function SeriesRow({
   const inLibrary = (key: string) => review.matches.find((m) => m.forKey === key)?.book ?? null;
 
   return (
-    <section className="details-section">
-      <h2>
+    <section className={`details-section${phone ? " phone-series" : ""}`}>
+      {phone ? (
+        <div className="phone-series-head">
+          <div>
+            <h3>{name}</h3>
+            {review.checkedAt && <p className="muted">You have {review.owned} of {review.listed}</p>}
+          </div>
+          <button type="button" className="view-all" onClick={openSeries}>Open series</button>
+        </div>
+      ) : <h2>
         <button type="button" className="series-strip-head" title={`Open the ${name} series`} onClick={openSeries}>
           {titled ? name : "In this series"}
         </button>
@@ -112,7 +123,7 @@ export function SeriesRow({
             You have {review.owned} of {review.listed}
           </span>
         )}
-      </h2>
+      </h2>}
       <ul className="series-strip">
         {items.map((item) =>
           "owned" in item ? (
@@ -133,6 +144,9 @@ export function SeriesRow({
                     : item.owned.place
                       ? placeWords(item.owned.place)
                       : item.owned.position !== null ? `Book ${item.owned.position}` : "No number"}
+                  {phone && (item.owned.book.id === bookId
+                    ? <span className="phone-series-mark"> · This book</span>
+                    : item.owned.book.status === "read" ? <span className="phone-series-mark"> · Finished</span> : null)}
                 </span>
               </button>
             </li>
@@ -160,6 +174,7 @@ export function SeriesRow({
                   <span className="muted">
                     {item.missing.position !== null ? `Book ${item.missing.position}` : "No number"}
                     {item.missing.read ? " · Finished" : ""}
+                    {phone && <span className="phone-series-mark"> · Missing</span>}
                   </span>
                 </li>
               );

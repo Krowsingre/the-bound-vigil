@@ -1485,3 +1485,325 @@ input.series-numbering-number:focus {
     margin-right: 0;
   }
 }
+
+/* The iPhone book page (embre's pictures, 30 December): cover beside the title,
+   one big button with a round ••• beside it, text links, folding sections. */
+.book-details.is-iphone {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.iphone-book-head {
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding-top: 4px;
+}
+.iphone-book-head .cover {
+  width: 100%;
+  max-width: none;
+}
+.iphone-book-info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.is-iphone .details-title {
+  margin: 0;
+  font-size: 27px;
+  line-height: 1.12;
+}
+.is-iphone .details-authors {
+  margin: 0;
+  color: var(--text-muted);
+  font: 400 17px/1.25 var(--font-serif);
+}
+.iphone-book-series {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: 400 16px/1.3 var(--font-serif);
+  text-align: left;
+}
+.iphone-book-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 15px;
+}
+.iphone-book-info .progress {
+  width: 100%;
+}
+.iphone-book-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.iphone-book-actions .btn-primary {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 12px;
+  font: 400 19px var(--font-serif);
+}
+.iphone-book-more {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-sunk);
+  color: var(--text);
+}
+.iphone-book-links {
+  display: flex;
+  margin: 14px 0 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.iphone-book-links > button {
+  flex: 1 1 auto;
+  min-height: 34px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 400 15px var(--font-serif);
+  white-space: nowrap;
+}
+.iphone-book-links > button + button {
+  border-left: 1px solid var(--border);
+}
+.iphone-book-links > button:disabled {
+  color: var(--text-muted);
+}
+.is-iphone .iphone-description {
+  margin: 0;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+.is-iphone .iphone-description h2 {
+  margin: 0 0 6px;
+  font-size: 22px;
+}
+.phone-fold {
+  border-bottom: 1px solid var(--border);
+}
+.phone-fold-head {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.phone-fold-title {
+  font: 400 21px var(--font-serif);
+}
+.phone-fold.is-open .phone-fold-title {
+  font-weight: 600;
+}
+.phone-fold-summary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  font: 400 14px var(--font-serif);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-fold-head > svg {
+  flex: none;
+  margin-left: auto;
+}
+.phone-fold.is-open .phone-fold-head > svg {
+  color: var(--accent);
+}
+.phone-fold-body {
+  padding-bottom: 14px;
+}
+/* The sections inside bring their own heading on the computer page. */
+.phone-fold-body > .details-section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.phone-fold-body > .details-section > h2 {
+  display: none;
+}
+.phone-fold-sub {
+  margin: 8px 0 8px;
+  color: var(--text-muted);
+  font: 400 15px var(--font-serif);
+}
+.phone-facts {
+  display: block;
+}
+.phone-facts > div {
+  display: grid;
+  grid-template-columns: 36% minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+}
+.phone-facts > div:first-child {
+  border-top: 0;
+}
+.phone-facts dt {
+  color: var(--text);
+  font: 400 15px var(--font-serif);
+  letter-spacing: 0;
+}
+.phone-facts dd {
+  margin: 0;
+}
+.phone-files {
+  margin: 0 0 6px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+  list-style: none;
+}
+.phone-files li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 0;
+}
+.phone-file-badge {
+  display: grid;
+  min-width: 38px;
+  height: 44px;
+  place-items: center;
+  border: 1.5px solid var(--accent);
+  border-radius: 4px 10px 4px 4px;
+  color: var(--accent);
+  font: 600 10px var(--font-sans);
+}
+.phone-file-name {
+  flex: 1;
+  min-width: 0;
+  font: 400 16px var(--font-serif);
+}
+.phone-locations {
+  margin: 0;
+}
+.phone-locations > div > dt {
+  margin: 8px 0;
+  color: var(--text-muted);
+  font: 400 15px var(--font-serif);
+}
+.phone-locations > div > dd {
+  margin: 0;
+}
+.phone-locations .details-locations {
+  gap: 0;
+}
+.phone-locations .details-locations li {
+  min-height: 44px;
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+  font: 400 16px var(--font-serif);
+}
+.phone-locations .details-locations li > svg {
+  color: var(--accent);
+}
+.phone-locations .details-locations .details-origin {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+.phone-series .phone-series-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.phone-series-head h3 {
+  margin: 0;
+  font: 400 19px var(--font-serif);
+}
+.phone-series-head p {
+  margin: 2px 0 0;
+}
+.phone-series-mark {
+  color: var(--accent);
+}
+.phone-collection-chip {
+  border: 1px solid var(--border-strong, var(--border));
+  background: none;
+}
+.phone-annotations {
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.iphone-book-progress {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font: 400 15px var(--font-serif);
+}
+.iphone-book-progress .progress {
+  flex: none;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--border);
+}
+.iphone-book-progress .progress-fill {
+  height: 100%;
+  background: var(--accent);
+}
+.phone-facts dd {
+  font: 400 15px var(--font-serif);
+}
+.phone-facts dd:has(> .view-all) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.phone-facts dd > .view-all {
+  margin-left: auto;
+  padding: 6px 16px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-text);
+  text-decoration: none;
+}
+.phone-locations .details-locations li > svg {
+  width: 22px;
+  height: 22px;
+}
+.phone-series .series-strip {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 0 0 4px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+.phone-series .series-strip > li {
+  flex: 0 0 30%;
+  scroll-snap-align: start;
+}
+.phone-series .series-strip-title {
+  font: 400 14px/1.25 var(--font-serif);
+  white-space: normal;
+}
+.phone-series-head .view-all {
+  color: var(--accent);
+  font: 400 16px var(--font-serif);
+}

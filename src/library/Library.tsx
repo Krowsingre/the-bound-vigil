@@ -16,6 +16,7 @@ import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
+import { usePageBack } from "../shell/pageBack";
 import { type MenuEntry, type MenuItem } from "../components/Menu";
 import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
@@ -37,7 +38,7 @@ import { pageCount, Pagination } from "./Pagination";
 import { usePageFit } from "./pageFit";
 import { askHide } from "./hidden";
 import { SideFilter, sideFilterCount } from "./SideFilter";
-import { PHONE_LIST, PHONE_SIDEWAYS, useNarrow } from "../lib/useNarrow";
+import { PHONE_LIST, PHONE_SIDEWAYS, useIPhone, useNarrow } from "../lib/useNarrow";
 import { useAppSettings } from "../settings/appSettings";
 
 /** `key` names the filters and sort the data was asked for (see `filterKey`). */
@@ -237,6 +238,7 @@ export function Library({
   const narrow = useNarrow();
   // Archive and Resonance on a phone held sideways: Sort, Select and View sit beside the title (embre, 18 December).
   const sideways = useNarrow(PHONE_SIDEWAYS) && narrow;
+  const iphone = useIPhone();
   const [titleSlot, setTitleSlot] = useState<HTMLElement | null>(null);
   const [sideFolded, setSideFolded] = useState(readSideFolded);
   const foldSide = (folded: boolean) => {
@@ -463,6 +465,7 @@ export function Library({
   };
   // Pinned books and series open as their own stack, the first card in the list (embre, 20 November).
   const [showPinned, setShowPinned] = useState(false);
+  usePageBack(showPinned ? () => { setSelected(null); setShowPinned(false); } : null);
   showPinnedNow.current = showPinned;
   useEffect(() => {
     if (reload > 0) onLibraryChanged?.();
@@ -1524,8 +1527,18 @@ export function Library({
             <span className="library-title-tools" ref={setTitleSlot} />
           )}
         </div>
-        {showPinned && !seriesName && (
-          <div className="settings-actions">
+        {showPinned && !seriesName && iphone && (
+          // On an iPhone: the count with Select beside it (embre, 30 December).
+          <div className="pinned-count-line">
+            <span className="num">{pinCount.toLocaleString()} pinned</span>
+            <button type="button" className={`pinned-select${selected ? " is-lit" : ""}`} aria-pressed={selected !== null}
+              onClick={() => setSelected(selected ? null : new Map())}>
+              {selected ? "Done" : "Select"} <Icon name="check" size={16} />
+            </button>
+          </div>
+        )}
+        {showPinned && !seriesName && !iphone && (
+          <div className="settings-actions pinned-actions">
             {/* Choosing among the pinned books and series, as inside a series (embre, 20 November). */}
             <button type="button" className={`btn btn-quiet select-button${selected ? " is-lit" : ""}`} aria-pressed={selected !== null}
               onClick={() => setSelected(selected ? null : new Map())}>

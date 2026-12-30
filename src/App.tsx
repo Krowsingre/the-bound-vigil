@@ -80,6 +80,7 @@ import { useNavigationHistory } from "./shell/useNavigationHistory";
 import { useNavigationShortcuts } from "./shell/useNavigationShortcuts";
 import { isAudio } from "./lib/queryBooks";
 import { archiveRootFor, archiveOrigin, readerReturn, type ReaderEntry } from "./shell/readerRoute";
+import { usePageBackHandler } from "./shell/pageBack";
 import { pageScroller } from "./lib/pageScroller";
 
 const COLLAPSE_KEY = "tbv.sidebarCollapsed";
@@ -1059,11 +1060,13 @@ export function App({ initialRoute = "home", requestedRoute, onRouteHandled, onS
     setSeriesPage(0);
   };
   // The phone's back button, one layer deep (embre, 30 December).
+  const pageBack = usePageBackHandler();
   const headerBack = !narrow || workspaceSplit || reading ? undefined
     : route === "book" && details ? () => closeDetails()
     : showingSeries ? () => leaveSeries()
     : route === "collections" && openCollection ? () => { if (!back()) setOpenCollection(null); }
-    : route === "collections" && (kindleOpen || compendiumList) ? () => { setKindleOpen(false); setCompendiumList(null); }
+    : pageBack ? pageBack
+    : route === "collections" && kindleOpen ? () => setKindleOpen(false)
     : undefined;
   const closeDetails = () => {
     if (back()) return;

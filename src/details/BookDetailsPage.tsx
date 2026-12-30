@@ -18,9 +18,9 @@ import { useToast } from "../components/Toast";
 import { bookMenu, bookMenuParts, makeBookActions } from "../home/bookActions";
 import { menuCase } from "../components/menuCase";
 import { detailsKindOf, effective, groupPlaces, isList, labelFor, listOf, placesOf, placesWords } from "../lib/details";
-import { formatLength, formatLabel, isAudio, isDocument } from "../lib/queryBooks";
+import { formatLength, formatLabel, isAudio, isDocument, kindOf } from "../lib/queryBooks";
 import { formatBytes } from "../settings/controls";
-import { askFetchDetails, askOpenOnline, type AroundList } from "./openDetails";
+import { askFetchDetails, askOpenOnline, showInLibrary, type AroundList } from "./openDetails";
 import { canOpenOnline } from "./OpenOnline";
 import { EditableDetail, EditableSeries, EditableTags } from "./InlineEdit";
 import { FormatsRow } from "./FormatsRow";
@@ -31,6 +31,9 @@ import { SeriesRow } from "./SeriesRow";
 import { BookSeriesMatches } from "../library/SeriesMatchesAll";
 import { BooksInside, CoverWithArrows, CoversSection } from "./BookCovers";
 import { finishedByWords } from "../lib/statusMark";
+import { useIPhone } from "../lib/useNarrow";
+import { NO_FILTERS } from "../library/libraryView";
+import { PhoneFold } from "./PhoneFold";
 
 type Load = { state: "loading" } | { state: "error"; message: string } | { state: "ready"; data: BookDetails };
 
@@ -70,6 +73,7 @@ export function BookDetailsPage({
   const { privacy } = useAppSettings().settings;
   useEffect(() => { setExpandedCover(null); }, [bookId, privacy.on]);
   const [resetting, setResetting] = useState(false);
+  const iphone = useIPhone();
   const toast = useToast();
   const refresh = () => setReload((n) => n + 1);
   const actions = useMemo(() => makeBookActions(api, toast, () => setReload((n) => n + 1), onOpenBook), [toast, onOpenBook]);
@@ -220,15 +224,222 @@ export function BookDetailsPage({
   // already has a button for; Find on device / in the cloud ride along in its Book tab.
   const offPage = (entry: MenuEntry) => typeof entry !== "object" || !("label" in entry) || !onPage.has(entry.label);
   const pageMenu = (): BookMenuContent => {
-    const content = bookMenu(book, actions, around, findItems);
+    const content = bookMenu(book, actions, around, iphone ? [] : findItems);
     // The page has its own stars, so the menu's Rate Book row stays off it.
     const noStars = (entry: MenuEntry) => typeof entry !== "object" || !("heading" in entry);
-    const bookTab = content.book.filter(offPage);
+    // The iPhone page has no Reset button: it sits in the menu's Book tab (embre, 30 December).
+    const reset: MenuEntry[] = iphone && changed ? [{ label: "Reset to the File's Details", icon: "restore", onSelect: () => setResetting(true) }] : [];
+    const notOnIPhone = (entry: MenuEntry) => !iphone || typeof entry !== "object" || !("label" in entry) || entry.label !== menuCase("Split screen");
+    const bookTab = [...content.book.filter(offPage).filter(notOnIPhone), ...reset];
     const library = content.library.filter(noStars);
     return { ...content, book: bookTab, library, mobileBook: bookTab, mobileLibrary: library,
       desktopFooter: content.desktopFooter.filter(offPage).filter(noStars), footer: content.footer.filter(offPage).filter(noStars) };
   };
   const moreLabel = `More options for ${book.title}`;
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const trigger = e.currentTarget;
+    const box = trigger.getBoundingClientRect();
+    openContextMenuAt(box.left, box.bottom, moreLabel, [], pageMenu, trigger);
+  };
+  const readLabel = isAudio(book.format)
+    ? started ? "Continue Listening" : book.status === "read" ? "Listen again" : "Listen"
+    : started ? "Continue Reading" : book.status === "read" ? "Read again" : "Read";
+  const statusWords =
+    (book.status === "read" ? "Finished" : book.status === "dropped" ? "Dropped" : book.status === "in_progress" ? "Reading" : "Not started") +
+    (book.favorite ? " · Favourite" : "") + (book.wantToRead ? " · Queue Shelf" : "");
+  const coverPreview = expandedCover && !privacy.on && (
+    <div className="dialog-backdrop book-cover-preview" role="dialog" aria-modal="true" aria-label={"Cover for " + book.title}
+      onPointerDown={(event) => { if (event.target === event.currentTarget) setExpandedCover(null); }}
+      onKeyDown={(event) => { if (event.key === "Escape") setExpandedCover(null); }}>
+      <button type="button" autoFocus aria-label="Close cover preview" onClick={() => setExpandedCover(null)}>
+        <img src={expandedCover} alt={book.title} />
+      </button>
+    </div>
+  );
+  const openSeriesPage = (name: string) =>
+    showInLibrary(kindOf(book.format), {
+      ...NO_FILTERS,
+      ...(isAudio(book.format) ? { audioType: book.audioType ?? "audiobook" } : {}),
+      tab: "all",
+      series: [name],
+      sort: "series",
+    });
+  const resetDialog = resetting && (
+    <ConfirmDialog
+      title="Reset to the file's details?"
+      body={`This takes away your edits and the details found online for this ${kind === "music" ? "song" : kind === "spoken" ? "recording" : "book"}, on every device, and brings back the cover it came with. Covers you added stay under Covers, and translations are kept. The file was never changed, so its details come back as they were.`}
+      confirm="Reset"
+      onCancel={() => setResetting(false)}
+      onConfirm={() => {
+        setResetting(false);
+        api.resetDetails(book.id, true).then(
+          () => {
+            toast(`“${book.title}” shows the file's details again.`);
+            refresh();
+          },
+          (e: unknown) => toast(`Couldn't reset the details: ${String(e)}`),
+        );
+      }}
+    />
+  );
+
+  // The iPhone page (embre's pictures, 30 December): cover beside the title, one
+  // big button with ••• beside it, a row of text links, and folding sections.
+  if (iphone) {
+    const seriesGroups = kind === "music" ? [] : groupPlaces(placesOf(book));
+    const shownFiles = files.length ? files : [{ id: book.id, format: book.format, size: fileSize ?? 0, downloaded: true }];
+    const formats = [...new Set(shownFiles.map((f) => formatLabel(f.format)))].join(", ");
+    return (
+      <div className="book-details is-iphone">
+        <div className="iphone-book-head" data-item-menu>
+          <CoverWithArrows book={book} covers={privacy.on ? null : covers} onExpand={privacy.on ? undefined : setExpandedCover} onChanged={refresh} />
+          {coverPreview}
+          <div className="iphone-book-info">
+            <h1 className="details-title" title={origin(field("title")) ?? undefined}>
+              <EditableDetail as="span" bookId={book.id} fields={fields} field="title" label={labelFor("title", kind)} onSaved={refresh} inputClass="details-title-input">
+                {book.title}
+              </EditableDetail>
+            </h1>
+            {kind === "book" && value("subtitle") && <p className="details-subtitle">{value("subtitle")}</p>}
+            <EditableDetail as="p" className="details-authors" bookId={book.id} fields={fields} field="authors" label={labelFor("authors", kind)} onSaved={refresh} empty="Unknown author">
+              {book.authors.map((a) => authorName(a, book.audioType)).join(", ")}
+            </EditableDetail>
+            {kind === "music" && book.series && (
+              <p className="muted">{book.series}{book.seriesIndex != null ? `, track ${book.seriesIndex}` : ""}</p>
+            )}
+            {seriesGroups.map(({ name, places }) => (
+              <button key={name} type="button" className="iphone-book-series" onClick={() => openSeriesPage(name)}>
+                {name}
+                {places.some((p) => p.number != null || p.after != null) ? ` · ${placesWords(places)}` : ""}
+              </button>
+            ))}
+            <StarRating value={book.rating} size={22} onChange={(r) => actions.setRating(book, r)} />
+            <p className="iphone-book-status">{statusWords}</p>
+            {started ? (
+              <div className="iphone-book-progress">
+                <ProgressBar value={book.totalProgression} label={`${Math.round((book.totalProgression ?? 0) * 100)}% read`} />
+                <span>{Math.round((book.totalProgression ?? 0) * 100)}% read</span>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className="iphone-book-actions">
+          <button type="button" className="btn btn-primary" onClick={() => actions.open(book)}>{readLabel}</button>
+          <button type="button" className="iphone-book-more" aria-label={moreLabel} title={moreLabel} aria-haspopup="dialog" onClick={openMenu}>
+            <Icon name="more" size={22} />
+          </button>
+        </div>
+        <div className="iphone-book-links">
+          <button type="button" onClick={() => askFetchDetails(book, undefined, around)}>Find info online</button>
+          {canOpenOnline() && kind !== "music" && (
+            <button type="button" onClick={() => askOpenOnline({ title: book.title, authors: book.authors, asin: value("asin"), book: { id: book.id, title: book.title } })}>
+              Open online
+            </button>
+          )}
+          <button type="button" disabled={download.disabled} title={download.hint} onClick={download.onSelect}>{download.label}</button>
+        </div>
+
+        {kind !== "music" && (
+          <section className="details-section iphone-description">
+            <h2>Description</h2>
+            <EditableDetail className="details-synopsis" bookId={book.id} fields={fields} field="synopsis" label="Description" long onSaved={refresh}
+              empty={<>Add a description, or{" "}<button type="button" className="view-all" onClick={() => askFetchDetails(book, undefined, around)}>find one online</button></>}>
+              {(synopsis ?? "").split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}
+            </EditableDetail>
+          </section>
+        )}
+
+        {seriesGroups.length > 0 && (
+          <PhoneFold title="Series" summary={seriesGroups.map((g) => g.name).join(", ")}>
+            {seriesGroups.map(({ name }) => (
+              <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled phone actions={actions} />
+            ))}
+            <BookSeriesMatches book={book} onChanged={refresh} actions={actions} />
+          </PhoneFold>
+        )}
+
+        <PhoneFold title="Details">
+          <dl className="details-facts phone-facts">
+            {kind !== "spoken" && (
+              <div>
+                <dt>{labelFor("genres", kind)}</dt>
+                <EditableDetail as="dd" bookId={book.id} fields={fields} field="genres" label={labelFor("genres", kind)} onSaved={refresh}>
+                  {genres.join(", ")}
+                  {origin(field("genres")) && <span className="details-origin">{origin(field("genres"))}</span>}
+                </EditableDetail>
+              </div>
+            )}
+            {editable.map((name) => (
+              <div key={name}>
+                <dt>{labelFor(name, kind)}</dt>
+                <EditableDetail as="dd" bookId={book.id} fields={fields} field={name} label={labelFor(name, kind)} onSaved={refresh}>
+                  {isList(name) ? listOf(value(name)).join(", ") : value(name)}
+                  {origin(field(name)) && <span className="details-origin">{origin(field(name))}</span>}
+                </EditableDetail>
+              </div>
+            ))}
+            {facts
+              .filter(([label, v]) => v && label !== "Format" && label !== "File size")
+              .map(([label, v]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            {kind !== "music" && <PairRow book={book} refreshKey={refreshKey + reload} />}
+            {menu.audioType && <div><dt>Audio format</dt><dd>{option(menu.audioType)}{option(menu.ungroup)}</dd></div>}
+            <FindAlikeRow bookId={book.id} refreshKey={refreshKey + reload} />
+          </dl>
+        </PhoneFold>
+
+        <PhoneFold title="Files & locations" summary={formats}>
+          <h3 className="phone-fold-sub">Files</h3>
+          <ul className="phone-files">
+            {shownFiles.map((f) => (
+              <li key={f.id}>
+                <span className="phone-file-badge">{formatLabel(f.format)}</span>
+                <span className="phone-file-name">{book.title}</span>
+                {f.size ? <span className="muted">{formatBytes(f.size)}</span> : null}
+              </li>
+            ))}
+          </ul>
+          <dl className="phone-locations">
+            <LocationsRow bookId={book.id} refreshKey={refreshKey + reload} fallback={where} />
+            {files.length > 1 && <FormatsRow bookId={book.id} files={files} onOpen={(fileId) => onOpenBook(book.id, undefined, fileId)} onChanged={refresh} />}
+          </dl>
+          <p className="muted">{where}</p>
+        </PhoneFold>
+
+        {covers && !privacy.on && (
+          <PhoneFold title="Covers">
+            <CoversSection book={book} covers={covers} onChanged={refresh} />
+          </PhoneFold>
+        )}
+        {covers?.omnibus && (
+          <PhoneFold title="Books inside">
+            <BooksInside book={book} covers={covers} onChanged={refresh} hidePictures={privacy.on} />
+          </PhoneFold>
+        )}
+
+        <PhoneFold title="Tags and collections">
+          <h3 className="phone-fold-sub">Tags</h3>
+          <EditableTags bookId={book.id} tags={book.tags} onSaved={refresh} />
+          <h3 className="phone-fold-sub">Collections</h3>
+          <div className="details-chips">
+            {collections.map((c) => (
+              <button key={c.id} type="button" className="tag-chip phone-collection-chip" onClick={() => onOpenCollection(c.id)}>{c.name}</button>
+            ))}
+          </div>
+          <button type="button" className="view-all" onClick={() => askAddToCollection(book)}>+ Add to a collection</button>
+          <p className="muted phone-annotations">
+            {annotations ? `${annotations} ${annotations === 1 ? "highlight or note" : "highlights and notes"}` : "No highlights or notes yet."}
+          </p>
+        </PhoneFold>
+        {resetDialog}
+      </div>
+    );
+  }
+
   return (
     <div className="book-details">
       {back}

@@ -93,6 +93,8 @@ export function PhoneToolbar({
       onClick={() => setOpen(open === which ? null : which)}
     >
       {label}
+      {/* The iPhone's flat toolbar marks the buttons that drop down (embre, 30 December). */}
+      <Icon name="chevronDown" size={14} className="phone-tool-caret" />
     </button>
   );
   // Filters a phone has no buttons for (an author tapped in a book's menu, or ones left

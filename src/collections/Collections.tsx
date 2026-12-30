@@ -1,3 +1,4 @@
+import { usePageBack } from "../shell/pageBack";
 import type { BackupSwap } from "../reader/backupBook";
 import { collectionGrimoireEntries } from "../localsend/SendWithLocalSend";
 import { libraryReadTicket } from "../lib/libraryRevision";
@@ -20,7 +21,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
 import { Menu, type MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
-import { CollectionCard, SeriesCard, SmartCard } from "./CollectionCards";
+import { CollectionCard, SeriesCard, SmartCard, SmartRow } from "./CollectionCards";
 import { BookCover } from "../components/BookCover";
 import { CollectionEditor } from "./CollectionEditor";
 import { bookCount, deviceInfo, sameRef, SMART_INFO } from "./collectionInfo";
@@ -43,7 +44,7 @@ import { useAppSettings } from "../settings/appSettings";
 import { Stat } from "../home/Stat";
 import { PageSwitch } from "../library/Library";
 import { askOathkin } from "../library/SendToOathkin";
-import { PHONE_SIDEWAYS, useNarrow } from "../lib/useNarrow";
+import { PHONE_SIDEWAYS, useIPhone, useNarrow } from "../lib/useNarrow";
 import { ListCard } from "./CollectionCards";
 import { coverKey, readCoverPicks, setCoverPick } from "./coverPicks";
 import { matchesTerms, searchTerms } from "../lib/searchWords";
@@ -215,6 +216,8 @@ export function Collections({
   // row with New, Sort and the layouts scrolls away, those move up into the top bar, as in the
   // Archive (embre, 18 December).
   const sideways = useNarrow(PHONE_SIDEWAYS) && narrow;
+  // An upright iPhone: embre's Compendium of 30 December, three tabs over one list.
+  const iphone = useIPhone();
   const [tabsRow, setTabsRow] = useState<HTMLElement | null>(null);
   const [toolsTucked, setToolsTucked] = useState(false);
   const [headerEnd, setHeaderEnd] = useState<HTMLElement | null>(null);
@@ -285,6 +288,8 @@ export function Collections({
   // The Hidden, Kobo and Adobe lists each search only themselves while open.
   const list = open ? null : hiddenOpen ? "hidden" : adobeOpen && adobeLocked ? "adobe" : koboOpen && koboLocked ? "kobo" : null;
   useEffect(() => onList(list), [list, onList]);
+  // The phone's back chevron closes them too (embre, 30 December).
+  usePageBack(list ? () => { setHiddenOpen(false); setAdobeOpen(false); setKoboOpen(false); } : null);
   useEffect(() => () => onList(null), [onList]);
 
   useEffect(() => {
@@ -683,7 +688,7 @@ export function Collections({
   };
   const isSel = (ref: CollectionRef) => sameRef(selected, ref);
 
-  if (!narrow || sideways) {
+  if (!narrow || sideways || iphone) {
     // Your collections that fill themselves by rules are smart lists (embre, 11 December).
     const ruled = own.filter((c) => !!c.rules);
     const handOwn = own.filter((c) => !c.rules);
@@ -805,6 +810,14 @@ export function Collections({
           const ref: CollectionRef = { kind: "smart", smart: x.kind };
           const info = SMART_INFO[x.kind];
           if (!smartMatches(info.name)) continue;
+          if (iphone) {
+            cards.push(
+              <SmartRow key={x.kind} badge={info.badge} name={info.name} meta={bookCount(x.count)} reorder={reorderSmart(x.kind)}
+                menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
+                onOpen={() => pick(ref)} />,
+            );
+            continue;
+          }
           cards.push(
             <ListCard key={x.kind} cref={ref} name={info.name} meta={bookCount(x.count)} description={info.description} covers={x.covers ?? []} count={x.count}
               layout={prefs.layout} selected={isSel(ref)} reorder={reorderSmart(x.kind)}
@@ -816,6 +829,14 @@ export function Collections({
           const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
           const info = deviceInfo(ref);
           if (!smartMatches(info.name)) continue;
+          if (iphone) {
+            cards.push(
+              <SmartRow key={`device:${d.id}`} badge={info.badge} name={info.name} meta={bookCount(d.count)}
+                menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
+                onOpen={() => pick(ref)} />,
+            );
+            continue;
+          }
           cards.push(
             <ListCard key={`device:${d.id}`} cref={ref} name={info.name} meta={bookCount(d.count)} covers={d.covers ?? []} count={d.count}
               layout={prefs.layout} selected={isSel(ref)}
@@ -825,7 +846,11 @@ export function Collections({
         }
         if ((seriesNews.length > 0 || toApprove > 0) && smartMatches(SERIES_NEWS_INFO.name)) {
           const go = () => onOpen(seriesNews.length ? { kind: "series_news" } : { kind: "series_news", tab: "approve" });
-          cards.push(
+          if (iphone) cards.push(
+            <SmartRow key="series_news" badge={SERIES_NEWS_INFO.badge} name={SERIES_NEWS_INFO.name}
+              meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} for review` : ""].filter(Boolean).join(" · ")} onOpen={go} />,
+          );
+          else cards.push(
             <ListCard key="series_news" cref={null} name={SERIES_NEWS_INFO.name}
               meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} for review` : ""].filter(Boolean).join(" · ")}
               description={SERIES_NEWS_INFO.description} covers={[]} missing={seriesNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
@@ -834,22 +859,26 @@ export function Collections({
         }
         if (watchNews.length > 0 && smartMatches(WATCH_NEWS_INFO.name)) {
           const go = () => onOpen({ kind: "watch_news" });
-          cards.push(
+          if (iphone) cards.push(<SmartRow key="watch_news" badge={WATCH_NEWS_INFO.badge} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} onOpen={go} />);
+          else cards.push(
             <ListCard key="watch_news" cref={null} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} description={WATCH_NEWS_INFO.description}
               covers={[]} missing={watchNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
               count={watchNews.length} layout={prefs.layout} onSelect={go} onOpen={go} />,
           );
         }
       }
-      cards.push(...ruled.map(ownCard));
+      cards.push(...ruled.map((c) => iphone
+        ? <SmartRow key={c.id} badge={c.badge ?? "sparkle"} name={c.name} meta={bookCount(c.count)} reorder={reorderOwn(c.id)} menu={() => menuFor(c)}
+            onOpen={() => pick({ kind: "collection", id: c.id })} />
+        : ownCard(c)));
       body = (
-        <ul className={`collection-cards collection-cards-${prefs.layout}`}>
+        <ul className={iphone ? "smart-rows" : `collection-cards collection-cards-${prefs.layout}`}>
           {cards}
-          {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
-          {adobeCard && <AdobeCard books={adobeLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
-          {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
-          {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
-          {!q && (
+          {kindleCard && <KindleCard summary={kindle} layout={iphone ? "list" : prefs.layout} onOpen={() => setKindleOpen(true)} />}
+          {adobeCard && <AdobeCard books={adobeLocked} layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
+          {koboCard && <KoboCard books={koboLocked} layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
+          {hiddenCard && <HiddenCard layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
+          {!q && !iphone && (
             <li className="collection-card collection-card-new">
               <button type="button" className="collection-card-open" onClick={() => setEditing({ books: [], byRules: true })}>
                 <span className="new-plus" aria-hidden>+</span>
@@ -866,7 +895,7 @@ export function Collections({
       body = handOwn.length === 0 && q ? emptyNote("collections") : (
         <ul className={`collection-cards collection-cards-${prefs.layout}`}>
           {handOwn.map(ownCard)}
-          {!q && (
+          {!q && !iphone && (
             <li className="collection-card collection-card-new">
               <button type="button" className="collection-card-open" onClick={() => setEditing({ books: [] })}>
                 <span className="new-plus" aria-hidden>+</span>
@@ -884,6 +913,64 @@ export function Collections({
       <div className={`collections-page compendium is-desk${sideways ? " is-sideways" : ""}`}>
         <div className="collections-layout">
           <div className="collections-main">
+            {iphone ? (
+              <>
+                <header className="library-head is-stacked compendium-head iphone-compendium-head">
+                  <h1 className="library-title">Compendium</h1>
+                </header>
+                {/* embre's iPhone Compendium (30 December): three tabs, then Sort | View | New. */}
+                <div className="tabs iphone-compendium-tabs" role="tablist" aria-label="Smart Lists, Collections or Series">
+                  {(
+                    [
+                      ["smart", "Smart Lists"],
+                      ["collections", "Collections"],
+                      ...(settings.showSeries ? [["series", "Series"] as const] : []),
+                    ] as const
+                  ).map(([value, label]) => {
+                    const on = value === "series" ? side === "series" && settings.showSeries : (side === "compendiums" || !settings.showSeries) && deskTab === value;
+                    return (
+                      <button key={value} type="button" role="tab" aria-selected={on} className={`tab${on ? " is-active" : ""}`}
+                        onClick={() => {
+                          if (value === "series") changeSide("series");
+                          else {
+                            changeSide("compendiums");
+                            changeDeskTab(value);
+                          }
+                        }}>
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className={`phone-tools iphone-compendium-tools${side === "series" && settings.showSeries ? " is-series" : ""}`} role="toolbar" aria-label="Sort, view and new">
+                  {!(side === "series" && settings.showSeries) && (
+                    <Menu
+                      label={deskTab === "smart" ? "Sort smart lists" : "Sort collections"}
+                      className="phone-tool"
+                      trigger={<>Sort <Icon name="chevronDown" size={14} className="phone-tool-caret" /></>}
+                      items={() => deskTab === "smart"
+                        ? sortEntries(SMART_SORTS.map((x) => ({ value: x.sort, label: x.label })), prefs.smartSort, prefs.smartReverse, (smartSort, smartReverse) => changePrefs({ smartSort, smartReverse }))
+                        : sortEntries(SORTS.map((x) => ({ value: x.sort, label: x.label })), prefs.sort, prefs.reverse, (sort, reverse) => changePrefs({ sort, reverse }))}
+                    />
+                  )}
+                  <Menu
+                    label="View"
+                    className="phone-tool"
+                    trigger={<>View <Icon name="chevronDown" size={14} className="phone-tool-caret" /></>}
+                    items={() => (
+                      [
+                        ["grid", "Grid"],
+                        ["list", "List"],
+                      ] as const
+                    ).map(([value, label]) => ({ label, ticked: prefs.layout === value, onSelect: () => changePrefs({ layout: value }) }))}
+                  />
+                  {!(side === "series" && settings.showSeries) && (
+                    <button type="button" className="phone-tool" onClick={() => setEditing({ books: [], byRules: deskTab === "smart" })}>New</button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
             <header className="library-head is-stacked compendium-head">
               <div className="library-title-row">
                 <h1 className="library-title">Compendium</h1>
@@ -931,6 +1018,8 @@ export function Collections({
                 return toolsTucked && headerEnd ? createPortal(controls, headerEnd) : controls;
               })()}
             </div>
+              </>
+            )}
             <section className="collections-section">{body}</section>
           </div>
           {selected && panel && (

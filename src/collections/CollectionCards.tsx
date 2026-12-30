@@ -143,6 +143,8 @@ export function CollectionCard({
       <button type="button" className="collection-card-open" onClick={onSelect} onDoubleClick={onOpen} aria-pressed={selected}>
         <span className="collection-card-head">
           <span className="collection-card-name">
+            {/* A pinned collection's pin, on an iPhone (embre, 30 December: "fine for now"). */}
+            {collection.pinned && <Icon name="pin" size={16} className="collection-pin" />}
             <Badge name={collection.badge} size={16} />
             {collection.name}
           </span>
@@ -265,6 +267,37 @@ export function ListCard({
         )}
       </button>
       {menu && <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} />}
+    </li>
+  );
+}
+
+/**
+ * A smart list on an upright iPhone (embre, 30 December): one row with its
+ * icon, name, how many books and its ••• menu.
+ */
+export function SmartRow({
+  badge,
+  name,
+  meta,
+  menu,
+  reorder,
+  onOpen,
+}: {
+  badge: string;
+  name: string;
+  meta: string;
+  menu?: () => MenuEntry[];
+  reorder?: ReorderProps;
+  onOpen: () => void;
+}) {
+  return (
+    <li {...reorder} className="smart-row-item" {...(menu ? holdForMenu(name, menu) : {})}>
+      <button type="button" className="smart-row-open" onClick={onOpen}>
+        <Badge name={badge} size={24} />
+        <span className="smart-row-name">{name}</span>
+        <span className="smart-row-count">{meta}</span>
+      </button>
+      {menu ? <Menu label={`More for ${name}`} trigger={<Icon name="more" />} items={menu} /> : <span className="smart-row-spacer" aria-hidden />}
     </li>
   );
 }

@@ -114,6 +114,14 @@
     display: grid;
   }
 
+  /* The top bar's back chevron is the way back one layer deep, so the
+     pages' own Back links don't show as well (embre, 30 December). */
+  .content .back-link,
+  .content .details-back,
+  .content .collection-back {
+    display: none;
+  }
+
   /* Pages scroll right to the bottom edge, past the home bar. Up and
      down only: nothing drags the page sideways, so swipes keep working. */
   .content {

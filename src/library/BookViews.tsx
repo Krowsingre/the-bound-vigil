@@ -11,6 +11,7 @@ import { groupPlaces, placeLine, placesIn, placesMark, placesOf, placesWords } f
 import { formatLabel, isDocument } from "../lib/queryBooks";
 import { bookContextMenu, clickBook, type BookActions } from "../home/bookActions";
 import { BookMore } from "../home/BookMore";
+import { useIPhone } from "../lib/useNarrow";
 
 /** While choosing books for a change to many at once, a click picks a book instead of opening it. */
 export interface Selection {
@@ -193,6 +194,7 @@ function Progress({ book }: { book: BookPreview }) {
 
 /** Right-click (or press and hold) on a stack opens its menu, as on a book. */
 export function BookGrid({ books, actions, selection, seriesCounts, seriesPublished, seriesAuthors, seriesCovers, onOpenSeries, seriesMenu, seriesSheet, showStatus, inSeries, pinnedCard, lead, fan }: Props) {
+  const iphone = useIPhone();
   const mixed = mixedKinds(books, inSeries);
   const row = (book: BookPreview, leading?: string) => {
     const badge = kindBadge(book, mixed);
@@ -243,6 +245,8 @@ export function BookGrid({ books, actions, selection, seriesCounts, seriesPublis
               {...props}
             >
               <BookCover book={book} />
+              {/* On an iPhone, Last read sits on the cover (embre, 30 December). */}
+              {leading && iphone && <span className="lead-pill" aria-hidden>{leading}</span>}
               {mark}
             </button>
             <div className="grid-caption">
