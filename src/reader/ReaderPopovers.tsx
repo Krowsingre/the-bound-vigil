@@ -295,14 +295,17 @@ function MoreSettings({ children }: { children: React.ReactNode }) {
  * place of the old Aa drop-down. What's changed most sits on top; the rest
  * folds under More settings. PDFs and comics get their page settings.
  */
-export function AppearancePanel({ settings, onChange, direction, fixed, scale }: {
+export function AppearancePanel({ settings, onChange, direction, fixed, scale, split = false }: {
   settings: ReaderSettings;
   onChange: (s: Partial<ReaderSettings>) => void;
   direction: DirectionControl;
   /** PDFs, comics and other books of fixed pages. */
   fixed: boolean;
   scale: number;
+  /** Computers: Style | Layout tabs (embre, 30 December). */
+  split?: boolean;
 }) {
+  if (split) return <SplitAppearance settings={settings} onChange={onChange} direction={direction} fixed={fixed} scale={scale} />;
   if (fixed) {
     return (
       <div className="appearance-panel">
@@ -395,6 +398,146 @@ export function AppearancePanel({ settings, onChange, direction, fixed, scale }:
           </div>
         </fieldset>
       </MoreSettings>
+    </div>
+  );
+}
+
+const APPEARANCE_TAB_KEY = "tbv.reader.appearanceTab";
+
+/** A labelled on/off switch, one row of a card. */
+function SwitchRow({ id, label, on, onChange, disabled = false }: { id: string; label: string; on: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
+  return (
+    <div className="appearance-switch">
+      <span id={id}>{label}</span>
+      <button type="button" role="switch" className="switch" aria-labelledby={id} aria-checked={on} disabled={disabled} onClick={() => onChange(!on)}>
+        <span className="switch-knob" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/** A slider with its name before it and its value after it, on one row. */
+function SliderRow({ label, name, value, shown, min, max, step, onChange }: {
+  label: React.ReactNode; name: string; value: number; shown: string; min: number; max: number; step: number; onChange: (v: number) => void;
+}) {
+  return (
+    <div className="appearance-slider">
+      <span className="appearance-slider-label">{label}</span>
+      <input type="range" min={min} max={max} step={step} value={value} aria-label={name} aria-valuetext={shown} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="appearance-slider-value">{shown}</span>
+    </div>
+  );
+}
+
+/** Page colour as five swatches with their names under them. */
+function PageSwatches({ value, onChange }: { value: ReadingTheme; onChange: (theme: ReadingTheme) => void }) {
+  return (
+    <div className="appearance-swatches" role="radiogroup" aria-label="Page colour">
+      {PAGE_THEME_OPTIONS.map((o) => (
+        <button key={o.value} type="button" role="radio" aria-checked={value === o.value} className={`appearance-swatch${value === o.value ? " is-active" : ""}`} onClick={() => onChange(o.value)}>
+          <span className={`appearance-swatch-face${o.value === "auto" ? " is-auto" : ""}`} style={o.style} aria-hidden />
+          <span className="appearance-swatch-name">{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Computers: Appearance in two tabs, Style (how the text looks) and Layout
+ * (how the pages run), from embre's pictures of 30 December.
+ */
+function SplitAppearance({ settings, onChange, direction, fixed, scale }: {
+  settings: ReaderSettings;
+  onChange: (s: Partial<ReaderSettings>) => void;
+  direction: DirectionControl;
+  fixed: boolean;
+  scale: number;
+}) {
+  const [tab, setSavedTab] = useState<"style" | "layout">(() => {
+    try { return localStorage.getItem(APPEARANCE_TAB_KEY) === "layout" ? "layout" : "style"; } catch { return "style"; }
+  });
+  const setTab = (t: "style" | "layout") => {
+    setSavedTab(t);
+    try { localStorage.setItem(APPEARANCE_TAB_KEY, t); } catch { /* for now only */ }
+  };
+  const style = (
+    <>
+      <PageSwatches value={settings.theme} onChange={(theme) => onChange({ theme })} />
+      <SwitchRow id="appearance-match-theme" label="Match reader theme" on={settings.matchReaderTheme} onChange={(matchReaderTheme) => onChange({ matchReaderTheme })} />
+      {!fixed && <>
+        <label className="appearance-font">
+          <span>Font</span>
+          <select className="settings-select" value={settings.font} onChange={(e) => onChange({ font: e.target.value as ReaderSettings["font"] })}>
+            {FONTS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+          </select>
+        </label>
+        <SliderRow label={<span className="size-a">A</span>} name="Text size" value={settings.size} shown={String(settings.size)}
+          min={SIZE_RANGE.min} max={SIZE_RANGE.max} step={SIZE_RANGE.step} onChange={(size) => onChange({ size })} />
+        <SliderRow label="Line spacing" name="Line spacing" value={settings.lineHeight} shown={settings.lineHeight.toFixed(1)}
+          min={LINE_HEIGHT_RANGE.min} max={LINE_HEIGHT_RANGE.max} step={LINE_HEIGHT_RANGE.step} onChange={(v) => onChange({ lineHeight: Math.round(v * 10) / 10 })} />
+        <SwitchRow id="appearance-justify" label="Justify text" on={settings.justify} onChange={(justify) => onChange({ justify })} />
+      </>}
+    </>
+  );
+  const layout = fixed ? (
+    <PageSettings settings={settings} scale={scale} onChange={onChange} direction={direction} />
+  ) : (
+    <>
+      <SwitchRow id="appearance-scroll" label="Scroll" on={settings.flow === "scrolled"} onChange={(on) => onChange({ flow: on ? "scrolled" : "paginated" })} />
+      {/* Only while pages turn, i.e. Scroll is off (embre, 30 December). */}
+      {settings.flow !== "scrolled" && (
+        <SwitchRow id="appearance-columns" label="Two columns" on={settings.textSpread === "auto"}
+          onChange={(on) => onChange({ textSpread: on ? "auto" : "one" })} />
+      )}
+      <div className="appearance-block">
+        <span className="appearance-block-label">Page width</span>
+        <div className="appearance-slider is-bare">
+          <input type="range" min={WIDTH_RANGE.min} max={WIDTH_RANGE.max} step={WIDTH_RANGE.step} value={settings.width} aria-label="Page width"
+            aria-valuetext={widthShown(settings.width)} onChange={(e) => onChange({ width: Number(e.target.value) })} />
+          <span className="appearance-slider-value">{widthShown(settings.width)}</span>
+        </div>
+      </div>
+      <label className="appearance-block">
+        <span className="appearance-block-label">Reading direction</span>
+        <select className="settings-select" value={direction.value === direction.own ? "default" : direction.value}
+          onChange={(e) => direction.onChange(e.target.value === "default" ? direction.own : (e.target.value as ReadingDirection))}>
+          <option value="default">Book default</option>
+          <option value="ltr">{DIRECTION_NAMES.ltr}</option>
+          <option value="rtl">{DIRECTION_NAMES.rtl}</option>
+        </select>
+      </label>
+      <MoreSettings>
+        <ScrollSpeeds settings={settings} onChange={onChange} />
+        {onTouchDevice && (
+          <label className="check-row">
+            <input type="checkbox" checked={settings.scrollFocus} onChange={(e) => onChange({ scrollFocus: e.target.checked })} />
+            Scrolling turns on Focus Mode
+          </label>
+        )}
+        <fieldset className="choice">
+          <legend>Fade strength</legend>
+          <div className="size-row">
+            <span className="fade-end" aria-hidden>Off</span>
+            <input type="range" min={FADE_RANGE.min} max={FADE_RANGE.max} step={FADE_RANGE.step} value={settings.fadeStrength}
+              aria-label="Fade strength" aria-valuetext={fadeShown(settings.fadeStrength)}
+              onChange={(e) => onChange({ fadeStrength: Number(e.target.value), edgeFade: Number(e.target.value) > 0 })} />
+            <span className="fade-end" aria-hidden>Deep</span>
+          </div>
+        </fieldset>
+      </MoreSettings>
+    </>
+  );
+  return (
+    <div className="appearance-panel is-split">
+      <div className="tabs appearance-tabs" role="tablist" aria-label="Appearance">
+        {(["style", "layout"] as const).map((t) => (
+          <button key={t} type="button" role="tab" className={`tab${tab === t ? " is-active" : ""}`} aria-selected={tab === t} onClick={() => setTab(t)}>
+            {t === "style" ? "Style" : "Layout"}
+          </button>
+        ))}
+      </div>
+      {tab === "style" ? style : layout}
     </div>
   );
 }

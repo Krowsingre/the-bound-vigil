@@ -1,5 +1,5 @@
 import { setAuthorStyle } from "../lib/authorNames";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, isApp, isWindows } from "../api";
 import { startupStep } from "../splash/startup";
 import {
@@ -16,6 +16,7 @@ import {
   useSystemDark,
   type AppSettings,
   type AppSettingsContext,
+  type ReaderLook,
   type SyncSettings,
 } from "./appSettings";
 
@@ -157,7 +158,11 @@ export function AppSettingsProvider({ children }: { children: React.ReactNode })
     };
   }, [loaded, customId, save]);
 
-  const dark = isDark(settings, systemDark);
+  const appDark = isDark(settings, systemDark);
+  // A book open with "Match reader theme" on sets light or dark by its page.
+  const [readerLook, setReaderLook] = useState<ReaderLook | null>(null);
+  const dark = readerLook?.dark ?? appDark;
+  const lookKeys = useRef<string[]>([]);
   const adaptive = useMemo(
     () => (adaptiveOn && coverHex ? adaptiveColors(coverHex, dark, settings.adaptiveStrength) : null),
     [adaptiveOn, coverHex, dark, settings.adaptiveStrength],
@@ -165,7 +170,15 @@ export function AppSettingsProvider({ children }: { children: React.ReactNode })
 
   // Set while drawing, so names already follow it on the first screen.
   setAuthorStyle(settings.authorNames);
-  useLayoutEffect(() => applyAppSettings(settings, dark, adaptive), [settings, dark, adaptive]);
+  useLayoutEffect(() => {
+    applyAppSettings(settings, dark, adaptive);
+    // The matched reader's page colours go on top of the theme, and come off with it.
+    const root = document.documentElement;
+    for (const name of lookKeys.current) root.style.removeProperty(name);
+    lookKeys.current = readerLook ? Object.keys(readerLook.vars) : [];
+    if (readerLook) for (const [name, value] of Object.entries(readerLook.vars)) root.style.setProperty(name, value);
+    root.classList.toggle("reader-matched", !!readerLook);
+  }, [settings, dark, adaptive, readerLook]);
   // Close to system tray lives with the other settings; the app is told as it opens and on each change.
   useEffect(() => {
     if (isApp && isWindows) void api.setCloseToTray(settings.closeToTray).catch(() => undefined);
@@ -186,8 +199,10 @@ export function AppSettingsProvider({ children }: { children: React.ReactNode })
       // Reset: the colour comes from the book read most recently, and (with Auto-apply off) stays on it.
       refreshAdaptive: () => (settings.adaptiveAuto || !settings.adaptivePinned ? setAdaptiveTick((n) => n + 1) : change({ adaptivePinned: null })),
       togglePrivacy,
+      appDark,
+      setReaderLook,
     }),
-    [settings, change, changeSync, reset, adaptive, adaptiveOn, book, togglePrivacy],
+    [settings, change, changeSync, reset, adaptive, adaptiveOn, book, togglePrivacy, appDark],
   );
   return <AppSettingsCtx.Provider value={value}>{children}</AppSettingsCtx.Provider>;
 }

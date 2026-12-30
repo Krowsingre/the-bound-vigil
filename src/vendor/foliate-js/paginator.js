@@ -905,6 +905,9 @@ export class Paginator extends HTMLElement {
     // the next (or previous) chapter, as paged mode does with a page turn
     #listenAtEdges(target) {
         target.addEventListener('wheel', e => {
+            // TBV: turned pages turn with the mouse wheel, and with a sideways
+            // swipe on a touchpad (embre, 30 December)
+            if (!this.scrolled && !e.ctrlKey) return this.#wheelTurn(e)
             if (!this.scrolled || this.#vertical || e.ctrlKey) return
             const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.size : 1
             this.#pushAtEdge(e.deltaY * lines)
@@ -920,6 +923,27 @@ export class Paginator extends HTMLElement {
             this.#edgeTouchY = y
         }, { passive: true })
         target.addEventListener('touchend', () => this.#edgeTouchY = null, { passive: true })
+    }
+    #wheel = { sum: 0, at: 0, quietUntil: 0 }
+    #wheelTurn(e) {
+        const w = this.#wheel
+        const now = e.timeStamp
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.size : 1
+        const across = Math.abs(e.deltaX) > Math.abs(e.deltaY)
+        // a sideways swipe follows the fingers: left shows what's on the right
+        let delta = (across ? e.deltaX : e.deltaY) * unit
+        if (across && this.#rtl) delta = -delta
+        if (now < w.quietUntil) return
+        if (now - w.at > 200) w.sum = 0
+        w.at = now
+        w.sum += delta
+        if (Math.abs(w.sum) < 40) return
+        const forward = w.sum > 0
+        w.sum = 0
+        // a touchpad keeps sending after the fingers lift; one turn per swipe
+        w.quietUntil = now + 450
+        if (forward) this.next()
+        else this.prev()
     }
     #pushAtEdge(delta) {
         if (this.#locked || !this.#view || !delta) return

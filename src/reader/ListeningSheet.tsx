@@ -112,9 +112,11 @@ function TimerPick({ timer, onTimer }: { timer: ListenTimer; onTimer: (timer: Li
   );
 }
 
-export function ListeningSheet({ docked = false, mobile = false, mode, onMode, onClose, readAloud: ra, readAlong, ebookId, narration, settings, onSettings, lang, timer, onTimer, canGlide = false }: {
+export function ListeningSheet({ docked = false, card = false, mobile = false, mode, onMode, onClose, readAloud: ra, readAlong, ebookId, narration, settings, onSettings, lang, timer, onTimer, canGlide = false }: {
   /** Computers: a drop-down under its button instead of a sheet from the bottom. */
   docked?: boolean;
+  /** Computers: a card in Appearance | Info's place, titled Listening (embre, 30 December). */
+  card?: boolean;
   mobile?: boolean;
   mode: ListenMode;
   onMode: (mode: ListenMode) => void;
@@ -134,7 +136,7 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
   const player = usePlayer();
   const sheet = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!docked) sheet.current?.focus();
+    if (!docked && !card) sheet.current?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     // Docked: a click anywhere but the drop-down or its button closes it, like the other drop-downs.
     const away = (e: Event) => {
@@ -147,7 +149,7 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
       document.removeEventListener("keydown", key);
       document.removeEventListener("pointerdown", away);
     };
-  }, [onClose, docked]);
+  }, [onClose, docked, card]);
   const paired = !!readAlong.audiobookId;
   const immersion = mode === "immersion" && paired;
   const audiobook = player.book && player.book.book.id === readAlong.audiobookId ? player.book : null;
@@ -288,6 +290,19 @@ export function ListeningSheet({ docked = false, mobile = false, mode, onMode, o
   const controls = <>{switcher}{body}</>;
   const contents = mobile ? <div className="listen-scroll">{controls}</div> : controls;
   const mobileClass = mobile ? " listen-mobile-controls" : "";
+  if (card) {
+    return (
+      <div ref={sheet} className="reader-right reader-card listen-card" role="dialog" aria-label="Listening">
+        <div className="reader-card-head">
+          <h2>Listening</h2>
+          <button type="button" className="icon-btn reader-card-close" aria-label="Close listening controls" title="Close" onClick={onClose}>
+            <Icon name="close" size={18} />
+          </button>
+        </div>
+        {contents}
+      </div>
+    );
+  }
   if (docked) {
     return (
       <div ref={sheet} className={`menu menu-end popover listen-popover${mobileClass}`} role="dialog" aria-label="Listening">

@@ -1354,14 +1354,14 @@
   color: var(--text-muted);
 }
 
-/* Focus leaves the home and focus controls, the title, ••• (so Contents,
-   Bookmarks, Appearance and Info stay reachable) and the window buttons.
+/* Focus leaves the home and focus controls, the title, the sync circle and
+   the window buttons (embre, 30 December: ••• goes, the sync circle stays).
    Other tools keep their places so shortcuts still open them as before. */
 .reader.is-flowing .reader-top {
   position: relative;
 }
 
-.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle, .reader-more),
+.reader.is-focus.on-computer .reader-top-row > :not(.window-controls, .reader-top-spacer, .reader-home, .reader-focus-toggle, .menu-root:has(> .sync-circle), .reader-top-sep.is-kept),
 .reader.is-flowing .reader-slider,
 .reader.is-flowing .reader-bottom .icon-btn {
   visibility: hidden;
@@ -3108,4 +3108,256 @@
 /* iPads: the slider runs the whole width, under the cards too. */
 .reader.is-tablet .reader-main {
   position: static;
+}
+
+/* Computers (embre's pictures, 30 December): out of Focus Mode, Contents |
+   Bookmarks and Appearance | Info are floating cards as tall as what they
+   hold, beside the text. Listening and More take the right card's place. */
+.reader.on-computer:not(.is-overlay).has-left.has-right .reader-body {
+  grid-template-columns: 330px minmax(0, 1fr) 336px;
+}
+.reader.on-computer:not(.is-overlay) .reader-left,
+.reader.on-computer:not(.is-overlay) .reader-right {
+  align-self: start;
+  max-height: calc(100% - 44px - 28px);
+  margin: 44px 0 0 24px;
+  border: 1px solid color-mix(in srgb, var(--page-muted) 20%, transparent);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.10);
+  overflow: hidden;
+  z-index: 3;
+}
+.reader.on-computer:not(.is-overlay) .reader-right {
+  margin: 44px 22px 0 0;
+  padding: 0;
+}
+.reader.on-computer:not(.is-overlay) .reader-left .reader-tabs,
+.reader.on-computer:not(.is-overlay) .reader-right-head .tabs {
+  align-items: center;
+  gap: 30px;
+  padding: 0 14px 0 20px;
+}
+.reader.on-computer:not(.is-overlay) .reader-right-head {
+  padding: 0;
+  border-bottom: 1px solid var(--border);
+}
+.reader.on-computer:not(.is-overlay) .reader-left .tab,
+.reader.on-computer:not(.is-overlay) .reader-right-head .tab {
+  padding: 14px 2px 10px;
+  font: 400 17px var(--font-serif);
+}
+.reader.on-computer:not(.is-overlay) .reader-left .tab.is-active,
+.reader.on-computer:not(.is-overlay) .reader-right-head .tab.is-active {
+  font-weight: 600;
+}
+.reader.on-computer:not(.is-overlay) .reader-left-body {
+  padding: 12px 10px 14px;
+}
+.reader.on-computer:not(.is-overlay) .reader-right-body {
+  padding: 0 16px 16px;
+}
+
+/* The tops of the Listening and More cards: the name, then the X. */
+.reader-card-head {
+  display: flex;
+  align-items: center;
+  padding: 10px 14px 8px 18px;
+}
+.reader-card-head h2 {
+  font: 600 19px var(--font-serif);
+}
+.listen-card {
+  overflow-y: auto !important;
+  padding: 0 16px 14px !important;
+}
+.listen-card .reader-card-head {
+  margin: 0 -16px;
+}
+.listen-card .listen-row-label .icon {
+  display: none;
+}
+.reader-more-list {
+  display: grid;
+  padding: 0 10px 10px;
+}
+.reader-more-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: 400 16px var(--font-serif);
+  text-align: left;
+}
+.reader-more-row:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.reader-more-label {
+  flex: 1;
+}
+.reader-more-hint {
+  font-size: 14px;
+  color: var(--text-muted);
+}
+.reader-more-rule {
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The top bar's thin dividers (Home | Focus | Listening, Bookmark … ••• | sync | window). */
+.reader-top-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 8px;
+  background: var(--border);
+}
+.reader-top-focus .reader-top-sep {
+  background: color-mix(in srgb, var(--page-muted) 30%, transparent);
+}
+
+/* Appearance on computers: Style | Layout. */
+.appearance-panel.is-split {
+  display: grid;
+  gap: 0;
+  padding-top: 6px;
+}
+.appearance-tabs {
+  display: flex;
+  justify-content: space-around;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.appearance-tabs .tab {
+  padding: 10px 14px 8px;
+  font: 400 16px var(--font-serif);
+}
+.appearance-panel.is-split > .appearance-switch,
+.appearance-panel.is-split > .appearance-font,
+.appearance-panel.is-split > .appearance-slider,
+.appearance-panel.is-split > .appearance-block,
+.appearance-panel.is-split > .appearance-swatches {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.appearance-panel.is-split .appearance-switch {
+  font: 400 16px var(--font-serif);
+}
+.appearance-panel.is-split > :last-child {
+  border-bottom: 0;
+}
+.appearance-swatches {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.appearance-swatch {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: 400 13.5px var(--font-serif);
+}
+.appearance-swatch-face {
+  width: 40px;
+  height: 36px;
+  border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.appearance-swatch-face.is-auto {
+  background: linear-gradient(to top right, transparent calc(50% - 1px), color-mix(in srgb, var(--text) 30%, transparent) 50%, transparent calc(50% + 1px)), #fff;
+}
+.appearance-swatch.is-active .appearance-swatch-face {
+  border: 2px solid var(--accent);
+}
+.appearance-panel.is-split .appearance-font {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font: 400 16px var(--font-serif);
+}
+.appearance-panel.is-split .appearance-font .settings-select {
+  width: auto;
+  flex: 0 1 230px;
+}
+.appearance-slider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 400 16px var(--font-serif);
+}
+.appearance-slider input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.appearance-slider-value {
+  min-width: 36px;
+  text-align: right;
+}
+.appearance-panel.is-split > .appearance-slider + .appearance-slider {
+  border-top: 0;
+}
+.appearance-block {
+  display: grid;
+  gap: 8px;
+}
+.appearance-block-label {
+  font: 400 16px var(--font-serif);
+}
+.appearance-block .settings-select {
+  width: 100%;
+}
+.appearance-panel.is-split .appearance-more {
+  border-bottom: 0;
+}
+/* Computers: the page numbers in italics, as in embre's pictures. */
+.reader.on-computer:not(.is-overlay) .reader-column-page,
+.reader.on-computer:not(.is-overlay) .reader-bottom-where.is-one-line .reader-bottom-page {
+  font: italic 400 17px var(--font-serif);
+  color: var(--page-text);
+}
+
+/* Listening as a card: underlined Narration | Immersion, plain rows. */
+.listen-card .listen-modes {
+  display: flex;
+  gap: 26px;
+  margin: 0 0 10px;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+.listen-card .listen-modes button {
+  min-height: 0;
+  padding: 4px 6px 8px;
+  border-radius: 0;
+  border-bottom: 3px solid transparent;
+}
+.listen-card .listen-modes button.is-active {
+  background: none;
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+.listen-card .listen-row {
+  min-height: 44px;
+  padding: 2px 0;
+  background: none;
+}
+.listen-card .listen-row-label svg {
+  display: none;
+}
+/* The page's colour runs behind the cards, as in embre's pictures. */
+.reader.on-computer:not(.is-overlay) .reader-body {
+  background: var(--page-bg);
 }

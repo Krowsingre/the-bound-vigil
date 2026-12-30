@@ -472,8 +472,41 @@ export function BookInfoBody({ info, totalPages, fraction, position }: { info: R
   );
 }
 
-/** The X at the end of an iPad card's tabs. */
-function CardClose({ onClose }: { onClose: () => void }) {
+/**
+ * Computers: ••• opens this card where Appearance | Info is (embre, 30
+ * December). Choosing a row does it and brings Appearance | Info back.
+ */
+export function MoreCard({ items, onClose }: { items: MenuEntry[]; onClose: () => void }) {
+  return (
+    <aside className="reader-right reader-card reader-more-card" aria-label="More">
+      <div className="reader-card-head">
+        <h2>More</h2>
+        <CardClose onClose={onClose} />
+      </div>
+      <div className="reader-more-list" role="menu" aria-label="More">
+        {items.map((m, i) => {
+          if (m === "divider") return <hr key={i} className="reader-more-rule" />;
+          if (!("label" in m)) return null;
+          return (
+            <button key={m.label} type="button" role="menuitem" className="reader-more-row" disabled={m.disabled}
+              onClick={() => {
+                onClose();
+                m.onSelect?.();
+              }}>
+              {m.icon && <Icon name={m.icon} size={20} />}
+              <span className="reader-more-label">{m.label}</span>
+              {m.ticked && <Icon name="check" size={16} />}
+              {m.hint && <span className="reader-more-hint">{m.hint}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </aside>
+  );
+}
+
+/** The X at the end of a card's tabs. */
+export function CardClose({ onClose }: { onClose: () => void }) {
   return (
     <button type="button" className="icon-btn reader-card-close" aria-label="Close" title="Close" onClick={onClose}>
       <Icon name="close" size={18} />
