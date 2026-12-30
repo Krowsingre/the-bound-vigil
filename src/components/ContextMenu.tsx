@@ -4,7 +4,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { itemMenus, MenuList, type MenuEntry, type MenuItem } from "./Menu";
+import { itemMenus, MenuList, type MenuEntry } from "./Menu";
 import { menusFloat, openMenuPopup } from "./menuPopups";
 import { isApp, isIOS, isAndroid } from "../api";
 import { useDownloadsChanging } from "../library/cloudDownloads";
@@ -19,8 +19,8 @@ export interface BookMenuContent {
   mobileBook: MenuEntry[];
   mobileLibrary: MenuEntry[];
   file: MenuEntry[];
-  desktopFooter: MenuItem[];
-  footer: MenuItem[];
+  desktopFooter: MenuEntry[];
+  footer: MenuEntry[];
   /** The computer menu's first tab, when it isn't "Book": a series' or album's. */
   primaryTab?: string;
 }

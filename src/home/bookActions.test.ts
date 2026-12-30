@@ -21,17 +21,18 @@ test("the desktop tabs keep their action groups, and the mobile sheet shows the 
   expect(menu.mobileBook).toEqual(menu.book);
   expect(menu.mobileLibrary).toEqual(menu.library);
   expect(menu.file).toEqual([]);
-  expect(menu.footer.map(item => item.label)).toEqual(["Remove Download", "Delete…"]);
-  expect(menu.footer[0].disabled).toBe(true);
-  expect(menu.footer[1].danger).toBe(true);
+  // Rate Book leads the fixed foot, with Download and Delete (embre, 30 December).
+  expect(typeof menu.footer[0] === "object" && "heading" in menu.footer[0]).toBe(true);
+  expect(items(menu.footer).map(item => item.label)).toEqual(["Remove Download", "Delete…"]);
+  expect(items(menu.footer)[0].disabled).toBe(true);
+  expect(items(menu.footer)[1].danger).toBe(true);
   expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View Info", "Edit Info", "Find Info Online…", "Reading Tools", "Share"]);
   expect(items(items(menu.book).find(item => item.label === "Reading Tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with Audiobook…"]);
   expect(items(menu.library).map(item => item.label)).toEqual(["Mark As", "Add To", "Go To", "Watch", "Ignore Author"]);
-  // Hide sits at the foot of Watch, and Rate Book takes its place (embre, 30 December).
+  // Hide sits at the foot of Watch (embre, 30 December).
   const watch = items(menu.library).find(item => item.label === "Watch");
   expect(items(watch?.submenu ?? []).at(-1)?.label).toBe("Hide");
-  const next = menu.library[menu.library.indexOf(watch!) + 1];
-  expect(typeof next === "object" && "heading" in next).toBe(true);
+  expect(menu.library.some((entry) => typeof entry === "object" && "heading" in entry)).toBe(false);
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
   items(menu.book)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
@@ -59,8 +60,8 @@ test("download action keeps local-only items protected and has no removable-copy
   expect(item).toMatchObject({ label: "Remove download", disabled: false });
   expect(item.hint).toBeUndefined();
   const menu = bookMenu(stored, handler);
-  expect(menu.footer[0].hint).toBeUndefined();
-  expect(menu.desktopFooter[0].description).toBeUndefined();
+  expect(items(menu.footer)[0].hint).toBeUndefined();
+  expect(items(menu.desktopFooter)[0].description).toBeUndefined();
   item.onSelect?.();
   expect(removeDownload).toHaveBeenCalledWith(stored);
   expect(downloadItem(book, handler).disabled).toBe(true);
@@ -68,17 +69,17 @@ test("download action keeps local-only items protected and has no removable-copy
   expect(downloadItem({ ...stored, availability: "missing" }, handler).label).toBe("Download again");
 });
 
-test("Pin Book is one item, first among the download and delete items (embre, 28 December)", () => {
+test("Pin Book is one item, first among the download and delete items (embre, 28 December), under Rate Book", () => {
   const setPinned = vi.fn();
   const unpinned = bookMenu(book, { ...actions, setPinned });
-  expect(unpinned.footer.map(item => item.label)).toEqual(["Pin Book", "Remove Download", "Delete…"]);
-  expect(unpinned.desktopFooter?.map(item => item.label)[0]).toBe("Pin Book");
+  expect(items(unpinned.footer).map(item => item.label)).toEqual(["Pin Book", "Remove Download", "Delete…"]);
+  expect(items(unpinned.desktopFooter).map(item => item.label)[0]).toBe("Pin Book");
   // Not inside Add to any more.
   expect(JSON.stringify(unpinned.library)).not.toMatch(/Pin/);
-  unpinned.footer[0].onSelect?.();
+  items(unpinned.footer)[0].onSelect?.();
   expect(setPinned).toHaveBeenCalledWith(book, true);
   const pinned = bookMenu({ ...book, pinnedAt: "2026-12-28T00:00:00.000Z" }, { ...actions, setPinned });
-  expect(pinned.footer[0].label).toBe("Unpin Book");
-  pinned.footer[0].onSelect?.();
+  expect(items(pinned.footer)[0].label).toBe("Unpin Book");
+  items(pinned.footer)[0].onSelect?.();
   expect(setPinned).toHaveBeenLastCalledWith(expect.objectContaining({ id: book.id }), false);
 });

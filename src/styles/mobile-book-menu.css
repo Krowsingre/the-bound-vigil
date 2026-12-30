@@ -211,8 +211,15 @@
 
 .mobile-book-menu-label small {
   display: block;
+  /* Apart from the action above it (embre, 30 December): an author's name under Ignore author. */
+  margin-top: 4px;
   font: 400 .75rem / 1.2 var(--font-sans);
   color: var(--text-muted);
+}
+
+/* A row with a second line keeps clear of the rows and lines around it. */
+.mobile-book-menu .mobile-book-menu-row:has(.mobile-book-menu-label small:not(.visually-hidden)) {
+  padding-block: 9px;
 }
 
 .mobile-book-menu-next {
@@ -243,6 +250,7 @@
   .mobile-book-menu .mobile-book-menu-scope { font-size: .8125rem; }
   .mobile-book-menu-tabs > button { min-height: 52px; font-size: 1.0625rem; }
   .mobile-book-menu .mobile-book-menu-row { min-height: 52px; gap: 12px; padding: 6px 10px; font-size: 1.0625rem; }
+  .mobile-book-menu .mobile-book-menu-row:has(.mobile-book-menu-label small:not(.visually-hidden)) { padding-block: 11px; }
   .mobile-book-menu-row svg { width: 20px; height: 20px; }
   .mobile-book-menu-label small { font-size: .8125rem; }
   .mobile-book-menu-custom-row { padding: 6px 10px; font-size: 1.0625rem; }

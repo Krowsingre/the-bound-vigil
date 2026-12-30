@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { MenuList, type MenuEntry, type MenuItem } from "./Menu";
+import { MenuList, type MenuEntry } from "./Menu";
 import "../styles/desktop-book-menu.css";
 
 type View = "Book" | "Library";
@@ -8,7 +8,7 @@ interface Props {
   title: string;
   book: MenuEntry[];
   library: MenuEntry[];
-  footer: MenuItem[];
+  footer: MenuEntry[];
   /** The first tab's name: "Book", or "Series" or "Album" for a stack (embre, 30 December). */
   primaryTab?: string;
   onClose: () => void;
@@ -123,7 +123,7 @@ export function DesktopBookMenu({ title, book, library, footer, primaryTab = "Bo
         />
       </div>
       <div className="book-desktop-footer">
-        <MenuList className="book-desktop-list" label="File actions" items={hintsBelow(footer) as MenuItem[]} style={{}} onClose={onClose} />
+        <MenuList className="book-desktop-list" label="File actions" items={hintsBelow(footer)} style={{}} onClose={onClose} />
       </div>
     </div>
   );

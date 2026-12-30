@@ -106,7 +106,7 @@
 .book-desktop-menu .menu-item.has-description {
   gap: 10px;
   min-height: 34px;
-  padding: 5px 9px;
+  padding: 7px 9px;
 }
 
 .book-desktop-menu .menu-item.has-description + .menu-item.has-description::before {
@@ -117,7 +117,10 @@
   font: inherit;
 }
 
+/* A gap between the action and its second line (an author's name under Ignore author,
+   embre 30 December), so the name reads as a note, not as part of the label. */
 .book-desktop-menu .menu-description {
+  margin-top: 3px;
   font: 11px/1.2 system-ui, sans-serif;
   overflow-wrap: normal;
 }

@@ -88,9 +88,10 @@ export function useBlockedAuthors(): string[] {
 export function blockMenu(book: { authors: string[] }, ignored: (name: string) => void): MenuEntry | null {
   const authors = book.authors.filter((a) => authorBlockKey(a)).slice(0, 3);
   if (!authors.length) return null;
-  const entry = (name: string, many: boolean): MenuEntry =>
+  const entry = (name: string): MenuEntry =>
     isAuthorBlocked(name)
-      ? { label: many ? `Stop ignoring ${name}` : "Stop ignoring author", icon: "shield", hint: many ? undefined : name, onSelect: () => unblockAuthor(name) }
-      : { label: many ? name : "Ignore author", icon: "shield", hint: many ? undefined : name, onSelect: () => void (blockAuthor(name) && ignored(name)) };
-  return authors.length === 1 ? entry(authors[0], false) : { label: "Ignore author", icon: "shield", submenu: authors.map((a) => entry(a, true)) };
+      ? { label: `Stop ignoring ${name}`, icon: "shield", onSelect: () => unblockAuthor(name) }
+      : { label: name, icon: "shield", onSelect: () => void (blockAuthor(name) && ignored(name)) };
+  // Always opens like Mark as and Add to, listing each author by name (embre, 30 December).
+  return { label: "Ignore author", icon: "shield", submenu: authors.map(entry) };
 }

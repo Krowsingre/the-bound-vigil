@@ -148,7 +148,7 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   // watching isn't offered.
   const watch = withHide(watching, hideItem);
   const hide = watch === watching ? hideItem : null;
-  // Rate Book takes the place Hide had, right below Watch (embre, 30 December).
+  // Rate Book: at the foot of the menu, with Pin and Download (embre, 30 December).
   const rate = rateHeading("Rate Book", book.rating, (r) => actions.setRating(book, r));
   const audioType: MenuItem | null = audio && actions.setAudioType
     ? { label: "Audio type", submenu: types.map(([kind, label]) => ({
@@ -207,7 +207,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
   // Every item capitalised (embre, 28 December), names in them kept as they are.
   // Phones and iPads show the same two tabs and items (embre, 30 December), in their own sheet.
   const bookTab = caseMenu(present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing]));
-  const libraryTab = caseMenu(present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.rate, p.ignore, p.audioType, p.ungroup]));
+  const libraryTab = caseMenu(present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup]));
   return {
     title: book.title,
     // Edit info right below View info (embre, 10 December).
@@ -215,7 +215,9 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     library: libraryTab,
     // A note goes under the action, never beside it, where it squeezed the label
     // to a letter a line (embre, 18 December).
+    // Rate Book sits with Pin, Download and Delete at the foot (embre, 30 December).
     desktopFooter: caseMenu([
+      p.rate,
       ...pinned,
       p.download.hint
         ? { ...p.download, description: p.download.hint, hint: undefined }
@@ -225,7 +227,7 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
     mobileBook: bookTab,
     mobileLibrary: libraryTab,
     file: [],
-    footer: caseMenu([...pinned, p.download, p.remove]),
+    footer: caseMenu([p.rate, ...pinned, p.download, p.remove]),
   };
 }
 

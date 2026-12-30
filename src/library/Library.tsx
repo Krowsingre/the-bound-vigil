@@ -388,7 +388,7 @@ export function Library({
   /**
    * A series' computer menu takes the book menu's shape (embre, 30 December): a Series tab
    * and a Library tab, with Pin, Download, Remove download and Delete fixed at the foot.
-   * Hide sits inside Watch, and Rate Series where Hide was.
+   * Hide sits inside Watch, and Rate Series at the foot with Pin.
    */
   const seriesContent = (name: string, mobile: boolean): BookMenuContent => {
     const { stackEntries, favourite, rating, stackOptions, pinItem } = seriesActions(name, mobile);
@@ -414,7 +414,7 @@ export function Library({
     const watching = albums ? null : seriesWatchMenu(name, seriesAuthorsOf(name));
     const hideItem: MenuItem | null = hide ? strip(hide) : null;
     const watch = withHide(watching, hideItem);
-    const middle: MenuEntry[] = [...(watch ? [watch] : []), ...(watch === watching && hideItem ? [hideItem] : []), rating];
+    const middle: MenuEntry[] = [...(watch ? [watch] : []), ...(watch === watching && hideItem ? [hideItem] : [])];
     library.splice(at < 0 ? library.length : at, 0, ...middle);
     const countNoun = albums ? "songs" : "books";
     // Every item capitalised (embre, 28 December).
@@ -428,10 +428,11 @@ export function Library({
         ...stackOptions,
       ]),
       library: caseMenu(library),
-      desktopFooter: caseMenu([...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: "Delete…" } : i))]) as MenuItem[],
+      // Rate Series sits with Pin, Download and Delete at the foot (embre, 30 December).
+      desktopFooter: caseMenu([rating, ...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: "Delete…" } : i))]),
       // Phones and iPads use seriesSheet, built from these same tabs.
       mobileBook: [], mobileLibrary: [], file: [],
-      footer: caseMenu([...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: `Delete ${countNoun}…` } : i))]) as MenuItem[],
+      footer: caseMenu([rating, ...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: `Delete ${countNoun}…` } : i))]),
     };
   };
   const seriesMenu = (name: string) => seriesContent(name, false);

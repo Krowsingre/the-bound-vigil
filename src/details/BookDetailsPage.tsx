@@ -226,7 +226,7 @@ export function BookDetailsPage({
     const bookTab = content.book.filter(offPage);
     const library = content.library.filter(noStars);
     return { ...content, book: bookTab, library, mobileBook: bookTab, mobileLibrary: library,
-      desktopFooter: content.desktopFooter.filter(offPage), footer: content.footer.filter(offPage) };
+      desktopFooter: content.desktopFooter.filter(offPage).filter(noStars), footer: content.footer.filter(offPage).filter(noStars) };
   };
   const moreLabel = `More options for ${book.title}`;
   return (

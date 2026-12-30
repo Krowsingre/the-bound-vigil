@@ -8,7 +8,7 @@ export interface MobileBookMenuContent {
   book: MenuEntry[];
   library: MenuEntry[];
   file: MenuEntry[];
-  footer: MenuItem[];
+  footer: MenuEntry[];
   primarySection?: "Book" | "Series" | "Album";
   scope?: string;
 }
