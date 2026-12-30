@@ -116,9 +116,9 @@
 
   /* The top bar's back chevron is the way back one layer deep, so the
      pages' own Back links don't show as well (embre, 30 December). */
-  .content .back-link,
+  .content .back-link:not(.dialog-backdrop *),
   .content .details-back,
-  .content .collection-back {
+  .content .collection-back:not(.dialog-backdrop *) {
     display: none;
   }
 

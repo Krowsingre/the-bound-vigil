@@ -354,9 +354,10 @@ export function BookDetailsPage({
             {seriesGroups.map(({ name }) => (
               <SeriesRow key={name} name={name} author={book.authors[0] ?? ""} bookId={book.id} refreshKey={refreshKey + reload} titled phone actions={actions} />
             ))}
-            <BookSeriesMatches book={book} onChanged={refresh} actions={actions} />
           </PhoneFold>
         )}
+        {/* Series it might be in, whether or not it has one already. */}
+        {kind !== "music" && <BookSeriesMatches book={book} onChanged={refresh} actions={actions} />}
 
         <PhoneFold title="Details">
           <dl className="details-facts phone-facts">
