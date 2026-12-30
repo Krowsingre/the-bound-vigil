@@ -485,8 +485,11 @@ function SplitAppearance({ settings, onChange, direction, fixed, scale }: {
   ) : (
     <>
       <SwitchRow id="appearance-scroll" label="Scroll" on={settings.flow === "scrolled"} onChange={(on) => onChange({ flow: on ? "scrolled" : "paginated" })} />
-      <SwitchRow id="appearance-columns" label="Two columns" on={settings.textSpread === "auto"} disabled={settings.flow === "scrolled"}
-        onChange={(on) => onChange({ textSpread: on ? "auto" : "one" })} />
+      {/* Only while pages turn, i.e. Scroll is off (embre, 30 December). */}
+      {settings.flow !== "scrolled" && (
+        <SwitchRow id="appearance-columns" label="Two columns" on={settings.textSpread === "auto"}
+          onChange={(on) => onChange({ textSpread: on ? "auto" : "one" })} />
+      )}
       <div className="appearance-block">
         <span className="appearance-block-label">Page width</span>
         <div className="appearance-slider is-bare">

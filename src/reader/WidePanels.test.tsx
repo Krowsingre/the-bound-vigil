@@ -100,3 +100,10 @@ test("an empty column at a chapter's end gets no page number", () => {
   expect(screen.getByText("Page 3 of 22")).toBeInTheDocument();
   expect(screen.queryByText("Page 4 of 22")).not.toBeInTheDocument();
 });
+
+test("Two columns shows only while Scroll is off", () => {
+  render(<AppearancePanel settings={{ ...DEFAULT_SETTINGS, flow: "scrolled" }} onChange={vi.fn()} direction={direction} fixed={false} scale={1} split />);
+  fireEvent.click(screen.getByRole("tab", { name: "Layout" }));
+  expect(screen.getByRole("switch", { name: "Scroll" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByRole("switch", { name: "Two columns" })).not.toBeInTheDocument();
+});
