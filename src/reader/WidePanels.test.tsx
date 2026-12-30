@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Annotation, BookPreview } from "../api/types";
-import { LeftPanel, WideRightPanel } from "./ReaderPanels";
+import { LeftPanel, MoreCard, WideRightPanel } from "./ReaderPanels";
+import { ColumnPageNumbers } from "./ReaderBars";
 import { AppearancePanel } from "./ReaderPopovers";
 import { DEFAULT_SETTINGS } from "./settings";
 
@@ -64,4 +65,38 @@ test("PDFs and comics get their page settings in Appearance", () => {
   expect(screen.getByText("Fit")).toBeInTheDocument();
   expect(screen.getByText("Vertical strip")).toBeInTheDocument();
   expect(screen.getByRole("switch", { name: "Match reader theme" })).toBeInTheDocument();
+});
+
+test("on computers Appearance has Style and Layout tabs, as in embre's pictures", () => {
+  const onChange = vi.fn();
+  render(<AppearancePanel settings={{ ...DEFAULT_SETTINGS, flow: "paginated" }} onChange={onChange} direction={direction} fixed={false} scale={1} split />);
+  expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Style", "Layout"]);
+  expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Auto", "Light", "Paper", "Dark", "Vesper"]);
+  for (const name of ["Match reader theme", "Justify text"]) expect(screen.getByRole("switch", { name })).toBeInTheDocument();
+  expect(screen.getByRole("slider", { name: "Text size" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Layout" }));
+  fireEvent.click(screen.getByRole("switch", { name: "Two columns" }));
+  expect(onChange).toHaveBeenCalledWith({ textSpread: DEFAULT_SETTINGS.textSpread === "auto" ? "one" : "auto" });
+  fireEvent.click(screen.getByRole("switch", { name: "Scroll" }));
+  expect(onChange).toHaveBeenCalledWith({ flow: "scrolled" });
+  expect(screen.getByRole("combobox")).toHaveValue("default");
+  expect(screen.getByRole("button", { name: "More settings" })).toBeInTheDocument();
+  // Remembered.
+  expect(localStorage.getItem("tbv.reader.appearanceTab")).toBe("layout");
+});
+
+test("the More card does what's chosen and closes", () => {
+  const onClose = vi.fn();
+  const search = vi.fn();
+  render(<MoreCard onClose={onClose} items={[{ label: "Search This Book", icon: "search", hint: "Ctrl+F", onSelect: search }, "divider", { label: "Full Screen", icon: "fullscreen", hint: "F11" }]} />);
+  expect(screen.getByRole("heading", { name: "More" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("menuitem", { name: /Search This Book/ }));
+  expect(search).toHaveBeenCalled();
+  expect(onClose).toHaveBeenCalled();
+});
+
+test("an empty column at a chapter's end gets no page number", () => {
+  render(<ColumnPageNumbers total={22} lifted={false} columns={[{ page: 3, x: 100, y: 800 }, { page: 4, x: 600, y: 800, empty: true }]} />);
+  expect(screen.getByText("Page 3 of 22")).toBeInTheDocument();
+  expect(screen.queryByText("Page 4 of 22")).not.toBeInTheDocument();
 });

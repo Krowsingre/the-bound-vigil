@@ -39,6 +39,8 @@ export function ReaderTopBar({
   menu,
   avatar,
   translateOn = false,
+  moreOpen,
+  onToggleMore,
 }: {
   title: string;
   focus: boolean;
@@ -65,6 +67,9 @@ export function ReaderTopBar({
   avatar?: ReactNode;
   /** Computers: a translation is showing (marked on •••, where Translate is). */
   translateOn?: boolean;
+  /** Computers: ••• opens the More card in the right panel's place instead of a drop-down. */
+  moreOpen?: boolean;
+  onToggleMore?: () => void;
 }) {
   const home = useBackupHome(onHome, mobile ? onBackupHome : undefined);
   const hidden = overlay && mobile && focus;
@@ -196,19 +201,40 @@ export function ReaderTopBar({
       </header>
     );
   }
+  const sep = <span className="reader-top-sep" aria-hidden />;
+  const keptSep = <span className="reader-top-sep is-kept" aria-hidden />;
+  // Computers (embre, 30 December): Home | Focus | Listening, Bookmark … ••• | sync | window.
+  // ••• opens the More card where Appearance | Info is; in Focus Mode it's gone.
+  const moreCard = onToggleMore ? (
+    <span className="reader-more">
+      <button
+        type="button"
+        className={`icon-btn${moreOpen ? " is-on" : ""}`}
+        aria-label="More"
+        title="More"
+        aria-expanded={!!moreOpen}
+        onClick={onToggleMore}
+      >
+        <Icon name="more" size={20} />
+      </button>
+      {translateOn && <span className="dot reader-more-dot" aria-label="Translation showing" />}
+    </span>
+  ) : more;
   return (
     <header className={`reader-top${focus ? " reader-top-focus" : ""}`} data-tauri-drag-region>
       <div className="reader-top-row" data-tauri-drag-region>
         <button type="button" className="icon-btn reader-home" aria-label="Back to Sanctum" title="Back to Sanctum" {...home}>
           <Icon name="home" size={22} filled />
         </button>
+        {keptSep}
         {focusToggle}
-        <span className="reader-top-spacer" data-tauri-drag-region />
-        {/* Computers and sideways iPads: Appearance and Info are side panels, Translate is in •••. */}
+        {sep}
         {readAloud}
         {bookmark}
-        {more}
+        <span className="reader-top-spacer" data-tauri-drag-region />
+        {!(onToggleMore && focus) && <>{moreCard}{avatar && sep}</>}
         {avatar}
+        {!mobile && avatar && keptSep}
         {!mobile && <WindowControls />}
       </div>
       <div className="reader-top-name" data-tauri-drag-region title={title}>{title}</div>
@@ -304,13 +330,9 @@ export function ReaderBottomBar({
           </>
         ) : (
           <>
-            {/* One quiet line: "Chapter 1: Over the Falls · Page 5 of 622". */}
+            {/* Only "Page 5 of 622" (embre's pictures, 30 December); a spread has its numbers under its columns. */}
             <div className="reader-bottom-where is-one-line">
-              {chapter && <span className="reader-bottom-chapter">{chapter}</span>}
-              {(!spread || dragging !== null) && <>
-                {chapter && <span className="reader-bottom-dot" aria-hidden>·</span>}
-                <span className="reader-bottom-page">{shownPage ? formatPage(shownPage) : percent(shown)}</span>
-              </>}
+              {(!spread || dragging !== null) && <span className="reader-bottom-page">{shownPage ? formatPage(shownPage) : percent(shown)}</span>}
             </div>
             {zoom}
           </>
@@ -544,6 +566,8 @@ export interface ColumnPage {
   x: number;
   /** The middle of the column's foot, down, in the reader's own pixels. */
   y: number;
+  /** Nothing on this column (a chapter ended on the one before): no number. */
+  empty?: boolean;
 }
 
 /**
@@ -555,7 +579,7 @@ export function ColumnPageNumbers({ columns, total, lifted }: { columns: ColumnP
   if (columns.length < 2) return null;
   return (
     <div className={`reader-column-pages${lifted ? " is-lifted" : ""}`} aria-hidden>
-      {columns.map((c, i) => (
+      {columns.map((c, i) => c.empty ? null : (
         <span key={i} className="reader-column-page" style={lifted ? { left: `${c.x}px` } : { left: `${c.x}px`, top: `${c.y}px` }}>
           Page {formatNumber(c.page)} of {formatNumber(total)}
         </span>

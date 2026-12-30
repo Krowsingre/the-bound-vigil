@@ -93,10 +93,10 @@ test("an already-visible current row does not scroll, and resizing can reveal it
   unmount(); expect(disconnect).toHaveBeenCalled();
 });
 
-test("on a computer the footer shows the chapter and page and opens nothing", () => {
+test("on a computer the footer shows only the page and opens nothing", () => {
   const props = { position: { page: 59, total: 100 }, fraction: 0.59, onSeek: vi.fn(), onLeft: vi.fn(), onRight: vi.fn(), title: "Carmilla", focus: false, overlay: false, arrows: false };
   const { rerender } = render(<ReaderBottomBar {...props} chapter="Chapter 59" />);
-  expect(screen.getByText("Chapter 59")).toBeTruthy();
+  expect(screen.queryByText("Chapter 59")).toBeNull();
   expect(screen.getByText("Page 59 of 100")).toBeTruthy();
   expect(screen.queryAllByRole("button")).toHaveLength(0);
   rerender(<ReaderBottomBar {...props} chapter={null} focus />);
