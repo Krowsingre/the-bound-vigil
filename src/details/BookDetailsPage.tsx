@@ -221,7 +221,12 @@ export function BookDetailsPage({
   const offPage = (entry: MenuEntry) => typeof entry !== "object" || !("label" in entry) || !onPage.has(entry.label);
   const pageMenu = (): BookMenuContent => {
     const content = bookMenu(book, actions, around, findItems);
-    return { ...content, book: content.book.filter(offPage), desktopFooter: content.desktopFooter.filter(offPage) };
+    // The page has its own stars, so the menu's Rate Book row stays off it.
+    const noStars = (entry: MenuEntry) => typeof entry !== "object" || !("heading" in entry);
+    const bookTab = content.book.filter(offPage);
+    const library = content.library.filter(noStars);
+    return { ...content, book: bookTab, library, mobileBook: bookTab, mobileLibrary: library,
+      desktopFooter: content.desktopFooter.filter(offPage).filter(noStars), footer: content.footer.filter(offPage).filter(noStars) };
   };
   const moreLabel = `More options for ${book.title}`;
   return (

@@ -505,10 +505,10 @@ test("the mobile Archive series ellipsis opens the shared bottom sheet, not a po
     renderLibrary({ view: { ...view, seriesGrouping: "mixed" } });
     fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
     const sheet = screen.getByRole("dialog", { name: "Shared series" });
-    expect(within(sheet).getByText("Rate every book")).toBeVisible();
-    for (const section of ["Series", "Library", "File"]) {
-      expect(within(sheet).getByRole("region", { name: section })).toBeVisible();
-    }
+    expect(within(sheet).getByRole("tab", { name: "Series" })).toHaveAttribute("aria-selected", "true");
+    expect(within(sheet).getByRole("group", { name: "File" })).toBeVisible();
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Library" }));
+    expect(within(sheet).getByText("Rate Series")).toBeVisible();
     expect(screen.queryByRole("menu", { name: "More for Shared series" })).not.toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Delete Books…" })).toBeVisible();
   } finally {
@@ -537,6 +537,7 @@ test("mobile stack rating and confirmed deletion only affect books matching the 
     fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
     const sheet = screen.getByRole("dialog", { name: "Shared series" });
     expect(sheet).toHaveAccessibleDescription("Batch actions apply to matching books.");
+    fireEvent.click(within(sheet).getByRole("tab", { name: "Library" }));
     expect(within(sheet).getByText("Rate matching books")).toBeVisible();
     fireEvent.keyDown(within(sheet).getByRole("slider"), { key: "End" });
     await waitFor(() => expect(setRating.mock.calls).toEqual([[matching.id, 5]]));
@@ -561,7 +562,7 @@ test.each([["grid", BookGrid], ["list", BookList], ["table", BookTable], ["phone
     try {
       const { container } = render(<>
         <Layout books={[lead]} actions={actions} onOpenSeries={vi.fn()} seriesCounts={{ [lead.id]: 2 }}
-          seriesMenu={() => [{ label: "Old popover" }]}
+          seriesMenu={(name) => ({ title: name, book: [{ label: "Old popover" }], library: [], mobileBook: [], mobileLibrary: [], file: [], desktopFooter: [], footer: [] })}
           seriesSheet={(name) => ({ title: name, primarySection: "Series", book: [{ label: "Open series" }], library: [], file: [], footer: [] })} />
         <ContextMenuHost />
       </>);
@@ -599,17 +600,23 @@ test("removing downloads from a stack keeps cloud-only and local-only books unto
   removeDownload.mockClear();
   renderLibrary({ view: { ...view, seriesGrouping: "mixed" } });
   fireEvent.click(await screen.findByRole("button", { name: "More for Shared series" }));
+  // The book menu's shape (embre, 30 December): Series and Library tabs, file actions fixed below.
+  expect(screen.getByRole("tab", { name: "Series" })).toHaveAttribute("aria-selected", "true");
   expect(screen.getByRole("menuitem", { name: "Download" })).toBeInTheDocument();
   // A stack's menu offers what the selection's Actions do, without choosing first.
-  for (const name of ["Edit Info", "Find Info Online", "Mark As", "Delete"]) {
+  for (const name of ["Open Series Page", "Edit Info", "Find Info Online", "Choose Stack Cover", "Delete…"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
-  // A stack's Add to can't tick its places, so adding and taking out are separate (27 December).
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
+  expect(screen.getByText("Rate Series")).toBeInTheDocument();
+  // A stack's Add to can't tick its places, so adding and taking out are separate (27 December);
+  // the series' own favourite is there too, as a book's is.
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark As" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Add To" }));
-  for (const name of ["Queue Shelf", "Take Out of Queue Shelf", "Collection…"]) {
+  for (const name of ["Favourites", "Queue Shelf", "Take Out of Queue Shelf", "Collection…"]) {
     expect(screen.getByRole("menuitem", { name })).toBeInTheDocument();
   }
-  expect(screen.queryByRole("menuitem", { name: "Favourites" })).toBeNull();
   fireEvent.click(screen.getByRole("menuitem", { name: "Back" }));
   // Not in an item's menu (embre, 3 December).
   for (const name of ["Select", "Tags"]) {

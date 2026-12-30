@@ -57,8 +57,10 @@ test("touch context menu is a single dismissible sheet", () => {
   const { cover, other } = setup(false, true, true);
   fireEvent.contextMenu(cover);
   const sheet = screen.getByRole("dialog", { name: "Sample Book" });
+  // The computer menu's tabs, in the sheet (embre, 30 December).
+  expect(within(sheet).getByRole("tab", { name: "Book" })).toHaveAttribute("aria-selected", "true");
+  fireEvent.click(within(sheet).getByRole("tab", { name: "Library" }));
   expect(within(sheet).getByRole("button", { name: "Mark as" })).toBeInTheDocument();
-  expect(within(sheet).queryByRole("tab")).not.toBeInTheDocument();
   fireEvent.click(within(sheet).getByRole("button", { name: "Close book menu" }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(other).not.toHaveBeenCalled();

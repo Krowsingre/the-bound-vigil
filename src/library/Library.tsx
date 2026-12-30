@@ -20,9 +20,11 @@ import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
 import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
 import { favouritesChanged, isFavouriteSeries, isTopFive, SeriesHeart, seriesTopKey, setSeriesFavourite, setTopFive, useFavourites } from "./favourites";
+import type { BookMenuContent } from "../components/ContextMenu";
+import { seriesWatchMenu } from "./watchList";
 import { useToast } from "../components/Toast";
 import { StarRating } from "../components/StarRating";
-import { makeBookActions, phoneChoiceShown, type BookActions } from "../home/bookActions";
+import { makeBookActions, phoneChoiceShown, rateHeading, withHide, type BookActions } from "../home/bookActions";
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
 import { pageScroller } from "../lib/pageScroller";
@@ -360,55 +362,87 @@ export function Library({
                 : { label: "Add to Top five", icon: "star" as const, onSelect: () => toggleSeriesTop(name, true) }]
             : []),
         ];
-    // A rating for the whole stack rates each of its books (embre, 20 November).
-    const rating: MenuEntry = {
-      heading: (
-        <span className="menu-rating">
-          {mobile && filteredStack ? `Rate matching ${albums ? "songs" : "books"}` : `Rate every ${albums ? "song" : "book"}`}
-          <StarRating value={null} size={18} onChange={(r) => withBooks((books) => void rateAll(r)(books))()} />
-        </span>
-      ),
-    };
+    // A rating for the whole stack rates each of its books (embre, 20 November), called
+    // Rate Series like a book's Rate Book (embre, 30 December).
+    const rating = rateHeading(
+      mobile && filteredStack ? `Rate matching ${albums ? "songs" : "books"}` : albums ? "Rate Album" : "Rate Series",
+      null,
+      (r) => withBooks((books) => void rateAll(r)(books))(),
+    );
     const stackOptions: MenuItem[] = [
-      { label: "Choose stack cover", onSelect: () => setCoverPicker(name) },
-      ...(coverChoices[key] ? [{ label: "Reset to automatic", onSelect: () => changeCover(name) }] : []),
+      { label: "Choose stack cover", icon: "image", onSelect: () => setCoverPicker(name) },
+      ...(coverChoices[key] ? [{ label: "Reset to automatic", icon: "undo" as const, onSelect: () => changeCover(name) }] : []),
     ];
     // One item, right above the series' Download, Remove download and Delete (embre, 28 December).
     const pinItem: MenuItem | null = setSeriesPinHere
       ? { label: pinned ? "Unpin Series" : "Pin Series", icon: "pin", onSelect: () => toggleSeriesPin(name, !pinned) }
       : null;
-    return { filteredStack, stackEntries, favouriteItems, rating, stackOptions, pinItem };
+    return { filteredStack, stackEntries, favourite, favouriteItems, rating, stackOptions, pinItem };
   };
-  const seriesMenu = (name: string): MenuEntry[] => {
-    const { stackEntries, favouriteItems, rating, stackOptions, pinItem } = seriesActions(name, false);
-    const entries = withSubmenus(stackEntries.map((entry) => {
-      if (entry === "divider") return entry;
-      const { sheetGroup: _, ...item } = entry;
-      return item;
-    }));
-    // Pin Series goes right above the first of the series' file items (Download).
-    const firstFile = stackEntries.flatMap((entry) => (entry !== "divider" && entry.sheetGroup === "file" ? [entry.label] : []))[0];
-    const at = firstFile ? entries.findIndex((entry) => entry !== "divider" && "label" in entry && entry.label === firstFile) : -1;
-    if (pinItem) entries.splice(at < 0 ? entries.length : at, 0, pinItem);
+  /** A series' authors, from a book of it on the page or among the pinned; none when none of it shows. */
+  const seriesAuthorsOf = (name: string): string[] => {
+    const key = name.trim().toLowerCase();
+    // Pinned stacks too: a pinned series may have no book on this page (Codex review).
+    return [...(page?.books ?? []), ...(pinnedStacks?.books ?? [])].find((b) => b.series?.trim().toLowerCase() === key)?.authors ?? [];
+  };
+  /**
+   * A series' computer menu takes the book menu's shape (embre, 30 December): a Series tab
+   * and a Library tab, with Pin, Download, Remove download and Delete fixed at the foot.
+   * Hide sits inside Watch, and Rate Series at the foot with Pin.
+   */
+  const seriesContent = (name: string, mobile: boolean): BookMenuContent => {
+    const { stackEntries, favourite, rating, stackOptions, pinItem } = seriesActions(name, mobile);
+    const items = stackEntries.flatMap((entry) => (entry === "divider" ? [] : [entry]));
+    const strip = ({ sheetGroup: _, ...item }: (typeof items)[number]) => item;
+    const share = items.filter((i) => i.sheetGroup === "share").map(strip);
+    const file = items.filter((i) => i.sheetGroup === "file").map(strip);
+    const hide = items.find((i) => i.label === "Hide");
+    const organize = withSubmenus(items.filter((i) => !i.sheetGroup && i !== hide).map(strip));
+    // A series' own favourite and Top five live in Add to, as a book's do.
+    const places: MenuEntry[] = albums ? [] : [
+      { label: "Favourites", icon: favourite ? "check" : undefined, hint: favourite ? "Take out" : undefined, onSelect: () => toggleSeriesFavourite(name, !favourite) },
+      ...(favourite
+        ? [{ label: "Top five", icon: isTopFive(seriesTopKey(name), favourites.top) ? "check" as const : undefined,
+            hint: isTopFive(seriesTopKey(name), favourites.top) ? "Take out" : undefined,
+            onSelect: () => toggleSeriesTop(name, !isTopFive(seriesTopKey(name), favourites.top)) }]
+        : []),
+    ];
+    const library = organize.map((entry) => (entry !== "divider" && "submenu" in entry && entry.label === "Add to" && entry.submenu
+      ? { ...entry, submenu: [...places, ...entry.submenu] }
+      : entry));
+    const at = library.findIndex((entry) => entry !== "divider" && "label" in entry && entry.label === "Audio type");
+    const watching = albums ? null : seriesWatchMenu(name, seriesAuthorsOf(name));
+    const hideItem: MenuItem | null = hide ? strip(hide) : null;
+    const watch = withHide(watching, hideItem);
+    const middle: MenuEntry[] = [...(watch ? [watch] : []), ...(watch === watching && hideItem ? [hideItem] : [])];
+    library.splice(at < 0 ? library.length : at, 0, ...middle);
+    const countNoun = albums ? "songs" : "books";
     // Every item capitalised (embre, 28 December).
-    return caseMenu([
-      // Desktop preserves its existing anchored menu and action order.
-      ...(!narrow ? [{ label: albums ? "Open album page" : "Open series page", icon: "chevronRight" as const, onSelect: () => goToSeries(name) }] : []),
-      ...favouriteItems,
-      rating,
-      ...entries,
-      "divider",
-      ...stackOptions,
-    ]);
+    return {
+      title: name,
+      primaryTab: albums ? "Album" : "Series",
+      book: caseMenu([
+        { label: albums ? "Open album page" : "Open series page", icon: "chevronRight", onSelect: () => goToSeries(name) },
+        ...items.filter((i) => i.sheetGroup === "series").map(strip),
+        ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
+        ...stackOptions,
+      ]),
+      library: caseMenu(library),
+      // Rate Series sits with Pin, Download and Delete at the foot (embre, 30 December).
+      desktopFooter: caseMenu([rating, ...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: "Delete…" } : i))]),
+      // Phones and iPads use seriesSheet, built from these same tabs.
+      mobileBook: [], mobileLibrary: [], file: [],
+      footer: caseMenu([rating, ...(pinItem ? [pinItem] : []), ...file.map((i) => (i.danger ? { ...i, label: `Delete ${countNoun}…` } : i))]),
+    };
   };
+  const seriesMenu = (name: string) => seriesContent(name, false);
+  /** Phones and iPads: the same tabs and items as the computer's menu (embre, 30 December), in the sheet. */
   const seriesSheet = (name: string): MobileBookMenuContent => {
-    const { filteredStack, stackEntries, favouriteItems, rating, stackOptions, pinItem } = seriesActions(name, true);
-    const entries = stackEntries.flatMap((entry) => entry === "divider" ? [] : [entry]);
-    const share = entries.filter((i) => i.sheetGroup === "share");
-    const file = entries.filter((i) => i.sheetGroup === "file");
+    const { filteredStack } = seriesActions(name, true);
+    const content = seriesContent(name, true);
     const countNoun = albums ? "songs" : "books";
     const groupNoun = albums ? "album" : "series";
-    // These are the same callbacks as desktop, including filter-aware members
+    // The same callbacks as the computer's, including filter-aware members
     // and confirmation for batch Delete/Remove download.
     return {
       title: name,
@@ -416,10 +450,10 @@ export function Library({
       scope: filteredStack
         ? `Batch actions apply to matching ${countNoun}.`
         : `Batch actions apply to all ${countNoun} in this ${groupNoun}.`,
-      book: caseMenu([rating, ...entries.filter((i) => i.sheetGroup === "series"), ...stackOptions]),
-      library: caseMenu(withSubmenus([...entries.filter((i) => !i.sheetGroup), ...favouriteItems])),
-      file: share.length ? caseMenu([{ label: "Share", icon: "share", submenu: share }]) : [],
-      footer: caseMenu([...(pinItem ? [pinItem] : []), ...file.map((i) => i.danger ? { ...i, label: `Delete ${countNoun}…` } : i)]),
+      book: content.book,
+      library: content.library,
+      file: [],
+      footer: content.footer,
     };
   };
   // Pinned books and series open as their own stack, the first card in the list (embre, 20 November).

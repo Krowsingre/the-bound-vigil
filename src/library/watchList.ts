@@ -826,18 +826,36 @@ export function watchMenu(book: { title: string; authors: string[]; series?: str
     isWatchingBook(book.title, number)
       ? { label: "Stop watching book", icon: "bell", onSelect: () => unwatchBook(book.title, number) }
       : { label: "Watch book", icon: "bell", hint: "News when it's announced and when it's out", onSelect: () => watchBook(book.title, author, { series: book.series, number }) },
-    ...book.authors.slice(0, 3).map((name): MenuEntry =>
-      isWatchingAuthor(name)
-        ? { label: book.authors.length > 1 ? `Stop watching ${name}` : "Stop watching author", icon: "person", onSelect: () => unwatchAuthor(name) }
-        : { label: book.authors.length > 1 ? `Watch ${name}` : "Watch author", icon: "person", hint: book.authors.length > 1 ? undefined : name, onSelect: () => watchAuthor(name) },
-    ),
+    ...authorWatchItems(book.authors),
   ];
   const series = book.series?.trim();
-  if (series)
-    items.push(
-      isWatchingSeries(series)
-        ? { label: "Stop watching series", icon: "layers", hint: series, onSelect: () => unwatchSeries(series) }
-        : { label: "Watch series", icon: "layers", hint: series, onSelect: () => watchSeries(series, author) },
-    );
+  if (series) items.push(seriesWatchItem(series, author));
+  return { label: "Watch", icon: "bell", submenu: items };
+}
+
+/** Watch or stop watching each of up to three authors. */
+function authorWatchItems(authors: string[]): MenuEntry[] {
+  return authors.slice(0, 3).map((name): MenuEntry =>
+    isWatchingAuthor(name)
+      ? { label: authors.length > 1 ? `Stop watching ${name}` : "Stop watching author", icon: "person", onSelect: () => unwatchAuthor(name) }
+      : { label: authors.length > 1 ? `Watch ${name}` : "Watch author", icon: "person", hint: authors.length > 1 ? undefined : name, onSelect: () => watchAuthor(name) });
+}
+
+function seriesWatchItem(series: string, author: string): MenuEntry {
+  return isWatchingSeries(series)
+    ? { label: "Stop watching series", icon: "layers", hint: series, onSelect: () => unwatchSeries(series) }
+    : { label: "Watch series", icon: "layers", hint: series, onSelect: () => watchSeries(series, author) };
+}
+
+/**
+ * The Watch item of a series' menu (embre, 30 December): the series first, then its
+ * author(s), as in a book's Watch. Null where watching isn't offered.
+ */
+export function seriesWatchMenu(series: string, authors: string[]): MenuEntry | null {
+  if (!canWatch() || !series.trim()) return null;
+  const items: MenuEntry[] = [
+    seriesWatchItem(series.trim(), authors[0] ?? ""),
+    ...authorWatchItems(authors),
+  ];
   return { label: "Watch", icon: "bell", submenu: items };
 }

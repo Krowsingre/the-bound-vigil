@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { MenuList, type MenuEntry, type MenuItem } from "./Menu";
+import { MenuList, type MenuEntry } from "./Menu";
 import "../styles/desktop-book-menu.css";
 
 type View = "Book" | "Library";
@@ -8,7 +8,9 @@ interface Props {
   title: string;
   book: MenuEntry[];
   library: MenuEntry[];
-  footer: MenuItem[];
+  footer: MenuEntry[];
+  /** The first tab's name: "Book", or "Series" or "Album" for a stack (embre, 30 December). */
+  primaryTab?: string;
   onClose: () => void;
 }
 
@@ -25,7 +27,7 @@ function hintsBelow(entries: MenuEntry[]): MenuEntry[] {
 }
 
 /** Both views share a single sized panel and the same file controls. */
-export function DesktopBookMenu({ title, book, library, footer, onClose }: Props) {
+export function DesktopBookMenu({ title, book, library, footer, primaryTab = "Book", onClose }: Props) {
   const [view, setView] = useState<View>("Book");
   const [section, setSection] = useState<number | null>(null);
   const id = useId();
@@ -74,7 +76,7 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
 
   return (
     <div className="book-desktop-menu" role="group" aria-label={title}>
-      <div className="book-desktop-tabs" role="tablist" aria-label="Book actions">
+      <div className="book-desktop-tabs" role="tablist" aria-label={`${primaryTab} actions`}>
         {tabs.map((tab) => (
           <button
             key={tab}
@@ -87,7 +89,7 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
             onClick={() => choose(tab)}
             onKeyDown={tabKey}
           >
-            {tab}
+            {tab === "Book" ? primaryTab : tab}
           </button>
         ))}
       </div>
@@ -106,7 +108,7 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
       >
         <MenuList
           className="book-desktop-list"
-          label={submenu && item && typeof item === "object" && "label" in item ? item.label : view}
+          label={submenu && item && typeof item === "object" && "label" in item ? item.label : view === "Book" ? primaryTab : view}
           items={hintsBelow(submenu
             ? [{ label: "Back", icon: "arrowLeft", onSelect: back }, ...submenu]
             : entries)}
@@ -121,7 +123,7 @@ export function DesktopBookMenu({ title, book, library, footer, onClose }: Props
         />
       </div>
       <div className="book-desktop-footer">
-        <MenuList className="book-desktop-list" label="File actions" items={hintsBelow(footer) as MenuItem[]} style={{}} onClose={onClose} />
+        <MenuList className="book-desktop-list" label="File actions" items={hintsBelow(footer)} style={{}} onClose={onClose} />
       </div>
     </div>
   );

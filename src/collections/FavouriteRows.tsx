@@ -1,6 +1,9 @@
 import type { BookPreview, SeriesSummary } from "../api/types";
 import { BookCover } from "../components/BookCover";
 import { holdForStack } from "../components/StackMore";
+import type { BookMenuContent } from "../components/ContextMenu";
+import { caseMenu } from "../components/menuCase";
+import { seriesWatchMenu } from "../library/watchList";
 import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import type { MenuEntry } from "../components/Menu";
 import { useToast } from "../components/Toast";
@@ -45,21 +48,30 @@ export function FavouriteRows({
     })
     .filter((t) => t !== null);
   const fail = (error: unknown) => toast(String(error).replace(/^Error: /, ""));
-  const seriesMenu = (name: string): MenuEntry[] => [
-    ...(onOpenSeries ? [{ label: "Open series", onSelect: () => onOpenSeries(name) }] : []),
-    isTopFive(seriesTopKey(name), favourites.top)
-      ? { label: "Take out of Top five", icon: "star", onSelect: () => void setTopFive(seriesTopKey(name), name, false).catch(fail) }
-      : { label: "Add to Top five", icon: "star", onSelect: () => void setTopFive(seriesTopKey(name), name, true).catch(fail) },
-    { label: "Remove series from favourites", icon: "heart", onSelect: () => void setSeriesFavourite(name, false).catch(fail) },
-  ];
-  const seriesSheet = (name: string): MobileBookMenuContent => ({
-    title: name,
-    primarySection: "Series",
-    book: seriesMenu(name).filter((item) => typeof item === "object" && "label" in item && item.label === "Open series"),
-    library: seriesMenu(name).filter((item) => typeof item === "object" && "label" in item && item.label !== "Open series"),
-    file: [],
-    footer: [],
-  });
+  // The same shape as the Archive's series menu (embre, 30 December): a Series tab and a
+  // Library tab, with the series' favourite and Top five inside Add to.
+  const seriesParts = (name: string) => {
+    const top = isTopFive(seriesTopKey(name), favourites.top);
+    const open: MenuEntry[] = onOpenSeries ? [{ label: "Open series page", icon: "chevronRight", onSelect: () => onOpenSeries(name) }] : [];
+    const addTo: MenuEntry = { label: "Add to", icon: "collections", submenu: [
+      { label: "Favourites", icon: "check", hint: "Take out", onSelect: () => void setSeriesFavourite(name, false).catch(fail) },
+      { label: "Top five", icon: top ? "check" : undefined, hint: top ? "Take out" : undefined,
+        onSelect: () => void setTopFive(seriesTopKey(name), name, !top).catch(fail) },
+    ] };
+    const watch = seriesWatchMenu(name, summaryOf(name).authors);
+    return { open, library: [addTo, ...(watch ? [watch] : [])] };
+  };
+  const seriesMenu = (name: string): BookMenuContent => {
+    const { open, library } = seriesParts(name);
+    return {
+      title: name, primaryTab: "Series", book: caseMenu(open), library: caseMenu(library),
+      desktopFooter: [], mobileBook: [], mobileLibrary: [], file: [], footer: [],
+    };
+  };
+  const seriesSheet = (name: string): MobileBookMenuContent => {
+    const { open, library } = seriesParts(name);
+    return { title: name, primarySection: "Series", book: caseMenu(open), library: caseMenu(library), file: [], footer: [] };
+  };
   if (!top.length && !favourites.series.length) return null;
 
   return (
