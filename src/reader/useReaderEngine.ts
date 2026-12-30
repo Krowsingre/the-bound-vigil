@@ -302,6 +302,21 @@ export function useReaderEngine({
         view = document.createElement("foliate-view") as View;
         view.className = "reader-view";
         container.append(view);
+        // The room around the pages (between a comic's pages, say) isn't inside
+        // any page, so a tap there never reaches the pages' own listeners. On a
+        // touch screen it still counts as a tap on the page, so a double tap
+        // anywhere goes in or out of focus. Taps inside a page don't come here.
+        let roomDown: { at: number; x: number; y: number } | null = null;
+        view.addEventListener("pointerdown", (p) => {
+          roomDown = p.pointerType === "touch" ? { at: p.timeStamp, x: p.clientX, y: p.clientY } : null;
+        });
+        view.addEventListener("pointerup", (p) => {
+          const d = roomDown;
+          roomDown = null;
+          if (!d || p.pointerType !== "touch") return;
+          if (p.timeStamp - d.at >= TAP_HOLD_MS || Math.hypot(p.clientX - d.x, p.clientY - d.y) > TAP_SLOP_PX) return;
+          eventsRef.current.onTap?.(p.pointerType);
+        });
         if (directionRef.current) view.directionOverride = directionRef.current;
         await view.open(file);
         setOwnDirection(view.ownDirection ?? "ltr");
@@ -376,6 +391,10 @@ export function useReaderEngine({
           const { doc, index } = (e as CustomEvent<{ doc: Document; index: number }>).detail;
           // A page made anew reports its place afresh, even an unchanged one.
           lastAt = "";
+          // iOS zooms in on a double tap (above all on a picture), which takes the
+          // second tap before TBV sees it. Double taps go in and out of focus,
+          // so that zoom is off; pinching still zooms.
+          doc.documentElement.style.touchAction = "manipulation";
           if (!v.isFixedLayout) {
             applyReaderOverrides(doc);
             const blocks = translatedRef.current?.(index);
