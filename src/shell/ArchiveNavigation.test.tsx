@@ -228,7 +228,7 @@ test("explicit Archive restores the genuine root scroll, never the visited serie
   expect(screen.getByLabelText("Scroll restoration")).toHaveTextContent("286");
 });
 
-test("Sanctum Read opens Reader directly and ordinary close waits for local save before the Books root", async () => {
+test("Sanctum Read opens Reader directly and ordinary close waits for local save, then comes back to Sanctum", async () => {
   await mount("home");
   button("Read from Sanctum");
   expect(heading("Reading home-ebook")).toBeVisible();
@@ -238,17 +238,19 @@ test("Sanctum Read opens Reader directly and ordinary close waits for local save
   expect(heading("Reading home-ebook")).toBeVisible();
   expect(fixtures.mounts).not.toHaveBeenCalled();
   await act(async () => button("Close Reader"));
-  expect(heading("Archive root")).toBeVisible();
+  expect(heading("Sanctum root")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Archive root" })).toBeNull();
   expect(saves.local).toHaveBeenCalledTimes(2);
 });
 
-test("Activity imports open directly and close onto the document's Archive tab", async () => {
+test("Activity imports open directly and close back onto the page they were opened from", async () => {
   await mount("settings");
   button("Read from Activity");
   expect(heading("Reading import-pdf")).toBeVisible();
   expect(fixtures.mounts).not.toHaveBeenCalled();
   await act(async () => button("Close Reader"));
-  expect(heading("Documents root")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Documents root" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Reading import-pdf" })).toBeNull();
 });
 
 test("global book link takes canonical Documents even if an Archive series happened to be open", async () => {
@@ -264,19 +266,17 @@ test("global book link takes canonical Documents even if an Archive series happe
   expect(screen.queryByRole("heading", { name: "Temporary series" })).toBeNull();
 });
 
-test("external Book Info selects Archive and adds the matching root as Back's first stop", async () => {
+test("Book Info opened from Sanctum comes back to Sanctum (Back goes back to where you were)", async () => {
   await mount("home");
   button("View PDF info");
   await waitFor(() => expect(heading("Details pdf-details")).toBeVisible());
-  expect(screen.getByRole("button", { name: /^Archive/ })).toHaveAttribute("aria-current", "page");
+  expect(screen.getByRole("button", { name: /^Sanctum/ })).toHaveAttribute("aria-current", "page");
   expect(fixtures.mounts).not.toHaveBeenCalled();
   button("Open sibling details");
   button("Back from details");
-  expect(heading("Documents root")).toBeVisible();
+  expect(heading("Sanctum root")).toBeVisible();
   history("ArrowRight");
   expect(heading("Details sibling")).toBeVisible();
-  history();
-  expect(heading("Documents root")).toBeVisible();
   history();
   expect(heading("Sanctum root")).toBeVisible();
 });
@@ -308,12 +308,13 @@ test("explicit Read Along in Resonance keeps the exact selected audio context; a
   button("Read this book");
   await act(async () => button("Close Reader"));
   expect(heading("Details paired-ebook")).toBeVisible();
+  // Back goes back to where you were: Resonance, not the Archive (embre, 30 December).
   button("Back from details");
-  expect(heading("Archive root")).toBeVisible();
-  expect(screen.queryByRole("heading", { name: "The chosen audiobook" })).toBeNull();
+  expect(heading("Resonance root")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Archive root" })).toBeNull();
 });
 
-test("the exact Scribe passage returns to the same open note, but opening its linked book alone exits to Archive", async () => {
+test("the exact Scribe passage returns to the same open note, and opening its linked book comes back to Scribe too", async () => {
   const note: NoteItem = {
     id: "anchored", kind: "highlight", color: "amber", locator: { cfi: "epubcfi(/6/4)" },
     excerpt: "An anchored passage", title: null, note: null,
@@ -333,7 +334,8 @@ test("the exact Scribe passage returns to the same open note, but opening its li
   fireEvent.click(screen.getByRole("button", { name: /A general book note/, pressed: false }));
   button("Open the book");
   await act(async () => button("Close Reader"));
-  expect(heading("Archive root")).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Archive root" })).toBeNull();
+  expect(screen.getByRole("button", { name: /A general book note/ })).toBeVisible();
 });
 
 test("an explicit Resonance navigation after a save overrides the canonical Archive close", async () => {
@@ -347,7 +349,7 @@ test("an explicit Resonance navigation after a save overrides the canonical Arch
   expect(fixtures.mounts).not.toHaveBeenCalled();
 });
 
-test("canonical reader close changes only its own App pane", async () => {
+test("reader close changes only its own App pane", async () => {
   await act(async () => { render(<>
     <section aria-label="First pane"><App initialRoute="library" workspaceSplit /></section>
     <section aria-label="Second pane"><App initialRoute="home" workspaceSplit /></section>
@@ -358,7 +360,7 @@ test("canonical reader close changes only its own App pane", async () => {
   fireEvent.click(first.getByRole("button", { name: "Fan stack" }));
   fireEvent.click(second.getByRole("button", { name: "Read from Sanctum" }));
   await act(async () => fireEvent.click(second.getByRole("button", { name: "Close Reader" })));
-  expect(second.getByRole("heading", { name: "Archive root" })).toBeVisible();
+  expect(second.getByRole("heading", { name: "Sanctum root" })).toBeVisible();
   expect(first.getByRole("button", { name: "Open fanned series" })).toBeVisible();
   expect(first.getByLabelText("Current series filter")).toHaveTextContent("User's filter");
 });

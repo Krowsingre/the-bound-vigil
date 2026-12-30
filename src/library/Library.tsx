@@ -60,6 +60,12 @@ export interface LibraryScope {
   listedLabel: string;
   /** Said when it holds nothing. */
   empty?: string;
+  /**
+   * One series' own page: its books are never stacked, whatever the page's
+   * View says. A stack there would only lead back to the same page, so on a
+   * phone it did nothing (embre, 30 December).
+   */
+  oneSeries?: boolean;
 }
 
 /** The switch at the top right of the Archive and Resonance: Books or Documents, Paired or Audiobooks only. */
@@ -541,7 +547,7 @@ export function Library({
   // In Music an album is always one stack: grouping songs as an album means
   // seeing them as one item (embre, 20 November).
   const albums = kind === "audiobooks" && view.audioType === "music";
-  const groupSeries = (albums || view.seriesGrouping !== "individual") && !seriesBack;
+  const groupSeries = (albums || view.seriesGrouping !== "individual") && !seriesBack && !scope?.oneSeries;
   const inSeries = !!seriesBack;
   const seriesName = inSeries ? view.series[0] : undefined;
   // Opening a pinned series leaves the Pinned view, so the series' own books show.
@@ -1571,7 +1577,7 @@ export function Library({
         view={view}
         listedLabel={scope?.listedLabel}
         allLabel={kind === "books" ? undefined : `All ${words.many}`}
-        allowSeries={!albums}
+        allowSeries={!albums && !scope?.oneSeries}
         continuous={scrollLibrary}
         pages={!endless && page ? { page: page.page, count: pageCount(page.total, page.pageSize, slots), onPage: (p) => onChange({ page: p }) } : null}
         onFindAlike={canFindAlike && !narrow ? () => setFindingAlike(selected ? [...selected.values()] : []) : undefined}

@@ -140,6 +140,7 @@ export function CompendiumPage({
           title,
           listedLabel,
           empty,
+          oneSeries: collection.kind === "series",
           back: (
             <button type="button" className="back-link" onClick={onBack}>
               <Icon name="chevronLeft" size={14} /> Compendium

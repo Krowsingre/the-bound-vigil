@@ -24,6 +24,11 @@ export const Header = forwardRef<
     onOpenPreferences?: () => void;
     /** Opens the menu of pages, on a phone. */
     onOpenMenu?: () => void;
+    /**
+     * A phone one layer deep (a series, a book's page, inside a compendium):
+     * the back button, between the menu button and the search box (embre, 30 December).
+     */
+    onBack?: () => void;
     /** A button for the page showing, beside the menu button. */
     pageAction?: ReactNode;
     /** On Discover: the page's address, shown in the search box while nothing's being typed. */
@@ -41,7 +46,7 @@ export const Header = forwardRef<
     /** A phone's Sanctum, held either way: no line under the top bar. */
     sanctum?: boolean;
   }
->(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, noSearch, sanctum, ...menu }, searchRef) {
+>(function Header({ sync, profile, search, placeholder, onSearchChange, onSearchSubmit, onPasteAndGo, onOpenMenu, onBack, pageAction, address, searchStart, searchEnd, addressLabel, typingPanel, noSearch, sanctum, ...menu }, searchRef) {
   const [typing, setTyping] = useState(false);
   const [clipboardReady, setClipboardReady] = useState(false);
   const revision = useRef(0);
@@ -85,6 +90,11 @@ export const Header = forwardRef<
       {onOpenMenu && (
         <button type="button" className="header-menu" aria-label="Menu" onClick={onOpenMenu}>
           <Icon name="menu" size={22} />
+        </button>
+      )}
+      {onBack && (
+        <button type="button" className="header-back" aria-label="Back" onClick={onBack}>
+          <Icon name="chevronLeft" size={26} />
         </button>
       )}
       {pageAction}
