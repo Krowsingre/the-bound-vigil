@@ -58,3 +58,5 @@ export const BROWSER_NARROW = READER_NARROW;
  */
 export const IPHONE = "(max-width: 600px) and (pointer: coarse) and (orientation: portrait)";
 export const useIPhone = () => useNarrow(IPHONE);
+/** The same, read once (for menus built when they open). */
+export const isIPhoneNow = () => typeof matchMedia === "function" && matchMedia(IPHONE).matches;

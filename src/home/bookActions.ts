@@ -15,6 +15,7 @@ import { askDeleteBook, askDeleteIgnored } from "../library/BookDialogs";
 import { cueAudiobook, playAudiobook } from "../audio/player";
 import { askPair } from "../audio/LinkEbook";
 import { isAudio, kindOf } from "../lib/queryBooks";
+import { isIPhoneNow } from "../lib/useNarrow";
 import { UP_NEXT_FULL } from "../library/shelfLimits";
 import { bookTopKey, favouritesChanged, isTopFive, setTopFive } from "../library/favourites";
 import { askUpNextReplacement } from "../library/UpNextReplacement";
@@ -186,7 +187,10 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
       : []),
   ];
   const sharing: MenuItem | null = share.length ? { label: "Share", icon: "share", submenu: share } : null;
-  const go: MenuItem | null = goTo.length ? { label: "Go to", icon: "arrowRight", submenu: goTo } : null;
+  // Called Search on an iPhone (embre's picture, 30 December).
+  const go: MenuItem | null = goTo.length
+    ? isIPhoneNow() ? { label: "Search", icon: "search", submenu: goTo } : { label: "Go to", icon: "arrowRight", submenu: goTo }
+    : null;
   const download = downloadItem(book, actions);
   const remove: MenuItem = { label: "Delete…", icon: "trash", danger: true, onSelect: () => askDeleteBook(book) };
   // One item, right above Download and Delete (embre, 28 December).
