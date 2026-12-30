@@ -27,8 +27,8 @@ import { addressFor, readBrowserPrefs } from "../browse/browserPrefs";
 import { ReaderSearch } from "./ReaderSearch";
 import { canTranslateInReader, TranslatePanel } from "./TranslatePanel";
 import { googleTranslate } from "../lib/googleTranslate";
-import { BOOK_OPENED, useAppDark } from "../settings/appSettings";
-import { DEFAULT_SETTINGS, matchedReaderColors, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KEY, zoomStep, type ReaderSettings } from "./settings";
+import { BOOK_OPENED, useAppSettings } from "../settings/appSettings";
+import { DEFAULT_SETTINGS, isDarkPage, matchedReaderColors, PAGE_COLORS, parseSettings, resolveTheme, SETTINGS_KEY, zoomStep, type ReaderSettings } from "./settings";
 import { useKeyboardScroll } from "./useKeyboardScroll";
 import { ListeningDock, ListeningSheet, MS_PER_PAGE, type ListenMode, type ListenTimer, type NarrationPlace } from "./ListeningSheet";
 import { useReadAloud } from "./useReadAloud";
@@ -265,7 +265,9 @@ export function Reader({
   const [expandedContent, setExpandedContent] = useState<{ content: StructuredContent; cfi?: string; width: number; height: number } | null>(null);
   useEffect(() => setExpandedContent(null), [file]);
   const searchInput = useRef<HTMLInputElement>(null);
-  const prefersDark = useAppDark();
+  // The app's own light or dark: what an Auto page follows, even while a
+  // matched page has turned the reader's theme the other way.
+  const { appDark: prefersDark, setReaderLook } = useAppSettings();
   const narrowViewport = useNarrow(READER_NARROW);
   const narrow = compact || narrowViewport;
   const keys = useShortcuts();
@@ -471,15 +473,11 @@ export function Reader({
   const matchTheme = settings.matchReaderTheme && !compact && (!overlay || touch);
   useLayoutEffect(() => {
     if (!matchTheme) return;
-    const root = document.documentElement;
-    const values = matchedReaderColors(colors);
-    for (const [name, value] of Object.entries(values)) root.style.setProperty(name, value);
-    root.classList.add("reader-matched");
-    return () => {
-      for (const name of Object.keys(values)) root.style.removeProperty(name);
-      root.classList.remove("reader-matched");
-    };
-  }, [matchTheme, colors]);
+    // Light or dark follows the page, so the app's theme (and Adaptive's
+    // cover colour) gives the accents for it; the page gives the base colours.
+    setReaderLook({ dark: isDarkPage(colors), vars: matchedReaderColors(colors) });
+    return () => setReaderLook(null);
+  }, [matchTheme, colors, setReaderLook]);
 
   // Set below; the page engine reports zooming before that's defined.
   const changeSettingsRef = useRef<(change: Partial<ReaderSettings>) => void>(() => {});

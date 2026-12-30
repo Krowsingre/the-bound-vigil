@@ -499,6 +499,14 @@ export interface AppSettingsContext {
   refreshAdaptive: () => void;
   /** Turns privacy mode on or off. */
   togglePrivacy: () => void;
+  /** Light or dark by the app's own theme, whatever an open book's page asks for. */
+  appDark: boolean;
+  /**
+   * The reader with "Match reader theme" on: the page's colours, and whether
+   * it is light or dark, which the app's theme (Adaptive's colours too)
+   * follows while the book is open. null when it doesn't.
+   */
+  setReaderLook: (look: ReaderLook | null) => void;
 }
 
 export const AppSettingsCtx = createContext<AppSettingsContext>({
@@ -510,7 +518,15 @@ export const AppSettingsCtx = createContext<AppSettingsContext>({
   adaptiveBook: null,
   refreshAdaptive: () => undefined,
   togglePrivacy: () => undefined,
+  appDark: false,
+  setReaderLook: () => undefined,
 });
+
+/** What a matched reader page puts on the window: light or dark, and its colours. */
+export interface ReaderLook {
+  dark: boolean;
+  vars: Record<string, string>;
+}
 
 export const useAppSettings = () => useContext(AppSettingsCtx);
 

@@ -217,13 +217,20 @@ export const isDarkPage = (colors: PageColors) => colors.background === PAGE_COL
  */
 export function matchedReaderColors(colors: PageColors): Record<string, string> {
   const mix = (share: number) => `color-mix(in srgb, ${colors.text} ${share}%, ${colors.background})`;
+  // The page colour is the base; everything else keeps the app's own theme
+  // (embre, 30 December): the accent (Adaptive's cover colour too) tints the
+  // cards, which sit a clearly different shade from the page.
+  const dark = isDarkPage(colors);
+  const card = dark
+    ? `color-mix(in srgb, var(--accent) 7%, color-mix(in srgb, #fff 9%, ${colors.background}))`
+    : `color-mix(in srgb, var(--accent) 5%, color-mix(in srgb, #fff 60%, ${colors.background}))`;
   return {
     "--bg": colors.background,
-    "--surface": mix(6),
-    "--surface-sunk": mix(10),
+    "--surface": card,
+    "--surface-sunk": `color-mix(in srgb, var(--accent) 8%, ${mix(dark ? 12 : 7)})`,
     "--text": colors.text,
     "--text-muted": colors.muted,
-    "--border": mix(16),
+    "--border": `color-mix(in srgb, var(--accent) 22%, ${mix(14)})`,
     "--sidebar-bg": colors.background,
     "--sidebar-text": colors.text,
     "--sidebar-muted": colors.muted,
