@@ -247,19 +247,20 @@ test("chosen pinned books keep up with changes, so the right actions stay open",
     tags: [], genres: [], authors: [], narrators: [], languages: [],
   }));
   const props = { view, search: "", onChange: vi.fn(), onClearSearch: () => {}, onImportBooks: () => {}, onImportFolder: () => {}, onOpenBook: () => {}, onOpenCollection: () => {} };
-  const { rerender } = render(<ToastProvider><Library refreshKey={0} {...props} /></ToastProvider>);
+  const { rerender } = render(<ToastProvider><Library refreshKey={0} {...props} /><ContextMenuHost /></ToastProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Open Pinned, 1 pinned" }));
   fireEvent.click(await screen.findByRole("button", { name: "Select" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
   await screen.findByText("1 selected");
   // The book becomes a favourite elsewhere, and the lists are read again.
   favourite = true;
-  rerender(<ToastProvider><Library refreshKey={1} {...props} /></ToastProvider>);
+  rerender(<ToastProvider><Library refreshKey={1} {...props} /><ContextMenuHost /></ToastProvider>);
   await waitFor(() => expect(getLibrary.mock.calls.filter(([q]) => q.pinned === true).length).toBeGreaterThanOrEqual(2));
   await new Promise((r) => setTimeout(r, 50));
   fireEvent.click(screen.getByRole("button", { name: /Actions for the selected/ }));
   // The same Add to as a book's own menu: Favourites is ticked and offers to take it out.
-  fireEvent.click(screen.getByRole("menuitem", { name: /^Add to/ }));
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Add To/ }));
   await waitFor(() => expect(screen.getByRole("menuitem", { name: /Favourites.*Take out/ })).toBeEnabled());
 });
 
@@ -644,7 +645,11 @@ test("marking chosen books read changes only the unread ones, says how many, and
   fireEvent.click(screen.getByRole("button", { name: /Book 2/, pressed: false }));
   expect(await screen.findByText("2 selected")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /Actions for the selected/ }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Mark as" }));
+  // The book menu's shape (embre, 30 December): Books and Library tabs, Rate and file actions below.
+  expect(screen.getByRole("tab", { name: "Books" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("menuitem", { name: "Delete…" })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Library" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Mark As" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Mark as finished" }));
   expect(await screen.findByText("Marked 1 book as finished.")).toBeInTheDocument();
   expect(setBookStatus.mock.calls).toEqual([[unread.id, "read"]]);

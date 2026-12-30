@@ -16,14 +16,13 @@ import { askSendToEreader } from "../ereaders/SendToEreader";
 import { askSendWithLocalSend, canSendWithLocalSend } from "../localsend/SendWithLocalSend";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Icon } from "../components/Icon";
-import { Menu, type MenuEntry, type MenuItem } from "../components/Menu";
+import { type MenuEntry, type MenuItem } from "../components/Menu";
 import type { MobileBookMenuContent } from "../components/MobileBookMenu";
 import { FindMissingButton, SeriesPanel, useSeriesReview } from "./SeriesPanel";
 import { favouritesChanged, isFavouriteSeries, isTopFive, SeriesHeart, seriesTopKey, setSeriesFavourite, setTopFive, useFavourites } from "./favourites";
-import type { BookMenuContent } from "../components/ContextMenu";
+import { compactBookMenu, openContextMenuAt, openMobileBookSheet, type BookMenuContent } from "../components/ContextMenu";
 import { seriesWatchMenu } from "./watchList";
 import { useToast } from "../components/Toast";
-import { StarRating } from "../components/StarRating";
 import { makeBookActions, phoneChoiceShown, rateHeading, withHide, type BookActions } from "../home/bookActions";
 import { FindAlike } from "./FindAlike";
 import { usePageSwipe } from "./pageSwipe";
@@ -1055,6 +1054,8 @@ export function Library({
         got.books.forEach((b) => all.set(b.id, b));
         if (got.page < p || (got.page + 1) * got.pageSize >= got.total) break;
       }
+      // The Last read card, when it shows outside the list.
+      if (leadExtra) all.set(leadExtra.id, leadExtra);
       setSelected(all);
       setEverything(all.size);
       if (groupSeries) {
@@ -1078,13 +1079,7 @@ export function Library({
     const name = stackOf(b);
     return name ? !!selection?.hasSeries?.(name) : selected?.has(b.id);
   });
-  // Books a search or filter hides are let go from the choice, so this many means all of them.
-  const matchingBooks = (page?.total ?? 0) + pins.length;
   const [everything, setEverything] = useState<number | null>(null);
-  // Stacked series count once in the total, so "all" is the number of books "Select all" found.
-  const libraryAllChosen = groupSeries
-    ? everything !== null && everything > 0 && (selected?.size ?? 0) >= everything
-    : matchingBooks > 0 && (selected?.size ?? 0) >= matchingBooks;
   /**
    * What can be done to several items at once. The same list is the
    * selection's Actions menu and a stack's right-click menu, so nothing is
@@ -1236,26 +1231,43 @@ export function Library({
     "divider",
     { label: "Delete", icon: "trash", sheetGroup: "file", danger: true, run: ask("delete") },
   ];
-  const chosenActions: MenuEntry[] = [
-    ...(none ? [] : [{
-      heading: (
-        <span className="menu-rating">
-          Rate
-          <StarRating value={null} size={18} onChange={(r) => void rateAll(r)(chosen)} />
-        </span>
-      ),
-    } as MenuEntry]),
-    ...withSubmenus(groupActions.map((a) => a === "divider" ? a : {
+  /**
+   * The chosen books' Actions, in the book menu's shape on every device (embre, 30 December):
+   * a Books (Documents, Audiobooks) tab, a Library tab, and Rate, Download, Remove download
+   * and Delete fixed at the foot.
+   */
+  const chosenMenu = (): BookMenuContent => {
+    type Chosen = MenuItem & { group?: GroupAction["group"]; sheetGroup?: GroupAction["sheetGroup"] };
+    const items = groupActions.flatMap((a): Chosen[] => a === "divider" ? [] : [{
       label: a.label,
-      icon: a.checked?.(chosen) ? "check" : a.icon, hint: a.checked?.(chosen) ? "Take out" : a.hint, danger: a.danger, group: a.group,
+      icon: a.checked?.(chosen) ? "check" : a.icon, hint: a.checked?.(chosen) ? "Take out" : a.hint, danger: a.danger,
+      group: a.group, sheetGroup: a.sheetGroup,
       disabled: none || busy !== null || (a.can ? !a.can(chosen) : false),
       onSelect: () => a.run(chosen),
-    })),
-    // Find alike (embre, 21 November): a toolbar button on the computer; phones and iPads keep it here.
-    ...(api.findAlike && narrow
-      ? ["divider" as const, { label: "Find alike…", icon: "search" as const, onSelect: () => setFindingAlike(chosen) }]
-      : []),
-  ];
+    }]);
+    const strip = ({ sheetGroup: _, ...item }: Chosen) => item;
+    const share = items.filter((i) => i.sheetGroup === "share").map(strip);
+    const file = items.filter((i) => i.sheetGroup === "file").map(strip);
+    const rating = rateHeading("Rate", null, (r) => void rateAll(r)(chosen));
+    const first: MenuEntry[] = [
+      ...items.filter((i) => i.sheetGroup === "series" || i.label === "Group as album").map(strip),
+      ...(share.length ? [{ label: "Share", icon: "share" as const, submenu: share }] : []),
+      // Find alike (embre, 21 November): a toolbar button on the computer; phones and iPads keep it here.
+      ...(api.findAlike && narrow ? [{ label: "Find alike…", icon: "search" as const, onSelect: () => setFindingAlike(chosen) }] : []),
+    ];
+    const library = withSubmenus(items.filter((i) => !i.sheetGroup && i.label !== "Group as album").map(strip));
+    const foot = caseMenu([...(none ? [] : [rating]), ...file.map((i) => (i.danger ? { ...i, label: "Delete…" } : i))]);
+    const title = none ? `No ${words.many} selected` : `${selected?.size.toLocaleString()} selected`;
+    const tab = words.many[0].toUpperCase() + words.many.slice(1);
+    return {
+      title, primaryTab: tab, book: caseMenu(first), library: caseMenu(library),
+      desktopFooter: foot, mobileBook: [], mobileLibrary: [], file: [], footer: foot,
+    };
+  };
+  const chosenSheet = (): MobileBookMenuContent => {
+    const content = chosenMenu();
+    return { title: content.title, primarySection: content.primaryTab, book: content.book, library: content.library, file: [], footer: content.footer };
+  };
 
   /** Removes downloads or deletes, one book at a time. */
   const changeChosen = async (what: "delete" | "download") => {
@@ -1310,6 +1322,26 @@ export function Library({
   // in the filter (a list asked for by name) leave it out.
   // A compendium has no "Last read" card of its own: its books show once, in its order.
   const leadHere = leadBook && !scope && !privacy.hideActivity && !inSeries && view.tab === "all" && !namesPicked && !search.trim() ? leadBook : null;
+  // The Last read card shows whatever the filters and pins, so when its book isn't in the list
+  // it's one more card: counted, and chosen by Select all (embre, 30 December).
+  const [leadOutside, setLeadOutside] = useState(false);
+  useEffect(() => {
+    if (!leadHere) return setLeadOutside(false);
+    let current = true;
+    void api.getLibrary({ ...query, groupSeries: false, ids: [leadHere.id], page: 0, pageSize: 1, omitFacets: true })
+      .then((got) => { if (current) setLeadOutside(!got.books.length); }, () => undefined);
+    return () => { current = false; };
+  }, [leadHere?.id, queryKey, refreshKey, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leadExtra = leadHere && leadOutside ? leadHere : null;
+  /** What the list counts: its own books, plus the Last read card when that's one more. */
+  const shownTotal = page ? page.total + (leadExtra ? 1 : 0) : null;
+  // Books a search or filter hides are let go from the choice, so this many means all of them.
+  // A pinned Last read book is already among the pins.
+  const matchingBooks = (page?.total ?? 0) + pins.length + (leadExtra && !pins.some((b) => b.id === leadExtra.id) ? 1 : 0);
+  // Stacked series count once in the total, so "all" is the number of books "Select all" found.
+  const libraryAllChosen = groupSeries
+    ? everything !== null && everything > 0 && (selected?.size ?? 0) >= everything
+    : matchingBooks > 0 && (selected?.size ?? 0) >= matchingBooks;
   const firstPage = endless || (page?.page ?? 0) === 0;
   const leadCard: LeadCard | undefined = leadHere && firstPage && page
     // A finished one says so instead (embre, 6 December).
@@ -1462,7 +1494,7 @@ export function Library({
       <>
         {items}
         <div ref={end} className="library-end muted num">
-          {hasMore ? <span className="library-more" aria-busy="true" aria-label={`Loading more ${words.many}`} /> : `${page.total.toLocaleString()} ${page.total === 1 ? noun[0] : noun[1]}`}
+          {hasMore ? <span className="library-more" aria-busy="true" aria-label={`Loading more ${words.many}`} /> : `${(shownTotal ?? page.total).toLocaleString()} ${(shownTotal ?? page.total) === 1 ? noun[0] : noun[1]}`}
         </div>
       </>
     ) : (
@@ -1550,9 +1582,8 @@ export function Library({
         }}
         selecting={selected !== null}
         onSelecting={(on) => setSelected(on ? new Map() : null)}
-        total={page?.total ?? null}
+        total={shownTotal}
         noun={{ one: words.one, many: words.many }}
-        onSelectAll={() => void chooseAll()}
         onChange={onChange}
         titleSlot={titleSlot}
       />}
@@ -1560,21 +1591,19 @@ export function Library({
       {selected && view.tab !== "collections" && (
         <div className="select-bar" role="toolbar" aria-label={`Change many ${words.many}`}>
           <span className="select-count">
-            {selected.size ? `${selected.size.toLocaleString()} selected` : `Click ${words.many} to select them`}
+            {selected.size ? `${selected.size.toLocaleString()} selected` : `${narrow ? "Tap" : "Click"} ${words.many} to select them`}
           </span>
           {busy && <span className="select-count">{busy}</span>}
           <span className="select-actions">
-            <Menu
-              label={`Actions for the selected ${words.many}`}
-              className="btn btn-quiet"
-              align="start"
-              trigger={
-                <>
-                  Actions <Icon name="chevronDown" size={13} />
-                </>
-              }
-              items={chosenActions}
-            />
+            <button type="button" className="btn btn-quiet" aria-haspopup="dialog" aria-label={`Actions for the selected ${words.many}`}
+              onClick={(e) => {
+                const trigger = e.currentTarget;
+                if (compactBookMenu()) return openMobileBookSheet(`Actions for the selected ${words.many}`, chosenSheet, trigger);
+                const box = trigger.getBoundingClientRect();
+                openContextMenuAt(box.left, box.bottom, `Actions for the selected ${words.many}`, [], chosenMenu, trigger);
+              }}>
+              Actions <Icon name="chevronDown" size={13} />
+            </button>
             {/* The phone has no pages, so only "Select all" there. */}
             {!endless && !showPinned && (
               <label className="select-all">
