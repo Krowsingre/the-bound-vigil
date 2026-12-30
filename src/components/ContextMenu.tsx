@@ -21,6 +21,8 @@ export interface BookMenuContent {
   file: MenuEntry[];
   desktopFooter: MenuItem[];
   footer: MenuItem[];
+  /** The computer menu's first tab, when it isn't "Book": a series' or album's. */
+  primaryTab?: string;
 }
 type BuildBookMenu = () => BookMenuContent;
 type BuildMobileSheet = () => MobileBookMenuContent;
@@ -232,7 +234,7 @@ export function ContextMenuHost() {
     return createPortal(
       <div key={request.serial} ref={menu} style={sheet ? undefined : { position: "fixed", zIndex: 220, ...place }}>
         {sheet ? <MobileBookMenu {...sheet} onClose={onClose} />
-          : content && <DesktopBookMenu title={content.title} book={content.book} library={content.library} footer={content.desktopFooter} onClose={onClose} />}
+          : content && <DesktopBookMenu title={content.title} book={content.book} library={content.library} footer={content.desktopFooter} primaryTab={content.primaryTab} onClose={onClose} />}
       </div>,
       document.body,
     );

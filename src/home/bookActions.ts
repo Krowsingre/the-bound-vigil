@@ -1,3 +1,5 @@
+import { createElement } from "react";
+import { StarRating } from "../components/StarRating";
 import type { ShowToast } from "../components/Toast";
 import { offerFinishedDownloadRemoval } from "../library/FinishedDownloadPrompt";
 import { caseMenu } from "../components/menuCase";
@@ -124,7 +126,7 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
       : []),
   ];
   const ignore = isWeb ? null : blockMenu(book, (name) => askDeleteIgnored(book, name));
-  const watch = watchMenu(book);
+  const watching = watchMenu(book);
   const edit: MenuItem = { label: "Edit info", icon: "edit", onSelect: () => askEditDetails([book], undefined, among()) };
   const pair: MenuItem = {
     label: audio ? "Pair with an ebook or document…" : "Pair with audiobook…",
@@ -139,9 +141,15 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
   const ungroup: MenuItem | null = book.audioType === "music" && book.series
     ? { label: "Take out of its album", icon: "close", onSelect: () => askAlbum([book], true) }
     : null;
-  const hide: MenuItem | null = actions.unhide
+  const hideItem: MenuItem | null = actions.unhide
     ? { label: "Unhide", icon: "eye", onSelect: () => actions.unhide?.(book) }
     : actions.hide ? { label: "Hide", icon: "eyeOff", onSelect: () => actions.hide?.(book) } : null;
+  // Hide sits inside Watch, at its foot (embre, 30 December); on its own only where
+  // watching isn't offered.
+  const watch = withHide(watching, hideItem);
+  const hide = watch === watching ? hideItem : null;
+  // Rate Book takes the place Hide had, right below Watch (embre, 30 December).
+  const rate = rateHeading("Rate Book", book.rating, (r) => actions.setRating(book, r));
   const audioType: MenuItem | null = audio && actions.setAudioType
     ? { label: "Audio type", submenu: types.map(([kind, label]) => ({
         label, icon: (book.audioType ?? "audiobook") === kind ? "check" : undefined, onSelect: () => actions.setAudioType?.(book, kind),
@@ -186,24 +194,25 @@ export function bookMenuParts(book: BookPreview, actions: BookActions, around?: 
     ? { label: book.pinnedAt ? "Unpin Book" : "Pin Book", icon: "pin", onSelect: () => actions.setPinned?.(book, !book.pinnedAt) }
     : null;
   const fetch: MenuItem = { label: "Find info online…", icon: "search", onSelect: () => askFetchDetails(book, undefined, among()) };
-  return { edit, fetch, pair, split, translate, ungroup, hide, audioType, open, info, organize, sharing, go, watch, ignore, pin, download, remove };
+  return { edit, fetch, pair, split, translate, ungroup, hide, hideItem, rate, audioType, open, info, organize, sharing, go, watch, ignore, pin, download, remove };
 }
 
 export function bookMenu(book: BookPreview, actions: BookActions, around?: BookPreview[] | (() => BookPreview[]), extras: MenuEntry[] = []): BookMenuContent {
   const p = bookMenuParts(book, actions, around);
-  // Find info online straight from a book's menu, with nothing selected first (embre, 27 December).
-  const compact = [p.open, p.info, p.fetch, ...extras];
   const present = <T,>(entries: (T | null)[]): T[] => entries.filter((entry): entry is T => entry !== null);
   // Translate and Pair sit together under Reading tools, opened like Share (embre, 10 December).
   const tools = present<MenuEntry>([p.translate, p.pair]);
   const more: MenuItem | null = tools.length ? { label: "Reading tools", icon: "translate", submenu: tools } : null;
   const pinned = present<MenuItem>([p.pin]);
   // Every item capitalised (embre, 28 December), names in them kept as they are.
+  // Phones and iPads show the same two tabs and items (embre, 30 December), in their own sheet.
+  const bookTab = caseMenu(present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing]));
+  const libraryTab = caseMenu(present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.rate, p.ignore, p.audioType, p.ungroup]));
   return {
     title: book.title,
-    // Edit info right below View info (embre, 10 December). The phone sheet keeps its own list.
-    book: caseMenu(present<MenuEntry>([p.open, p.info, p.edit, p.fetch, ...extras, p.split, more, p.sharing])),
-    library: caseMenu(present<MenuEntry>([...p.organize, p.go, p.watch, p.hide, p.ignore, p.audioType, p.ungroup])),
+    // Edit info right below View info (embre, 10 December).
+    book: bookTab,
+    library: libraryTab,
     // A note goes under the action, never beside it, where it squeezed the label
     // to a letter a line (embre, 18 December).
     desktopFooter: caseMenu([
@@ -213,10 +222,24 @@ export function bookMenu(book: BookPreview, actions: BookActions, around?: BookP
         : p.download,
       p.remove,
     ]),
-    mobileBook: caseMenu(compact),
-    mobileLibrary: caseMenu([...p.organize, ...(actions.unhide && p.hide ? [p.hide] : [])]),
-    file: caseMenu(present([p.sharing])),
+    mobileBook: bookTab,
+    mobileLibrary: libraryTab,
+    file: [],
     footer: caseMenu([...pinned, p.download, p.remove]),
+  };
+}
+
+/** A Watch submenu with Hide (or Unhide) at its foot; Watch unchanged when there's nothing to hide. */
+export function withHide(watch: MenuEntry | null, hide: MenuItem | null): MenuEntry | null {
+  if (!hide || !watch || typeof watch !== "object" || !("submenu" in watch) || !watch.submenu) return watch;
+  return { ...watch, submenu: [...watch.submenu, "divider", hide] };
+}
+
+/** The stars row of a book or series menu: "Rate Book", "Rate Series". */
+export function rateHeading(label: string, value: number | null, onChange: (rating: number | null) => void): MenuEntry {
+  return {
+    heading: createElement("span", { className: "menu-rating" }, label,
+      createElement(StarRating, { value, size: 18, onChange })),
   };
 }
 

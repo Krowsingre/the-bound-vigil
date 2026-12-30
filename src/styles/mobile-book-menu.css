@@ -79,6 +79,37 @@
   font: 400 1.2rem / 1.15 var(--font-serif);
 }
 
+/* The computer menu's two tabs, at touch size (embre, 30 December). */
+.mobile-book-menu-tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 2px 4px;
+  border-bottom: 1px solid var(--sheet-divider, var(--border));
+}
+
+.mobile-book-menu-tabs > button {
+  appearance: none;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  min-height: 44px;
+  color: var(--text-muted);
+  font: 500 .9375rem / 1.2 var(--font-sans);
+  cursor: pointer;
+}
+
+.mobile-book-menu-tabs > button[aria-selected="true"] {
+  color: var(--text);
+  border-color: var(--accent);
+  font-weight: 650;
+}
+
+.mobile-book-menu-tabs > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .mobile-book-menu-body {
   min-height: 44px;
   overflow: hidden auto;
@@ -193,4 +224,27 @@
   border: 0;
   border-top: 1px solid var(--sheet-divider, var(--border));
   margin: 0 7px;
+}
+
+/* iPad (embre, 30 December): the phone sheet's design, sized for the bigger screen: wider,
+   lifted off the bottom edge, with roomier rows and larger type. */
+@media (pointer: coarse) and (min-width: 700px) and (min-height: 600px) {
+  .mobile-book-menu-backdrop { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  .mobile-book-menu {
+    width: min(calc(100% - 48px), 40rem);
+    max-height: min(46rem, calc(100dvh - max(48px, var(--safe-top)) - 18px));
+    padding: 0 16px 14px;
+    border-bottom: 1px solid var(--border);
+    border-radius: 24px;
+    box-shadow: 0 12px 40px #0003;
+  }
+  .mobile-book-menu-header { min-height: 56px; padding-inline-start: 8px; }
+  .mobile-book-menu-header h2 { font-size: 1.45rem; }
+  .mobile-book-menu .mobile-book-menu-scope { font-size: .8125rem; }
+  .mobile-book-menu-tabs > button { min-height: 52px; font-size: 1.0625rem; }
+  .mobile-book-menu .mobile-book-menu-row { min-height: 52px; gap: 12px; padding: 6px 10px; font-size: 1.0625rem; }
+  .mobile-book-menu-row svg { width: 20px; height: 20px; }
+  .mobile-book-menu-label small { font-size: .8125rem; }
+  .mobile-book-menu-custom-row { padding: 6px 10px; font-size: 1.0625rem; }
+  .mobile-book-menu .mobile-book-menu-close { flex-basis: 52px; min-height: 52px; }
 }

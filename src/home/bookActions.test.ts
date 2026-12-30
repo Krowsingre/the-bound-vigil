@@ -15,21 +15,27 @@ const actions: BookActions = {
   open: vi.fn(), setStatus: vi.fn(), setFavorite: vi.fn(), setWantToRead: vi.fn(), setRating: vi.fn(), hide: vi.fn(),
 };
 
-test("the approved desktop tabs keep their own action groups without changing the mobile sheet", () => {
+test("the desktop tabs keep their action groups, and the mobile sheet shows the same ones", () => {
   const menu = bookMenu(book, actions);
-  expect(items(menu.mobileBook).map(item => item.label)).toEqual(["Read", "View Info", "Find Info Online…"]);
-  expect(items(menu.mobileLibrary).map(item => item.label)).toEqual(["Mark As", "Add To"]);
-  expect(items(menu.file).map(item => item.label)).toEqual(["Share"]);
+  // Phones and iPads show the computer menu's tabs and items (embre, 30 December).
+  expect(menu.mobileBook).toEqual(menu.book);
+  expect(menu.mobileLibrary).toEqual(menu.library);
+  expect(menu.file).toEqual([]);
   expect(menu.footer.map(item => item.label)).toEqual(["Remove Download", "Delete…"]);
   expect(menu.footer[0].disabled).toBe(true);
   expect(menu.footer[1].danger).toBe(true);
   expect(items(menu.book).map(item => item.label)).toEqual(["Read", "View Info", "Edit Info", "Find Info Online…", "Reading Tools", "Share"]);
   expect(items(items(menu.book).find(item => item.label === "Reading Tools")?.submenu ?? []).map(item => item.label)).toEqual(["Pair with Audiobook…"]);
-  expect(items(menu.library).map(item => item.label)).toEqual(["Mark As", "Add To", "Go To", "Watch", "Hide", "Ignore Author"]);
+  expect(items(menu.library).map(item => item.label)).toEqual(["Mark As", "Add To", "Go To", "Watch", "Ignore Author"]);
+  // Hide sits at the foot of Watch, and Rate Book takes its place (embre, 30 December).
+  const watch = items(menu.library).find(item => item.label === "Watch");
+  expect(items(watch?.submenu ?? []).at(-1)?.label).toBe("Hide");
+  const next = menu.library[menu.library.indexOf(watch!) + 1];
+  expect(typeof next === "object" && "heading" in next).toBe(true);
   expect(JSON.stringify(menu)).not.toMatch(/"label":"More"|backup/i);
-  items(menu.mobileBook)[0].onSelect?.();
+  items(menu.book)[0].onSelect?.();
   expect(actions.open).toHaveBeenCalledWith(book);
-  items(menu.library).find(item => item.label === "Hide")?.onSelect?.();
+  items(watch?.submenu ?? []).find(item => item.label === "Hide")?.onSelect?.();
   expect(actions.hide).toHaveBeenCalledWith(book);
 });
 

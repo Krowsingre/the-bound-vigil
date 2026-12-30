@@ -21,7 +21,7 @@ test("the phone list is names, how far along once started, and •••; a seri
       books={[book(1, { status: "in_progress", totalProgression: 0.42 }), book(2), book(3, { series: "Saga" })]}
       seriesCounts={{ "sha256:3": 4 }}
       onOpenSeries={onOpenSeries}
-      seriesMenu={() => []}
+      seriesMenu={(name) => ({ title: name, book: [], library: [], mobileBook: [], mobileLibrary: [], file: [], desktopFooter: [], footer: [] })}
       actions={actions}
       lead={{ book: book(2), label: "Last read" }}
     />,

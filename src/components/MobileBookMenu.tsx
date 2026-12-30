@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Icon } from "./Icon";
 import type { MenuEntry, MenuItem } from "./Menu";
 import "../styles/mobile-book-menu.css";
@@ -15,9 +15,13 @@ export interface MobileBookMenuContent {
 
 type MobileBookMenuProps = MobileBookMenuContent & { onClose: () => void };
 
-/** A long-press action sheet, with a persistent file footer and no tabs or More page. */
+/**
+ * A long-press action sheet in the computer menu's shape (embre, 30 December): a Book (or
+ * Series, Album) tab and a Library tab, with the file actions fixed at its foot, sized for touch.
+ */
 export function MobileBookMenu({ title, book, library, file, footer, primarySection = "Book", scope, onClose }: MobileBookMenuProps) {
   const [path, setPath] = useState<MenuItem[]>([]);
+  const [tab, setTab] = useState<"primary" | "library">(book.length || !library.length ? "primary" : "library");
   const panel = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const id = useId();
@@ -38,7 +42,7 @@ export function MobileBookMenu({ title, book, library, file, footer, primarySect
     if (!body.current) return;
     body.current.scrollTop = 0;
     if (step) body.current.querySelector<HTMLButtonElement>(".mobile-book-menu-back")?.focus({ preventScroll: true });
-  }, [step]);
+  }, [step, tab]);
 
   const back = () => {
     const restore = step?.label;
@@ -102,12 +106,19 @@ export function MobileBookMenu({ title, book, library, file, footer, primarySect
       </button>
     );
   });
-  const section = (name: string, contents: ReactNode) => (
-    <section className="mobile-book-menu-group" aria-label={name}>
-      <h3 className="mobile-book-menu-group-title">{name}</h3>
-      {contents}
-    </section>
-  );
+  const choose = (next: "primary" | "library") => {
+    setPath([]);
+    setTab(next);
+  };
+  const tabKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === "Home" ? "primary" : event.key === "End" ? "library" : tab === "primary" ? "library" : "primary";
+    choose(next);
+    document.getElementById(`${id}-${next}`)?.focus();
+  };
+  const tabs: ["primary" | "library", string][] = [["primary", primarySection], ["library", "Library"]];
+  const shown = tab === "primary" ? book : library;
 
   const fileRows = file.length > 0 || footer.length > 0;
   return (
@@ -122,6 +133,12 @@ export function MobileBookMenu({ title, book, library, file, footer, primarySect
             <Icon name="close" size={20} />
           </button>
         </header>
+        <div className="mobile-book-menu-tabs" role="tablist" aria-label={`${primarySection} actions`}>
+          {tabs.map(([key, name]) => (
+            <button key={key} id={`${id}-${key}`} type="button" role="tab" aria-selected={tab === key} aria-controls={`${id}-panel`}
+              tabIndex={tab === key ? 0 : -1} onClick={() => choose(key)} onKeyDown={tabKey}>{name}</button>
+          ))}
+        </div>
         <div ref={body} className="mobile-book-menu-body">
           {step ? (
             <>
@@ -132,13 +149,10 @@ export function MobileBookMenu({ title, book, library, file, footer, primarySect
               {rows(step.submenu ?? [])}
             </>
           ) : (
-            <>
-              {book.length > 0 && section(primarySection, rows(book, true))}
-              {library.length > 0 && section("Library", rows(library))}
-            </>
+            <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`}>{rows(shown, tab === "primary")}</div>
           )}
         </div>
-        {fileRows && <div className="mobile-book-menu-files">{section("File", <>{rows(file)}{rows(footer)}</>)}</div>}
+        {fileRows && <div className="mobile-book-menu-files" role="group" aria-label="File">{rows(file)}{rows(footer)}</div>}
       </section>
     </div>
   );
