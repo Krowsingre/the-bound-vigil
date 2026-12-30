@@ -745,3 +745,17 @@ test("Archive does not reveal which book is designated for the private shortcut"
   expect(screen.queryByText(/Backup Book/i)).not.toBeInTheDocument();
   backupId = null;
 });
+
+test("a series' own page in a compendium never stacks its books, whatever the View says", async () => {
+  getLibrary.mockResolvedValue({ books: [book(1, { series: "Isekai Farming" })], total: 1, page: 0, pageSize: 24, counts, formats: [], tags: [], genres: [], authors: [], narrators: [], languages: [] });
+  renderLibrary({
+    view: { ...view, seriesGrouping: "mixed" },
+    scope: { ids: ["b1"], title: "Isekai Farming", listedLabel: "Series order", oneSeries: true },
+  });
+  await waitFor(() => expect(getLibrary).toHaveBeenCalled());
+  const pages = getLibrary.mock.calls.map(([q]) => q).filter((q) => q.ids && "groupSeries" in q);
+  expect(pages.length).toBeGreaterThan(0);
+  for (const q of pages) expect(q).toEqual(expect.objectContaining({ groupSeries: false, mixSeries: false }));
+  // No Series stacking choice there either.
+  expect(screen.queryByRole("button", { name: /^Series$/ })).toBeNull();
+});
