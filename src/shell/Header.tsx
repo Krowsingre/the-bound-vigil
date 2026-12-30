@@ -94,7 +94,7 @@ export const Header = forwardRef<
       )}
       {onBack && (
         <button type="button" className="header-back" aria-label="Back" onClick={onBack}>
-          <Icon name="chevronLeft" size={26} />
+          <Icon name="chevronLeft" size={24} />
         </button>
       )}
       {pageAction}

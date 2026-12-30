@@ -3343,3 +3343,100 @@ button.missing-cover:disabled {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+/* ── iPhone redesign (embre's pictures, 30 December): iPhone held upright only ── */
+.phone-tool-caret,
+.lead-pill {
+  display: none;
+}
+@media (max-width: 600px) and (pointer: coarse) and (orientation: portrait) {
+  /* A flat row: Sort ⌄ | Select | View ⌄, with thin lines between. */
+  .phone-tools {
+    gap: 0;
+  }
+  .phone-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 16px;
+  }
+  .phone-tool + .phone-tool {
+    border-left: 1px solid var(--border);
+  }
+  .phone-tool.is-open {
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .phone-tool-caret {
+    display: inline-block;
+  }
+  .phone-count-line .phone-count {
+    font-weight: 600;
+  }
+  /* Last read: a pill on its cover instead of a card round it. */
+  .grid-card.is-lead {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .grid-card.is-lead .lead-label {
+    display: none;
+  }
+  .grid-card .grid-open {
+    position: relative;
+  }
+  .lead-pill {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 88%, black);
+    color: var(--accent-text);
+    font: 600 11px var(--font-sans);
+  }
+}
+.pinned-count-line {
+  display: none;
+}
+@media (max-width: 600px) and (pointer: coarse) and (orientation: portrait) {
+  /* The Pinned stack: "9 pinned" on the left, Select ✓ on the right, under a rule. */
+  .settings-actions.pinned-actions {
+    display: none;
+  }
+  .pinned-count-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+  .pinned-count-line .num {
+    color: var(--text-muted);
+    font: 600 15px var(--font-sans);
+  }
+  .pinned-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    font: 400 16px var(--font-sans);
+  }
+  .pinned-select.is-lit {
+    color: var(--accent);
+    font-weight: 600;
+  }
+}

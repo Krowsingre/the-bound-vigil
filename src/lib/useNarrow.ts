@@ -50,3 +50,13 @@ export function useNarrow(query: string = NARROW): boolean {
  * the reader's.
  */
 export const BROWSER_NARROW = READER_NARROW;
+
+/**
+ * An iPhone (or other phone) held upright. embre's phone redesign of 30 December
+ * (Archive, Compendium, a book's page) is for this alone: an upright iPad keeps
+ * the narrow layout it has, and a phone on its side keeps its own.
+ */
+export const IPHONE = "(max-width: 600px) and (pointer: coarse) and (orientation: portrait)";
+export const useIPhone = () => useNarrow(IPHONE);
+/** The same, read once (for menus built when they open). */
+export const isIPhoneNow = () => typeof matchMedia === "function" && matchMedia(IPHONE).matches;
