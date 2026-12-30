@@ -688,9 +688,12 @@ export function Reader({
       // page of a chapter that ends on the left) gets no page number.
       const range = engine.relocation?.range;
       const frame = range?.startContainer?.ownerDocument?.defaultView?.frameElement?.getBoundingClientRect();
-      const words = range && frame
+      const found = range && frame
         ? [...range.getClientRects()].filter((w) => w.width > 0).map((w) => frame.left + w.left + w.width / 2)
-        : null;
+        : [];
+      // No boxes at all (a page that is one picture gives a collapsed range):
+      // unknown, so every column keeps its number.
+      const words = found.length ? found : null;
       ordered.forEach((b, i) => {
         const empty = !!words && !words.some((x) => x >= b.left - 40 && x <= b.right + 40);
         next.push({
@@ -1743,7 +1746,7 @@ export function Reader({
             rtl={engine.direction === "rtl"}
             focus={focus}
             overlay={overlay}
-            arrows={!scrolling}
+            arrows={overlay && !scrolling}
             zoom={
               engine.fixed && engine.ready ? (
                 <ZoomControls compact zoom={settings.pageZoom} scale={engine.scale} onChange={(pageZoom) => changeSettings({ pageZoom })} />
