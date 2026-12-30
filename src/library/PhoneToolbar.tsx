@@ -19,7 +19,7 @@ export const PHONE_SORTS: { sort: SortOrder; label: string }[] = [
   { sort: "series", label: "Series" },
 ];
 
-type Open = "sort" | "select" | "view" | null;
+type Open = "sort" | "view" | null;
 
 export function PhoneToolbar({
   view,
@@ -30,7 +30,6 @@ export function PhoneToolbar({
   allowSeries,
   selecting,
   onSelecting,
-  onSelectAll,
   titleSlot = null,
 }: {
   /** Archive on a phone held sideways (embre, 18 December): the buttons sit beside the title, and
@@ -49,7 +48,6 @@ export function PhoneToolbar({
   /** While choosing, Select reads Done and ends it. */
   selecting: boolean;
   onSelecting: (on: boolean) => void;
-  onSelectAll: () => void;
 }) {
   const [open, setOpen] = useState<Open>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -145,17 +143,6 @@ export function PhoneToolbar({
         })}
       </div>
     );
-  } else if (open === "select") {
-    panel = (
-      <div className="phone-panel-list" role="menu" aria-label="Select">
-        <button type="button" role="menuitem" className="phone-panel-row" onClick={() => { onSelecting(true); setOpen(null); }}>
-          Select items
-        </button>
-        <button type="button" role="menuitem" className="phone-panel-row" disabled={!total} onClick={() => { onSelectAll(); setOpen(null); }}>
-          Select all
-        </button>
-      </div>
-    );
   } else if (open === "view") {
     // Everything here takes effect straight away (embre: no Apply or Reset).
     panel = (
@@ -186,7 +173,12 @@ export function PhoneToolbar({
         <button type="button" className="phone-tool is-open" aria-pressed onClick={() => { setOpen(null); onSelecting(false); }}>
           Done
         </button>
-      ) : button("select", "Select")}
+      ) : (
+        // Select starts choosing straight away (embre, 30 December); Select all is the bar's checkbox.
+        <button type="button" className="phone-tool" aria-pressed={false} onClick={() => { setOpen(null); onSelecting(true); }}>
+          Select
+        </button>
+      )}
       {button("view", "View")}
     </div>
   );

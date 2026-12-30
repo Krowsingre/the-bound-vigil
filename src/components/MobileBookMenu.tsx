@@ -9,7 +9,8 @@ export interface MobileBookMenuContent {
   library: MenuEntry[];
   file: MenuEntry[];
   footer: MenuEntry[];
-  primarySection?: "Book" | "Series" | "Album";
+  /** The first tab: "Book", "Series", "Album", or what's chosen ("Books", "Documents"…). */
+  primarySection?: string;
   scope?: string;
 }
 

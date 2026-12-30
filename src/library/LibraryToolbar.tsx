@@ -30,7 +30,6 @@ export function LibraryToolbar({
   listedLabel,
   total = null,
   noun = { one: "book", many: "books" },
-  onSelectAll,
   titleSlot = null,
 }: {
   /** Archive on a phone held sideways: the place beside the title for Sort, Select and View. */
@@ -38,8 +37,6 @@ export function LibraryToolbar({
   /** Phones: how many the list holds, and what they're called, for the line under the buttons. */
   total?: number | null;
   noun?: { one: string; many: string };
-  /** Phones: Select › Select all. */
-  onSelectAll?: () => void;
   /** A compendium's own order, first among the sorts ("Your order"). */
   listedLabel?: string;
   view: LibraryView;
@@ -152,7 +149,6 @@ export function LibraryToolbar({
         allowSeries={allowSeries}
         selecting={selecting}
         onSelecting={onSelecting}
-        onSelectAll={() => onSelectAll?.()}
         titleSlot={titleSlot}
       />
     );
