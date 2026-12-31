@@ -805,12 +805,14 @@ export function Collections({
         );
     } else if (deskTab === "smart") {
       const cards: React.ReactNode[] = [];
+      // iPhone List = rows (embre's picture, 30 December); Grid = the cards, as on Collections.
+      const rows = iphone && prefs.layout === "list";
       if (settings.showSmartCollections) {
         for (const x of smart) {
           const ref: CollectionRef = { kind: "smart", smart: x.kind };
           const info = SMART_INFO[x.kind];
           if (!smartMatches(info.name)) continue;
-          if (iphone) {
+          if (rows) {
             cards.push(
               <SmartRow key={x.kind} badge={info.badge} name={info.name} meta={bookCount(x.count)} reorder={reorderSmart(x.kind)}
                 menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
@@ -829,7 +831,7 @@ export function Collections({
           const ref: CollectionRef = { kind: "device", id: d.id, name: d.name, device: d.kind };
           const info = deviceInfo(ref);
           if (!smartMatches(info.name)) continue;
-          if (iphone) {
+          if (rows) {
             cards.push(
               <SmartRow key={`device:${d.id}`} badge={info.badge} name={info.name} meta={bookCount(d.count)}
                 menu={() => [{ label: "Open", onSelect: () => onOpen(ref) }, ...coverMenu(ref), ...sanctumEntry(ref), ...collectionGrimoireEntries(ref, info.name, toast), ...collectionDownloadEntries(ref, info.name)]}
@@ -846,7 +848,7 @@ export function Collections({
         }
         if ((seriesNews.length > 0 || toApprove > 0) && smartMatches(SERIES_NEWS_INFO.name)) {
           const go = () => onOpen(seriesNews.length ? { kind: "series_news" } : { kind: "series_news", tab: "approve" });
-          if (iphone) cards.push(
+          if (rows) cards.push(
             <SmartRow key="series_news" badge={SERIES_NEWS_INFO.badge} name={SERIES_NEWS_INFO.name}
               meta={[bookCount(seriesNews.length), toApprove ? `${toApprove} for review` : ""].filter(Boolean).join(" · ")} onOpen={go} />,
           );
@@ -859,7 +861,7 @@ export function Collections({
         }
         if (watchNews.length > 0 && smartMatches(WATCH_NEWS_INFO.name)) {
           const go = () => onOpen({ kind: "watch_news" });
-          if (iphone) cards.push(<SmartRow key="watch_news" badge={WATCH_NEWS_INFO.badge} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} onOpen={go} />);
+          if (rows) cards.push(<SmartRow key="watch_news" badge={WATCH_NEWS_INFO.badge} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} onOpen={go} />);
           else cards.push(
             <ListCard key="watch_news" cref={null} name={WATCH_NEWS_INFO.name} meta={bookCount(watchNews.length)} description={WATCH_NEWS_INFO.description}
               covers={[]} missing={watchNews.slice(0, 3).map((n) => ({ title: n.title, coverUrl: n.coverUrl }))}
@@ -867,17 +869,17 @@ export function Collections({
           );
         }
       }
-      cards.push(...ruled.map((c) => iphone
+      cards.push(...ruled.map((c) => rows
         ? <SmartRow key={c.id} badge={c.badge ?? "sparkle"} name={c.name} meta={bookCount(c.count)} reorder={reorderOwn(c.id)} menu={() => menuFor(c)}
             onOpen={() => pick({ kind: "collection", id: c.id })} />
         : ownCard(c)));
       body = (
-        <ul className={iphone ? "smart-rows" : `collection-cards collection-cards-${prefs.layout}`}>
+        <ul className={rows ? "smart-rows" : `collection-cards collection-cards-${prefs.layout}`}>
           {cards}
-          {kindleCard && <KindleCard summary={kindle} layout={iphone ? "list" : prefs.layout} onOpen={() => setKindleOpen(true)} />}
-          {adobeCard && <AdobeCard books={adobeLocked} layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
-          {koboCard && <KoboCard books={koboLocked} layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
-          {hiddenCard && <HiddenCard layout={iphone ? "list" : prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
+          {kindleCard && <KindleCard summary={kindle} layout={prefs.layout} onOpen={() => setKindleOpen(true)} />}
+          {adobeCard && <AdobeCard books={adobeLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(false); setAdobeOpen(true); }} />}
+          {koboCard && <KoboCard books={koboLocked} layout={prefs.layout} onOpen={() => { setKindleOpen(false); setKoboOpen(true); }} />}
+          {hiddenCard && <HiddenCard layout={prefs.layout} onOpen={() => { setKindleOpen(false); setHiddenOpen(true); }} />}
           {!q && !iphone && (
             <li className="collection-card collection-card-new">
               <button type="button" className="collection-card-open" onClick={() => setEditing({ books: [], byRules: true })}>
